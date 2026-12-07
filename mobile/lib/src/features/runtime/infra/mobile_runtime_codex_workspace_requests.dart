@@ -575,6 +575,9 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceDirectoryBrowse =>
       runtimeCapabilities.contains(mobileWorkspaceDirectoryBrowseCapability);
 
+  bool get supportsWorkspaceDirectoryView =>
+      supportsWorkspaceDirectoryBrowse && runtimeCapabilities.contains(mobileWorkspaceDirectoryViewCapability);
+
   bool get supportsWorkspaceTextEdit =>
       runtimeCapabilities.contains(mobileWorkspaceTextEditCapability);
 
@@ -1259,6 +1262,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
     int offset = 0,
     int limit = 100,
     bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
   }) async {
     if (!supportsWorkspaceDirectoryBrowse) {
       throw UnsupportedError('Update the paired runtime to browse folders.');
@@ -1266,15 +1270,26 @@ mixin MobileRuntimeCodexWorkspaceRequests
     if (limit <= 0 || limit > maxMobileWorkspaceDirectoryPageEntries) {
       throw ArgumentError.value(limit, 'limit');
     }
-    return MobileWorkspaceDirectoryPage.fromJson(
-      await requestMap('mobile.workspaceDirectory.list', <String, Object?>{
-        'workspaceId': workspaceId,
-        'relativePath': relativePath,
-        'offset': offset,
-        'limit': limit,
-        'showHidden': showHidden,
-      }),
-    );
+    if (view != null && !supportsWorkspaceDirectoryView) {
+      throw UnsupportedError('Update the paired runtime for sorted folder views.');
+    }
+    if (view != null && !view.valid) throw ArgumentError('Invalid directory view.');
+    final response = await requestMap('mobile.workspaceDirectory.list', <String, Object?>{
+      'workspaceId': workspaceId,
+      'relativePath': relativePath,
+      'offset': offset,
+      'limit': limit,
+      'showHidden': showHidden,
+      if (view != null) 'view': view.toJson(),
+    });
+    if (view != null && !view.matchesEcho(response['view'])) {
+      throw const FormatException('Host returned a different directory view.');
+    }
+    final page = MobileWorkspaceDirectoryPage.fromJson(response);
+    if (view != null && page.items.any((entry) => !view.matchesEntry(entry))) {
+      throw const FormatException('Host returned an item outside the directory filter.');
+    }
+    return page;
   }
 
   bool get supportsWorkspaceFileDiff =>

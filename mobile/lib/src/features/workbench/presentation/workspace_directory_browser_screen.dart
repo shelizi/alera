@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_places_sheet.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_view_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
@@ -189,6 +190,9 @@ class _WorkspaceDirectoryBrowserScreenState
   late final MobileWorkspaceBrowseCache _cache;
   late final LocalWorkspaceDirectoryPlacesRepository _placesRepository;
   WorkspaceDirectoryPlaces _places = WorkspaceDirectoryPlaces();
+  MobileWorkspaceDirectoryView _view = const MobileWorkspaceDirectoryView();
+  MobileExplorerDisplayMode _display = MobileExplorerDisplayMode.details;
+  bool get _usesDefaultCache => _view.isDefault && _display == MobileExplorerDisplayMode.details;
   bool _placesReady = false;
   bool _placesAvailable = false;
   bool _changingFavorite = false;
@@ -243,7 +247,7 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   void _saveScroll() {
-    if (_verified && !_restoring && _scroll.hasClients) {
+    if (_usesDefaultCache && _verified && !_restoring && _scroll.hasClients) {
       _cache.saveOffset(_scope, _source, _scroll.offset);
     }
   }
@@ -414,6 +418,53 @@ class _WorkspaceDirectoryBrowserScreenState
     }
     if (!current() || selected == null || !validWorkspaceDirectoryPlace(selected)) return;
     _navigate(selected, fallbackToRoot: true);
+  }
+
+  Future<void> _openViewOptions() async {
+    final client = _currentSource();
+    if (!_placesReady || client == null || _loading || _copyBusy ||
+        _pasteDialogOpen || _selecting || !identical(client, _source)) {
+      return;
+    }
+    final generation = _generation;
+    final supportsView = client.supportsWorkspaceDirectoryView;
+    _pasteDialogOpen = true;
+    (MobileWorkspaceDirectoryView, MobileExplorerDisplayMode)? chosen;
+    try {
+      chosen = await showDialog<(MobileWorkspaceDirectoryView, MobileExplorerDisplayMode)>(
+        context: context,
+        builder: (_) => WorkspaceDirectoryViewSheet(
+          view: _view, display: _display, supportsView: supportsView,
+        ),
+      );
+    } finally {
+      _pasteDialogOpen = false;
+      if (mounted) setState(() {});
+    }
+    if (!mounted || chosen == null || generation != _generation ||
+        !identical(client, _currentSource()) ||
+        supportsView != client.supportsWorkspaceDirectoryView) {
+      return;
+    }
+    final (view, display) = chosen;
+    if (!view.valid || (!supportsView && !view.isDefault) ||
+        (view.matchesEcho(_view.toJson()) && display == _display)) {
+      return;
+    }
+    _saveScroll();
+    setState(() {
+      _view = view;
+      _display = display;
+    });
+    await _load(reset: true);
+  }
+
+  void _clearFolderFilter() {
+    if (_copyBusy || _pasteDialogOpen || _selecting || _loading || !_view.hasFilter) return;
+    setState(() => _view = MobileWorkspaceDirectoryView(
+      sort: _view.sort, descending: _view.descending, foldersFirst: _view.foldersFirst,
+    ));
+    unawaited(_load(reset: true));
   }
 
   void _navigate(String directory, {bool fallbackToRoot = false}) {
@@ -2290,7 +2341,9 @@ class _WorkspaceDirectoryBrowserScreenState
     final generation = ++_generation;
     final scope = _scope;
     final current = _currentSource();
-    final previous = reset ? _cache.directory(scope, current) : null;
+    final requestedView = _view;
+    final cacheAllowed = _usesDefaultCache;
+    final previous = reset && cacheAllowed ? _cache.directory(scope, current) : null;
     final restoreOffset = previous?.offset ?? 0.0;
     final desiredCount = previous?.entries.length ?? 0;
     final items = reset ? <MobileWorkspaceDirectoryEntry>[] : [..._items];
@@ -2321,6 +2374,12 @@ class _WorkspaceDirectoryBrowserScreenState
         unawaited(_load(reset: true));
         return;
       }
+      if (!requestedView.isDefault && !client.supportsWorkspaceDirectoryView) {
+        setState(() => _view = const MobileWorkspaceDirectoryView());
+        _copyNotice('This Host does not support folder sorting and filters. Reset to the default view.');
+        await _load(reset: true, fallbackToRoot: fallbackToRoot);
+        return;
+      }
       _source = client;
       bool more;
       do {
@@ -2330,6 +2389,7 @@ class _WorkspaceDirectoryBrowserScreenState
           offset: offset,
           limit: 100,
           showHidden: scope.$4,
+          view: requestedView.isDefault ? null : requestedView,
         );
         if (!currentRequest() || !identical(client, _currentSource())) return;
         if (result.items.length > 100 ||
@@ -2338,7 +2398,9 @@ class _WorkspaceDirectoryBrowserScreenState
                 (result.nextOffset <= offset || result.items.isEmpty)) ||
             result.items.any(
               (entry) =>
-                  entry.relativePath.isEmpty || !paths.add(entry.relativePath),
+                  entry.relativePath.isEmpty ||
+                  !requestedView.matchesEntry(entry) ||
+                  !paths.add(entry.relativePath),
             )) {
           throw const FormatException(
             'Folder listing changed. Refresh to retry.',
@@ -2352,7 +2414,7 @@ class _WorkspaceDirectoryBrowserScreenState
       final savedOffset = reset
           ? restoreOffset
           : (_scroll.hasClients ? _scroll.offset : 0.0);
-      _cache.recordDirectory(scope, client, items, savedOffset);
+      if (cacheAllowed) _cache.recordDirectory(scope, client, items, savedOffset);
       setState(() {
         _source = client;
         _items = items;
@@ -2487,6 +2549,97 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
+  void _activateDirectoryEntry(MobileWorkspaceDirectoryEntry entry) {
+    if (_selecting) {
+      _toggleSelection(entry);
+    } else if (entry.isDirectory) {
+      _navigate(entry.relativePath);
+    } else {
+      unawaited(_openFile(entry.relativePath));
+    }
+  }
+
+  String? _entryDetails(MobileWorkspaceDirectoryEntry entry) {
+    final details = <String>[
+      if (!entry.isDirectory) '${entry.sizeBytes} bytes',
+      if (entry.modifiedAtMs case final timestamp?)
+        if (_view.sort == MobileWorkspaceDirectorySort.modified)
+          MaterialLocalizations.of(context).formatShortDate(
+            DateTime.fromMillisecondsSinceEpoch(timestamp),
+          ),
+    ];
+    return details.isEmpty ? null : details.join(' · ');
+  }
+
+  Widget _entryMenu(MobileWorkspaceDirectoryEntry entry, bool verified) => IconButton(
+    tooltip: 'Actions for ${entry.name}',
+    icon: const Icon(Icons.more_vert),
+    onPressed: verified && !_loading && !_copyBusy && !_pasteDialogOpen
+        ? () => _entryActions(entry) : null,
+  );
+
+  Widget _listEntry(MobileWorkspaceDirectoryEntry entry, bool verified) {
+    final compact = _display == MobileExplorerDisplayMode.compact && !_selecting;
+    final details = compact ? null : _entryDetails(entry);
+    final icon = entry.isDirectory ? Icons.folder_outlined : workspaceFileIcon(entry.relativePath);
+    return ListTile(
+      key: ValueKey<String>(entry.relativePath),
+      selected: _selecting && _selectedPaths.contains(entry.relativePath),
+      dense: compact,
+      visualDensity: compact ? VisualDensity.compact : null,
+      leading: _selecting
+          ? Checkbox(
+              value: _selectedPaths.contains(entry.relativePath),
+              onChanged: verified && !_loading && !_copyBusy && !_pasteDialogOpen
+                  ? (_) => _toggleSelection(entry) : null,
+              semanticLabel: 'Select ${entry.name}',
+            )
+          : Icon(icon),
+      title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: details == null ? null : Text(details),
+      trailing: _selecting ? Icon(icon) : _entryMenu(entry, verified),
+      onLongPress: verified && !_loading && !_copyBusy && !_pasteDialogOpen
+          ? () => _selecting ? _toggleSelection(entry) : _entryActions(entry) : null,
+      onTap: verified && !_copyBusy && !_pasteDialogOpen
+          ? () => _activateDirectoryEntry(entry) : null,
+    );
+  }
+
+  Widget _gridEntry(MobileWorkspaceDirectoryEntry entry, bool verified) {
+    final icon = entry.isDirectory ? Icons.folder_outlined : workspaceFileIcon(entry.relativePath);
+    final details = _entryDetails(entry);
+    return Card(
+      key: ValueKey<String>(entry.relativePath),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: verified && !_copyBusy && !_pasteDialogOpen
+            ? () => _activateDirectoryEntry(entry) : null,
+        onLongPress: verified && !_loading && !_copyBusy && !_pasteDialogOpen
+            ? () => _entryActions(entry) : null,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 2, 4, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Align(alignment: Alignment.centerLeft, child: Icon(icon, size: 30))),
+                  _entryMenu(entry, verified),
+                ],
+              ),
+              SizedBox(
+                height: 44 * MediaQuery.textScalerOf(context).scale(1),
+                child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+              ),
+              Text(details ?? (entry.isDirectory ? 'Folder' : ''), maxLines: 1,
+                  overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final connectionProvider = hostConnectionControllerProvider(widget.hostId);
@@ -2526,6 +2679,8 @@ class _WorkspaceDirectoryBrowserScreenState
     final canCreateFolder = verified && client.supportsWorkspaceDirectoryCreate;
     final canTrash = verified && (client.supportsWorkspaceTextTrash || client.supportsWorkspaceNativeTrash);
     final copied = _copied;
+    final columns = _display == MobileExplorerDisplayMode.grid && !_selecting ? 2 : 1;
+    final itemRows = (items.length + columns - 1) ~/ columns;
     return PopScope(
       canPop: !_copyBusy && !_pasteDialogOpen && !_selecting && _directory.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
@@ -2567,6 +2722,12 @@ class _WorkspaceDirectoryBrowserScreenState
                 icon: const Icon(Icons.select_all),
               )
             else ...[
+              IconButton(
+                tooltip: 'Sort and filter',
+                onPressed: _placesReady && client != null && !_loading && !_copyBusy && !_pasteDialogOpen
+                    ? _openViewOptions : null,
+                icon: Icon(_view.isDefault ? Icons.sort : Icons.filter_list),
+              ),
               IconButton(
                 tooltip: 'Folder places',
                 onPressed: !_placesReady || _loading || _copyBusy || _pasteDialogOpen || _changingFavorite
@@ -2705,6 +2866,27 @@ class _WorkspaceDirectoryBrowserScreenState
                 ),
               if (!_placesReady)
                 const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
+              if (!_selecting && !_view.isDefault)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${directorySortLabel(_view.sort)} ${_view.descending ? '↓' : '↑'}'
+                          '${_view.hasFilter ? ' · Filtered' : ''}',
+                          key: const ValueKey('directory-view-summary'),
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (_view.hasFilter)
+                        TextButton(
+                          onPressed: _loading || _copyBusy || _pasteDialogOpen ? null : _clearFolderFilter,
+                          child: const Text('Clear filter'),
+                        ),
+                    ],
+                  ),
+                ),
               const Divider(height: 1),
               if (_copyBusy)
                 const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
@@ -2728,7 +2910,7 @@ class _WorkspaceDirectoryBrowserScreenState
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
                     itemCount:
-                        (_directory.isNotEmpty && !_selecting ? 1 : 0) + items.length + 1,
+                        (_directory.isNotEmpty && !_selecting ? 1 : 0) + itemRows + 1,
                     itemBuilder: (context, index) {
                       if (_directory.isNotEmpty && !_selecting && index == 0) {
                         return ListTile(
@@ -2740,53 +2922,26 @@ class _WorkspaceDirectoryBrowserScreenState
                         );
                       }
                       final row = index - (_directory.isNotEmpty && !_selecting ? 1 : 0);
-                      if (row < items.length) {
+                      if (row < itemRows) {
+                        if (columns == 2) {
+                          final first = row * columns;
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (var i = first; i < first + 2; i++)
+                                  Expanded(
+                                    child: i < items.length
+                                        ? _gridEntry(items[i], verified)
+                                        : const SizedBox.shrink(),
+                                  ),
+                              ],
+                            ),
+                          );
+                        }
                         final entry = items[row];
-                        return ListTile(
-                          key: ValueKey<String>(entry.relativePath),
-                          selected: _selecting && _selectedPaths.contains(entry.relativePath),
-                          leading: _selecting
-                              ? Checkbox(
-                                  value: _selectedPaths.contains(entry.relativePath),
-                                  onChanged: verified && !_loading && !_copyBusy && !_pasteDialogOpen
-                                      ? (_) => _toggleSelection(entry) : null,
-                                  semanticLabel: 'Select ${entry.name}',
-                                )
-                              : Icon(
-                                  entry.isDirectory ? Icons.folder_outlined : workspaceFileIcon(entry.relativePath),
-                                ),
-                          title: Text(
-                            entry.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: entry.isDirectory
-                              ? null
-                              : Text('${entry.sizeBytes} bytes'),
-                          trailing: _selecting ? Icon(
-                            entry.isDirectory ? Icons.folder_outlined : workspaceFileIcon(entry.relativePath),
-                          ) : IconButton(
-                            tooltip: 'Actions for ${entry.name}',
-                            icon: const Icon(Icons.more_vert),
-                            onPressed: verified && !_loading && !_copyBusy
-                                ? () => _entryActions(entry)
-                                : null,
-                          ),
-                          onLongPress: verified && !_loading && !_copyBusy && !_pasteDialogOpen
-                              ? () => _selecting ? _toggleSelection(entry) : _entryActions(entry)
-                              : null,
-                          onTap: verified && !_copyBusy && !_pasteDialogOpen
-                              ? () {
-                                  if (_selecting) {
-                                    _toggleSelection(entry);
-                                  } else if (entry.isDirectory) {
-                                    _navigate(entry.relativePath);
-                                  } else {
-                                    unawaited(_openFile(entry.relativePath));
-                                  }
-                                }
-                              : null,
-                        );
+                        return _listEntry(entry, verified);
                       }
                       if (_loading ||
                           (client == null && connection.isLoading)) {
@@ -2814,8 +2969,8 @@ class _WorkspaceDirectoryBrowserScreenState
                         );
                       }
                       if (verified && items.isEmpty) {
-                        return const ListTile(
-                          title: Text('This folder is empty'),
+                        return ListTile(
+                          title: Text(_view.hasFilter ? 'No items match the filter' : 'This folder is empty'),
                         );
                       }
                       return const SizedBox.shrink();

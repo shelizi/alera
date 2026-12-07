@@ -55,6 +55,8 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
 
   @override
   bool get supportsWorkspaceDirectoryBrowse => false;
+  @override
+  bool get supportsWorkspaceDirectoryView => false;
 
   @override
   bool get supportsWorkspaceTextEdit => false;
@@ -258,6 +260,7 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
     int offset = 0,
     int limit = 100,
     bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
   }) async => throw UnsupportedError('Fake host has no directory listing.');
 
   @override

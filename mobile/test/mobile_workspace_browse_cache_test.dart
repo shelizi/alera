@@ -52,6 +52,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceContentSearch => false;
   @override
+  bool get supportsWorkspaceDirectoryView => false;
+  @override
   bool get supportsWorkspaceTextCreate => false;
   bool createEnabled = false;
   final createdFolders = <String>[];
@@ -112,6 +114,7 @@ class _Client implements MobileRuntimeClient {
     int offset = 0,
     int limit = 100,
     bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
   }) async {
     folderReads.add((relativePath, offset, showHidden));
     if (relativePath.isEmpty && offset == 100) {

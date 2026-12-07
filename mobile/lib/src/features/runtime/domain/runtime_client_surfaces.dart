@@ -419,6 +419,7 @@ const String mobileWorkspaceGitFullContextCapability =
     'mobileWorkspaceGitFullContextV1';
 const String mobileWorkspaceDirectoryBrowseCapability =
     'mobileWorkspaceDirectoryBrowseV1';
+const String mobileWorkspaceDirectoryViewCapability = 'mobileWorkspaceDirectoryViewV1';
 const String mobileWorkspaceTextEditCapability = 'mobileWorkspaceTextEditV1';
 const String mobileWorkspaceTextCreateCapability =
     'mobileWorkspaceTextCreateV1';
@@ -668,12 +669,14 @@ abstract interface class MobileCodexWorkspaceClient {
     required String text,
   });
   bool get supportsWorkspaceDirectoryBrowse;
+  bool get supportsWorkspaceDirectoryView;
   Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({
     required String workspaceId,
     String relativePath = '',
     int offset = 0,
     int limit = 100,
     bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
   });
   bool get supportsWorkspaceGitStatus;
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(String workspaceId);

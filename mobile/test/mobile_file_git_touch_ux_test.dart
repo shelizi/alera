@@ -29,6 +29,10 @@ import 'support/fake_terminal_client.dart';
 
 class _Host implements MobileRuntimeClient {
   final directories = <(String, bool)>[];
+  final directoryViews = <(int, MobileWorkspaceDirectoryView?)>[];
+  bool directoryViewSupported = false;
+  @override
+  bool get supportsWorkspaceDirectoryView => directoryViewSupported;
   final areas = <(String, MobileGitDiffArea, bool)>[];
   final stages = <(String, bool)>[];
   bool scoped = true;
@@ -725,9 +729,12 @@ class _Host implements MobileRuntimeClient {
     int offset = 0,
     int limit = 100,
     bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
   }) async {
     if (workspaceId != 'workspace') throw StateError('Unexpected workspace');
+    if (view != null && !directoryViewSupported) throw StateError('Unsupported directory view');
     directories.add((relativePath, showHidden));
+    directoryViews.add((offset, view));
     if (unavailableDirectoryPaths.contains(relativePath)) throw StateError('Folder unavailable');
     if (batchEntries case final initial?) {
       final mapped = <String, MobileWorkspaceDirectoryEntry>{
@@ -765,6 +772,27 @@ class _Host implements MobileRuntimeClient {
         final slash = entry.relativePath.lastIndexOf('/');
         return (slash < 0 ? '' : entry.relativePath.substring(0, slash)) == relativePath;
       }).toList();
+      if (view != null) {
+        items.removeWhere((entry) => !view.matchesEntry(entry));
+        String extension(MobileWorkspaceDirectoryEntry entry) =>
+            entry.isDirectory || !entry.name.contains('.') ? '' : entry.name.split('.').last.toLowerCase();
+        items.sort((a, b) {
+          if (view.foldersFirst && a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
+          if (view.sort == MobileWorkspaceDirectorySort.modified &&
+              (a.modifiedAtMs == null) != (b.modifiedAtMs == null)) {
+            return a.modifiedAtMs == null ? 1 : -1;
+          }
+          var comparison = switch (view.sort) {
+            MobileWorkspaceDirectorySort.name => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+            MobileWorkspaceDirectorySort.size => a.sizeBytes.compareTo(b.sizeBytes),
+            MobileWorkspaceDirectorySort.extension => extension(a).compareTo(extension(b)),
+            MobileWorkspaceDirectorySort.modified => (a.modifiedAtMs ?? 0).compareTo(b.modifiedAtMs ?? 0),
+          };
+          if (comparison == 0) comparison = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          if (comparison == 0) comparison = a.name.compareTo(b.name);
+          return view.descending ? -comparison : comparison;
+        });
+      }
       final page = items.skip(offset).take(limit).toList();
       return MobileWorkspaceDirectoryPage(
         items: page, nextOffset: offset + page.length, hasMore: offset + page.length < items.length,
@@ -1225,6 +1253,127 @@ Future<void> _selectRecovery(WidgetTester tester, List<MobileWorkspaceTrashEntry
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Folder view sorts across complete paginated directory on the Host', (tester) async {
+    final host = _batchHost()..directoryViewSupported = true..batchEntries = [
+      for (var i = 0; i < 105; i++)
+        MobileWorkspaceDirectoryEntry(name: 'file$i.bin', relativePath: 'file$i.bin',
+            isDirectory: false, sizeBytes: i, modifiedAtMs: 1000 + i),
+    ];
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    await _tap(tester, find.byKey(const ValueKey('directory-sort-mode')));
+    await _tap(tester, find.text('Size').last);
+    await _tap(tester, find.widgetWithText(SwitchListTile, 'Descending'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Apply'));
+    expect(host.directoryViews.last.$2?.sort, MobileWorkspaceDirectorySort.size);
+    expect(host.directoryViews.last.$2?.descending, isTrue);
+    expect(find.byKey(const ValueKey('file104.bin')), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(const ValueKey('file104.bin'))).dy,
+        lessThan(tester.getTopLeft(find.byKey(const ValueKey('file103.bin'))).dy));
+    final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
+    for (var i = 0; i < 4 && !host.directoryViews.any((r) => r.$1 == 100 && r.$2?.descending == true); i++) {
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }
+    expect(host.directoryViews.any((r) => r.$1 == 100 &&
+        r.$2?.sort == MobileWorkspaceDirectorySort.size && r.$2?.descending == true), isTrue);
+    expect(tester.takeException(), isNull);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    await _tap(tester, find.text('Reset view'));
+    expect(host.directoryViews.last.$2, isNull);
+    expect(find.byKey(const ValueKey('directory-view-summary')), findsNothing);
+  });
+
+  testWidgets('Folder view filters unloaded names and types, handles invalid and empty filters', (tester) async {
+    final host = _batchHost()..directoryViewSupported = true..batchEntries = [
+      const MobileWorkspaceDirectoryEntry(name: 'assets', relativePath: 'assets', isDirectory: true, sizeBytes: 0),
+      for (var i = 0; i < 105; i++)
+        MobileWorkspaceDirectoryEntry(name: 'file$i.bin', relativePath: 'file$i.bin', isDirectory: false, sizeBytes: i),
+      const MobileWorkspaceDirectoryEntry(name: 'Target.PNG', relativePath: 'Target.PNG', isDirectory: false, sizeBytes: 7),
+    ];
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    await _tap(tester, find.byKey(const ValueKey('directory-filter-kind')));
+    await _tap(tester, find.text('Files').last);
+    final extension = find.byKey(const ValueKey('directory-filter-extension'));
+    await tester.ensureVisible(extension);
+    await tester.enterText(extension, '.png');
+    await tester.pumpAndSettle();
+    final apply = find.widgetWithText(FilledButton, 'Apply');
+    expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+    await tester.enterText(extension, 'PNG');
+    final name = find.byKey(const ValueKey('directory-filter-name'));
+    await tester.ensureVisible(name);
+    await tester.enterText(name, 'target');
+    await _tap(tester, apply);
+    expect(host.directoryViews.last.$2?.kind, MobileWorkspaceDirectoryKind.files);
+    expect(host.directoryViews.last.$2?.extension, 'PNG');
+    expect(host.directoryViews.last.$2?.nameContains, 'target');
+    expect(find.byKey(const ValueKey('Target.PNG')), findsOneWidget);
+    expect(find.byKey(const ValueKey('assets')), findsNothing);
+    expect(find.byKey(const ValueKey('file0.bin')), findsNothing);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    await tester.ensureVisible(name);
+    await tester.enterText(name, 'not found');
+    await _tap(tester, apply);
+    expect(find.text('No items match the filter'), findsOneWidget);
+    await _tap(tester, find.text('Clear filter'));
+    expect(host.directoryViews.last.$2, isNull);
+    expect(find.byKey(const ValueKey('assets')), findsOneWidget);
+  });
+
+  testWidgets('Folder view compact and grid work on a legacy Host and preserve item actions', (tester) async {
+    final host = _batchHost();
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    expect(find.textContaining('Update the paired Host'), findsOneWidget);
+    expect(find.byKey(const ValueKey('directory-sort-mode')), findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('directory-display-mode')));
+    await _tap(tester, find.text('Compact').last);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Apply'));
+    expect(tester.widget<ListTile>(find.byKey(const ValueKey('file0.bin'))).dense, isTrue);
+    expect(find.text('5 bytes'), findsNothing);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    await _tap(tester, find.byKey(const ValueKey('directory-display-mode')));
+    await _tap(tester, find.text('Grid').last);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Apply'));
+    expect(tester.widget(find.byKey(const ValueKey('assets'))), isA<Card>());
+    expect(tester.getTopLeft(find.byKey(const ValueKey('assets'))).dy,
+        tester.getTopLeft(find.byKey(const ValueKey('target'))).dy);
+    expect(host.directoryViews.every((r) => r.$2 == null), isTrue);
+    await _tap(tester, find.byTooltip('Actions for assets'));
+    expect(find.text('Rename folder'), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('Select items'));
+    await _tap(tester, find.byKey(const ValueKey('assets')));
+    expect(find.text('1 selected'), findsOneWidget);
+    await _edge(tester);
+    expect(tester.widget(find.byKey(const ValueKey('assets'))), isA<Card>());
+    await _tap(tester, find.byKey(const ValueKey('target')));
+    expect(host.directories.last, ('target', false));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Folder view discards an option dialog opened on a replaced Host', (tester) async {
+    final host = _batchHost()..directoryViewSupported = true;
+    final replacement = _batchHost();
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _browser, connection: connection);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    await _tap(tester, find.byKey(const ValueKey('directory-sort-mode')));
+    await _tap(tester, find.text('Modified').last);
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorkspaceDirectoryBrowserScreen)));
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.widgetWithText(FilledButton, 'Apply'));
+    expect(replacement.directoryViews, isNotEmpty);
+    expect(replacement.directoryViews.every((r) => r.$2 == null), isTrue);
+    expect(host.directoryViews.every((r) => r.$2 == null), isTrue);
+  });
+
   testWidgets('Folder places persist favorites and last verified folder across closing and reopening', (tester) async {
     final host = _batchHost()..batchEntries = [
       const MobileWorkspaceDirectoryEntry(name: 'assets', relativePath: 'assets', isDirectory: true, sizeBytes: 0),

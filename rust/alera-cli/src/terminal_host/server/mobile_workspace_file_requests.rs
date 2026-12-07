@@ -7,7 +7,8 @@ use alera_core::workspace_files::{
     DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, MAX_REMOTE_EDIT_BYTES, WorkspaceFileErrorKind,
     WorkspaceFileRoot, WorkspaceQuickOpenSession, create_workspace_directory_from_root,
     create_workspace_text_from_root,
-    is_protected_workspace_path, list_workspace_directory_from_root, list_workspace_text_trash,
+    is_protected_workspace_path, list_workspace_directory_view_from_root, list_workspace_text_trash,
+    WorkspaceDirectoryView,
     move_workspace_text_from_root, move_workspace_text_to_trash, open_workspace_file_root,
     open_workspace_text_trash, read_workspace_file_range_from_root,
     rename_workspace_text_from_root, restore_workspace_text_from_trash,
@@ -467,11 +468,17 @@ async fn list_mobile_workspace_directory(
         .and_then(|v| usize::try_from(v).ok())
         .unwrap_or(100);
     let show_hidden = payload.get("showHidden") == Some(&Value::Bool(true));
+    let view = match payload.get("view") {
+        None => WorkspaceDirectoryView::default(),
+        Some(raw) => serde_json::from_value::<WorkspaceDirectoryView>(raw.clone())
+            .map_err(|_| HostError::state("Invalid directory view"))?,
+    };
+    view.validate().map_err(workspace_file_error)?;
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace directory listing", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
         let page =
-            list_workspace_directory_from_root(&root, &directory, offset, limit, show_hidden)
+            list_workspace_directory_view_from_root(&root, &directory, offset, limit, show_hidden, &view)
                 .map_err(workspace_file_error)?;
         Ok(json!({
             "items": page.entries.iter().map(|entry| json!({
@@ -479,9 +486,11 @@ async fn list_mobile_workspace_directory(
                 "relativePath": entry.relative_path,
                 "isDirectory": entry.is_directory,
                 "sizeBytes": entry.size_bytes,
+                "modifiedAtMs": entry.modified_at_ms,
             })).collect::<Vec<_>>(),
             "hasMore": page.has_more,
             "nextOffset": offset + page.entries.len(),
+            "view": view,
         }))
     })
     .await

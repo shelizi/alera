@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 
 const int maxMobileWorkspaceFileRangeBytes = 256 * 1024;
@@ -455,17 +457,80 @@ class const MobileWorkspaceTrashList({
   );
 }
 
+enum MobileWorkspaceDirectorySort { name, size, extension, modified }
+
+enum MobileWorkspaceDirectoryKind { all, folders, files }
+
+/// A server-side view of a single directory, applied before pagination.
+class MobileWorkspaceDirectoryView {
+  const MobileWorkspaceDirectoryView({
+    this.sort = MobileWorkspaceDirectorySort.name,
+    this.descending = false,
+    this.foldersFirst = true,
+    this.kind = MobileWorkspaceDirectoryKind.all,
+    this.nameContains = '',
+    this.extension = '',
+  });
+
+  final MobileWorkspaceDirectorySort sort;
+  final bool descending;
+  final bool foldersFirst;
+  final MobileWorkspaceDirectoryKind kind;
+  final String nameContains;
+  final String extension;
+
+  bool get valid =>
+      utf8.encode(nameContains).length <= 256 &&
+      !RegExp(r'[\x00-\x1f\x7f-\x9f/\\]').hasMatch(nameContains) &&
+      utf8.encode(extension).length <= 64 &&
+      !extension.startsWith('.') && !extension.endsWith('.') &&
+      !extension.contains('..') &&
+      RegExp(r'^[\p{L}\p{N}_.-]*$', unicode: true).hasMatch(extension) &&
+      (extension.isEmpty || kind != MobileWorkspaceDirectoryKind.folders);
+
+  bool get hasFilter => kind != MobileWorkspaceDirectoryKind.all ||
+      nameContains.isNotEmpty || extension.isNotEmpty;
+
+  bool get isDefault => sort == MobileWorkspaceDirectorySort.name &&
+      !descending && foldersFirst && !hasFilter;
+
+  Map<String, Object> toJson() => {
+    'sort': sort.name, 'descending': descending, 'foldersFirst': foldersFirst,
+    'kind': kind.name, 'nameContains': nameContains, 'extension': extension,
+  };
+
+  bool matchesEcho(Object? raw) {
+    final expected = toJson();
+    return raw is Map && raw.length == expected.length &&
+        expected.entries.every((entry) => raw[entry.key] == entry.value);
+  }
+
+  bool matchesEntry(MobileWorkspaceDirectoryEntry entry) {
+    final name = entry.name.toLowerCase();
+    final suffix = '.${extension.toLowerCase()}';
+    return (kind != MobileWorkspaceDirectoryKind.folders || entry.isDirectory) &&
+        (kind != MobileWorkspaceDirectoryKind.files || !entry.isDirectory) &&
+        name.contains(nameContains.toLowerCase()) &&
+        (extension.isEmpty || (!entry.isDirectory && name.endsWith(suffix) && name.length > suffix.length));
+  }
+}
+
 class const MobileWorkspaceDirectoryEntry({
   required final String name,
   required final String relativePath,
   required final bool isDirectory,
   required final int sizeBytes,
+  final int? modifiedAtMs,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceDirectoryEntry(
     name: json.requiredString('name'),
     relativePath: json.requiredString('relativePath'),
     isDirectory: json['isDirectory'] == true,
     sizeBytes: json['sizeBytes'] is int ? json['sizeBytes']! as int : 0,
+    modifiedAtMs: json['modifiedAtMs'] is int &&
+            (json['modifiedAtMs']! as int) >= 0 &&
+            (json['modifiedAtMs']! as int) <= 8640000000000000
+        ? json['modifiedAtMs']! as int : null,
   );
 }
 

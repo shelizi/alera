@@ -142,6 +142,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_AGENT_HISTORY_GLOBAL_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_HISTORY_RECOVERY_CAPABILITY,
     RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_DIRECTORY_VIEW_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY,
     RUNTIME_HOST_MOBILE_DIRECTORY_CREATE_CAPABILITY,
@@ -249,6 +250,9 @@ mod mobile_codex_file_surface_tests {
         assert!(
             MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY)
         );
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(
+            &crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_DIRECTORY_VIEW_CAPABILITY
+        ));
         assert!(mobile_request_allowed("mobile.workspaceDirectory.list"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceFile.write"));
