@@ -423,12 +423,7 @@ impl ServerActor {
             "mobile.workspaceContent.cancel" => self.cancel_mobile_workspace_content(client_id, payload),
             "configure" => {
                 self.require_auth(client_id)?;
-                // Crash reporting is a live switch rather than a start-up flag:
-                // the sidecar outlives the app, so requiring a restart would
-                // leave the setting lying about what is actually happening.
-                if let Some(enabled) = payload.get("crashReporting").and_then(Value::as_bool) {
-                    crate::terminal_host::diagnostics::sentry_reporting::set_enabled(enabled);
-                }
+                // Legacy configure flags cannot enable third-party reporting.
                 let config = TerminalHostConfig::from_json(payload)?;
                 self.apply_config(config).await;
                 Ok(json!({}))

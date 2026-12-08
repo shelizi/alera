@@ -69,13 +69,10 @@ class const DiagnosticsSettingsSection({
             ),
           ),
         ),
-        SettingsSwitchRow(
+        AleraSettingRow(
           title: 'Send Crash Reports',
-          description:
-              'Send crashes to Sentry, an external service. Off by default; '
-              'local log files work either way.',
-          value: diagnostics.crashReportingEnabled,
-          onChanged: controller.setCrashReportingEnabled,
+          description: 'Disabled by local-only privacy policy. Logs stay on this device.',
+          child: const Switch(value: false, onChanged: null),
         ),
       ],
     );

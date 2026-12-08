@@ -34,6 +34,7 @@ impl PreviewAnchor {
         Ok(Self { hwnd, parent, bounds: None, visible: false, _thread: PhantomData })
     }
     pub fn handle(&self) -> usize { self.hwnd.0 as usize }
+    pub fn is_visible(&self) -> bool { self.visible }
 
     /// Bounds must be contained in the parent's physical client coordinates.
     pub fn position(&mut self, rect: RECT) -> Result<PreviewSize, Unavailable> {

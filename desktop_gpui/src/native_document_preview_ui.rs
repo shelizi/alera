@@ -376,7 +376,18 @@ fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &
                         && matches!(status, Some(WorkerStatus::Closed | WorkerStatus::Unavailable(_))) {
                         s.live = None;
                     }
-                    let search_changed = s.find.as_mut().is_some_and(DocumentFind::poll);
+                    let anchor = s.live.as_ref().filter(|live|
+                        desired.as_ref() == Some(&live.target)
+                        && live.anchor.is_visible() && live.worker.status() == WorkerStatus::Ready
+                    ).map(|live| live.anchor.handle());
+                    let search_changed = s.find.as_mut().is_some_and(|find| {
+                        let changed = find.poll();
+                        if blocked { find.navigation.cancel(); return changed; }
+                        if let Ok(exe) = std::env::current_exe() {
+                            return find.navigation.tick(&exe, anchor) || changed;
+                        }
+                        changed
+                    });
                     (desired, changed, status, applied, failed, s.desired.is_some() || s.live.is_some(), search_changed)
                 };
                 if !blocked {
@@ -407,12 +418,13 @@ pub(super) struct PreviewSmoke {
     old_anchor: Option<usize>,
     old_worker: Option<u32>,
     centered_rect: Option<RECT>,
+    saw_highlight: bool,
 }
 
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 impl PreviewSmoke {
     pub(super) fn new() -> Self {
-        Self { step: 0, since: Instant::now(), old_anchor: None, old_worker: None, centered_rect: None }
+        Self { step: 0, since: Instant::now(), old_anchor: None, old_worker: None, centered_rect: None, saw_highlight: false }
     }
 
     pub(super) fn tick(
@@ -423,7 +435,7 @@ impl PreviewSmoke {
         cx: &mut App,
     ) -> Result<bool, String> {
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetWindow, GetWindowLongW, GetWindowThreadProcessId, GetWindowRect, IsWindow,
+            GetWindow, GetWindowLongW, GetWindowThreadProcessId, GetWindowRect, IsWindow, IsWindowVisible,
             GWL_STYLE, GW_CHILD, WS_VISIBLE,
         };
         let fail = |msg: &str| -> Result<bool, String> { Err(msg.into()) };
@@ -604,14 +616,31 @@ impl PreviewSmoke {
                     let Some(result) = &find.result else { return Ok(false); };
                     if result.total != 1 || result.hits[0].location != "Preview!B1"
                         || result.hits[0].matched != "123" { return fail("XLSX find result mismatch"); }
+                    let Some(data) = result.hits[0].cell_context.as_ref() else { return fail("missing XLSX cell context"); };
+                    if !data.valid_for("Preview!B1") || data.selected_row != 0 || data.selected_column != 1
+                        || data.values[0] != "Alera" || data.values[1] != "123" {
+                        return fail("XLSX context coordinates or neighbors mismatch");
+                    }
                 }
                 if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
                 println!("SEARCH_PASS XLSX cell result and native preview coexist");
-                entity.update(cx, |view, cx| view.close_document_find(window, cx));
+                self.old_anchor = live.as_ref().map(|s| s.2);
+                self.old_worker = live.as_ref().map(|s| s.3);
+                entity.update(cx, |view, cx| {
+                    view.native_document_preview.borrow_mut().find.as_mut().unwrap().cell_context_expanded = true;
+                    cx.notify();
+                });
             }
             16 => {
                 if entity.read(cx).native_document_preview.borrow().find.is_some() {
-                    return fail("find session not closed");
+                    let Some((_,status,anchor,pid,_,visible)) = live else { return Ok(false); };
+                    if !visible || status != WorkerStatus::Ready { return Ok(false); }
+                    if Some(anchor) != self.old_anchor || Some(pid) != self.old_worker {
+                        return fail("cell context expansion restarted Office preview");
+                    }
+                    println!("CELL_CONTEXT_PASS B1 and adjacent cells, expanded grid retains native preview");
+                    entity.update(cx, |view, cx| view.close_document_find(window, cx));
+                    return Ok(false);
                 }
                 if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
                 println!("SEARCH_PASS close find preserves native preview");
@@ -667,6 +696,70 @@ impl PreviewSmoke {
                 let centered = self.centered_rect.unwrap();
                 if rect.left != centered.left || rect.right != centered.right { return Ok(false); }
                 println!("CENTER_PASS restored centered layout without reopening");
+                if std::env::var("ALERA_GPUI_NATIVE_NAVIGATION_SMOKE").as_deref() != Ok("1") {
+                    return Ok(true);
+                }
+                let fixtures = PathBuf::from(std::env::var_os("ALERA_GPUI_NATIVE_PREVIEW_FIXTURES")
+                    .ok_or("missing navigation fixtures")?);
+                std::fs::copy(fixtures.join("uia-navigation.docx"), root.join("uia-navigation.docx"))
+                    .map_err(|e| e.to_string())?;
+                entity.update(cx, |view,cx| view.click_explorer_file(&root.join("uia-navigation.docx"),true,window,cx));
+            }
+            20 => {
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready ||
+                    s.0.file_name().and_then(|name|name.to_str()) != Some("uia-navigation.docx")) { return Ok(false); }
+                let anchor = HWND(live.as_ref().unwrap().2 as *mut _);
+                // WS_VISIBLE on a child alone is not sufficient for UIA.
+                if !unsafe { IsWindowVisible(anchor).as_bool() } {
+                    return fail("navigation smoke requires a visible parent window");
+                }
+                println!("UIA_NAVIGATION_PASS actual window hierarchy visible");
+                entity.update(cx, |view,cx| {
+                    view.open_document_find(window,cx);
+                    let input = view.native_document_preview.borrow().find.as_ref().unwrap().input.clone();
+                    input.update(cx, |input,cx| input.set_value("AleraNavigationTarget03",window,cx));
+                });
+            }
+            21 => {
+                entity.update(cx, |view,cx| view.run_document_find(window,cx));
+            }
+            22 | 23 | 24 => {
+                let test_highlight = std::env::var("ALERA_GPUI_NATIVE_HIGHLIGHT_SMOKE").as_deref() == Ok("1");
+                let mark_visible = if test_highlight {
+                    if let Some(live) = live.as_ref() { preview_smoke_highlight(live.2)? } else { false }
+                } else { false };
+                self.saw_highlight |= mark_visible;
+                let next = {
+                    let view = entity.read(cx);
+                    let surface = view.native_document_preview.borrow();
+                    let Some(find) = surface.find.as_ref() else { return fail("missing navigation find session"); };
+                    if let Some(error) = find.error { return Err(format!("navigation search: {error:?}")); }
+                    let Some(result) = &find.result else { return Ok(false); };
+                    if result.total != 2 { return fail("navigation fixture expected two matches"); }
+                    let status = find.navigation.status();
+                    if matches!(status, NavigationStatus::Pending | NavigationStatus::Idle) { return Ok(false); }
+                    if status != NavigationStatus::Located { return Err(format!("Word navigation failed: {status:?}")); }
+                    if test_highlight {
+                        if !self.saw_highlight || mark_visible { return fail("Word highlight did not appear and retire"); }
+                        self.saw_highlight = false;
+                        println!("UIA_HIGHLIGHT_PASS transient child bounds, alpha and cleanup");
+                    }
+                    let expected = if self.step == 23 { "Document · Paragraph 160" } else { "Document · Paragraph 110" };
+                    if result.hits[find.index].location != expected { return fail("navigation result index mismatch"); }
+                    println!("UIA_NAVIGATION_PASS {expected} verified visible");
+                    if self.step == 22 { 1 } else if self.step == 23 { -1 } else { 0 }
+                };
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
+                if next == 0 {
+                    entity.update(cx, |view,cx| view.close_document_find(window,cx));
+                } else {
+                    entity.update(cx, |view,cx| view.step_document_find(next,cx));
+                }
+            }
+            25 => {
+                if entity.read(cx).native_document_preview.borrow().find.is_some() { return fail("navigation find session not closed"); }
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
+                println!("UIA_NAVIGATION_PASS close preserves original preview");
                 return Ok(true);
             }
             _ => return fail("unknown smoke step"),
@@ -677,8 +770,61 @@ impl PreviewSmoke {
     }
 }
 
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+fn preview_smoke_highlight(anchor: usize) -> Result<bool, String> {
+    use windows::{core::BOOL, Win32::{
+        Foundation::{COLORREF, LPARAM},
+        UI::WindowsAndMessaging::{
+            EnumChildWindows, GetClassNameW, GetLayeredWindowAttributes, GetParent,
+            GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
+            IsWindowVisible, GWL_EXSTYLE, GW_CHILD, LWA_ALPHA,
+            LAYERED_WINDOW_ATTRIBUTES_FLAGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
+        },
+    }};
+    unsafe extern "system" fn collect(hwnd: HWND, param: LPARAM) -> BOOL {
+        let list = &mut *(param.0 as *mut Vec<HWND>);
+        let mut name = [0u16; 128];
+        let n = GetClassNameW(hwnd, &mut name).max(0) as usize;
+        if String::from_utf16_lossy(&name[..n]) == "AleraWordSearchHighlight" &&
+            IsWindowVisible(hwnd).as_bool() { list.push(hwnd); }
+        BOOL::from(list.len() <= 32)
+    }
+    unsafe {
+        let anchor = HWND(anchor as *mut _);
+        let Ok(host) = GetWindow(anchor, GW_CHILD) else { return Ok(false); };
+        let mut marks = Vec::<HWND>::new();
+        let _ = EnumChildWindows(Some(host), Some(collect), LPARAM((&mut marks as *mut Vec<HWND>) as isize));
+        let mut host_bounds = RECT::default();
+        GetWindowRect(host, &mut host_bounds).map_err(|e|e.to_string())?;
+        let mut host_pid = 0;
+        GetWindowThreadProcessId(host, Some(&mut host_pid));
+        for mark in &marks {
+            let mut bounds = RECT::default();
+            let mut pid = 0;
+            GetWindowThreadProcessId(*mark, Some(&mut pid));
+            GetWindowRect(*mark,&mut bounds).map_err(|e|e.to_string())?;
+            let ex = GetWindowLongW(*mark,GWL_EXSTYLE) as u32;
+            let expected = (WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT).0;
+            let mut key = COLORREF(0);
+            let mut alpha = 0u8;
+            let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+            GetLayeredWindowAttributes(*mark,Some(&mut key),Some(&mut alpha),Some(&mut flags))
+                .map_err(|e|e.to_string())?;
+            if GetParent(*mark).ok() != Some(host) || pid == 0 || pid == host_pid || pid == std::process::id()
+                || ex & expected != expected || alpha != 85 || flags.0 & LWA_ALPHA.0 == 0 ||
+                bounds.left < host_bounds.left || bounds.top < host_bounds.top ||
+                bounds.right > host_bounds.right || bounds.bottom > host_bounds.bottom ||
+                bounds.right <= bounds.left || bounds.bottom <= bounds.top {
+                return Err("invalid native highlight geometry or ownership".into());
+            }
+        }
+        Ok(!marks.is_empty())
+    }
+}
+
 use alera_native_preview::document_search::{supports_search, SearchError, SearchQuery, SearchResult};
 use alera_native_preview::SearchJob;
+use alera_native_preview::document_navigation::{supports_navigation, NavigationController, NavigationHit, NavigationStatus};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 actions!(alera_gpui_native_document_find, [ShowDocumentFind, CloseDocumentFind, NextDocumentMatch, PreviousDocumentMatch]);
@@ -706,15 +852,19 @@ struct DocumentFind {
     result: Option<SearchResult>,
     error: Option<SearchError>,
     index: usize,
+    navigation: NavigationController,
+    cell_context_expanded: bool,
 }
 
 impl DocumentFind {
     fn clear(&mut self) {
         // Dropping the job cancels its supervisor, not the Office preview.
+        self.navigation.cancel();
         self.job = None;
         self.result = None;
         self.error = None;
         self.index = 0;
+        self.cell_context_expanded = false;
     }
     fn poll(&mut self) -> bool {
         let Some(reply) = self.job.as_ref().and_then(SearchJob::poll) else { return false; };
@@ -722,12 +872,21 @@ impl DocumentFind {
         self.result = reply.result;
         self.error = reply.error;
         self.index = 0;
+        self.locate();
         true
+    }
+    fn locate(&mut self) {
+        if supports_navigation(&self.target.path) {
+            if let Some(hit) = self.result.as_ref().and_then(|r| r.hits.get(self.index)) {
+                self.navigation.request(NavigationHit::from(hit));
+            }
+        }
     }
     fn step(&mut self, delta: i32) {
         let count = self.result.as_ref().map_or(0, |result| result.hits.len());
         if count != 0 {
             self.index = (self.index as i32 + delta).rem_euclid(count as i32) as usize;
+            self.locate();
         }
     }
 }
@@ -763,7 +922,8 @@ impl Workbench {
             });
             self.native_document_preview.borrow_mut().find = Some(DocumentFind {
                 target, input: input.clone(), _subscription: subscription, case_sensitive: false,
-                job: None, result: None, error: None, index: 0,
+                job: None, result: None, error: None, index: 0, navigation: NavigationController::default(),
+                cell_context_expanded: false,
             });
             input
         };
@@ -816,9 +976,9 @@ impl Workbench {
                 let total = find.result.as_ref().map(|result| result.total);
                 let count = find.result.as_ref().map_or(0, |result| result.hits.len());
                 let hit = find.result.as_ref().and_then(|result| result.hits.get(find.index)).cloned();
-                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit)
+                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit, find.navigation.status(), find.cell_context_expanded)
             });
-        let Some((input, case_sensitive, busy, error, index, total, count, hit)) = snapshot else {
+        let Some((input, case_sensitive, busy, error, index, total, count, hit, navigation, cell_context_expanded)) = snapshot else {
             return div().flex().justify_end().px_3().py_1().child(
                 native_components::compact_action("native-document-find-open", "Find in document (Ctrl+F)", true)
                     .on_click(cx.listener(|view, _, window, cx| view.open_document_find(window, cx)))
@@ -872,6 +1032,8 @@ impl Workbench {
                     .child(native_components::compact_action("native-document-find-next", "Next", true)
                         .on_click(cx.listener(|view, _, _, cx| view.step_document_find(1, cx)))))));
         if let Some(hit) = hit {
+            let cell_context = hit.cell_context.as_ref().filter(|data| data.valid_for(&hit.location)).cloned();
+            let cell_reference = cell_context.as_ref().and_then(|data| data.excel_reference());
             let start = hit.before.len();
             let end = start + hit.matched.len();
             let text = format!("{}{}{}", hit.before, hit.matched, hit.after);
@@ -887,6 +1049,11 @@ impl Workbench {
             panel = panel
                 .child(div().flex().items_center().gap_2()
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(hit.location))
+                    .when_some(cell_reference, |row, reference| row.child(
+                        native_components::compact_action("native-document-find-copy-cell-reference", "Copy cell reference", true)
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(reference.clone()));
+                            }))))
                     .child(native_components::compact_action("native-document-find-copy", "Copy match", true)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
@@ -894,9 +1061,65 @@ impl Workbench {
                 .child(div().max_h(px(72.0)).overflow_hidden().text_sm().child(styled))
                 .when(total.is_some_and(|total| total > count), |panel| panel.child(
                     div().text_xs().text_color(rgb(MUTED)).child("Showing the first 300 matches.")))
-                .child(div().text_xs().text_color(rgb(MUTED))
-                    .child("Match locations are shown here; the Office preview itself is not repositioned."));
+                .child(div().flex().items_center().gap_2()
+                    .child(div().flex_1().min_w_0().text_xs().text_color(rgb(MUTED))
+                        .child(if supports_navigation(&target.path) {
+                            if navigation == NavigationStatus::Idle { "Word navigation is available for uniquely verified body text." } else { navigation.message() }
+                        } else if cell_context.is_some() {
+                            "Locate this match in the read-only cell context."
+                        } else { "Match locations are shown here; the Office preview itself is not repositioned." }))
+                    .when(cell_context.is_some(), |row| row.child(
+                        native_components::compact_action("native-document-find-cell-context",
+                            if cell_context_expanded { "Hide cells" } else { "View cells" }, true)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() {
+                                    find.cell_context_expanded = !find.cell_context_expanded;
+                                }
+                                cx.notify();
+                            }))
+                    ))
+                    .when(supports_navigation(&target.path), |row| row.child(
+                        native_components::compact_action("native-document-find-locate", "Locate", true)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() { find.locate(); }
+                                cx.notify();
+                            }))
+                    )));
+            if cell_context_expanded {
+                if let Some(data) = cell_context.as_ref() {
+                    panel = panel.child(render_cell_context_grid(data));
+                }
+            }
         }
         panel.into_any_element()
     }
+}
+
+fn render_cell_context_grid(data: &alera_native_preview::document_search::CellContext) -> gpui::AnyElement {
+    let cell = |value: String, header: bool, selected: bool| {
+        div().h(px(25.)).min_w_0().overflow_hidden().px_1().flex().items_center()
+            .border_1().border_color(rgb(if selected { 0xd1a247 } else { BORDER }))
+            .when(header, |cell| cell.bg(rgb(TOOLBAR)).justify_center())
+            .when(selected, |cell| cell.bg(rgb(0xf5ca65)).text_color(rgb(0x201800)))
+            .text_xs().child(div().min_w_0().truncate().child(value))
+    };
+    let mut header = div().flex().child(cell(String::new(),true,false).w(px(58.)).flex_none());
+    for column in 0..3 {
+        header = header.child(cell(alera_native_preview::document_search::CellContext::column_name(
+            data.first_column + column),true,false).flex_1());
+    }
+    let mut grid = div().id("native-document-cell-context-grid").flex().flex_col()
+        .child(div().text_xs().text_color(rgb(MUTED)).truncate().child(format!("Read-only cell context · {}{}",
+            data.sheet, if data.hidden_sheet { " · Hidden sheet" } else { "" })))
+        .child(header);
+    for row in 0..3 {
+        let mut line = div().flex().child(cell((data.first_row+row as u32).to_string(),true,false).w(px(58.)).flex_none());
+        for column in 0..3 {
+            let selected = row == data.selected_row && column == data.selected_column;
+            line = line.child(cell(data.values[row*3+column].clone(),false,selected).flex_1());
+        }
+        grid = grid.child(line);
+    }
+    grid.child(div().text_xs().text_color(rgb(MUTED))
+        .child("Stored values, not Excel formatting. Office preview stays unchanged.")).into_any_element()
 }

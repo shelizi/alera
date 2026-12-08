@@ -21,6 +21,9 @@ pub fn dispatch_worker(args: impl IntoIterator<Item = OsString>) -> Option<i32> 
     if flag == crate::document_search::SEARCH_FLAG {
         return Some(crate::document_search::run_worker(&args.collect::<Vec<_>>()));
     }
+    if flag == crate::document_navigation::NAVIGATION_FLAG {
+        return Some(crate::document_navigation::run_worker(&args.collect::<Vec<_>>()));
+    }
     if flag != WORKER_FLAG {
         return None;
     }

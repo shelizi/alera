@@ -12,8 +12,7 @@ use sentry::ClientOptions;
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub const RUNTIME_DSN: &str =
-    "https://de6b6df74710aae113bc6920767e15f2@o4511816353644544.ingest.us.sentry.io/4511816377696256";
+pub const RUNTIME_DSN: &str = "https://test@telemetry.invalid/1";
 
 /// Environment variable carrying the build flavor, so `dev` noise can be
 /// filtered out from Sentry itself.
@@ -199,14 +198,6 @@ pub fn client_options() -> ClientOptions {
     options
 }
 
-/// Starts crash reporting. The returned guard must stay alive for the whole
-/// process: dropping it flushes pending events, and dropping it early means a
-/// panic is never delivered.
-pub fn init(enabled: bool) -> sentry::ClientInitGuard {
-    set_enabled(enabled);
-    sentry::init((RUNTIME_DSN, client_options()))
-}
-
 #[cfg(test)]
 pub(crate) fn test_serial_guard() -> std::sync::MutexGuard<'static, ()> {
     static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -334,18 +325,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires an explicit live Sentry verification ID"]
-    fn sends_live_synthetic_verification_event() {
-        let verification_id = std::env::var("ALERA_SENTRY_VERIFICATION_ID")
-            .expect("ALERA_SENTRY_VERIFICATION_ID is required");
-        assert!(valid_verification_id(&verification_id));
-        let _guard = init(true);
-        let event_id =
-            sentry::Hub::main().capture_event(synthetic_verification_event(&verification_id));
-        assert!(!event_id.is_nil());
-        assert!(sentry::Hub::main()
-            .client()
-            .is_some_and(|client| client.flush(Some(std::time::Duration::from_secs(10)))));
-        println!("sentry verification event id: {event_id}");
+    fn legacy_dsn_is_reserved_and_never_points_to_upstream() {
+        assert!(RUNTIME_DSN.contains(".invalid/"));
     }
 }

@@ -52,12 +52,12 @@ mixin _SettingsControllerLocalUiSettings on _$SettingsController {
 
   Future<void> setCrashReportingEnabled(bool value) => _controller._serialize(
     () async {
-      if (state.diagnostics.crashReportingEnabled == value) {
+      if (!state.diagnostics.crashReportingEnabled) {
         return;
       }
       await _controller._save(
         state.copyWith(
-          diagnostics: state.diagnostics.copyWith(crashReportingEnabled: value),
+          diagnostics: state.diagnostics.copyWith(crashReportingEnabled: false),
         ),
       );
     },

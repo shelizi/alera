@@ -2,6 +2,7 @@
 //! the owning Win32 platform thread. The library is retained until exit;
 //! asynchronous supervisor threads must not execute unloaded DLL code.
 use crate::{PreviewAnchor, PreviewRequest, PreviewWorker, WorkerStatus};
+use crate::document_navigation::{supports_navigation, NavigationController, NavigationHit, NavigationStatus};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -24,9 +25,13 @@ struct Surface {
     anchor: PreviewAnchor,
     last_seen: Instant,
     closing: bool,
+    executable: PathBuf,
+    word_navigation: bool,
+    navigation: NavigationController,
 }
 impl Surface {
     fn close(&mut self) {
+        self.navigation.cancel();
         self.anchor.hide();
         self.worker.close();
         self.closing = true;
@@ -48,6 +53,7 @@ impl Registry {
             }
             // Hide a crashed or expired worker even if Dart cannot respond.
             if surface.terminal() {
+                surface.navigation.cancel();
                 surface.anchor.hide();
             }
         }
@@ -165,13 +171,15 @@ pub unsafe extern "C" fn alera_preview_open(
         if registry.entries.len() >= MAX_SURFACES { return 0; }
         let Ok(mut anchor) = PreviewAnchor::new(HWND(parent as *mut _)) else { return 0; };
         let Ok(size) = anchor.position(RECT { left, top, right, bottom }) else { return 0; };
+        let word_navigation = supports_navigation(&path);
         let Ok(worker) = PreviewWorker::start(PreviewRequest {
-            executable, root, path, anchor: anchor.handle(), size,
+            executable: executable.clone(), root, path, anchor: anchor.handle(), size,
         }) else { return 0; };
         registry.next = registry.next.checked_add(1).expect("preview identifier exhausted");
         let id = registry.next;
         registry.entries.insert(id, Surface {
             worker, anchor, last_seen: Instant::now(), closing: false,
+            executable, word_navigation, navigation: NavigationController::default(),
         });
         id
     })
@@ -196,10 +204,12 @@ pub extern "C" fn alera_preview_update(
             _ => {}
         }
         if visible == 0 {
+            surface.navigation.cancel();
             surface.anchor.hide();
             return PAUSED;
         }
         let Ok(size) = surface.anchor.position(RECT { left, top, right, bottom }) else {
+            surface.navigation.cancel();
             surface.anchor.hide();
             return PAUSED;
         };
@@ -212,16 +222,47 @@ pub extern "C" fn alera_preview_update(
             // new dimensions, avoiding stale cross-process pixels.
             if surface.worker.applied_size() == Some(size) {
                 surface.anchor.show();
+                surface.navigation.tick(&surface.executable, Some(surface.anchor.handle()));
                 READY
             } else {
                 surface.anchor.hide();
+                surface.navigation.tick(&surface.executable, None);
                 LOADING
             }
         } else {
             surface.anchor.hide();
+            surface.navigation.tick(&surface.executable, None);
             LOADING
         }
     })
+}
+
+/// Queue a verified Word result for the exact active preview token.
+/// Status values are independent of the preview/search ABI.
+#[no_mangle]
+pub unsafe extern "C" fn alera_preview_navigate(id: u64, request: *const u8, len: usize) -> i32 {
+    if request.is_null() || len == 0 || len > 4096 { return NavigationStatus::NotAvailable as i32; }
+    let Ok(hit) = serde_json::from_slice::<NavigationHit>(std::slice::from_raw_parts(request, len))
+        else { return NavigationStatus::NotAvailable as i32; };
+    REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let Some(surface) = registry.entries.get_mut(&id) else { return NavigationStatus::NotAvailable as i32; };
+        if surface.closing || !surface.word_navigation || surface.last_seen.elapsed() >= LEASE {
+            return NavigationStatus::NotAvailable as i32;
+        }
+        surface.navigation.request(hit) as i32
+    })
+}
+#[no_mangle]
+pub extern "C" fn alera_preview_navigation_status(id: u64) -> i32 {
+    REGISTRY.with(|registry| registry.borrow().entries.get(&id)
+        .map_or(NavigationStatus::NotAvailable as i32, |surface| surface.navigation.status() as i32))
+}
+#[no_mangle]
+pub extern "C" fn alera_preview_navigation_cancel(id: u64) {
+    REGISTRY.with(|registry| {
+        if let Some(surface) = registry.borrow_mut().entries.get_mut(&id) { surface.navigation.cancel(); }
+    });
 }
 
 /// Optional extension of ABI v1, called synchronously after a failed update.
