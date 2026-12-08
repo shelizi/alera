@@ -178,7 +178,7 @@ async fn handle_mobile_workspace_file_request(
     let _git_write = if matches!(operation, MobileWorkspaceFileOperation::WorkspaceGitStage |
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitCommit |
         MobileWorkspaceFileOperation::WorkspaceGitScopeStageApply | MobileWorkspaceFileOperation::WorkspaceGitScopeCommitApply |
-        MobileWorkspaceFileOperation::WorkspaceGitScopeBranchApply | MobileWorkspaceFileOperation::WorkspaceGitScopeSyncApply | MobileWorkspaceFileOperation::WorkspaceGitScopeStashApply | MobileWorkspaceFileOperation::WorkspaceGitScopeTagApply | MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateApply |
+        MobileWorkspaceFileOperation::WorkspaceGitScopeBranchApply | MobileWorkspaceFileOperation::WorkspaceGitScopeSyncApply | MobileWorkspaceFileOperation::WorkspaceGitScopeStashApply | MobileWorkspaceFileOperation::WorkspaceGitScopeTagApply | MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateApply | MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryApply |
         MobileWorkspaceFileOperation::WorkspaceGitSync | MobileWorkspaceFileOperation::WorkspaceGitStashSave |
         MobileWorkspaceFileOperation::WorkspaceGitStashApply | MobileWorkspaceFileOperation::WorkspaceGitDiscard |
         MobileWorkspaceFileOperation::WorkspaceGitIgnore |
@@ -373,6 +373,10 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateTargets | MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateReview |
         MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateApply => {
             mobile_workspace_git_scope::integrate::handle(client_id, &runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryState | MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryReview |
+        MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryApply => {
+            mobile_workspace_git_scope::integrate::recovery::handle(client_id, &runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitScopeHistory |
         MobileWorkspaceFileOperation::WorkspaceGitScopeRevisionFiles |

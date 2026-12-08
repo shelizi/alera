@@ -557,7 +557,7 @@ mod tests {
         assert_eq!(
             preview["plan"]["conflicts"][0],
             json!({"path":"note.txt","resolvable":true,
-            "base":"original\n","ours":"fast forward\n","theirs":"incoming\n","choice":null})
+            "base":"original\n","ours":"fast forward\n","theirs":"incoming\n","choice":null,"manualEditable":true})
         );
         assert!(
             integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
@@ -617,7 +617,7 @@ mod tests {
                 "merge",
                 Some("topic/conflict"),
                 conflict,
-                choices,
+                json!([{"path":"note.txt","choice":"manual","content":"combined\n"}]),
             )
             .await,
         )
@@ -631,7 +631,168 @@ mod tests {
         assert_eq!(final_commit.parent_id(1).unwrap(), conflict);
         assert_eq!(
             std::fs::read(nested.join("note.txt")).unwrap(),
-            b"incoming\n"
+            b"combined\n"
+        );
+        assert_eq!(inner.state(), git2::RepositoryState::Clean);
+        // Exercise real Git's persisted operation markers, not a fabricated
+        // conflict index. A reviewed abort must reject changed working bytes.
+        async fn recovery_state(store: &RuntimeStore, branch: &str, head: Oid) -> Value {
+            let mut anchor = json!({"workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,
+                "expectedHeadOid":head.to_string(),"scopeToken":null,"offset":0});
+            let page = history::handle(10, store, WorkspaceGitScopeHistory, &anchor)
+                .await
+                .unwrap();
+            anchor.as_object_mut().unwrap().remove("offset");
+            anchor["scopeToken"] = page["scopeToken"].clone();
+            integrate::recovery::handle(10, store, WorkspaceGitScopeRecoveryState, &anchor)
+                .await
+                .unwrap()
+        }
+        async fn recovery_review(
+            store: &RuntimeStore,
+            branch: &str,
+            head: Oid,
+            action: &str,
+            path: Option<&str>,
+            choice: Option<&str>,
+            content: Option<&str>,
+            message: Option<&str>,
+        ) -> Value {
+            let mut req = recovery_state(store, branch, head).await;
+            req.as_object_mut().unwrap().remove("state");
+            req["action"] = json!(action);
+            req["path"] = json!(path);
+            req["choice"] = json!(choice);
+            req["content"] = json!(content);
+            req["message"] = json!(message);
+            let review =
+                integrate::recovery::handle(10, store, WorkspaceGitScopeRecoveryReview, &req)
+                    .await
+                    .unwrap();
+            assert_eq!(review["applied"], false);
+            req["expectedToken"] = review["reviewToken"].clone();
+            req["confirmed"] = json!(true);
+            req
+        }
+        let later = commit_file(
+            &inner,
+            conflict,
+            "note.txt",
+            b"later incoming\n",
+            "Later incoming",
+        );
+        assert!(
+            sync::run(
+                &nested,
+                vec![
+                    "merge".into(),
+                    "--no-commit".into(),
+                    "--no-edit".into(),
+                    "--no-autostash".into(),
+                    later.to_string()
+                ],
+                "Fixture merge"
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(inner.state(), git2::RepositoryState::Merge);
+        let state = recovery_state(&store, &branch, final_head).await;
+        assert_eq!(state["state"]["operation"], "merge");
+        assert_eq!(state["state"]["canContinue"], false);
+        assert_eq!(state["state"]["canAbort"], true);
+        assert_eq!(state["state"]["conflicts"][0]["editable"], true);
+        let stale =
+            recovery_review(&store, &branch, final_head, "abort", None, None, None, None).await;
+        std::fs::write(nested.join("note.txt"), "edited while reviewing\n").unwrap();
+        assert!(
+            integrate::recovery::handle(10, &store, WorkspaceGitScopeRecoveryApply, &stale)
+                .await
+                .is_err()
+        );
+        let resolve = recovery_review(
+            &store,
+            &branch,
+            final_head,
+            "resolve",
+            Some("note.txt"),
+            Some("manual"),
+            Some("recovered\n"),
+            None,
+        )
+        .await;
+        assert!(
+            integrate::recovery::handle(11, &store, WorkspaceGitScopeRecoveryApply, &resolve)
+                .await
+                .is_err()
+        );
+        let result =
+            integrate::recovery::handle(10, &store, WorkspaceGitScopeRecoveryApply, &resolve)
+                .await
+                .unwrap();
+        assert_eq!(result["state"]["canContinue"], true);
+        assert_eq!(result["state"]["conflicts"], json!([]));
+        assert_eq!(inner.state(), git2::RepositoryState::Merge);
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"recovered\n"
+        );
+        let finish = recovery_review(
+            &store,
+            &branch,
+            final_head,
+            "continue",
+            None,
+            None,
+            None,
+            Some("Finish recovered merge"),
+        )
+        .await;
+        let result =
+            integrate::recovery::handle(10, &store, WorkspaceGitScopeRecoveryApply, &finish)
+                .await
+                .unwrap();
+        let recovered = Oid::from_str(result["resultHeadOid"].as_str().unwrap()).unwrap();
+        let c = inner.find_commit(recovered).unwrap();
+        assert_eq!(c.parent_count(), 2);
+        assert_eq!(c.parent_id(0).unwrap(), final_head);
+        assert_eq!(c.parent_id(1).unwrap(), later);
+        assert_eq!(inner.state(), git2::RepositoryState::Clean);
+
+        let abort_target = commit_file(
+            &inner,
+            later,
+            "note.txt",
+            b"abort incoming\n",
+            "Abort incoming",
+        );
+        assert!(
+            sync::run(
+                &nested,
+                vec![
+                    "merge".into(),
+                    "--no-commit".into(),
+                    "--no-edit".into(),
+                    "--no-autostash".into(),
+                    abort_target.to_string()
+                ],
+                "Fixture merge"
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(inner.state(), git2::RepositoryState::Merge);
+        let abort =
+            recovery_review(&store, &branch, recovered, "abort", None, None, None, None).await;
+        let result =
+            integrate::recovery::handle(10, &store, WorkspaceGitScopeRecoveryApply, &abort)
+                .await
+                .unwrap();
+        assert_eq!(result["state"]["operation"], "clean");
+        assert_eq!(inner.head().unwrap().target(), Some(recovered));
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"recovered\n"
         );
         assert_eq!(inner.state(), git2::RepositoryState::Clean);
         assert_eq!(outer.head().unwrap().target(), Some(outer_head));

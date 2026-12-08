@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_conflict_editor.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_recovery_screen.dart';
 import 'package:flutter/material.dart';
 
 class WorkspaceNestedGitIntegrationScreen extends StatefulWidget {
@@ -30,6 +32,7 @@ class _WorkspaceNestedGitIntegrationScreenState
   MobileNestedIntegrationAction _action = MobileNestedIntegrationAction.merge;
   int? _mainline;
   Map<String, MobileNestedConflictChoice> _choices = {};
+  Map<String, String> _manualContents = {};
   String _query = '';
   String? _error, _notice;
   bool _busy = false, _applying = false, _retired = false, _confirming = false;
@@ -54,6 +57,7 @@ class _WorkspaceNestedGitIntegrationScreenState
         _review = null;
         _target = null;
         _choices.clear();
+        _manualContents.clear();
         _busy = false;
         _applying = false;
         _confirming = false;
@@ -84,6 +88,7 @@ class _WorkspaceNestedGitIntegrationScreenState
       _target = null;
       _mainline = null;
       _choices.clear();
+      _manualContents.clear();
     });
     try {
       final scope = refreshScope
@@ -161,6 +166,7 @@ class _WorkspaceNestedGitIntegrationScreenState
       setState(() {
         _review = review;
         _choices = Map.of(selection.choices);
+        _manualContents = Map.of(selection.manualContents);
       });
     } on Object {
       if (_current) {
@@ -177,6 +183,10 @@ class _WorkspaceNestedGitIntegrationScreenState
 
   bool _sameChoices(MobileNestedIntegrationReview review) =>
       _choices.length == review.selection.choices.length &&
+      _manualContents.length == review.selection.manualContents.length &&
+      _manualContents.entries.every(
+        (entry) => review.selection.manualContents[entry.key] == entry.value,
+      ) &&
       _choices.entries.every(
         (entry) => review.selection.choices[entry.key] == entry.value,
       );
@@ -337,6 +347,55 @@ class _WorkspaceNestedGitIntegrationScreenState
     );
   }
 
+  Future<void> _editConflict(
+    MobileNestedIntegrationReview review,
+    MobileNestedIntegrationConflict conflict,
+  ) async {
+    if (!_writable ||
+        !identical(review, _review) ||
+        !widget.client.supportsNestedGitRecovery ||
+        !conflict.manualEditable) {
+      return;
+    }
+    final text = await showNestedGitConflictEditor(
+      context,
+      path: conflict.path,
+      initial: _manualContents[conflict.path] ?? conflict.ours!,
+      base: conflict.base,
+      ours: conflict.ours,
+      theirs: conflict.theirs,
+    );
+    if (!_writable || !identical(review, _review) || text == null) {
+      return;
+    }
+    setState(() {
+      _choices[conflict.path] = MobileNestedConflictChoice.manual;
+      _manualContents[conflict.path] = text;
+    });
+  }
+
+  Future<void> _openRecovery(MobileNestedIntegrationCatalog catalog) async {
+    if (!_current ||
+        _busy ||
+        !identical(catalog, _catalog) ||
+        !widget.client.supportsNestedGitRecovery) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitRecoveryScreen(
+          anchor: catalog.anchor,
+          client: widget.client,
+          allowWrites: widget.allowWrites,
+          isCurrent: () => _current && identical(catalog, _catalog),
+        ),
+      ),
+    );
+    if (_current) {
+      await _load();
+    }
+  }
+
   Widget _selectionView(MobileNestedIntegrationCatalog catalog) {
     final query = _query.trim().toLowerCase();
     final targets = catalog.targets
@@ -364,6 +423,13 @@ class _WorkspaceNestedGitIntegrationScreenState
           overflow: TextOverflow.ellipsis,
         ),
         Text('Current branch: ${catalog.anchor.scope.branch}'),
+        if (!catalog.clean && widget.client.supportsNestedGitRecovery)
+          OutlinedButton.icon(
+            key: const ValueKey('nested-integrate-recovery'),
+            onPressed: _current && !_busy ? () => _openRecovery(catalog) : null,
+            icon: const Icon(Icons.healing_outlined),
+            label: const Text('Inspect / recover existing operation'),
+          ),
         if (!catalog.clean)
           const Text(
             'Commit or stash changes and finish any existing Git operation before integration.',
@@ -501,7 +567,7 @@ class _WorkspaceNestedGitIntegrationScreenState
         const SizedBox(height: 8),
         if (review.result == 'conflict' || !same)
           const Text(
-            'Choose a side for every supported conflict, then review the result. The index and working files have not been changed.',
+            'Choose a side or edit each supported conflict, then review the result. The index and working files have not been changed.',
           ),
         if (review.result == 'upToDate' || review.result == 'noChanges')
           const Text('Nothing needs to be applied.'),
@@ -535,8 +601,10 @@ class _WorkspaceNestedGitIntegrationScreenState
                       Wrap(
                         spacing: 8,
                         children: [
-                          for (final choice
-                              in MobileNestedConflictChoice.values)
+                          for (final choice in const [
+                            MobileNestedConflictChoice.ours,
+                            MobileNestedConflictChoice.theirs,
+                          ])
                             ChoiceChip(
                               key: ValueKey(
                                 'nested-integrate-${choice.name}-${conflict.path}',
@@ -554,11 +622,29 @@ class _WorkspaceNestedGitIntegrationScreenState
                                       } else {
                                         _choices.remove(conflict.path);
                                       }
+                                      _manualContents.remove(conflict.path);
                                     })
                                   : null,
                             ),
                         ],
                       ),
+                      if (conflict.manualEditable &&
+                          widget.client.supportsNestedGitRecovery)
+                        OutlinedButton.icon(
+                          key: ValueKey(
+                            'nested-integrate-manual-${conflict.path}',
+                          ),
+                          onPressed: _writable
+                              ? () => _editConflict(review, conflict)
+                              : null,
+                          icon: const Icon(Icons.edit_outlined),
+                          label: Text(
+                            _choices[conflict.path] ==
+                                    MobileNestedConflictChoice.manual
+                                ? 'Edit custom result (selected)'
+                                : 'Edit custom result',
+                          ),
+                        ),
                       if ((review.selection.action ==
                           MobileNestedIntegrationAction.revert))
                         const Text(
@@ -572,7 +658,9 @@ class _WorkspaceNestedGitIntegrationScreenState
           FilledButton.tonal(
             key: const ValueKey('nested-integrate-review-resolutions'),
             onPressed: _writable && allChosen && (!same || !review.canApply)
-                ? () => _reviewSelection(review.resolve(_choices))
+                ? () => _reviewSelection(
+                    review.resolve(_choices, manualContents: _manualContents),
+                  )
                 : null,
             child: const Text('Review resolved result'),
           ),
@@ -600,6 +688,7 @@ class _WorkspaceNestedGitIntegrationScreenState
               ? () => setState(() {
                   _review = null;
                   _choices.clear();
+                  _manualContents.clear();
                 })
               : null,
           child: const Text('Back to targets'),

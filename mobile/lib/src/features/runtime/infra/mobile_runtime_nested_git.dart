@@ -19,6 +19,57 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitHistory &&
       runtimeCapabilities.contains(mobileGitScopeIntegrateCapability);
 
+  bool get supportsNestedGitRecovery =>
+      supportsNestedGitIntegration &&
+      runtimeCapabilities.contains(mobileGitScopeRecoveryCapability);
+
+  Future<MobileNestedRecoveryState> loadNestedGitRecovery(
+    MobileNestedGitHistoryPage anchor,
+  ) async {
+    if (!supportsNestedGitRecovery) {
+      throw UnsupportedError('Update Host to recover nested Git operations.');
+    }
+    return MobileNestedRecoveryState.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeRecoveryState',
+        MobileNestedRecoveryState.request(anchor),
+        const Duration(seconds: 30),
+      ),
+      anchor,
+    );
+  }
+
+  Future<MobileNestedRecoveryReview> reviewNestedGitRecovery(
+    MobileNestedRecoverySelection selection,
+  ) async {
+    if (!supportsNestedGitRecovery) {
+      throw UnsupportedError('Update Host to review nested Git recovery.');
+    }
+    return MobileNestedRecoveryReview.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeRecoveryReview',
+        selection.request,
+        const Duration(seconds: 60),
+      ),
+      selection,
+    );
+  }
+
+  Future<MobileNestedRecoveryReceipt> applyNestedGitRecovery(
+    MobileNestedRecoveryReview review,
+  ) async {
+    if (!supportsNestedGitRecovery) {
+      throw UnsupportedError('Update Host to apply nested Git recovery.');
+    }
+    return review.verifyReceipt(
+      await requestMap(
+        'mobile.workspaceGit.scopeRecoveryApply',
+        review.applyRequest,
+        const Duration(seconds: 210),
+      ),
+    );
+  }
+
   Future<MobileNestedIntegrationCatalog> loadNestedGitIntegration(
     MobileNestedGitHistoryPage anchor,
   ) async {
@@ -38,7 +89,8 @@ mixin MobileRuntimeNestedGitRequests {
   Future<MobileNestedIntegrationReview> reviewNestedGitIntegration(
     MobileNestedIntegrationSelection selection,
   ) async {
-    if (!supportsNestedGitIntegration) {
+    if (!supportsNestedGitIntegration ||
+        (selection.manualContents.isNotEmpty && !supportsNestedGitRecovery)) {
       throw UnsupportedError('Update Host to review nested integration.');
     }
     return MobileNestedIntegrationReview.parse(
@@ -54,7 +106,9 @@ mixin MobileRuntimeNestedGitRequests {
   Future<String> applyNestedGitIntegration(
     MobileNestedIntegrationReview review,
   ) async {
-    if (!supportsNestedGitIntegration) {
+    if (!supportsNestedGitIntegration ||
+        (review.selection.manualContents.isNotEmpty &&
+            !supportsNestedGitRecovery)) {
       throw UnsupportedError('Update Host to apply nested integration.');
     }
     return review.verifyReceipt(

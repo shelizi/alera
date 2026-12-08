@@ -242,6 +242,9 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitScopeIntegrateTargets,
     WorkspaceGitScopeIntegrateReview,
     WorkspaceGitScopeIntegrateApply,
+    WorkspaceGitScopeRecoveryState,
+    WorkspaceGitScopeRecoveryReview,
+    WorkspaceGitScopeRecoveryApply,
     WorkspaceGitStage,
     WorkspaceGitStageBatch,
     WorkspaceGitBranchList,
@@ -662,6 +665,15 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.scopeIntegrateApply" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateApply),
+        ),
+        "mobile.workspaceGit.scopeRecoveryState" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryState),
+        ),
+        "mobile.workspaceGit.scopeRecoveryReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryReview),
+        ),
+        "mobile.workspaceGit.scopeRecoveryApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryApply),
         ),
         "mobile.workspaceGit.scopeSyncReview" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeSyncReview),

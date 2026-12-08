@@ -7,6 +7,8 @@ use git2::{
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+#[path = "mobile_workspace_git_scope_recovery.rs"]
+pub(in super::super) mod recovery;
 
 const MAX_PATHS: usize = 200;
 const MAX_CONFLICTS: usize = 50;
@@ -215,21 +217,45 @@ fn working_fingerprint(
     Ok(json!(rows))
 }
 
-fn resolutions(payload: &Value) -> HostResult<BTreeMap<String, String>> {
+#[derive(Debug, PartialEq, Eq)]
+struct Resolution {
+    choice: String,
+    content: Option<String>,
+}
+
+fn valid_manual(text: &str) -> bool {
+    text.len() <= MAX_TEXT && !text.contains('\0')
+}
+
+fn resolutions(payload: &Value) -> HostResult<BTreeMap<String, Resolution>> {
     let raw = payload["resolutions"]
         .as_array()
         .filter(|a| a.len() <= MAX_CONFLICTS)
         .ok_or_else(unavailable)?;
     let mut choices = BTreeMap::new();
+    let mut bytes = 0usize;
     for row in raw {
-        if !write::keys_exact(row, &["path", "choice"]) {
-            return Err(unavailable());
-        }
         let path = require_string_key(row, "path")?;
         let choice = require_string_key(row, "choice")?;
+        let content = match choice.as_str() {
+            "ours" | "theirs" if write::keys_exact(row, &["path", "choice"]) => None,
+            "manual" if write::keys_exact(row, &["path", "choice", "content"]) => {
+                let text = row["content"]
+                    .as_str()
+                    .filter(|text| valid_manual(text))
+                    .ok_or_else(unsupported)?;
+                bytes += text.len();
+                if bytes > MAX_PREVIEW {
+                    return Err(unsupported());
+                }
+                Some(text.to_owned())
+            }
+            _ => return Err(unavailable()),
+        };
         if !portable_path(&path)
-            || !matches!(choice.as_str(), "ours" | "theirs")
-            || choices.insert(path, choice).is_some()
+            || choices
+                .insert(path, Resolution { choice, content })
+                .is_some()
         {
             return Err(unavailable());
         }
@@ -241,6 +267,45 @@ struct Conflict {
     path: String,
     entries: [Option<IndexEntry>; 3],
     row: Value,
+}
+impl Conflict {
+    fn manual_editable(&self) -> bool {
+        self.row["resolvable"] == true
+            && matches!((&self.entries[1], &self.entries[2]), (Some(ours), Some(theirs)) if ours.mode == theirs.mode)
+    }
+
+    fn resolve(
+        &mut self,
+        repo: &Repository,
+        index: &mut Index,
+        selected: &Resolution,
+    ) -> HostResult<()> {
+        if self.row["resolvable"] != true {
+            return Err(unsupported());
+        }
+        let manual = selected.choice == "manual";
+        if manual && !self.manual_editable() {
+            return Err(unsupported());
+        }
+        let side = if selected.choice == "theirs" { 2 } else { 1 };
+        let p = Path::new(&self.path);
+        index.conflict_remove(p).map_err(git_error)?;
+        if let Some(mut entry) = self.entries[side].take() {
+            if manual {
+                let text = selected
+                    .content
+                    .as_deref()
+                    .filter(|text| valid_manual(text))
+                    .ok_or_else(unsupported)?;
+                entry.id = repo.blob(text.as_bytes()).map_err(git_error)?;
+                entry.file_size = text.len() as u32;
+            }
+            entry.flags &= !0x3000;
+            entry.flags_extended = 0;
+            index.add(&entry).map_err(git_error)?;
+        }
+        Ok(())
+    }
 }
 fn conflict_text(
     repo: &Repository,
@@ -308,7 +373,9 @@ fn conflicts(
         } else {
             json!({"path":path,"resolvable":false,"base":null,"ours":null,"theirs":null})
         };
-        rows.push(Conflict { path, entries, row });
+        let mut conflict = Conflict { path, entries, row };
+        conflict.row["manualEditable"] = json!(conflict.manual_editable());
+        rows.push(conflict);
     }
     rows.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(rows)
@@ -434,19 +501,12 @@ fn prepare(
             paths.insert(conflict.path.clone());
             let selected = choices.get(&conflict.path);
             if let Some(choice) = selected {
-                if conflict.row["resolvable"] != true {
-                    return Err(unsupported());
-                }
-                let p = Path::new(&conflict.path);
-                index.conflict_remove(p).map_err(git_error)?;
-                let side = if choice == "ours" { 1 } else { 2 };
-                if let Some(mut entry) = conflict.entries[side].take() {
-                    entry.flags &= !0x3000;
-                    entry.flags_extended = 0;
-                    index.add(&entry).map_err(git_error)?;
-                }
+                conflict.resolve(repo, &mut index, choice)?;
             }
-            conflict.row["choice"] = json!(selected);
+            conflict.row["choice"] = json!(selected.map(|value| &value.choice));
+            if let Some(content) = selected.and_then(|value| value.content.as_ref()) {
+                conflict.row["content"] = json!(content);
+            }
             conflict_rows.push(conflict.row);
         }
         if index.has_conflicts() {

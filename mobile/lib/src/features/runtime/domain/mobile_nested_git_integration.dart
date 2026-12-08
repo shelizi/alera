@@ -4,6 +4,12 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_histo
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 
 const mobileGitScopeIntegrateCapability = 'mobileWorkspaceGitScopeIntegrateV1';
+const mobileGitScopeRecoveryCapability = 'mobileWorkspaceGitScopeRecoveryV1';
+const maxNestedConflictTextBytes = 16 * 1024;
+
+bool validNestedConflictText(String text) =>
+    !text.contains('\u0000') &&
+    utf8.encode(text).length <= maxNestedConflictTextBytes;
 
 bool _oid(Object? value) =>
     value is String && RegExp(r'^[a-f0-9]{40}$').hasMatch(value);
@@ -135,7 +141,7 @@ class MobileNestedIntegrationCatalog {
 
 enum MobileNestedIntegrationAction { merge, cherryPick, revert }
 
-enum MobileNestedConflictChoice { ours, theirs }
+enum MobileNestedConflictChoice { ours, theirs, manual }
 
 class MobileNestedIntegrationSelection {
   const MobileNestedIntegrationSelection._(
@@ -144,12 +150,14 @@ class MobileNestedIntegrationSelection {
     this.target,
     this.mainline,
     this.choices,
+    this.manualContents,
   );
   final MobileNestedIntegrationCatalog catalog;
   final MobileNestedIntegrationAction action;
   final MobileNestedIntegrationTarget target;
   final int? mainline;
   final Map<String, MobileNestedConflictChoice> choices;
+  final Map<String, String> manualContents;
 
   static MobileNestedIntegrationSelection? select(
     MobileNestedIntegrationCatalog catalog,
@@ -171,6 +179,7 @@ class MobileNestedIntegrationSelection {
       target,
       mainline,
       const {},
+      const {},
     );
   }
 
@@ -183,7 +192,12 @@ class MobileNestedIntegrationSelection {
     'mainline': mainline,
     'resolutions': [
       for (final path in choices.keys.toList()..sort())
-        {'path': path, 'choice': choices[path]!.name},
+        {
+          'path': path,
+          'choice': choices[path]!.name,
+          if (choices[path] == MobileNestedConflictChoice.manual)
+            'content': manualContents[path],
+        },
     ],
   };
 }
@@ -196,11 +210,13 @@ class MobileNestedIntegrationConflict {
     this.ours,
     this.theirs,
     this.choice,
+    this.manualEditable,
   );
   final String path;
   final bool resolvable;
   final String? base, ours, theirs;
   final MobileNestedConflictChoice? choice;
+  final bool manualEditable;
 }
 
 class MobileNestedIntegrationChange {
@@ -301,8 +317,18 @@ class MobileNestedIntegrationReview {
       }
       final path = row['path'] as String;
       final choice = selection.choices[path];
+      final editable = row['manualEditable'] == true;
       if (row['choice'] != choice?.name ||
-          (choice != null && row['resolvable'] != true)) {
+          (choice != null && row['resolvable'] != true) ||
+          (row.containsKey('manualEditable') &&
+              row['manualEditable'] is! bool) ||
+          (editable &&
+              (row['resolvable'] != true ||
+                  row['ours'] is! String ||
+                  row['theirs'] is! String)) ||
+          (choice == MobileNestedConflictChoice.manual
+              ? !editable || row['content'] != selection.manualContents[path]
+              : row.containsKey('content'))) {
         throw const FormatException('Nested conflict choice differs.');
       }
       for (final key in ['base', 'ours', 'theirs']) {
@@ -325,6 +351,7 @@ class MobileNestedIntegrationReview {
           row['ours'] as String?,
           row['theirs'] as String?,
           choice,
+          editable,
         ),
       );
     }
@@ -373,12 +400,30 @@ class MobileNestedIntegrationReview {
   }
 
   MobileNestedIntegrationSelection resolve(
-    Map<String, MobileNestedConflictChoice> choices,
-  ) {
+    Map<String, MobileNestedConflictChoice> choices, {
+    Map<String, String> manualContents = const {},
+  }) {
     if (choices.keys.any(
       (path) => !conflicts.any((c) => c.path == path && c.resolvable),
     )) {
       throw const FormatException('Select only reviewed simple conflicts.');
+    }
+    if (manualContents.keys.any(
+          (path) => choices[path] != MobileNestedConflictChoice.manual,
+        ) ||
+        choices.entries.any(
+          (entry) =>
+              entry.value == MobileNestedConflictChoice.manual &&
+              (!conflicts.any((c) => c.path == entry.key && c.manualEditable) ||
+                  !manualContents.containsKey(entry.key) ||
+                  !validNestedConflictText(manualContents[entry.key]!)),
+        ) ||
+        manualContents.values.fold<int>(
+              0,
+              (sum, text) => sum + utf8.encode(text).length,
+            ) >
+            512 * 1024) {
+      throw const FormatException('Invalid manual conflict content.');
     }
     return MobileNestedIntegrationSelection._(
       selection.catalog,
@@ -386,6 +431,7 @@ class MobileNestedIntegrationReview {
       selection.target,
       selection.mainline,
       Map.unmodifiable(choices),
+      Map.unmodifiable(manualContents),
     );
   }
 
@@ -411,4 +457,338 @@ class MobileNestedIntegrationReview {
     }
     return head as String;
   }
+}
+
+class MobileNestedRecoveryConflict {
+  const MobileNestedRecoveryConflict._(
+    this.path,
+    this.base,
+    this.ours,
+    this.theirs,
+    this.working,
+    this.workingSha256,
+    this.editable,
+  );
+  final String path;
+  final String? base, ours, theirs, working, workingSha256;
+  final bool editable;
+}
+
+class MobileNestedRecoverySnapshot {
+  const MobileNestedRecoverySnapshot._(
+    this.operation,
+    this.targetOid,
+    this.conflicts,
+    this.paths,
+    this.canContinue,
+    this.canAbort,
+    this.message,
+    this._raw,
+  );
+  final String operation, message;
+  final String? targetOid;
+  final List<MobileNestedRecoveryConflict> conflicts;
+  final List<String> paths;
+  final bool canContinue, canAbort;
+  final Map<String, Object?> _raw;
+  bool get active =>
+      const {'merge', 'cherryPick', 'revert'}.contains(operation);
+
+  factory MobileNestedRecoverySnapshot.parse(Object? raw) {
+    if (raw is! Map ||
+        !const {
+          'clean',
+          'merge',
+          'cherryPick',
+          'revert',
+          'unsupported',
+        }.contains(raw['operation']) ||
+        raw['conflicts'] is! List ||
+        raw['paths'] is! List ||
+        raw['canContinue'] is! bool ||
+        raw['canAbort'] is! bool ||
+        raw['message'] is! String ||
+        utf8.encode(raw['message'] as String).length > 64 * 1024 ||
+        (raw['message'] as String).contains('\u0000')) {
+      throw const FormatException('Invalid nested recovery snapshot.');
+    }
+    final active = const {
+      'merge',
+      'cherryPick',
+      'revert',
+    }.contains(raw['operation']);
+    final rows = raw['conflicts'] as List, pathRows = raw['paths'] as List;
+    if (rows.length > 50 ||
+        pathRows.length > 200 ||
+        (active
+            ? !_oid(raw['targetOid'])
+            : raw['targetOid'] != null ||
+                  rows.isNotEmpty ||
+                  pathRows.isNotEmpty ||
+                  raw['canContinue'] == true ||
+                  raw['canAbort'] == true ||
+                  raw['message'] != '') ||
+        (rows.isNotEmpty && raw['canContinue'] == true)) {
+      throw const FormatException('Inconsistent nested recovery snapshot.');
+    }
+    final paths = <String>[];
+    for (final path in pathRows) {
+      if (path is! String ||
+          !validNestedGitPath(path) ||
+          paths.contains(path)) {
+        throw const FormatException('Invalid recovery path.');
+      }
+      paths.add(path);
+    }
+    final conflicts = <MobileNestedRecoveryConflict>[];
+    final seen = <String>{};
+    var totalBytes = 0;
+    for (final row in rows) {
+      if (row is! Map ||
+          row['path'] is! String ||
+          !paths.contains(row['path']) ||
+          !seen.add(row['path'] as String) ||
+          row['editable'] is! bool ||
+          row['resolvable'] is! bool ||
+          row['manualEditable'] is! bool) {
+        throw const FormatException('Invalid recovery conflict.');
+      }
+      for (final key in ['base', 'ours', 'theirs', 'working']) {
+        final value = row[key];
+        if (value != null) {
+          if (value is! String || !validNestedConflictText(value)) {
+            throw const FormatException('Invalid recovery conflict content.');
+          }
+          totalBytes += utf8.encode(value).length;
+        }
+      }
+      final editable = row['editable'] as bool;
+      if (editable
+          ? row['resolvable'] != true ||
+                row['manualEditable'] != true ||
+                row['ours'] is! String ||
+                row['theirs'] is! String ||
+                row['working'] is! String ||
+                !_token(row['workingSha256'])
+          : row['working'] != null || row['workingSha256'] != null) {
+        throw const FormatException('Invalid recovery editable conflict.');
+      }
+      conflicts.add(
+        MobileNestedRecoveryConflict._(
+          row['path'] as String,
+          row['base'] as String?,
+          row['ours'] as String?,
+          row['theirs'] as String?,
+          row['working'] as String?,
+          row['workingSha256'] as String?,
+          editable,
+        ),
+      );
+    }
+    if (totalBytes > 1024 * 1024) {
+      throw const FormatException('Recovery previews exceed limits.');
+    }
+    return MobileNestedRecoverySnapshot._(
+      raw['operation'] as String,
+      raw['targetOid'] as String?,
+      List.unmodifiable(conflicts),
+      List.unmodifiable(paths),
+      raw['canContinue'] as bool,
+      raw['canAbort'] as bool,
+      raw['message'] as String,
+      Map<String, Object?>.from(jsonDecode(jsonEncode(raw)) as Map),
+    );
+  }
+}
+
+class MobileNestedRecoveryState {
+  const MobileNestedRecoveryState._(this.anchor, this.token, this.snapshot);
+  final MobileNestedGitHistoryPage anchor;
+  final String token;
+  final MobileNestedRecoverySnapshot snapshot;
+  static Map<String, Object?> request(MobileNestedGitHistoryPage anchor) =>
+      nestedHistoryAnchor(anchor.scope, anchor.scopeToken);
+
+  factory MobileNestedRecoveryState.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitHistoryPage anchor,
+  ) {
+    if (!_same(raw, request(anchor)) ||
+        !_token(raw['recoveryToken']) ||
+        anchor.scope.branch == null ||
+        anchor.scope.detachedHead) {
+      throw const FormatException('Nested recovery scope differs.');
+    }
+    return MobileNestedRecoveryState._(
+      anchor,
+      raw['recoveryToken'] as String,
+      MobileNestedRecoverySnapshot.parse(raw['state']),
+    );
+  }
+}
+
+enum MobileNestedRecoveryAction { resolve, continueOperation, abort }
+
+class MobileNestedRecoverySelection {
+  const MobileNestedRecoverySelection._(
+    this.state,
+    this.action,
+    this.conflict,
+    this.choice,
+    this.content,
+    this.message,
+  );
+  final MobileNestedRecoveryState state;
+  final MobileNestedRecoveryAction action;
+  final MobileNestedRecoveryConflict? conflict;
+  final MobileNestedConflictChoice? choice;
+  final String? content, message;
+  static MobileNestedRecoverySelection? resolve(
+    MobileNestedRecoveryState state,
+    MobileNestedRecoveryConflict conflict,
+    MobileNestedConflictChoice choice, {
+    String? content,
+  }) {
+    if (!state.snapshot.active ||
+        !state.snapshot.conflicts.contains(conflict) ||
+        !conflict.editable ||
+        (choice == MobileNestedConflictChoice.manual
+            ? content == null || !validNestedConflictText(content)
+            : content != null)) {
+      return null;
+    }
+    return MobileNestedRecoverySelection._(
+      state,
+      MobileNestedRecoveryAction.resolve,
+      conflict,
+      choice,
+      content,
+      null,
+    );
+  }
+
+  static MobileNestedRecoverySelection? continueOperation(
+    MobileNestedRecoveryState state,
+    String message,
+  ) {
+    if (!state.snapshot.canContinue ||
+        message.trim().isEmpty ||
+        message.contains('\u0000') ||
+        utf8.encode(message).length > 64 * 1024) {
+      return null;
+    }
+    return MobileNestedRecoverySelection._(
+      state,
+      MobileNestedRecoveryAction.continueOperation,
+      null,
+      null,
+      null,
+      message,
+    );
+  }
+
+  static MobileNestedRecoverySelection? abort(
+    MobileNestedRecoveryState state,
+  ) => state.snapshot.canAbort
+      ? MobileNestedRecoverySelection._(
+          state,
+          MobileNestedRecoveryAction.abort,
+          null,
+          null,
+          null,
+          null,
+        )
+      : null;
+  Map<String, Object?> get request => {
+    ...MobileNestedRecoveryState.request(state.anchor),
+    'recoveryToken': state.token,
+    'action': action == MobileNestedRecoveryAction.continueOperation
+        ? 'continue'
+        : action.name,
+    'path': conflict?.path,
+    'choice': choice?.name,
+    'content': content,
+    'message': message,
+  };
+  Map<String, Object?> get plan => switch (action) {
+    MobileNestedRecoveryAction.resolve => {
+      'path': conflict!.path,
+      'choice': choice!.name,
+      'content': switch (choice!) {
+        MobileNestedConflictChoice.manual => content,
+        MobileNestedConflictChoice.ours => conflict!.ours,
+        MobileNestedConflictChoice.theirs => conflict!.theirs,
+      },
+      'workingSha256': conflict!.workingSha256,
+    },
+    MobileNestedRecoveryAction.continueOperation => {'message': message},
+    MobileNestedRecoveryAction.abort => {'paths': state.snapshot.paths},
+  };
+}
+
+class MobileNestedRecoveryReview {
+  const MobileNestedRecoveryReview._(this.selection, this.token);
+  final MobileNestedRecoverySelection selection;
+  final String token;
+  factory MobileNestedRecoveryReview.parse(
+    Map<String, Object?> raw,
+    MobileNestedRecoverySelection selection,
+  ) {
+    if (!_same(raw, selection.request) ||
+        !_token(raw['reviewToken']) ||
+        raw['applied'] != false ||
+        !_equal(raw['plan'], selection.plan) ||
+        !_equal(raw['state'], selection.state.snapshot._raw) ||
+        raw['resultHeadOid'] !=
+            selection.state.anchor.scope.localBranches?.headOid) {
+      throw const FormatException('Nested recovery review differs.');
+    }
+    return MobileNestedRecoveryReview._(
+      selection,
+      raw['reviewToken'] as String,
+    );
+  }
+  Map<String, Object?> get applyRequest => {
+    ...selection.request,
+    'expectedToken': token,
+    'confirmed': true,
+  };
+  MobileNestedRecoveryReceipt verifyReceipt(Map<String, Object?> raw) {
+    final head = raw['resultHeadOid'];
+    if (!_same(raw, selection.request) ||
+        raw['reviewToken'] != token ||
+        raw['applied'] != true ||
+        !_equal(raw['plan'], selection.plan) ||
+        !_oid(head) ||
+        (selection.action == MobileNestedRecoveryAction.continueOperation
+            ? head == selection.state.anchor.scope.localBranches?.headOid
+            : head != selection.state.anchor.scope.localBranches?.headOid)) {
+      throw const FormatException('Nested recovery receipt differs.');
+    }
+    final snapshot = MobileNestedRecoverySnapshot.parse(raw['state']);
+    if (selection.action == MobileNestedRecoveryAction.resolve) {
+      if (snapshot.operation != selection.state.snapshot.operation ||
+          snapshot.targetOid != selection.state.snapshot.targetOid ||
+          snapshot.conflicts.any((c) => c.path == selection.conflict!.path) ||
+          !_equal(
+            (snapshot._raw['conflicts'] as List),
+            (selection.state.snapshot._raw['conflicts'] as List)
+                .where(
+                  (row) => (row as Map)['path'] != selection.conflict!.path,
+                )
+                .toList(),
+          )) {
+        throw const FormatException('Unexpected recovery conflicts.');
+      }
+    } else if (snapshot.operation != 'clean') {
+      throw const FormatException('Git operation remains in progress.');
+    }
+    return MobileNestedRecoveryReceipt(head as String, snapshot);
+  }
+}
+
+class MobileNestedRecoveryReceipt {
+  const MobileNestedRecoveryReceipt(this.headOid, this.snapshot);
+  final String headOid;
+  final MobileNestedRecoverySnapshot snapshot;
 }

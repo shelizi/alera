@@ -62,6 +62,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitIntegration => false;
   @override
+  bool get supportsNestedGitRecovery => false;
+  @override
   bool get supportsNestedGitTags => false;
   @override
   bool get supportsNestedGitRemote => false;
@@ -400,12 +402,15 @@ class _HistoryClient extends _Client {
 
 class _IntegrationClient extends _HistoryClient {
   bool enabled = true, dirty = false, conflict = true, failApply = false;
+  bool recovery = false;
   String head = _head;
   final reviews = <MobileNestedIntegrationSelection>[];
   final applies = <MobileNestedIntegrationReview>[];
 
   @override
   bool get supportsNestedGitIntegration => enabled;
+  @override
+  bool get supportsNestedGitRecovery => recovery;
   @override
   Future<MobileNestedGitScope> loadNestedGitScope(
     String workspaceId,
@@ -524,6 +529,10 @@ class _IntegrationClient extends _HistoryClient {
               'ours': 'current\n',
               'theirs': 'incoming\n',
               'choice': selection.choices['note.txt']?.name,
+              if (recovery) 'manualEditable': true,
+              if (selection.choices['note.txt'] ==
+                  MobileNestedConflictChoice.manual)
+                'content': selection.manualContents['note.txt'],
             },
         ],
         'changes': [
@@ -567,6 +576,93 @@ class _IntegrationClient extends _HistoryClient {
     });
     head = verified;
     return head;
+  }
+}
+
+class _RecoveryClient extends _IntegrationClient {
+  _RecoveryClient() {
+    dirty = true;
+    recovery = true;
+  }
+  String operation = 'merge';
+  bool unresolved = true;
+  bool abortAllowed = true;
+  final recoveryReviews = <MobileNestedRecoverySelection>[];
+  final recoveryApplies = <MobileNestedRecoveryReview>[];
+
+  Map<String, Object?> snapshotJson() => {
+    'operation': operation,
+    'targetOid': operation == 'clean' ? null : _commit,
+    'conflicts': [
+      if (operation != 'clean' && unresolved)
+        {
+          'path': 'note.txt',
+          'resolvable': true,
+          'manualEditable': true,
+          'editable': true,
+          'base': 'old\n',
+          'ours': 'current\n',
+          'theirs': 'incoming\n',
+          'working':
+              '<<<<<<< HEAD\ncurrent\n=======\nincoming\n>>>>>>> topic\n',
+          'workingSha256': _token,
+        },
+    ],
+    'paths': operation == 'clean' ? <String>[] : ['note.txt'],
+    'canContinue': operation != 'clean' && !unresolved,
+    'canAbort': operation != 'clean' && abortAllowed,
+    'message': operation == 'clean' ? '' : 'Merge topic',
+  };
+  @override
+  Future<MobileNestedRecoveryState> loadNestedGitRecovery(
+    MobileNestedGitHistoryPage anchor,
+  ) async => MobileNestedRecoveryState.parse({
+    ...MobileNestedRecoveryState.request(anchor),
+    'recoveryToken': _token,
+    'state': snapshotJson(),
+  }, anchor);
+
+  Map<String, Object?> recoveryJson(MobileNestedRecoverySelection selection) =>
+      {
+        ...selection.request,
+        'reviewToken': _token,
+        'applied': false,
+        'plan': selection.plan,
+        'resultHeadOid': head,
+        'state': snapshotJson(),
+      };
+  @override
+  Future<MobileNestedRecoveryReview> reviewNestedGitRecovery(
+    MobileNestedRecoverySelection selection,
+  ) async {
+    recoveryReviews.add(selection);
+    return MobileNestedRecoveryReview.parse(recoveryJson(selection), selection);
+  }
+
+  @override
+  Future<MobileNestedRecoveryReceipt> applyNestedGitRecovery(
+    MobileNestedRecoveryReview review,
+  ) async {
+    recoveryApplies.add(review);
+    if (failApply) throw StateError('unknown recovery result');
+    final raw = recoveryJson(review.selection);
+    switch (review.selection.action) {
+      case MobileNestedRecoveryAction.resolve:
+        unresolved = false;
+      case MobileNestedRecoveryAction.continueOperation:
+        operation = 'clean';
+        dirty = false;
+        head = '9' * 40;
+      case MobileNestedRecoveryAction.abort:
+        operation = 'clean';
+        dirty = false;
+    }
+    return review.verifyReceipt({
+      ...raw,
+      'applied': true,
+      'resultHeadOid': head,
+      'state': snapshotJson(),
+    });
   }
 }
 
@@ -1128,6 +1224,226 @@ Future<void> _mount(
 }
 
 void main() {
+  test(
+    'nested manual integration requires exact reviewed UTF-8 text',
+    () async {
+      final client = _IntegrationClient()..recovery = true;
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      final anchor = await client.loadNestedGitHistory(scope);
+      final catalog = await client.loadNestedGitIntegration(anchor);
+      final selection = MobileNestedIntegrationSelection.select(
+        catalog,
+        MobileNestedIntegrationAction.merge,
+        catalog.targets.first,
+      )!;
+      final review = await client.reviewNestedGitIntegration(selection);
+      expect(review.conflicts.single.manualEditable, isTrue);
+      expect(
+        () => review.resolve({'note.txt': MobileNestedConflictChoice.manual}),
+        throwsFormatException,
+      );
+      expect(
+        () => review.resolve(
+          {'note.txt': MobileNestedConflictChoice.manual},
+          manualContents: {'note.txt': 'x' * 16385},
+        ),
+        throwsFormatException,
+      );
+      final resolved = review.resolve(
+        {'note.txt': MobileNestedConflictChoice.manual},
+        manualContents: {'note.txt': 'combined\n'},
+      );
+      expect(resolved.request['resolutions'], [
+        {'path': 'note.txt', 'choice': 'manual', 'content': 'combined\n'},
+      ]);
+      final ready = await client.reviewNestedGitIntegration(resolved);
+      expect(ready.canApply, isTrue);
+      final raw = client.reviewJson(resolved);
+      final plan = Map<String, Object?>.of(raw['plan'] as Map<String, Object?>);
+      final conflicts = plan['conflicts'] as List;
+      plan['conflicts'] = [
+        {...(conflicts.single as Map), 'content': 'different'},
+      ];
+      expect(
+        () => MobileNestedIntegrationReview.parse({
+          ...raw,
+          'plan': plan,
+        }, resolved),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
+    'recovery review binds working digest, operation and exact staged content',
+    () async {
+      final client = _RecoveryClient();
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      final anchor = await client.loadNestedGitHistory(scope);
+      final state = await client.loadNestedGitRecovery(anchor);
+      final conflict = state.snapshot.conflicts.single;
+      expect(
+        MobileNestedRecoverySelection.continueOperation(state, 'finish'),
+        isNull,
+      );
+      expect(
+        MobileNestedRecoverySelection.resolve(
+          state,
+          conflict,
+          MobileNestedConflictChoice.manual,
+          content: 'a\u0000b',
+        ),
+        isNull,
+      );
+      final selection = MobileNestedRecoverySelection.resolve(
+        state,
+        conflict,
+        MobileNestedConflictChoice.manual,
+        content: 'manual\n',
+      )!;
+      final raw = client.recoveryJson(selection);
+      expect(
+        () => MobileNestedRecoveryReview.parse({
+          ...raw,
+          'plan': {...selection.plan, 'workingSha256': '9' * 64},
+        }, selection),
+        throwsFormatException,
+      );
+      final review = await client.reviewNestedGitRecovery(selection);
+      expect(review.applyRequest['confirmed'], isTrue);
+      expect(
+        () => review.verifyReceipt({...raw, 'applied': true}),
+        throwsFormatException,
+      );
+      final receipt = await client.applyNestedGitRecovery(review);
+      expect(receipt.snapshot.canContinue, isTrue);
+      expect(receipt.snapshot.conflicts, isEmpty);
+    },
+  );
+
+  testWidgets('manual conflict draft must be reviewed again before applying', (
+    tester,
+  ) async {
+    final client = _IntegrationClient()..recovery = true;
+    await _mount(tester, client, () => true);
+    await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('nested-integrate-target-topic/feature')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nested-integrate-review')));
+    await tester.pumpAndSettle();
+    final manual = find.byKey(
+      const ValueKey('nested-integrate-manual-note.txt'),
+    );
+    await tester.ensureVisible(manual);
+    await tester.pumpAndSettle();
+    await tester.tap(manual);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('nested-conflict-editor-text')),
+      'both sides\n',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nested-conflict-editor-save')));
+    await tester.pumpAndSettle();
+    expect(client.applies, isEmpty);
+    expect(find.byKey(const ValueKey('nested-integrate-apply')), findsNothing);
+    final review = find.byKey(
+      const ValueKey('nested-integrate-review-resolutions'),
+    );
+    await tester.ensureVisible(review);
+    await tester.pumpAndSettle();
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(client.reviews.last.manualContents, {'note.txt': 'both sides\n'});
+    expect(
+      find.byKey(const ValueKey('nested-integrate-apply')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'existing merge can edit stage and continue after separate confirmations',
+    (tester) async {
+      final client = _RecoveryClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-recovery')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 unresolved conflicts'), findsOneWidget);
+      final edit = find.byKey(const ValueKey('nested-recovery-edit-note.txt'));
+      await tester.ensureVisible(edit);
+      await tester.pumpAndSettle();
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-conflict-editor-text')),
+        'resolved\n',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-conflict-editor-save')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Resolve and stage file?'), findsOneWidget);
+      expect(client.recoveryApplies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-recovery-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.recoveryApplies.single.selection.content, 'resolved\n');
+      final continueButton = find.byKey(
+        const ValueKey('nested-recovery-continue'),
+      );
+      await tester.ensureVisible(continueButton);
+      await tester.pumpAndSettle();
+      await tester.tap(continueButton);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-recovery-message')),
+        'Finish recovery',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-recovery-review-continue')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Continue Merge?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('nested-recovery-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.recoveryApplies.last.selection.message, 'Finish recovery');
+      expect(client.head, '9' * 40);
+      expect(find.text('Operation completed.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('recovery abort confirmation cannot apply after Host changes', (
+    tester,
+  ) async {
+    final client = _RecoveryClient();
+    var current = true;
+    await _mount(tester, client, () => current);
+    await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nested-integrate-recovery')));
+    await tester.pumpAndSettle();
+    final abort = find.byKey(const ValueKey('nested-recovery-abort'));
+    await tester.ensureVisible(abort);
+    await tester.pumpAndSettle();
+    await tester.tap(abort);
+    await tester.pumpAndSettle();
+    expect(find.text('Abort Merge?'), findsOneWidget);
+    current = false;
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('nested-recovery-confirm')));
+    await tester.pumpAndSettle();
+    expect(client.recoveryApplies, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   test(
     'nested integration binds exact target, mainline and resolved tree receipt',
     () async {
