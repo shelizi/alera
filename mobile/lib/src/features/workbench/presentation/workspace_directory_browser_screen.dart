@@ -23,6 +23,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_upload_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_zip_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_zip_create_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/desktop_file_navigation_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_media_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
@@ -52,6 +53,7 @@ enum _ExplorerAction {
   details,
   copyPath,
   copyAbsolutePath,
+  desktopNavigation,
   copyFile,
   copyRegularFile,
   duplicateRegularFile,
@@ -682,6 +684,8 @@ class _WorkspaceDirectoryBrowserScreenState
                   ),
                   if (client.supportsWorkspaceEntryDetails && canInspectWorkspaceEntryDetails(entry))
                     item(_ExplorerAction.copyAbsolutePath, Icons.copy_outlined, 'Copy full Host path'),
+                  if (client.supportsDesktopNavigation && canNavigateDesktopFile(entry))
+                    item(_ExplorerAction.desktopNavigation, Icons.desktop_windows_outlined, 'Open / reveal on desktop'),
                   item(_ExplorerAction.details, Icons.info_outline,
                       entry.isDirectory ? 'Folder details' : 'File details'),
                   if (supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry) && _directImageEntry(entry))
@@ -856,6 +860,8 @@ class _WorkspaceDirectoryBrowserScreenState
           }
         case _ExplorerAction.copyAbsolutePath:
           await _copyAbsolutePath(entry, client, generation);
+        case _ExplorerAction.desktopNavigation:
+          await _openDesktopNavigation(entry, client, generation);
         case _ExplorerAction.copyFile:
           await _copyTextFile(entry, client, cut: false);
         case _ExplorerAction.copyRegularFile:
@@ -2933,6 +2939,29 @@ class _WorkspaceDirectoryBrowserScreenState
           identical(client, _source) && identical(client, _currentSource()),
     );
     return loader.request(entry);
+  }
+
+  Future<void> _openDesktopNavigation(
+    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
+  ) async {
+    final directory = _directory;
+    final hidden = _showHidden;
+    bool current() => mounted && generation == _generation && _verified &&
+        directory == _directory && hidden == _showHidden && _items.contains(entry) &&
+        identical(client, _source) && identical(client, _currentSource());
+    if (!current() || _copyBusy || _pasteDialogOpen ||
+        !client.supportsDesktopNavigation || !canNavigateDesktopFile(entry)) {
+      return;
+    }
+    setState(() => _pasteDialogOpen = true);
+    try {
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => DesktopFileNavigationScreen(
+        hostId: widget.hostId, workspaceId: widget.workspaceId,
+        entry: entry, client: client, includeHidden: hidden, isCurrent: current,
+      )));
+    } finally {
+      if (mounted) setState(() => _pasteDialogOpen = false);
+    }
   }
 
   Future<void> _copyAbsolutePath(

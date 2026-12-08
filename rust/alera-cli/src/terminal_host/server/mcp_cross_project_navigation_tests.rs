@@ -180,16 +180,20 @@ async fn cross_project_navigation_is_authorized_only_for_matching_active_project
     assert_eq!(status["workspaceId"], "workspace-b");
 
     request["arguments"]["projectId"] = json!("forged-project");
-    assert!(actor
-        .handle_mcp_ui_request(2, "uiControl.request", &request)
-        .await
-        .is_err());
+    assert!(
+        actor
+            .handle_mcp_ui_request(2, "uiControl.request", &request)
+            .await
+            .is_err()
+    );
     request["arguments"]["projectId"] = json!("project-b");
     request["arguments"]["tabId"] = json!("nonexistent-tab");
-    assert!(actor
-        .handle_mcp_ui_request(2, "uiControl.request", &request)
-        .await
-        .is_err());
+    assert!(
+        actor
+            .handle_mcp_ui_request(2, "uiControl.request", &request)
+            .await
+            .is_err()
+    );
     request["arguments"]["tabId"] = json!("tab-b");
     request["arguments"]
         .as_object_mut()
@@ -311,10 +315,12 @@ async fn managed_workspace_creation_requires_host_project_and_real_app_receipt()
     );
     let mut forged = request;
     forged["arguments"]["projectId"] = json!("missing-project");
-    assert!(actor
-        .handle_mcp_ui_request(2, "uiControl.request", &forged)
-        .await
-        .is_err());
+    assert!(
+        actor
+            .handle_mcp_ui_request(2, "uiControl.request", &forged)
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -422,4 +428,183 @@ async fn cross_project_open_file_and_focus_are_ui_only_and_archived_targets_fail
             .is_err(),
         "archived workspace cannot be activated by MCP"
     );
+}
+
+#[tokio::test]
+async fn mobile_desktop_navigation_requires_paired_owner_exact_file_and_real_app_ack() {
+    use super::actor_test_harness::mobile_client;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut actor, mut app_events, token) = navigation_actor(&dir).await;
+    let file_root = dir.path().join("caller");
+    std::fs::create_dir_all(file_root.join("src")).unwrap();
+    std::fs::write(file_root.join("src/main.rs"), b"fn main() {}").unwrap();
+    std::fs::create_dir(file_root.join(".git")).unwrap();
+    std::fs::write(file_root.join(".git/config"), b"private").unwrap();
+    for (id, name) in [(10, "phone-a"), (11, "phone-b")] {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (pty, _pty_rx) = mpsc::channel(4);
+        actor
+            .clients
+            .insert(id, mobile_client(ClientHandle::new(tx, pty), name));
+    }
+    let windows = actor
+        .handle_mobile_desktop_navigation(10, "mobile.desktopNavigation.windows", &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(windows["windows"], json!(["main"]));
+    assert!(
+        actor
+            .handle_mobile_desktop_navigation(2, "mobile.desktopNavigation.windows", &json!({}))
+            .await
+            .is_err()
+    );
+    let mut payload = json!({"workspaceId":"workspace","relativePath":"src/main.rs",
+        "action":"open_file","windowId":"main","confirmed":true,"includeHidden":false});
+    for (key, value) in [
+        ("confirmed", json!(false)),
+        ("relativePath", json!("../outside")),
+        ("relativePath", json!(".git/config")),
+        ("relativePath", json!("src")),
+        ("action", json!("open_settings")),
+        ("windowId", json!("missing")),
+        ("workspaceId", json!("missing")),
+    ] {
+        let mut bad = payload.clone();
+        bad[key] = value;
+        assert!(
+            actor
+                .handle_mobile_desktop_navigation(10, "mobile.desktopNavigation.request", &bad)
+                .await
+                .is_err()
+        );
+    }
+    let mut injected = payload.clone();
+    injected["editor"] = json!("vscode");
+    assert!(
+        actor
+            .handle_mobile_desktop_navigation(10, "mobile.desktopNavigation.request", &injected)
+            .await
+            .is_err()
+    );
+    assert!(app_events.try_recv().is_err());
+    let accepted = actor
+        .handle_mobile_desktop_navigation(10, "mobile.desktopNavigation.request", &payload)
+        .await
+        .unwrap();
+    assert_eq!(accepted["status"], "accepted");
+    assert_eq!(accepted["applied"], false);
+    let id = accepted["requestId"].as_str().unwrap();
+    let command = app_events.try_recv().unwrap().as_json().unwrap();
+    assert_eq!(command["payload"]["action"], "open_file");
+    assert_eq!(command["payload"]["arguments"]["editor"], "alera");
+    assert_eq!(command["payload"]["arguments"]["openMode"], "reuse");
+    assert_eq!(command["payload"]["arguments"]["projectId"], "project-a");
+    assert_eq!(
+        command["payload"]["arguments"]["relativePath"],
+        "src/main.rs"
+    );
+    assert_eq!(actor.sessions.len(), 1);
+    let poll = json!({"requestId":id});
+    assert!(
+        actor
+            .handle_mobile_desktop_navigation(11, "mobile.desktopNavigation.status", &poll)
+            .await
+            .is_err()
+    );
+    assert!(actor.handle_mcp_ui_request(2,"uiControl.status",&json!({
+        "sessionId":"source-agent","workspaceId":"workspace","capability":token,"requestId":id
+    })).await.is_err());
+    assert!(
+        actor
+            .handle_mcp_ui_request(
+                10,
+                "uiControl.complete",
+                &json!({"requestId":id,"applied":true})
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        actor
+            .handle_mobile_desktop_navigation(10, "mobile.desktopNavigation.request", &payload)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        actor
+            .handle_mobile_desktop_navigation(10, "mobile.desktopNavigation.status", &poll)
+            .await
+            .unwrap()["status"],
+        "accepted"
+    );
+    actor
+        .handle_mcp_ui_request(
+            1,
+            "uiControl.complete",
+            &json!({"requestId":id,"applied":true,"tabId":"editor-tab"}),
+        )
+        .await
+        .unwrap();
+    let applied = actor
+        .handle_mobile_desktop_navigation(10, "mobile.desktopNavigation.status", &poll)
+        .await
+        .unwrap();
+    assert_eq!(applied["applied"], true);
+    assert_eq!(applied["relativePath"], "src/main.rs");
+    assert!(applied.get("tabId").is_none());
+    payload["action"] = json!("reveal_file");
+    let second = actor
+        .handle_mobile_desktop_navigation(10, "mobile.desktopNavigation.request", &payload)
+        .await
+        .unwrap();
+    let command = app_events.try_recv().unwrap().as_json().unwrap();
+    assert_eq!(command["payload"]["action"], "reveal_file");
+    assert!(command["payload"]["arguments"].get("editor").is_none());
+    actor.mcp_ui.disconnect(1);
+    let failed = actor
+        .handle_mobile_desktop_navigation(
+            10,
+            "mobile.desktopNavigation.status",
+            &json!({"requestId":second["requestId"]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["errorCode"], "ui_disconnected");
+    actor.mcp_ui.disconnect(10);
+    assert!(
+        actor
+            .handle_mobile_desktop_navigation(10, "mobile.desktopNavigation.status", &poll)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        std::fs::read(file_root.join("src/main.rs")).unwrap(),
+        b"fn main() {}"
+    );
+}
+
+#[test]
+fn mobile_desktop_navigation_routes_never_enable_general_mcp_control() {
+    use super::request_route_policy::{RuntimeMutationPolicy, request_route_policy};
+    for name in [
+        "mobile.desktopNavigation.windows",
+        "mobile.desktopNavigation.request",
+        "mobile.desktopNavigation.status",
+    ] {
+        assert!(request_route_policy(name).mobile_allowed);
+    }
+    assert_eq!(
+        request_route_policy("mobile.desktopNavigation.request").runtime_mutation,
+        RuntimeMutationPolicy::Conflicts
+    );
+    for name in [
+        "uiControl.register",
+        "uiControl.request",
+        "uiControl.status",
+        "uiControl.complete",
+        "uiControl.windows",
+    ] {
+        assert!(!request_route_policy(name).mobile_allowed);
+    }
 }

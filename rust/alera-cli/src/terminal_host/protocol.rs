@@ -71,6 +71,7 @@ pub const RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY: &str =
     "mobileWorkspaceDirectoryBrowseV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_VIEW_CAPABILITY: &str = "mobileWorkspaceDirectoryViewV1";
 pub const RUNTIME_HOST_MOBILE_ENTRY_DETAILS_CAPABILITY: &str = "mobileWorkspaceEntryDetailsV1";
+pub const RUNTIME_HOST_MOBILE_DESKTOP_NAVIGATION_CAPABILITY: &str = "mobileDesktopNavigationV1";
 pub const RUNTIME_HOST_MOBILE_IMAGE_PREVIEW_CAPABILITY: &str = "mobileWorkspaceImagePreviewV1";
 pub const RUNTIME_HOST_MOBILE_MEDIA_PREVIEW_CAPABILITY: &str = "mobileWorkspaceMediaPreviewV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY: &str = "mobileWorkspaceTextEditV1";

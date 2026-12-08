@@ -2327,6 +2327,27 @@ async fn known_workspace_paths(runtime_store: &RuntimeStore) -> HostResult<Vec<S
         .collect())
 }
 
+/// Resolve a regular file under the same pinned workspace boundary as Explorer properties.
+pub(super) async fn validate_mobile_desktop_file(
+    store: &RuntimeStore, workspace_id: &str, relative_path: &str, include_hidden: bool,
+) -> HostResult<Workspace> {
+    let workspace = workspace_for_mobile_file_request(store, &json!({"workspaceId":workspace_id})).await?;
+    if workspace.status != alera_core::runtime::WorkspaceStatus::Active || workspace.archived_at.is_some() {
+        return Err(HostError::state("Select an active workspace"));
+    }
+    let roots = known_workspace_paths(store).await?;
+    let path = relative_path.to_owned();
+    let root_path = workspace.path.clone();
+    spawn_blocking_workspace("Desktop navigation file validation", move || {
+        let root = open_validated_mobile_workspace_root(&root_path, roots.clone())?;
+        mobile_workspace_directory_relocate::check_registered_boundaries(&root, &roots, &path, "")?;
+        alera_core::workspace_files::inspect_workspace_entry_details(&root, &path, false, include_hidden, false)
+            .map_err(workspace_file_error)?;
+        Ok(())
+    }).await?;
+    Ok(workspace)
+}
+
 async fn spawn_blocking_workspace<T: Send + 'static>(
     operation: &'static str,
     task: impl FnOnce() -> HostResult<T> + Send + 'static,

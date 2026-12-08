@@ -44,6 +44,8 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceZipCreate => false;
   @override
   bool get supportsWorkspaceEntryDetails => false;
+  @override
+  bool get supportsDesktopNavigation => false;
   final folderReads = <(String, int, bool)>[];
   final fileReads = <String>[];
   Completer<MobileWorkspaceDirectoryPage>? pendingRoot;
@@ -291,6 +293,43 @@ class _DetailsClient extends _Client {
   }
 }
 
+class _DesktopClient extends _DetailsClient {
+  final navigations = <DesktopNavigationTarget>[];
+  int polls = 0;
+  @override
+  bool get supportsDesktopNavigation => true;
+
+  @override
+  Future<List<String>> listDesktopNavigationWindows() async => ['native-123-456'];
+
+  DesktopNavigationReceipt receipt(DesktopNavigationTarget target, String status) =>
+      DesktopNavigationReceipt.parse({
+        'requestId': '01234567-89ab-4def-8123-456789abcdef',
+        'workspaceId': target.workspaceId, 'relativePath': target.relativePath,
+        'windowId': target.windowId, 'action': target.action.wire,
+        'status': status, 'applied': status == 'applied', 'errorCode': null,
+      }, target);
+
+  @override
+  Future<DesktopNavigationReceipt> requestDesktopNavigation({
+    required String workspaceId, required MobileWorkspaceDirectoryEntry entry,
+    required String windowId, required DesktopNavigationAction action,
+    required bool includeHidden,
+  }) async {
+    expect(includeHidden, isFalse);
+    final target = DesktopNavigationTarget(workspaceId: workspaceId,
+      relativePath: entry.relativePath, windowId: windowId, action: action);
+    navigations.add(target);
+    return receipt(target, 'accepted');
+  }
+
+  @override
+  Future<DesktopNavigationReceipt> pollDesktopNavigation(DesktopNavigationReceipt request) async {
+    polls++;
+    return receipt(request.target, 'applied');
+  }
+}
+
 class _Connection extends HostConnectionController {
   _Connection(this.client);
   final _Client client;
@@ -301,6 +340,42 @@ class _Connection extends HostConnectionController {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Explorer desktop navigation sends only the explicitly selected file and no file bytes', (tester) async {
+    final client = _DesktopClient();
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
+        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Actions for note.txt'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Open / reveal on desktop'));
+    await tester.tap(find.text('Open / reveal on desktop'));
+    await tester.pumpAndSettle();
+    expect(client.navigations, isEmpty);
+    expect(find.text('GPUI · native-123-456'), findsOneWidget);
+    await tester.tap(find.text('Send to desktop'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 550));
+    await tester.pumpAndSettle();
+    expect(find.text('Desktop confirmed the file is open.'), findsOneWidget);
+    expect(client.navigations.single.workspaceId, 'workspace');
+    expect(client.navigations.single.relativePath, 'note.txt');
+    expect(client.navigations.single.action, DesktopNavigationAction.open);
+    expect(client.polls, 1);
+    expect(client.fileReads, isEmpty);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('note.txt'), findsOneWidget);
+    expect(client.folderReads, [('', 0, false)]);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('Explorer full path and folder details use metadata only and copy the native Host path', (tester) async {
     final client = _DetailsClient();
     final copied = <String>[];

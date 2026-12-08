@@ -403,6 +403,9 @@ impl ServerActor {
             RequestHandlerFamily::Core | RequestHandlerFamily::Orchestration => {}
         }
         match request_type {
+            "mobile.desktopNavigation.windows" | "mobile.desktopNavigation.request" | "mobile.desktopNavigation.status" => {
+                self.handle_mobile_desktop_navigation(client_id, request_type, payload).await
+            }
             "uiControl.register"
             | "uiControl.unregister"
             | "uiControl.request"
