@@ -26,6 +26,11 @@ bool canInspectNestedGitRoot(MobileWorkspaceDirectoryEntry entry) =>
 
 enum MobileNestedGitKind { independent, linkedWorktree, submodule }
 
+const mobileGitScopeLinkedIndexCapability =
+    'mobileWorkspaceGitScopeLinkedIndexV1';
+const mobileGitScopeLinkedCommitCapability =
+    'mobileWorkspaceGitScopeLinkedCommitV1';
+
 class MobileNestedGitScope {
   const MobileNestedGitScope._(
     this.workspaceId,
@@ -39,6 +44,8 @@ class MobileNestedGitScope {
     this.metadataOwner,
     this.gitlinkOid,
     this.inspectionToken,
+    this.linkedIndexSupported,
+    this.linkedCommitSupported,
   );
   final String workspaceId;
   final String gitRoot;
@@ -49,7 +56,21 @@ class MobileNestedGitScope {
   final MobileNestedGitBranchCatalog? localBranches;
   final MobileNestedGitKind kind;
   final String? metadataOwner, gitlinkOid, inspectionToken;
+  final bool linkedIndexSupported, linkedCommitSupported;
   bool get readOnly => kind != MobileNestedGitKind.independent;
+  bool get canStage =>
+      readOnly ? linkedIndexSupported : branch != null && !detachedHead;
+  bool get canCommit =>
+      branch != null && !detachedHead && (!readOnly || linkedCommitSupported);
+  Map<String, Object?> get writeAnchor => {
+    'workspaceId': workspaceId,
+    'gitRoot': gitRoot,
+    if (readOnly) ...{
+      'inspectionToken': inspectionToken,
+      'expectedBranch': branch,
+      'expectedHeadOid': localBranches?.headOid,
+    },
+  };
 
   factory MobileNestedGitScope.parse(
     Map<String, Object?> raw,
@@ -67,6 +88,16 @@ class MobileNestedGitScope {
     final owner = raw['metadataOwner'];
     final gitlink = raw['gitlinkOid'];
     final inspection = raw['inspectionToken'];
+    final linkedIndex = raw['linkedIndexSupported'] ?? false;
+    final linkedCommit = raw['linkedCommitSupported'] ?? false;
+    if (linkedIndex is! bool ||
+        linkedCommit is! bool ||
+        (kind == MobileNestedGitKind.independent &&
+            (linkedIndex || linkedCommit)) ||
+        (linkedCommit &&
+            (!linkedIndex || branch == null || raw['detachedHead'] != false))) {
+      throw const FormatException('Invalid linked staged-write capability.');
+    }
     if (kind == MobileNestedGitKind.independent
         ? owner != null || gitlink != null || inspection != null
         : owner is! String ||
@@ -150,6 +181,8 @@ class MobileNestedGitScope {
       owner as String?,
       gitlink as String?,
       inspection as String?,
+      linkedIndex,
+      linkedCommit,
     );
   }
 
@@ -392,7 +425,10 @@ bool _nestedGitBranch(Object? raw) =>
 bool _matchesNestedScope(
   Map<String, Object?> raw,
   MobileNestedGitScope scope,
-) => raw['workspaceId'] == scope.workspaceId && raw['gitRoot'] == scope.gitRoot;
+) =>
+    raw['workspaceId'] == scope.workspaceId &&
+    raw['gitRoot'] == scope.gitRoot &&
+    (!scope.readOnly || raw['inspectionToken'] == scope.inspectionToken);
 
 bool canStageNestedGitChange(MobileWorkspaceGitStatusEntry entry, bool stage) =>
     validNestedGitPath(entry.relativePath) &&
@@ -405,9 +441,7 @@ bool validNestedGitStageSelection(
   List<String> paths,
   bool stage,
 ) =>
-    !scope.readOnly &&
-    !scope.detachedHead &&
-    scope.branch != null &&
+    scope.canStage &&
     paths.isNotEmpty &&
     paths.length <= maxNestedGitStagePaths &&
     paths.toSet().length == paths.length &&
@@ -438,7 +472,7 @@ class MobileNestedGitStageReview {
   final MobileNestedGitScope scope;
   final List<String> paths;
   final bool stage;
-  final String branch;
+  final String? branch;
   final String headOid;
   final String reviewToken;
   factory MobileNestedGitStageReview.parse(
@@ -453,7 +487,8 @@ class MobileNestedGitStageReview {
         raw['stage'] != stage ||
         raw['applied'] != false ||
         raw['branch'] != scope.branch ||
-        !_nestedGitBranch(raw['branch']) ||
+        (scope.branch != null && !_nestedGitBranch(raw['branch'])) ||
+        (scope.readOnly && raw['headOid'] != scope.localBranches?.headOid) ||
         !_nestedGitOid(raw['headOid']) ||
         !_nestedGitToken(raw['reviewToken'])) {
       throw const FormatException('Nested Git stage review differs');
@@ -462,7 +497,7 @@ class MobileNestedGitStageReview {
       scope,
       List.unmodifiable(paths),
       stage,
-      raw['branch'] as String,
+      raw['branch'] as String?,
       raw['headOid'] as String,
       raw['reviewToken'] as String,
     );
@@ -501,11 +536,11 @@ class MobileNestedGitCommitPreview {
   ) {
     final paths = raw['paths'];
     if (!_matchesNestedScope(raw, scope) ||
-        scope.readOnly ||
-        scope.detachedHead ||
+        !scope.canCommit ||
         raw['branch'] != scope.branch ||
         !_nestedGitBranch(raw['branch']) ||
         !_nestedGitOid(raw['headOid']) ||
+        (scope.readOnly && raw['headOid'] != scope.localBranches?.headOid) ||
         !_nestedGitOid(raw['indexTreeOid']) ||
         !_nestedGitToken(raw['reviewToken']) ||
         paths is! List ||

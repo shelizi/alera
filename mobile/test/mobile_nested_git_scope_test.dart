@@ -56,6 +56,10 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitLinkedRead => false;
   @override
+  bool get supportsNestedGitLinkedIndex => false;
+  @override
+  bool get supportsNestedGitLinkedCommit => false;
+  @override
   bool get supportsNestedGitWrites => false;
   @override
   bool get supportsNestedGitBranchWrites => false;
@@ -474,6 +478,78 @@ class _LinkedReadClient extends _HistoryClient {
       path,
       area,
     );
+  }
+}
+
+class _LinkedWriteClient extends _LinkedReadClient {
+  _LinkedWriteClient({super.submodule});
+  bool indexEnabled = true, commitEnabled = true;
+  final stageApplies = <MobileNestedGitStageReview>[];
+  final commitApplies = <MobileNestedGitCommitPreview>[];
+  @override
+  bool get supportsNestedGitLinkedIndex => indexEnabled;
+  @override
+  bool get supportsNestedGitLinkedCommit => commitEnabled;
+  @override
+  Map<String, Object?> linkedJson(String root) => {
+    ...super.linkedJson(root),
+    'linkedIndexSupported': true,
+    'linkedCommitSupported': !submodule,
+  };
+  Map<String, Object?> stageJson(
+    MobileNestedGitScope scope,
+    List<String> paths,
+    bool stage, {
+    bool applied = false,
+  }) => {
+    ..._stageJson(scope, paths, stage, applied: applied),
+    'inspectionToken': scope.inspectionToken,
+  };
+  @override
+  Future<MobileNestedGitStageReview> reviewNestedGitStage(
+    MobileNestedGitScope scope,
+    List<String> paths,
+    bool stage,
+  ) async => MobileNestedGitStageReview.parse(
+    stageJson(scope, paths, stage),
+    scope,
+    paths,
+    stage,
+  );
+  @override
+  Future<void> applyNestedGitStage(MobileNestedGitStageReview review) async {
+    review.verifyApplied(
+      stageJson(review.scope, review.paths, review.stage, applied: true),
+    );
+    stageApplies.add(review);
+  }
+
+  @override
+  Future<MobileNestedGitCommitPreview> loadNestedGitCommitPreview(
+    MobileNestedGitScope scope,
+  ) async => MobileNestedGitCommitPreview.parse({
+    ..._previewJson(scope),
+    'inspectionToken': scope.inspectionToken,
+  }, scope);
+  @override
+  Future<MobileWorkspaceFileDiff> loadNestedGitCommitPatch(
+    MobileNestedGitCommitPreview preview,
+    String path,
+  ) async => preview.parsePatch({
+    ...patchJson(root: preview.scope.gitRoot, area: 'staged'),
+    'inspectionToken': preview.scope.inspectionToken,
+    'reviewToken': preview.reviewToken,
+  }, path);
+  @override
+  Future<String> commitNestedGit(
+    MobileNestedGitCommitPreview preview,
+    String message,
+  ) async {
+    commitApplies.add(preview);
+    return preview.verifyCommit({
+      ..._receiptJson(preview),
+      'inspectionToken': preview.scope.inspectionToken,
+    });
   }
 }
 
@@ -1525,6 +1601,126 @@ Future<void> _mount(
 }
 
 void main() {
+  test(
+    'linked staged review pins checkout, branch, HEAD and inspection identity',
+    () async {
+      final client = _LinkedWriteClient();
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      expect(scope.canStage, isTrue);
+      expect(scope.canCommit, isTrue);
+      expect(scope.writeAnchor['expectedBranch'], 'linked/mobile');
+      expect(scope.writeAnchor['expectedHeadOid'], _head);
+      final review = await client.reviewNestedGitStage(scope, [
+        'note.txt',
+      ], true);
+      expect(
+        () => review.verifyApplied({
+          ...client.stageJson(scope, ['note.txt'], true, applied: true),
+          'inspectionToken': '9' * 64,
+        }),
+        throwsFormatException,
+      );
+      final preview = await client.loadNestedGitCommitPreview(scope);
+      expect(
+        () => preview.verifyCommit({
+          ..._receiptJson(preview),
+          'inspectionToken': '9' * 64,
+        }),
+        throwsFormatException,
+      );
+      final detached = await _LinkedWriteClient(submodule: true)
+          .loadNestedGitScope('ws', 'packages/inner');
+      expect(detached.canStage, isTrue);
+      expect(detached.canCommit, isFalse);
+      expect(detached.writeAnchor['expectedBranch'], isNull);
+      expect(
+        () => MobileNestedGitCommitPreview.parse({
+          ..._previewJson(detached),
+          'inspectionToken': detached.inspectionToken,
+        }, detached),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets('linked worktree stages and commits only selected checkout', (
+    tester,
+  ) async {
+    final client = _LinkedWriteClient();
+    await _mount(tester, client, () => true);
+    expect(find.text('Linked worktree · Scoped changes'), findsOneWidget);
+    final stage = find.byKey(const ValueKey('nested-stage-unstaged-note.txt'));
+    await tester.scrollUntilVisible(
+      stage,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(stage);
+    await tester.pumpAndSettle();
+    await tester.tap(stage);
+    await tester.pumpAndSettle();
+    expect(find.text('Stage selected files?'), findsOneWidget);
+    expect(client.stageApplies, isEmpty);
+    await tester.tap(find.widgetWithText(FilledButton, 'Stage'));
+    await tester.pumpAndSettle();
+    expect(client.stageApplies.single.scope.gitRoot, 'packages/inner');
+    expect(client.stageApplies.single.scope.inspectionToken, '8' * 64);
+    final commit = find.byKey(const ValueKey('nested-git-commit'));
+    await tester.scrollUntilVisible(
+      commit,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(commit);
+    await tester.pumpAndSettle();
+    await tester.tap(commit);
+    await tester.pumpAndSettle();
+    final message = find.byKey(const ValueKey('nested-commit-message'));
+    await tester.ensureVisible(message);
+    await tester.enterText(message, 'Linked commit');
+    await tester.pumpAndSettle();
+    final confirm = find.byKey(const ValueKey('nested-commit-confirm'));
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.text('Commit nested staged changes?'), findsOneWidget);
+    expect(client.commitApplies, isEmpty);
+    await tester.tap(find.widgetWithText(FilledButton, 'Commit'));
+    await tester.pumpAndSettle();
+    expect(client.commitApplies.single.scope.branch, 'linked/mobile');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'detached submodule can unstage but cannot commit or manage shared refs',
+    (tester) async {
+      final client = _LinkedWriteClient(submodule: true);
+      await _mount(tester, client, () => true);
+      final unstage = find.byKey(
+        const ValueKey('nested-stage-staged-note.txt'),
+      );
+      await tester.ensureVisible(unstage);
+      await tester.tap(unstage);
+      await tester.pumpAndSettle();
+      expect(find.text('Unstage selected files?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Unstage'));
+      await tester.pumpAndSettle();
+      expect(client.stageApplies.single.branch, isNull);
+      expect(client.stageApplies.single.stage, isFalse);
+      for (final key in [
+        'nested-git-commit',
+        'nested-git-branches',
+        'nested-git-remotes',
+        'nested-git-stashes',
+        'nested-git-integration',
+        'nested-git-tags',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test(
     'linked metadata is pinned and cannot authorize independent Git mutations',
     () async {

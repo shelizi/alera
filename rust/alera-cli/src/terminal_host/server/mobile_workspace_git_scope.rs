@@ -233,6 +233,10 @@ pub(super) async fn handle(
             None
         };
         let mut status = scope_status(&root,repo)?;
+        if linked {
+            status["linkedCommitSupported"] = json!(write::linked::eligible(&root,repo).is_ok());
+            status["linkedIndexSupported"] = json!(write::linked::index_eligible(&root,repo).is_ok());
+        }
         for (key,value) in inspection.info.as_object().expect("inspection info") {
             status[key]=value.clone();
         }
@@ -3010,6 +3014,219 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(refreshed["gitlinkOid"], outer_oid.to_string());
+        async fn linked_anchor(store: &RuntimeStore, root: &str) -> Value {
+            let status = handle(
+                store,
+                WorkspaceGitScopeStatus,
+                &json!({"workspaceId":"ws","gitRoot":root,"inspectLinked":true}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(status["linkedIndexSupported"], true);
+            json!({"workspaceId":"ws","gitRoot":root,"inspectionToken":status["inspectionToken"],
+                "expectedBranch":status["branch"],"expectedHeadOid":status["localBranches"]["headOid"]})
+        }
+        async fn stage_review(store: &RuntimeStore, anchor: &Value, stage: bool) -> Value {
+            let mut req = anchor.clone();
+            req["relativePaths"] = json!(["note.txt"]);
+            req["stage"] = json!(stage);
+            let preview = write::handle(10, store, WorkspaceGitScopeStageReview, &req)
+                .await
+                .unwrap();
+            req["expectedToken"] = preview["reviewToken"].clone();
+            req["confirmed"] = json!(true);
+            req
+        }
+        let outer_after_gitlink = std::fs::read(outer.path().join("index")).unwrap();
+        let anchor = linked_anchor(&store, "linked").await;
+        let stage = stage_review(&store, &anchor, true).await;
+        assert_eq!(
+            std::fs::read(linked_repo.path().join("index")).unwrap(),
+            linked_index
+        );
+        assert!(
+            write::handle(11, &store, WorkspaceGitScopeStageApply, &stage)
+                .await
+                .is_err()
+        );
+        let lock = linked_repo.path().join("index.lock");
+        std::fs::write(&lock, b"another writer").unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &stage)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&lock).unwrap(), b"another writer");
+        std::fs::remove_file(&lock).unwrap();
+        std::fs::write(linked.join("note.txt"), "late edit\n").unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &stage)
+                .await
+                .is_err()
+        );
+        std::fs::write(linked.join("note.txt"), "linked working\n").unwrap();
+        let stage = stage_review(&store, &anchor, true).await;
+        write::handle(10, &store, WorkspaceGitScopeStageApply, &stage)
+            .await
+            .unwrap();
+        let mut li = linked_repo.index().unwrap();
+        li.read(true).unwrap();
+        let staged = li.get_path(Path::new("note.txt"), 0).unwrap().id;
+        assert_eq!(
+            linked_repo.find_blob(staged).unwrap().content(),
+            b"linked working\n"
+        );
+        let unstage = stage_review(&store, &anchor, false).await;
+        write::handle(10, &store, WorkspaceGitScopeStageApply, &unstage)
+            .await
+            .unwrap();
+        li.read(true).unwrap();
+        assert_eq!(
+            li.get_path(Path::new("note.txt"), 0).unwrap().id,
+            outer
+                .find_commit(outer_oid)
+                .unwrap()
+                .tree()
+                .unwrap()
+                .get_path(Path::new("note.txt"))
+                .unwrap()
+                .id()
+        );
+        assert_eq!(
+            std::fs::read(linked.join("note.txt")).unwrap(),
+            b"linked working\n"
+        );
+        let stage = stage_review(&store, &anchor, true).await;
+        write::handle(10, &store, WorkspaceGitScopeStageApply, &stage)
+            .await
+            .unwrap();
+        let preview = write::handle(10, &store, WorkspaceGitScopeCommitPreview, &anchor)
+            .await
+            .unwrap();
+        assert_eq!(preview["paths"], json!(["note.txt"]));
+        let mut patch = anchor.clone();
+        patch["relativePath"] = json!("note.txt");
+        patch["expectedToken"] = preview["reviewToken"].clone();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeCommitPatch, &patch)
+                .await
+                .unwrap()["patch"]
+                .as_str()
+                .unwrap()
+                .contains("linked working")
+        );
+        let mut commit = anchor.clone();
+        commit["expectedToken"] = preview["reviewToken"].clone();
+        commit["confirmed"] = json!(true);
+        commit["message"] = json!("Linked mobile commit");
+        std::fs::write(linked.join("note.txt"), "unstaged after review\n").unwrap();
+        // Force a second checkout of the same branch; commit must refuse it.
+        git(
+            &workspace,
+            &["worktree", "add", "--force", "duplicate", "linked/mobile"],
+        );
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeCommitApply, &commit)
+                .await
+                .is_err()
+        );
+        git(&workspace, &["worktree", "remove", "--force", "duplicate"]);
+        let before = std::fs::read(linked_repo.path().join("index")).unwrap();
+        let result = write::handle(10, &store, WorkspaceGitScopeCommitApply, &commit)
+            .await
+            .unwrap();
+        let commit_oid = history::oid(result["commitOid"].as_str().unwrap()).unwrap();
+        assert_eq!(linked_repo.head().unwrap().target(), Some(commit_oid));
+        assert_eq!(
+            linked_repo
+                .find_commit(commit_oid)
+                .unwrap()
+                .parent_id(0)
+                .unwrap(),
+            outer_oid
+        );
+        assert_eq!(
+            std::fs::read(linked_repo.path().join("index")).unwrap(),
+            before
+        );
+        assert_eq!(
+            std::fs::read(linked.join("note.txt")).unwrap(),
+            b"unstaged after review\n"
+        );
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeCommitApply, &commit)
+                .await
+                .is_err()
+        );
+        // A detached submodule can stage/unstage, but cannot silently create
+        // an unreachable commit or update the parent's recorded gitlink.
+        let module_anchor = linked_anchor(&store, "deps/lib").await;
+        assert_eq!(module_anchor["expectedBranch"], Value::Null);
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeCommitPreview, &module_anchor)
+                .await
+                .is_err()
+        );
+        let stage = stage_review(&store, &module_anchor, true).await;
+        write::handle(10, &store, WorkspaceGitScopeStageApply, &stage)
+            .await
+            .unwrap();
+        let mut mi = module_repo.index().unwrap();
+        mi.read(true).unwrap();
+        assert_eq!(
+            module_repo
+                .find_blob(mi.get_path(Path::new("note.txt"), 0).unwrap().id)
+                .unwrap()
+                .content(),
+            b"submodule working\n"
+        );
+        let unstage = stage_review(&store, &module_anchor, false).await;
+        write::handle(10, &store, WorkspaceGitScopeStageApply, &unstage)
+            .await
+            .unwrap();
+        git(&module, &["checkout", "-b", "mobile/attached"]);
+        let module_anchor = linked_anchor(&store, "deps/lib").await;
+        let stage = stage_review(&store, &module_anchor, true).await;
+        write::handle(10, &store, WorkspaceGitScopeStageApply, &stage)
+            .await
+            .unwrap();
+        let preview = write::handle(10, &store, WorkspaceGitScopeCommitPreview, &module_anchor)
+            .await
+            .unwrap();
+        let mut commit = module_anchor;
+        commit["expectedToken"] = preview["reviewToken"].clone();
+        commit["confirmed"] = json!(true);
+        commit["message"] = json!("Submodule mobile commit");
+        let before = std::fs::read(module_repo.path().join("index")).unwrap();
+        let receipt = write::handle(10, &store, WorkspaceGitScopeCommitApply, &commit)
+            .await
+            .unwrap();
+        let new_head = history::oid(receipt["commitOid"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            module_repo
+                .find_commit(new_head)
+                .unwrap()
+                .parent_id(0)
+                .unwrap(),
+            source_oid
+        );
+        assert_eq!(
+            std::fs::read(module_repo.path().join("index")).unwrap(),
+            before
+        );
+        assert_eq!(
+            std::fs::read(module.join("note.txt")).unwrap(),
+            b"submodule working\n"
+        );
+        assert_eq!(outer.head().unwrap().target(), Some(outer_oid));
+        assert_eq!(
+            std::fs::read(outer.path().join("index")).unwrap(),
+            outer_after_gitlink
+        );
+        assert_eq!(
+            std::fs::read(workspace.join("note.txt")).unwrap(),
+            b"outer-original\n"
+        );
         // A fake .git pointer, even into the actual common store, cannot
         // masquerade as the registered linked worktree or submodule.
         let fake = workspace.join("fake");

@@ -484,6 +484,15 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitScope &&
       runtimeCapabilities.contains(mobileGitScopeLinkedReadCapability);
 
+  bool get supportsNestedGitLinkedIndex =>
+      supportsNestedGitLinkedRead &&
+      supportsNestedGitWrites &&
+      runtimeCapabilities.contains(mobileGitScopeLinkedIndexCapability);
+  bool get supportsNestedGitLinkedCommit =>
+      supportsNestedGitLinkedRead &&
+      supportsNestedGitWrites &&
+      runtimeCapabilities.contains(mobileGitScopeLinkedCommitCapability);
+
   Future<MobileNestedGitScope> loadNestedGitScope(
     String workspaceId,
     String gitRoot,
@@ -581,13 +590,13 @@ mixin MobileRuntimeNestedGitRequests {
     bool stage,
   ) async {
     if (!supportsNestedGitWrites ||
+        (scope.readOnly && !supportsNestedGitLinkedIndex) ||
         !validNestedGitStageSelection(scope, paths, stage)) {
       throw ArgumentError('Invalid nested Git stage selection.');
     }
     final selected = List<String>.unmodifiable(paths);
     final raw = await requestMap('mobile.workspaceGit.scopeStageReview', {
-      'workspaceId': scope.workspaceId,
-      'gitRoot': scope.gitRoot,
+      ...scope.writeAnchor,
       'relativePaths': selected,
       'stage': stage,
     }, const Duration(seconds: 60));
@@ -595,12 +604,12 @@ mixin MobileRuntimeNestedGitRequests {
   }
 
   Future<void> applyNestedGitStage(MobileNestedGitStageReview review) async {
-    if (!supportsNestedGitWrites) {
+    if (!supportsNestedGitWrites ||
+        (review.scope.readOnly && !supportsNestedGitLinkedIndex)) {
       throw UnsupportedError('Update Host to write nested Git changes.');
     }
     final raw = await requestMap('mobile.workspaceGit.scopeStageApply', {
-      'workspaceId': review.scope.workspaceId,
-      'gitRoot': review.scope.gitRoot,
+      ...review.scope.writeAnchor,
       'relativePaths': review.paths,
       'stage': review.stage,
       'expectedToken': review.reviewToken,
@@ -613,14 +622,14 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedGitScope scope,
   ) async {
     if (!supportsNestedGitWrites ||
-        scope.readOnly ||
+        (scope.readOnly && !supportsNestedGitLinkedCommit) ||
+        !scope.canCommit ||
         scope.branch == null ||
         scope.detachedHead) {
       throw ArgumentError('Select a local branch in the nested repository.');
     }
     final raw = await requestMap('mobile.workspaceGit.scopeCommitPreview', {
-      'workspaceId': scope.workspaceId,
-      'gitRoot': scope.gitRoot,
+      ...scope.writeAnchor,
     }, const Duration(seconds: 30));
     return MobileNestedGitCommitPreview.parse(raw, scope);
   }
@@ -629,12 +638,13 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedGitCommitPreview preview,
     String path,
   ) async {
-    if (!supportsNestedGitWrites || !preview.paths.contains(path)) {
+    if (!supportsNestedGitWrites ||
+        (preview.scope.readOnly && !supportsNestedGitLinkedCommit) ||
+        !preview.paths.contains(path)) {
       throw ArgumentError('Select a reviewed nested Git path.');
     }
     final raw = await requestMap('mobile.workspaceGit.scopeCommitPatch', {
-      'workspaceId': preview.scope.workspaceId,
-      'gitRoot': preview.scope.gitRoot,
+      ...preview.scope.writeAnchor,
       'relativePath': path,
       'expectedToken': preview.reviewToken,
     }, const Duration(seconds: 30));
@@ -647,6 +657,7 @@ mixin MobileRuntimeNestedGitRequests {
   ) async {
     final trimmed = message.trim();
     if (!supportsNestedGitWrites ||
+        (preview.scope.readOnly && !supportsNestedGitLinkedCommit) ||
         preview.paths.isEmpty ||
         trimmed.isEmpty ||
         utf8.encode(trimmed).length > 64 * 1024 ||
@@ -654,8 +665,7 @@ mixin MobileRuntimeNestedGitRequests {
       throw ArgumentError('Invalid nested commit message or review.');
     }
     final raw = await requestMap('mobile.workspaceGit.scopeCommitApply', {
-      'workspaceId': preview.scope.workspaceId,
-      'gitRoot': preview.scope.gitRoot,
+      ...preview.scope.writeAnchor,
       'expectedToken': preview.reviewToken,
       'message': trimmed,
       'confirmed': true,

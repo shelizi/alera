@@ -7,6 +7,8 @@ use alera_core::git::{
 };
 
 const MAX_STAGE_SELECTION: usize = 50;
+#[path = "mobile_workspace_git_scope_linked_write.rs"]
+pub(super) mod linked;
 const MAX_STAGE_BYTES: u64 = 128 * 1024 * 1024;
 
 fn state(message: impl Into<String>) -> HostError {
@@ -332,6 +334,9 @@ pub(in super::super) async fn handle(
     payload: &Value,
 ) -> HostResult<Value> {
     use MobileWorkspaceFileOperation::*;
+    if payload.get("inspectionToken").is_some() {
+        return linked::handle(owner, store, operation, payload).await;
+    }
     let keys: &[&str] = match operation {
         WorkspaceGitScopeStageReview => &["workspaceId", "gitRoot", "relativePaths", "stage"],
         WorkspaceGitScopeStageApply => &[

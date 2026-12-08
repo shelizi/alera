@@ -57,6 +57,28 @@ class _WorkspaceNestedGitScopeScreenState
       widget.client.supportsNestedGitWrites &&
       scope.branch != null &&
       !scope.detachedHead;
+  bool _stageSupported(MobileNestedGitScope scope) =>
+      widget.client.supportsNestedGitWrites &&
+      (!scope.readOnly ||
+          widget.client.supportsNestedGitLinkedIndex &&
+              scope.linkedIndexSupported);
+  bool _commitSupported(MobileNestedGitScope scope) =>
+      widget.client.supportsNestedGitWrites &&
+      (!scope.readOnly ||
+          widget.client.supportsNestedGitLinkedCommit &&
+              scope.linkedCommitSupported);
+  bool _canStage(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      _stageSupported(scope) &&
+      scope.canStage;
+  bool _canCommit(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      _commitSupported(scope) &&
+      scope.canCommit;
   bool _retired = false;
   String? _error;
   Timer? _guard;
@@ -162,7 +184,7 @@ class _WorkspaceNestedGitScopeScreenState
     List<String> paths,
     bool stage,
   ) async {
-    if (!_canWrite(scope) ||
+    if (!_canStage(scope) ||
         !identical(scope, _scope) ||
         !validNestedGitStageSelection(scope, paths, stage)) {
       return;
@@ -200,7 +222,7 @@ class _WorkspaceNestedGitScopeScreenState
           ),
           content: SingleChildScrollView(
             child: Text(
-              '/${scope.gitRoot}\nBranch: ${review.branch}\n\n${paths.join('\n')}\n\nOnly this repository’s Git index changes. Working files are kept.',
+              '/${scope.gitRoot}\nBranch: ${review.branch ?? 'Detached HEAD'}\n\n${paths.join('\n')}\n\nOnly this repository’s Git index changes. Working files are kept.',
             ),
           ),
           actions: [
@@ -247,7 +269,7 @@ class _WorkspaceNestedGitScopeScreenState
   }
 
   Future<void> _openCommit(MobileNestedGitScope scope) async {
-    if (!_canWrite(scope) || !identical(scope, _scope)) return;
+    if (!_canCommit(scope) || !identical(scope, _scope)) return;
     setState(() {
       _mutating = true;
       _awaitingInteraction = true;
@@ -590,17 +612,27 @@ class _WorkspaceNestedGitScopeScreenState
                   ),
                   Text(switch (scope?.kind) {
                     MobileNestedGitKind.linkedWorktree =>
-                      'Linked worktree · Read-only',
+                      _stageSupported(scope!)
+                          ? 'Linked worktree · Scoped changes'
+                          : 'Linked worktree · Read-only',
                     MobileNestedGitKind.submodule =>
-                      'Git submodule · Read-only',
+                      _stageSupported(scope!)
+                          ? 'Git submodule · Scoped changes'
+                          : 'Git submodule · Read-only',
                     _ =>
                       widget.client.supportsNestedGitWrites
                           ? 'Nested repository'
                           : 'Nested repository · Read-only',
                   }),
                   if (scope?.readOnly == true) ...[
+                    if (_stageSupported(scope!))
+                      Text(
+                        _commitSupported(scope) && scope.canCommit
+                            ? 'Stage and commit this checkout only. Shared branch management is unavailable.'
+                            : 'Stage and unstage this checkout only. Commit requires an eligible attached branch.',
+                      ),
                     Text(
-                      'Metadata owner: ${scope!.metadataOwner!.isEmpty ? '/' : '/${scope.metadataOwner}'}',
+                      'Metadata owner: ${scope.metadataOwner!.isEmpty ? '/' : '/${scope.metadataOwner}'}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -672,7 +704,7 @@ class _WorkspaceNestedGitScopeScreenState
                                           .titleSmall,
                                     ),
                                   ),
-                                  if (_canWrite(scope) &&
+                                  if (_canStage(scope) &&
                                       !scope.truncated &&
                                       _groupPaths(scope, area).length > 1 &&
                                       _groupPaths(scope, area).length <=
@@ -743,8 +775,7 @@ class _WorkspaceNestedGitScopeScreenState
                                             : null,
                                         icon: const Icon(Icons.restore),
                                       ),
-                                    if (!scope.readOnly &&
-                                        widget.client.supportsNestedGitWrites &&
+                                    if (_stageSupported(scope) &&
                                         canStageNestedGitChange(
                                           entry,
                                           area != MobileGitDiffArea.staged,
@@ -757,7 +788,7 @@ class _WorkspaceNestedGitScopeScreenState
                                             area == MobileGitDiffArea.staged
                                             ? 'Unstage ${entry.relativePath}'
                                             : 'Stage ${entry.relativePath}',
-                                        onPressed: _canWrite(scope)
+                                        onPressed: _canStage(scope)
                                             ? () => _stage(
                                                 scope,
                                                 [entry.relativePath],
@@ -863,12 +894,12 @@ class _WorkspaceNestedGitScopeScreenState
                       label: const Text('Stashes'),
                     ),
                   if (scope != null &&
-                      !scope.readOnly &&
-                      widget.client.supportsNestedGitWrites &&
+                      _commitSupported(scope) &&
+                      scope.canCommit &&
                       scope.items.any((item) => item.staged))
                     FilledButton.icon(
                       key: const ValueKey('nested-git-commit'),
-                      onPressed: _canWrite(scope)
+                      onPressed: _canCommit(scope)
                           ? () => _openCommit(scope)
                           : null,
                       icon: const Icon(Icons.check),
