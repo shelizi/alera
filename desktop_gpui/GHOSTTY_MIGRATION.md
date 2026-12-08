@@ -998,3 +998,38 @@ Measured load elapsed 11.3 seconds; Native RSS grew 5.7 MiB
 viewport was verified visible; background PTY completion is not proof
 of a second rendered viewport. The compatible fixture CLI is unchanged.
 No official release, installed application, or shipping default changed.
+
+### Phase 20: device-local startup engine preference
+
+Native Terminal Settings / Advanced now offers Automatic, Ghostty and
+Alacritty. The independent native-terminal-engine-v1.txt state file uses
+bounded strict parsing, a compare-and-set lock, atomic replacement and
+readback. The older native-settings-v1.json remains unchanged and the
+preference is not part of Classic, Host MCP or portable settings.
+Automatic preserves the build's current default. A non-Ghostty build
+always selects Alacritty; malformed saved state fails closed without
+overwriting its contents. Existing diagnostic environment overrides
+retain precedence for a valid preference.
+
+The Workbench resolves one immutable startup policy before opening the
+window and reuses it when changing workspace. Saving only changes the
+next-launch preference, not live terminal parsers, Host PTYs or session
+ownership. Native failure can still fall back independently per screen.
+The application must not automatically restart or terminate the Host
+when the preference is saved.
+
+Windows standalone Rust policy/store tests passed 12/12 with ordinary
+configuration and 12/12 with default-preview features. The Python load
+probe suite passed 48/48; the complete feature-enabled GPUI cargo check
+passed in 3m 44s. The live Dock restart/snapshot regression is added but
+not yet executed. The new GUI itself still requires a real click, save,
+restart and fallback acceptance on a freshly linked candidate.
+
+The isolated Host probe supports --native-engine-preference alacritty
+with --native-ghostty-fallback, and ghostty with --native-ghostty.
+These runs seed only the disposable Native state, clear both environment
+overrides, require the selected backend to paint real PTY output, and
+check that startup did not rewrite the saved file. To prove the Ghostty
+opt-in independently of the compiled default, use an experiment build
+without ghostty-vt-default-preview. For rollback use a default-preview
+build. No official executable or installation was switched.

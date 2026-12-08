@@ -1096,12 +1096,42 @@ def exercise_visible_ghostty_marker(executable, profile, native_process,
     return result
 
 
+def validate_native_engine_preference(preference, native_app, native_ghostty,
+                                      native_ghostty_default, native_ghostty_fallback):
+    if preference is None:
+        return None
+    valid = native_app is not None and (
+        (preference == "ghostty" and native_ghostty and not native_ghostty_default
+         and not native_ghostty_fallback)
+        or (preference == "alacritty" and native_ghostty_fallback and not native_ghostty)
+        or (preference == "automatic" and native_ghostty and native_ghostty_default
+            and not native_ghostty_fallback)
+    )
+    if not valid:
+        return "Persisted engine test requires a Native app and matching Ghostty/default/fallback gate"
+    return None
+
+
+def seed_native_engine_preference(native_state, preference):
+    """Create only a new file in the disposable state, never overwrite."""
+    if preference not in ("automatic", "ghostty", "alacritty"):
+        raise ValueError("Invalid isolated engine preference")
+    path = native_state / "native-terminal-engine-v1.txt"
+    with path.open("xb") as file:
+        file.write((preference + "\n").encode("ascii"))
+    return path
+
+
 def run_smoke(executable, native_app=None, hold_seconds=25,
               native_reconnect=False, native_host_restart=False,
               native_split_gate=False, native_load_seconds=0, native_load_style="plain",
               native_load_target="both", native_real_tui_pager=None,
               native_real_tui_target="primary", native_real_tui_rounds=6,
-              unicode_shell_gate=False, native_ghostty=False, native_windows_input=False, native_keyboard_only=False, native_window_message_focus=False, native_agent_paths=(), native_ghostty_default=False, native_ghostty_fallback=False, native_zhuyin=False, host_startup_timeout=None):
+              unicode_shell_gate=False, native_ghostty=False, native_windows_input=False, native_keyboard_only=False, native_window_message_focus=False, native_agent_paths=(), native_ghostty_default=False, native_ghostty_fallback=False, native_zhuyin=False, host_startup_timeout=None, native_engine_preference=None):
+    engine_error = validate_native_engine_preference(
+        native_engine_preference, native_app, native_ghostty, native_ghostty_default, native_ghostty_fallback)
+    if engine_error:
+        raise ValueError(engine_error)
     validate_real_tui_target(native_real_tui_target, native_real_tui_pager is not None,
                              native_host_restart, native_split_gate)
     run_marker = uuid.uuid4().hex[:14]
@@ -1398,6 +1428,9 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                     native_state, workspace, session_id, workspace_id, tab_id,
                     second_session_id, second_identity["tabId"],
                 )
+                engine_path = None
+                if native_engine_preference is not None:
+                    engine_path = seed_native_engine_preference(native_state, native_engine_preference)
                 native_home = root / "native-home"
                 native_home.mkdir()
                 native_stderr_path = root / "isolated-native.stderr.log"
@@ -1417,7 +1450,10 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                         # counters; never logs PTY text or Host credentials.
                         native_env["ALERA_GPUI_ISOLATED_STREAM_DIAGNOSTICS"] = "1"
                     if native_ghostty or native_ghostty_fallback:
-                        if native_ghostty_fallback:
+                        if native_engine_preference is not None:
+                            native_env.pop("ALERA_GPUI_GHOSTTY_VISIBLE", None)
+                            native_env.pop("ALERA_GPUI_GHOSTTY_MIRROR", None)
+                        elif native_ghostty_fallback:
                             native_env["ALERA_GPUI_GHOSTTY_VISIBLE"] = "0"
                             native_env.pop("ALERA_GPUI_GHOSTTY_MIRROR", None)
                         elif native_ghostty_default:
@@ -1461,6 +1497,11 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                         )
                         checks.append("visible Ghostty native grid projected real isolated PTY output"
                                       if native_ghostty else "explicit Alacritty fallback displayed real isolated PTY output")
+                        if engine_path is not None:
+                            if engine_path.read_bytes() != (native_engine_preference + "\n").encode("ascii"):
+                                raise SmokeError("Native startup unexpectedly rewrote engine preference")
+                            print(f"ISOLATED_NATIVE_ENGINE_PREFERENCE {native_engine_preference} backend_verified=1", flush=True)
+                            checks.append("saved device-local engine preference selected expected backend without environment overrides")
                     if native_agent_paths:
                         from native_ghostty_agent_probe import exercise_agent
                         for name, agent_path in native_agent_paths:
@@ -1832,6 +1873,8 @@ if __name__ == "__main__":
                         help="with --native-ghostty, remove both env overrides and require the compiled candidate default")
     parser.add_argument("--native-ghostty-fallback", action="store_true",
                         help="force and require Alacritty in a Ghostty-capable candidate, with real PTY markers")
+    parser.add_argument("--native-engine-preference", choices=("automatic", "ghostty", "alacritty"),
+                        help="seed an isolated device-local engine setting and verify without environment overrides")
     parser.add_argument("--native-windows-input", action="store_true",
                         help="opt-in real Win32 mouse and key input to foreground disposable Ghostty window only")
     parser.add_argument("--native-zhuyin", action="store_true",
@@ -1864,6 +1907,11 @@ if __name__ == "__main__":
         parser.error("--native-ghostty-fallback requires a candidate --native-app and cannot mix native/load/host-restart/pager gates")
     if args.native_ghostty_default and not args.native_ghostty:
         parser.error("--native-ghostty-default requires --native-ghostty")
+    engine_error = validate_native_engine_preference(
+        args.native_engine_preference, args.native_app, args.native_ghostty,
+        args.native_ghostty_default, args.native_ghostty_fallback)
+    if engine_error:
+        parser.error(engine_error)
     focus_error = validate_native_focus_mode(
         args.native_windows_input, args.native_zhuyin, args.native_keyboard_only,
         args.native_window_message_focus, args.native_physical_focus)
@@ -1940,6 +1988,7 @@ if __name__ == "__main__":
             native_ghostty=args.native_ghostty,
             native_ghostty_default=args.native_ghostty_default,
             native_ghostty_fallback=args.native_ghostty_fallback,
+            native_engine_preference=args.native_engine_preference,
             native_windows_input=args.native_windows_input,
             native_zhuyin=args.native_zhuyin,
             native_keyboard_only=args.native_keyboard_only,

@@ -344,7 +344,7 @@ pub const SECTIONS: &[SettingsSection] = &[
             group!("Cursor" => [row!("Cursor Shape", "Caret style in new sessions.", Select), row!("Blinking Cursor", "Blink the cursor while focused.", Toggle), row!("Cursor Opacity", "Opacity of the terminal cursor.", Select)]),
             group!("Appearance" => [row!("Theme Preset", "Built-in terminal colors.", Select), row!("Background Opacity", "Opacity of terminal background.", Select), row!("Horizontal Padding", "Horizontal spacing around the terminal grid.", Select), row!("Vertical Padding", "Vertical spacing around the terminal grid.", Select), row!("Toolbar Corner", "Position the terminal toolbar in a viewport corner.", Select), row!("Color Overrides", "Custom Foreground Color, Background Color, Cursor Color and Selection Color.", Input)]),
             group!("Interaction" => [row!("TUI Scroll Speed", "Mouse wheel speed for terminal applications.", Select), row!("Copy On Select", "Copy selections automatically.", Toggle), row!("Show Code Block Copy Button", "Show copy buttons on recognized terminal code blocks.", Toggle), row!("Show Terminal Composer By Default", "Open the prompt composer when a new terminal session starts.", Toggle), row!("Confirm Before Closing Busy Terminals", "Ask for confirmation before closing tabs with running processes or active agents.", Toggle)]),
-            group!("Advanced" => [row!("Use Login Shell", "Load POSIX login shell profile files for new sessions.", Select), row!("Reload Shell Environment", "Re-read the Host login shell PATH for new sessions.", Action), row!("PowerShell 7 Executable", "Windows pwsh.exe path.", Input), row!("Scrollback Lines", "Maximum terminal history.", Select), row!("Word Separators", "Characters that delimit a double-click word selection. Blank uses Classic defaults.", Input)]),
+            group!("Advanced" => [row!("Use Login Shell", "Load POSIX login shell profile files for new sessions.", Select), row!("Reload Shell Environment", "Re-read the Host login shell PATH for new sessions.", Action), row!("PowerShell 7 Executable", "Windows pwsh.exe path.", Input), row!("Scrollback Lines", "Maximum terminal history.", Select), row!("Terminal Engine", "Choose the Native terminal engine for the next app launch.", Select), row!("Word Separators", "Characters that delimit a double-click word selection. Blank uses Classic defaults.", Input)]),
         ],
     },
     SettingsSection {
@@ -511,6 +511,7 @@ mod shared_row_tests {
             ("keyboard", "Reset Keyboard Shortcuts", SettingsOperationalAction::ResetNativeKeyboardShortcuts),
             ("agentProfiles", "Agent Profiles", SettingsOperationalAction::RefreshHostAgentProfiles),
             ("terminal", "Scrollback Lines", SettingsOperationalAction::ConfigureNativeScrollback),
+            ("terminal", "Terminal Engine", SettingsOperationalAction::ConfigureNativeTerminalEngine),
             ("terminal", "Reload Shell Environment", SettingsOperationalAction::ReloadShellEnvironment),
             ("textActions", "Text Actions", SettingsOperationalAction::ManageTextActions),
             ("editor", "Language Intelligence", SettingsOperationalAction::ManageLanguageServers),
@@ -751,6 +752,7 @@ pub enum SettingsOperationalAction {
     ResetNativeKeyboardShortcuts,
     RefreshHostAgentProfiles,
     ConfigureNativeScrollback,
+    ConfigureNativeTerminalEngine,
     ReloadShellEnvironment,
     ManageTextActions,
     ManageLanguageServers,
@@ -796,6 +798,7 @@ pub fn settings_operational_action(
         ("aiDictation", "Test AI Dictation") => Some(SettingsOperationalAction::TestAiDictation),
         ("aiDictation", "Remote Transcription") => Some(SettingsOperationalAction::ConfigureRemoteDictation),
         ("terminal", "Reload Shell Environment") => Some(SettingsOperationalAction::ReloadShellEnvironment),
+        ("terminal", "Terminal Engine") => Some(SettingsOperationalAction::ConfigureNativeTerminalEngine),
         ("terminal", "Scrollback Lines") => {
             Some(SettingsOperationalAction::ConfigureNativeScrollback)
         }

@@ -990,6 +990,81 @@ _version: 2
   zh-TW: "Scrollback 行數"
   zh-CN: "Scrollback 行数"
   ja: "スクロールバックの行数"
+"Terminal Engine":
+  en: "Terminal Engine"
+  zh-TW: "終端機引擎"
+  zh-CN: "终端引擎"
+  ja: "ターミナルエンジン"
+"Choose the Native terminal engine for the next app launch.":
+  en: "Choose the Native terminal engine for the next app launch."
+  zh-TW: "選擇下次啟動 Native 時使用的終端機引擎。"
+  zh-CN: "选择下次启动 Native 时使用的终端引擎。"
+  ja: "次回の Native 起動時に使用するターミナルエンジンを選択します。"
+"Automatic":
+  en: "Automatic"
+  zh-TW: "自動"
+  zh-CN: "自动"
+  ja: "自動"
+"Current startup engine":
+  en: "Current startup engine"
+  zh-TW: "目前啟動時選用的引擎"
+  zh-CN: "当前启动时选用的引擎"
+  ja: "現在の起動時エンジン"
+"Next startup engine":
+  en: "Next startup engine"
+  zh-TW: "下次啟動的引擎"
+  zh-CN: "下次启动的引擎"
+  ja: "次回起動時のエンジン"
+"Restart Alera Native to apply.":
+  en: "Restart Alera Native to apply."
+  zh-TW: "重新啟動 Alera Native 後生效。"
+  zh-CN: "重新启动 Alera Native 后生效。"
+  ja: "Alera Native を再起動すると適用されます。"
+"Ghostty is unavailable in this build.":
+  en: "Ghostty is unavailable in this build."
+  zh-TW: "此版本未包含 Ghostty 引擎。"
+  zh-CN: "此版本未包含 Ghostty 引擎。"
+  ja: "このビルドでは Ghostty を利用できません。"
+"An environment override takes precedence.":
+  en: "An environment override takes precedence."
+  zh-TW: "目前環境變數的覆寫設定優先。"
+  zh-CN: "当前环境变量的覆盖设置优先。"
+  ja: "環境変数による上書きが優先されます。"
+"Saving does not restart PTYs. Individual Ghostty terminals may fall back to Alacritty.":
+  en: "Saving does not restart PTYs. Individual Ghostty terminals may fall back to Alacritty."
+  zh-TW: "儲存不會重新啟動 PTY；個別 Ghostty 終端機可能退回 Alacritty。"
+  zh-CN: "保存不会重新启动 PTY；个别 Ghostty 终端可能回退到 Alacritty。"
+  ja: "保存しても PTY は再起動されません。個別の Ghostty ターミナルは Alacritty にフォールバックすることがあります。"
+"Alacritty (Ghostty mirror)":
+  en: "Alacritty (Ghostty mirror)"
+  zh-TW: "Alacritty（Ghostty 鏡像）"
+  zh-CN: "Alacritty（Ghostty 镜像）"
+  ja: "Alacritty（Ghostty ミラー）"
+"Terminal engine setting unreadable; using Alacritty.":
+  en: "Terminal engine setting unreadable; using Alacritty."
+  zh-TW: "無法讀取引擎設定，暫時使用 Alacritty。"
+  zh-CN: "无法读取引擎设置，暂时使用 Alacritty。"
+  ja: "エンジン設定を読み込めないため Alacritty を使用します。"
+"Native settings storage unavailable":
+  en: "Native settings storage unavailable"
+  zh-TW: "Native 設定儲存空間無法使用"
+  zh-CN: "Native 设置存储空间不可用"
+  ja: "Native 設定ストレージを利用できません"
+"Saving terminal engine preference...":
+  en: "Saving terminal engine preference..."
+  zh-TW: "正在儲存終端機引擎設定…"
+  zh-CN: "正在保存终端引擎设置…"
+  ja: "ターミナルエンジン設定を保存中…"
+"Terminal engine preference saved.":
+  en: "Terminal engine preference saved."
+  zh-TW: "已儲存終端機引擎設定。"
+  zh-CN: "已保存终端引擎设置。"
+  ja: "ターミナルエンジン設定を保存しました。"
+"Terminal engine preference not confirmed; review the saved choice and retry.":
+  en: "Terminal engine preference not confirmed; review the saved choice and retry."
+  zh-TW: "無法確認引擎設定已儲存，請檢查目前的選擇並重試。"
+  zh-CN: "无法确认引擎设置已保存，请检查当前选择并重试。"
+  ja: "エンジン設定の保存を確認できません。保存済みの選択を確認して再試行してください。"
 "Search settings":
   en: "Search settings"
   zh-TW: "搜尋設定"

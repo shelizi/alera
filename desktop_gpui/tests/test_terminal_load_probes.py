@@ -16,6 +16,8 @@ from terminal_stream_isolated_smoke import (
     SmokeError,
     PacedLoadEvidence,
     return_from_unicode_shell,
+    validate_native_engine_preference,
+    seed_native_engine_preference,
     native_visible_cursors_from_diagnostic,
     native_primary_cursor_from_diagnostic,
     paced_load_command,
@@ -33,6 +35,34 @@ from terminal_stream_isolated_smoke import (
 
 
 class IsolatedTerminalLoadProbeTests(unittest.TestCase):
+    def test_saved_engine_gate_requires_matching_backend_and_never_overwrites(self):
+        import tempfile
+        app = Path("AleraNative.exe")
+        self.assertIsNone(validate_native_engine_preference("ghostty", app, True, False, False))
+        self.assertIsNone(validate_native_engine_preference("alacritty", app, False, False, True))
+        self.assertIsNone(validate_native_engine_preference("automatic", app, True, True, False))
+        for args in (
+            ("alacritty", app, True, False, False),
+            ("ghostty", app, False, False, True),
+            ("ghostty", None, True, False, False),
+            ("ghostty", app, True, True, False),
+            ("automatic", app, True, False, False),
+            ("unknown", app, True, False, False),
+        ):
+            with self.subTest(args=args):
+                self.assertIsNotNone(validate_native_engine_preference(*args))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = root / "native-settings-v1.json"
+            original.write_bytes(b"legacy fixture")
+            path = seed_native_engine_preference(root, "alacritty")
+            self.assertEqual(path.name, "native-terminal-engine-v1.txt")
+            self.assertEqual(path.read_bytes(), b"alacritty\n")
+            with self.assertRaises(FileExistsError):
+                seed_native_engine_preference(root, "ghostty")
+            self.assertEqual(path.read_bytes(), b"alacritty\n")
+            self.assertEqual(original.read_bytes(), b"legacy fixture")
+
     @staticmethod
     def load_page(offset, data, **overrides):
         import base64
