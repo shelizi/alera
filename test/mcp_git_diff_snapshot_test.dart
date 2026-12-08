@@ -4,6 +4,61 @@ import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('branch projection includes current and cached patches and unloaded names only', () {
+    const comparison = GitCommitCompareResult(
+      summary: GitCommitCompareSummary(
+        commitOid: 'head',
+        parentOid: 'base',
+        compareRef: 'head',
+        baseRef: 'base',
+        changedFiles: 3,
+        status: .ready,
+      ),
+      entries: [
+        GitCommitChangeEntry(path: 'selected.rs', status: .modified),
+        GitCommitChangeEntry(path: 'cached.rs', status: .modified),
+        GitCommitChangeEntry(
+          path: 'unloaded.rs',
+          oldPath: 'prior.rs',
+          status: .renamed,
+        ),
+      ],
+    );
+    GitDiffResult patch(String path, String text) => GitDiffResult(
+      files: [
+        GitDiffFile(
+          path: path,
+          area: .staged,
+          status: .modified,
+          lines: [GitDiffLine.addition(text)],
+        ),
+      ],
+    );
+    final text = projectMcpBranchDiff(
+      comparison: comparison,
+      selectedKey: ('selected.rs', null),
+      selected: patch('selected.rs', '+current selected'),
+      resident: {
+        ('selected.rs', null): patch('selected.rs', '+stale selected'),
+        ('cached.rs', null): patch('cached.rs', '+cached unique change'),
+        ('foreign.rs', null): patch('foreign.rs', '+foreign hidden text'),
+      },
+    )!;
+    expect(text, contains('current selected'));
+    expect(text, isNot(contains('stale selected')));
+    expect(text, contains('cached unique change'));
+    expect(text, contains('prior.rs -> unloaded.rs [preview not included]'));
+    expect(text, isNot(contains('foreign hidden text')));
+    expect(
+      inspectMcpEditorText(
+        text: text,
+        dirty: false,
+        action: 'search_editor_tab',
+        arguments: {'query': 'cached unique change'},
+      )?['found'],
+      isTrue,
+    );
+  });
   test('only exact current registered Diff owner is readable', () {
     final registry = McpGitDiffRegistry();
     final owner = Object();

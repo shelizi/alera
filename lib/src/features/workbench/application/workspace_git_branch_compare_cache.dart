@@ -86,6 +86,26 @@ final class WorkspaceGitBranchCompareCache {
     return bytes;
   });
 
+  /// Only resident, completed previews of the exact pinned comparison.
+  /// This is a synchronous read-only view: no query, LRU promotion or await.
+  Map<(String?, String?), GitDiffResult>? residentDiffs({
+    required String path,
+    required String commitOid,
+    required String parentOid,
+    required GitDiffWhitespaceMode whitespaceMode,
+  }) {
+    final normalized = comparablePath(path);
+    if (_snapshotKey != (normalized, parentOid, commitOid)) return null;
+    return {
+      for (final entry in _diffs.residentEntries)
+        if (entry.key.$1.$1 == normalized &&
+            entry.key.$1.$2 == commitOid &&
+            entry.key.$1.$3 == parentOid &&
+            entry.key.$2 == whitespaceMode)
+          (entry.key.$1.$4, entry.key.$1.$5): entry.value,
+    };
+  }
+
   Future<Uint8List?> blob({
     required BranchCompareFileKey key,
     required bool oldSide,
@@ -115,6 +135,9 @@ final class _BranchCompareQueryCache<K, V> {
   final int maxBytes;
   final _entries = <K, Future<V>>{};
   final _sizes = <K, int>{};
+  final _values = <K, V>{};
+
+  Iterable<MapEntry<K, V>> get residentEntries => _values.entries;
   int _bytes = 0;
 
   Future<V> load(K key, Future<V> Function() load, int Function(V) size) {
@@ -131,6 +154,7 @@ final class _BranchCompareQueryCache<K, V> {
           if (bytes > maxBytes) {
             _remove(key);
           } else {
+            _values[key] = value;
             _sizes[key] = bytes;
             _bytes += bytes;
             _trim();
@@ -156,11 +180,13 @@ final class _BranchCompareQueryCache<K, V> {
 
   void _remove(K key) {
     _entries.remove(key);
+    _values.remove(key);
     _bytes -= _sizes.remove(key) ?? 0;
   }
 
   void clear() {
     _entries.clear();
+    _values.clear();
     _sizes.clear();
     _bytes = 0;
   }

@@ -62,6 +62,7 @@ class const WorkspaceGitDiffSurface({
   required final Workspace workspace,
   required final WorkspaceTabRecord tab,
   final WorkspaceGitBranchCompareCache? branchCompareCache,
+  final GitCommitCompareResult? branchComparison,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceGitDiffSurface> createState() =>
@@ -251,8 +252,38 @@ class _WorkspaceGitDiffSurfaceState
   }
 
   String? _mcpDiffSnapshot() {
-    final loaded = _loadedResult;
-    if (!mounted || !_mcpDiffReady || loaded == null) return null;
+    if (!mounted) return null;
+    final loaded = _mcpDiffReady ? _loadedResult : null;
+    final comparison = widget.branchComparison;
+    final cache = widget.branchCompareCache;
+    if (comparison != null && cache != null) {
+      final parent = comparison.summary.parentOid;
+      final head = comparison.summary.commitOid;
+      if (parent == null ||
+          head != widget.tab.gitDiffCommitOid ||
+          parent != widget.tab.gitDiffParentOid ||
+          comparison.summary.status != GitCommitCompareStatus.ready) {
+        return null;
+      }
+      final scope = _sourceControlScope;
+      final resident = cache.residentDiffs(
+        path: scope.path,
+        commitOid: head,
+        parentOid: parent,
+        whitespaceMode: _whitespaceMode,
+      );
+      if (resident == null) return null;
+      return projectMcpBranchDiff(
+        comparison: comparison,
+        resident: resident,
+        selectedKey: (
+          scope.toSourceRelativePath(widget.tab.filePath),
+          scope.toSourceRelativePath(widget.tab.gitDiffOldPath),
+        ),
+        selected: loaded,
+      );
+    }
+    if (loaded == null) return null;
     return projectMcpGitDiff(loaded);
   }
 

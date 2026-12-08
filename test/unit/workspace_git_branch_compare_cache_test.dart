@@ -26,6 +26,86 @@ const _fileKey = ('/repo', 'head', 'base', 'file.dart', null);
 const _diff = GitDiffResult(files: []);
 
 void main() {
+  test(
+    'resident diff inspection excludes pending, foreign and old-mode results',
+    () async {
+      final cache = WorkspaceGitBranchCompareCache();
+      cache.acceptSnapshot('/repo', _snapshot);
+      final pending = Completer<GitDiffResult>();
+      final request = cache.diff(
+        key: _fileKey,
+        whitespaceMode: .normal,
+        load: () => pending.future,
+      );
+      Map<(String?, String?), GitDiffResult>? inspect() => cache.residentDiffs(
+        path: '/repo',
+        commitOid: 'head',
+        parentOid: 'base',
+        whitespaceMode: .normal,
+      );
+      expect(inspect(), isEmpty);
+      await cache.diff(
+        key: _fileKey,
+        whitespaceMode: .ignoreAll,
+        load: () async => _diff,
+      );
+      await cache.diff(
+        key: ('/other', 'head', 'base', 'file.dart', null),
+        whitespaceMode: .normal,
+        load: () async => _diff,
+      );
+      expect(inspect(), isEmpty);
+      pending.complete(_diff);
+      await request;
+      expect(inspect(), {('file.dart', null): _diff});
+      cache.clear();
+      expect(inspect(), isNull);
+    },
+  );
+
+  test('resident inspection does not promote LRU or resurrect an evicted pending query', () async {
+    final cache = WorkspaceGitBranchCompareCache();
+    cache.acceptSnapshot('/repo', _snapshot);
+    final pending = Completer<GitDiffResult>();
+    final old = cache.diff(
+      key: ('/repo', 'head', 'base', '0.dart', null),
+      whitespaceMode: .normal,
+      load: () => pending.future,
+    );
+    for (var i = 1; i <= 16; ++i) {
+      await cache.diff(
+        key: ('/repo', 'head', 'base', '$i.dart', null),
+        whitespaceMode: .normal,
+        load: () async => _diff,
+      );
+    }
+    pending.complete(_diff);
+    await old;
+    final resident = cache.residentDiffs(
+      path: '/repo',
+      commitOid: 'head',
+      parentOid: 'base',
+      whitespaceMode: .normal,
+    )!;
+    expect(resident.length, 16);
+    expect(resident.containsKey(('0.dart', null)), isFalse);
+    await cache.diff(
+      key: ('/repo', 'head', 'base', '17.dart', null),
+      whitespaceMode: .normal,
+      load: () async => _diff,
+    );
+    expect(
+      cache
+          .residentDiffs(
+            path: '/repo',
+            commitOid: 'head',
+            parentOid: 'base',
+            whitespaceMode: .normal,
+          )!
+          .containsKey(('1.dart', null)),
+      isFalse,
+    );
+  });
   test('shares pending and completed snapshot queries', () async {
     final cache = WorkspaceGitBranchCompareCache();
     final pending = Completer<GitCommitCompareResult>();

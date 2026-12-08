@@ -112,6 +112,10 @@ a uniquely registered workspace is reported unavailable.
 Git Diff coverage is deliberately limited to existing snapshots. Classic
 uses mounted Diff surface owners, invalidated on reload and disposal; it
 projects loaded file paths and patch lines and marks known incomplete previews.
+A mounted Classic branch-comparison file surface additionally projects its
+pinned comparison's file inventory and completed resident previews for the
+exact repository, commit/parent pair and whitespace mode. Pending, evicted
+or mismatched entries are excluded, and reading does not promote the LRU.
 GPUI uses pinned immutable file-comparison patches and the selected loaded
 file in a pinned branch-range comparison. It does not load unselected branch
 files, rerun Git, search arbitrary repository files, or represent editable

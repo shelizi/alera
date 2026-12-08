@@ -319,6 +319,7 @@ class _WorkspaceGitBranchCompareSurfaceState
                         workspace: widget.workspace,
                         tab: _fileTab(selected),
                         branchCompareCache: _cache,
+                        branchComparison: snapshot,
                       );
                 if (constraints.maxWidth < 620) {
                   return Column(
