@@ -14,11 +14,25 @@ extension MobileRuntimeClientLifecycle on MobileRuntimeClient {
     });
   }
 
-  Future<void> dispose() async {
-    if (_disposed) {
-      return;
-    }
+  Future<void> dispose() {
+    final pending = _disposeFuture;
+    if (pending != null) return pending;
+    final completion = Completer<void>();
+    _disposeFuture = completion.future;
     _disposed = true;
+    // Every owner waits for the same bounded transport close. Mark the
+    // client unusable immediately, even if a concurrent caller joins it.
+    unawaited(
+      _disposeTransport().then<void>(
+        (_) => completion.complete(),
+        onError: (Object error, StackTrace stackTrace) =>
+            completion.completeError(error, stackTrace),
+      ),
+    );
+    return completion.future;
+  }
+
+  Future<void> _disposeTransport() async {
     _clearTerminalSnapshotCache();
     _stopRelayRenewal();
     _relayFragmentTimer?.cancel();

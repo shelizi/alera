@@ -65,7 +65,7 @@ final class HostConnectionControllerProvider
 }
 
 String _$hostConnectionControllerHash() =>
-    r'd8fc1901c069b6774c17f8b21bbdfc3cd9dd8eda';
+    r'8c509bd352353f40e487a2901f8ea6c22151219a';
 
 /// Owns the WebSocket connection to one paired runtime host. The client is
 /// connected and authenticated before it is exposed. Transport failures recover

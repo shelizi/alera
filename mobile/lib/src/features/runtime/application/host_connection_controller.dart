@@ -63,6 +63,7 @@ class HostConnectionController extends _$HostConnectionController {
   ConnectionAttempt? _openingAttempt;
   Completer<void>? _buildAttempt;
   Future<void>? _connectionAttempt;
+  Future<void>? _retirement;
   int _lifecycleEpoch = 0;
   AppLifecycleState _lifecycleState = .resumed;
   bool _disposed = false;
@@ -148,9 +149,9 @@ class HostConnectionController extends _$HostConnectionController {
       _closeSub = null;
       _client = null;
       _terminalReplayCache?.invalidateSource(client, retire: true);
+      _retireClient(client, closeSub);
       state = const AsyncLoading<MobileRuntimeClient>();
-      await _cancelCloseSubscription(closeSub);
-      unawaited(_recoverAfterRuntimeRestart(client));
+      unawaited(_recoverAfterRuntimeRestart());
       return result;
     } on RuntimeRestartBusyException {
       rethrow;
@@ -164,16 +165,8 @@ class HostConnectionController extends _$HostConnectionController {
     }
   }
 
-  Future<void> _recoverAfterRuntimeRestart(MobileRuntimeClient client) async {
-    try {
-      await client.dispose();
-    } on Object catch (error, stackTrace) {
-      _logger.warning(
-        'could not close the previous runtime connection for $hostId',
-        error,
-        stackTrace,
-      );
-    }
+  Future<void> _recoverAfterRuntimeRestart() async {
+    await _retirement;
     await Future.pause(_runtimeRestartReconnectDelay);
     if (!_disposed && _client == null) {
       await reconnectNow();
@@ -255,16 +248,17 @@ class HostConnectionController extends _$HostConnectionController {
     _healthyFor = null;
     _cancelProbeTimer();
     _closeSub = null;
-    unawaited(_cancelCloseSubscription(closeSub));
-    // Failure delivery is synchronous; finish it before closing its stream.
-    unawaited(Future<void>.microtask(client.dispose));
+    // Publish the cleanup barrier before notifying synchronous listeners.
+    // A replacement relay must not authenticate while its predecessor is
+    // still closing, or the edge may evict one of the two connections.
+    _retireClient(client, closeSub);
+    _scheduleRetry(error, immediate: true);
     state = AsyncError(error, stackTrace);
     _logger.warning(
       'connection to host $hostId ended; scheduling recovery',
       error,
       stackTrace,
     );
-    _scheduleRetry(error, immediate: true);
   }
 
   void _handleLifecycleChange(
@@ -500,13 +494,23 @@ class HostConnectionController extends _$HostConnectionController {
       _armRetryTimer();
       return Future<void>.value();
     }
-    late final Future<void> attempt;
-    attempt = _performReconnect().whenComplete(() {
-      if (identical(_connectionAttempt, attempt)) {
-        _connectionAttempt = null;
-      }
-    });
+    // Publish ownership before AsyncLoading synchronously notifies listeners
+    // that may immediately request the same Host.
+    final completion = Completer<void>();
+    final attempt = completion.future;
     _connectionAttempt = attempt;
+    unawaited(
+      _performReconnect().then<void>(
+        (_) {
+          if (identical(_connectionAttempt, attempt)) _connectionAttempt = null;
+          completion.complete();
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (identical(_connectionAttempt, attempt)) _connectionAttempt = null;
+          completion.completeError(error, stackTrace);
+        },
+      ),
+    );
     return attempt;
   }
 
@@ -520,14 +524,14 @@ class HostConnectionController extends _$HostConnectionController {
     _client = null;
     final previousCloseSub = _closeSub;
     _closeSub = null;
+    if (previousClient != null) {
+      _terminalReplayCache?.invalidateSource(previousClient, retire: true);
+      _retireClient(previousClient, previousCloseSub);
+    }
     if (!_disposed) {
       state = const AsyncLoading<MobileRuntimeClient>();
     }
-    await _cancelCloseSubscription(previousCloseSub);
-    if (previousClient != null) {
-      _terminalReplayCache?.invalidateSource(previousClient, retire: true);
-      await previousClient.dispose();
-    }
+    await _retirement;
     // The app may have backgrounded while closing the old transport.
     if (_disposed || _lifecycleState != AppLifecycleState.resumed) {
       return;
@@ -535,7 +539,9 @@ class HostConnectionController extends _$HostConnectionController {
     try {
       final client = await _openClient();
       await _bindClient(client);
-      if (!_disposed) {
+      if (!_disposed &&
+          identical(_client, client) &&
+          client.isConnectionUsable) {
         state = AsyncData(client);
       }
     } on Object catch (error, stackTrace) {
@@ -543,9 +549,35 @@ class HostConnectionController extends _$HostConnectionController {
         return;
       }
       _logger.warning('could not reconnect to host $hostId', error, stackTrace);
-      state = AsyncError(error, stackTrace);
       _scheduleRetry(error);
+      state = AsyncError(error, stackTrace);
     }
+  }
+
+  void _retireClient(
+    MobileRuntimeClient client,
+    StreamSubscription<(Object, StackTrace?)>? subscription,
+  ) {
+    final previous = _retirement;
+    late final Future<void> retirement;
+    // Leave synchronous connectionFailures delivery before cancelling it.
+    retirement =
+        Future<void>.microtask(() async {
+          await previous;
+          await _cancelCloseSubscription(subscription);
+          try {
+            await client.dispose();
+          } on Object catch (error, stackTrace) {
+            _logger.warning(
+              'could not retire runtime connection for $hostId',
+              error,
+              stackTrace,
+            );
+          }
+        }).whenComplete(() {
+          if (identical(_retirement, retirement)) _retirement = null;
+        });
+    _retirement = retirement;
   }
 
   Future<void> _cancelCloseSubscription(
@@ -577,12 +609,11 @@ class HostConnectionController extends _$HostConnectionController {
     _closeSub = null;
     final client = _client;
     _client = null;
-    if (closeSub != null) {
-      unawaited(closeSub.cancel());
-    }
     if (client != null) {
       _terminalReplayCache?.invalidateSource(client, retire: true);
-      unawaited(client.dispose());
+      _retireClient(client, closeSub);
+    } else {
+      unawaited(_cancelCloseSubscription(closeSub));
     }
   }
 

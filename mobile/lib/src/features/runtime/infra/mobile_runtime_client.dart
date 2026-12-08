@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
+
 import 'package:crypto/crypto.dart' as upload_crypto;
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
@@ -182,6 +183,7 @@ class MobileRuntimeClient._(
   late final StreamSubscription<Object?> _subscription;
   int _nextRequestId = 1;
   bool _disposed = false;
+  Future<void>? _disposeFuture;
   DateTime? lastActivityAt;
   Object? _closedError;
   StackTrace? _closedStackTrace;
