@@ -5,6 +5,8 @@ use std::{
     path::PathBuf,
 };
 const MAX_INDEX_BYTES: u64 = 32 * 1024 * 1024;
+#[path = "mobile_workspace_git_scope_gitlink.rs"]
+pub(in super::super) mod gitlink;
 fn unavailable() -> HostError {
     state(
         "Linked commits require an exclusively checked-out local branch and ordinary index. Refresh or use desktop.",
@@ -34,7 +36,10 @@ fn head_text(dir: &Path) -> HostResult<String> {
     Ok(head.to_owned())
 }
 fn index_bytes(root: &WorkspaceNestedGitRoot, repo: &Repository) -> HostResult<Vec<u8>> {
-    let path = root.git_path().join("index");
+    index_bytes_at(&root.git_path(), repo)
+}
+fn index_bytes_at(git: &Path, repo: &Repository) -> HostResult<Vec<u8>> {
+    let path = git.join("index");
     checked_file(&path, MAX_INDEX_BYTES)?;
     if repo
         .index()
@@ -186,7 +191,10 @@ struct IndexGuard {
 }
 impl IndexGuard {
     fn acquire(root: &WorkspaceNestedGitRoot) -> HostResult<Self> {
-        let path = root.git_path().join("index.lock");
+        Self::acquire_at(&root.git_path())
+    }
+    fn acquire_at(git: &Path) -> HostResult<Self> {
+        let path = git.join("index.lock");
         let file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)

@@ -334,6 +334,12 @@ pub(in super::super) async fn handle(
     payload: &Value,
 ) -> HostResult<Value> {
     use MobileWorkspaceFileOperation::*;
+    if matches!(
+        operation,
+        WorkspaceGitScopeGitlinkReview | WorkspaceGitScopeGitlinkApply
+    ) {
+        return linked::gitlink::handle(owner, store, operation, payload).await;
+    }
     if payload.get("inspectionToken").is_some() {
         return linked::handle(owner, store, operation, payload).await;
     }

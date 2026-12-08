@@ -78,6 +78,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_READ_CAPABILITY: &str = "mobileWorkspace
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_READ_CAPABILITY: &str = "mobileWorkspaceGitScopeLinkedReadV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_COMMIT_CAPABILITY: &str = "mobileWorkspaceGitScopeLinkedCommitV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_INDEX_CAPABILITY: &str = "mobileWorkspaceGitScopeLinkedIndexV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_GITLINK_CAPABILITY: &str = "mobileWorkspaceGitScopeGitlinkV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_WRITE_CAPABILITY: &str = "mobileWorkspaceGitScopeWriteV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_BRANCH_CAPABILITY: &str = "mobileWorkspaceGitScopeBranchV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitScopeHistoryV1";

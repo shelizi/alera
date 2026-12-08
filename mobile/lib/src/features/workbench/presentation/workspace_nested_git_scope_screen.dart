@@ -79,6 +79,12 @@ class _WorkspaceNestedGitScopeScreenState
       !_writeUnconfirmed &&
       _commitSupported(scope) &&
       scope.canCommit;
+  bool _canGitlink(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      widget.client.supportsNestedGitGitlink &&
+      MobileNestedGitlinkReview.canReview(scope);
   bool _retired = false;
   String? _error;
   Timer? _guard;
@@ -255,6 +261,91 @@ class _WorkspaceNestedGitScopeScreenState
           _writeNotice = attempted
               ? 'Staging result unconfirmed. Refresh Git status before retrying.'
               : 'Cannot review selected changes. Refresh Git status.';
+        });
+      }
+    } finally {
+      if (mounted && epoch == _epoch) {
+        setState(() {
+          _mutating = false;
+          _awaitingInteraction = false;
+        });
+      }
+    }
+    if (success && _current && epoch == _epoch) await _refresh();
+  }
+
+  Future<void> _stageGitlink(MobileNestedGitScope scope) async {
+    if (!_canGitlink(scope) || !identical(scope, _scope)) return;
+    final epoch = _epoch;
+    setState(() {
+      _mutating = true;
+      _writeNotice = null;
+    });
+    var attempted = false;
+    var success = false;
+    try {
+      final review = await widget.client.reviewNestedGitlink(scope);
+      if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
+      if (!identical(review.scope, scope)) {
+        throw const FormatException('Unexpected parent gitlink review.');
+      }
+      if (!mounted) return;
+      setState(() => _awaitingInteraction = true);
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Stage parent gitlink?'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Parent: /${review.parentRoot}'),
+              Text('Path: ${review.relativePath}'),
+              Text('Parent branch: ${review.parentBranch ?? 'Detached HEAD'}'),
+              const SizedBox(height: 8),
+              const Text('Recorded gitlink'),
+              SelectableText(review.previousGitlinkOid),
+              const SizedBox(height: 8),
+              const Text('New gitlink'),
+              SelectableText(review.newGitlinkOid),
+              const SizedBox(height: 8),
+              const Text(
+                'Only the parent index records this commit. Neither repository is checked out, committed, or pushed. Uncommitted submodule files are not included.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('nested-gitlink-confirm'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Stage gitlink'),
+            ),
+          ],
+        ),
+      );
+      if (!_current ||
+          epoch != _epoch ||
+          approved != true ||
+          !identical(scope, _scope)) {
+        return;
+      }
+      attempted = true;
+      setState(() => _awaitingInteraction = false);
+      await widget.client.applyNestedGitlink(review);
+      if (!_current || epoch != _epoch) return;
+      success = true;
+    } on Object {
+      if (_current && epoch == _epoch) {
+        setState(() {
+          _writeUnconfirmed = true;
+          _writeNotice = attempted
+              ? 'Parent gitlink result unconfirmed. Refresh before retrying.'
+              : 'Cannot review parent gitlink. Refresh Git status.';
         });
       }
     } finally {
@@ -641,6 +732,16 @@ class _WorkspaceNestedGitScopeScreenState
                         'Recorded gitlink: ${scope.gitlinkOid!.substring(0, 12)} · ${scope.gitlinkOid == scope.localBranches?.headOid ? 'Matches checkout' : 'Checkout differs'}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
+                      ),
+                    if (widget.client.supportsNestedGitGitlink &&
+                        MobileNestedGitlinkReview.canReview(scope))
+                      OutlinedButton.icon(
+                        key: const ValueKey('nested-gitlink-stage'),
+                        onPressed: _canGitlink(scope)
+                            ? () => _stageGitlink(scope)
+                            : null,
+                        icon: const Icon(Icons.add_link),
+                        label: const Text('Stage parent gitlink'),
                       ),
                   ],
                   if (scope != null)

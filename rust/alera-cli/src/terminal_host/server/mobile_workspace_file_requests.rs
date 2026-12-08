@@ -177,7 +177,7 @@ async fn handle_mobile_workspace_file_request(
 ) -> HostResult<Value> {
     let _git_write = if matches!(operation, MobileWorkspaceFileOperation::WorkspaceGitStage |
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitCommit |
-        MobileWorkspaceFileOperation::WorkspaceGitScopeStageApply | MobileWorkspaceFileOperation::WorkspaceGitScopeCommitApply |
+        MobileWorkspaceFileOperation::WorkspaceGitScopeStageApply | MobileWorkspaceFileOperation::WorkspaceGitScopeCommitApply | MobileWorkspaceFileOperation::WorkspaceGitScopeGitlinkApply |
         MobileWorkspaceFileOperation::WorkspaceGitScopeBranchApply | MobileWorkspaceFileOperation::WorkspaceGitScopeSyncApply | MobileWorkspaceFileOperation::WorkspaceGitScopeStashApply | MobileWorkspaceFileOperation::WorkspaceGitScopeTagApply | MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateApply | MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryApply | MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteTagApply |
         MobileWorkspaceFileOperation::WorkspaceGitSync | MobileWorkspaceFileOperation::WorkspaceGitStashSave |
         MobileWorkspaceFileOperation::WorkspaceGitStashApply | MobileWorkspaceFileOperation::WorkspaceGitDiscard |
@@ -352,6 +352,7 @@ async fn handle_mobile_workspace_file_request(
             mobile_workspace_git_scope::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitScopeStageReview | MobileWorkspaceFileOperation::WorkspaceGitScopeStageApply |
+        MobileWorkspaceFileOperation::WorkspaceGitScopeGitlinkReview | MobileWorkspaceFileOperation::WorkspaceGitScopeGitlinkApply |
         MobileWorkspaceFileOperation::WorkspaceGitScopeCommitPreview | MobileWorkspaceFileOperation::WorkspaceGitScopeCommitPatch |
         MobileWorkspaceFileOperation::WorkspaceGitScopeCommitApply => {
             mobile_workspace_git_scope::write::handle(client_id, &runtime_store, operation, payload).await

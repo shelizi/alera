@@ -493,6 +493,39 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitWrites &&
       runtimeCapabilities.contains(mobileGitScopeLinkedCommitCapability);
 
+  bool get supportsNestedGitGitlink =>
+      supportsNestedGitLinkedRead &&
+      runtimeCapabilities.contains(mobileGitScopeGitlinkCapability);
+
+  Future<MobileNestedGitlinkReview> reviewNestedGitlink(
+    MobileNestedGitScope scope,
+  ) async {
+    if (!supportsNestedGitGitlink) {
+      throw UnsupportedError('Update Host to stage a parent gitlink.');
+    }
+    return MobileNestedGitlinkReview.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeGitlinkReview',
+        MobileNestedGitlinkReview.request(scope),
+        const Duration(seconds: 60),
+      ),
+      scope,
+    );
+  }
+
+  Future<String> applyNestedGitlink(MobileNestedGitlinkReview review) async {
+    if (!supportsNestedGitGitlink) {
+      throw UnsupportedError('Update Host to stage a parent gitlink.');
+    }
+    return review.verifyReceipt(
+      await requestMap(
+        'mobile.workspaceGit.scopeGitlinkApply',
+        review.applyRequest,
+        const Duration(seconds: 60),
+      ),
+    );
+  }
+
   Future<MobileNestedGitScope> loadNestedGitScope(
     String workspaceId,
     String gitRoot,

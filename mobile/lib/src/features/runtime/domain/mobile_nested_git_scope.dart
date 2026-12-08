@@ -460,6 +460,129 @@ bool _samePaths(Object? raw, List<String> expected) =>
       (i) => raw[i] == expected[i],
     ).every((match) => match);
 
+const mobileGitScopeGitlinkCapability = 'mobileWorkspaceGitScopeGitlinkV1';
+
+/// Only the verified stage-0 gitlink in the parent index may be changed.
+class MobileNestedGitlinkReview {
+  const MobileNestedGitlinkReview._(
+    this.scope,
+    this.parentRoot,
+    this.relativePath,
+    this.parentBranch,
+    this.parentHeadOid,
+    this.parentHeadGitlinkOid,
+    this.previousGitlinkOid,
+    this.newGitlinkOid,
+    this.token,
+  );
+  final MobileNestedGitScope scope;
+  final String parentRoot,
+      relativePath,
+      parentHeadOid,
+      previousGitlinkOid,
+      newGitlinkOid,
+      token;
+  final String? parentBranch, parentHeadGitlinkOid;
+
+  static bool canReview(MobileNestedGitScope scope) =>
+      scope.kind == MobileNestedGitKind.submodule &&
+      scope.metadataOwner != null &&
+      _nestedGitToken(scope.inspectionToken) &&
+      _nestedGitOid(scope.gitlinkOid) &&
+      _nestedGitOid(scope.localBranches?.headOid) &&
+      scope.gitlinkOid != scope.localBranches?.headOid;
+
+  static Map<String, Object?> request(MobileNestedGitScope scope) {
+    if (!canReview(scope)) {
+      throw ArgumentError(
+        'Select a verified submodule with a different recorded gitlink.',
+      );
+    }
+    return {...scope.writeAnchor, 'expectedGitlinkOid': scope.gitlinkOid};
+  }
+
+  static bool _matches(Map<String, Object?> raw, MobileNestedGitScope scope) =>
+      request(scope).entries.every(
+        (entry) => raw.containsKey(entry.key) && raw[entry.key] == entry.value,
+      );
+
+  factory MobileNestedGitlinkReview.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitScope scope,
+  ) {
+    final plan = raw['plan'];
+    final parent = scope.metadataOwner;
+    final relative = parent == null || parent.isEmpty
+        ? scope.gitRoot
+        : scope.gitRoot.substring(parent.length + 1);
+    if (!canReview(scope) ||
+        !_matches(raw, scope) ||
+        raw['applied'] != false ||
+        raw['newInspectionToken'] != null ||
+        !_nestedGitToken(raw['reviewToken']) ||
+        plan is! Map ||
+        plan.length != 7 ||
+        plan['parentRoot'] != parent ||
+        plan['relativePath'] != relative ||
+        !validNestedGitPath(relative) ||
+        !plan.containsKey('parentBranch') ||
+        (plan['parentBranch'] != null &&
+            !_nestedGitBranch(plan['parentBranch'])) ||
+        !_nestedGitOid(plan['parentHeadOid']) ||
+        !plan.containsKey('parentHeadGitlinkOid') ||
+        (plan['parentHeadGitlinkOid'] != null &&
+            !_nestedGitOid(plan['parentHeadGitlinkOid'])) ||
+        plan['previousGitlinkOid'] != scope.gitlinkOid ||
+        plan['newGitlinkOid'] != scope.localBranches!.headOid) {
+      throw const FormatException('Parent gitlink review differs.');
+    }
+    return MobileNestedGitlinkReview._(
+      scope,
+      parent!,
+      relative,
+      plan['parentBranch'] as String?,
+      plan['parentHeadOid'] as String,
+      plan['parentHeadGitlinkOid'] as String?,
+      scope.gitlinkOid!,
+      scope.localBranches!.headOid!,
+      raw['reviewToken'] as String,
+    );
+  }
+
+  Map<String, Object?> get plan => {
+    'parentRoot': parentRoot,
+    'relativePath': relativePath,
+    'parentBranch': parentBranch,
+    'parentHeadOid': parentHeadOid,
+    'parentHeadGitlinkOid': parentHeadGitlinkOid,
+    'previousGitlinkOid': previousGitlinkOid,
+    'newGitlinkOid': newGitlinkOid,
+  };
+  Map<String, Object?> get applyRequest => {
+    ...request(scope),
+    'expectedToken': token,
+    'confirmed': true,
+  };
+
+  String verifyReceipt(Map<String, Object?> raw) {
+    final actual = raw['plan'];
+    if (!_matches(raw, scope) ||
+        raw['applied'] != true ||
+        raw['reviewToken'] != token ||
+        !_nestedGitToken(raw['newInspectionToken']) ||
+        raw['newInspectionToken'] == scope.inspectionToken ||
+        actual is! Map ||
+        actual.length != plan.length ||
+        !plan.entries.every(
+          (entry) =>
+              actual.containsKey(entry.key) && actual[entry.key] == entry.value,
+        )) {
+      throw const FormatException('Parent gitlink receipt differs.');
+    }
+    return raw['newInspectionToken'] as String;
+  }
+}
+
 class MobileNestedGitStageReview {
   const MobileNestedGitStageReview._(
     this.scope,

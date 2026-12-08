@@ -60,6 +60,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitLinkedCommit => false;
   @override
+  bool get supportsNestedGitGitlink => false;
+  @override
   bool get supportsNestedGitWrites => false;
   @override
   bool get supportsNestedGitBranchWrites => false;
@@ -478,6 +480,61 @@ class _LinkedReadClient extends _HistoryClient {
       path,
       area,
     );
+  }
+}
+
+class _GitlinkClient extends _LinkedReadClient {
+  _GitlinkClient({super.submodule = true});
+  bool gitlinkEnabled = true, failApply = false, staged = false;
+  final reviews = <MobileNestedGitScope>[];
+  final applies = <MobileNestedGitlinkReview>[];
+
+  @override
+  bool get supportsNestedGitGitlink => gitlinkEnabled;
+
+  @override
+  Map<String, Object?> linkedJson(String root) => {
+    ...super.linkedJson(root),
+    if (staged) 'gitlinkOid': _head,
+    if (staged) 'inspectionToken': '9' * 64,
+  };
+
+  Map<String, Object?> gitlinkJson(MobileNestedGitScope scope) => {
+    ...MobileNestedGitlinkReview.request(scope),
+    'reviewToken': _token,
+    'applied': false,
+    'newInspectionToken': null,
+    'plan': {
+      'parentRoot': scope.metadataOwner,
+      'relativePath': scope.metadataOwner!.isEmpty
+          ? scope.gitRoot
+          : scope.gitRoot.substring(scope.metadataOwner!.length + 1),
+      'parentBranch': 'main',
+      'parentHeadOid': '6' * 40,
+      'parentHeadGitlinkOid': null,
+      'previousGitlinkOid': scope.gitlinkOid,
+      'newGitlinkOid': scope.localBranches!.headOid,
+    },
+  };
+  @override
+  Future<MobileNestedGitlinkReview> reviewNestedGitlink(
+    MobileNestedGitScope scope,
+  ) async {
+    reviews.add(scope);
+    return MobileNestedGitlinkReview.parse(gitlinkJson(scope), scope);
+  }
+
+  @override
+  Future<String> applyNestedGitlink(MobileNestedGitlinkReview review) async {
+    applies.add(review);
+    if (failApply) throw StateError('Unknown gitlink result');
+    final token = review.verifyReceipt({
+      ...gitlinkJson(review.scope),
+      'applied': true,
+      'newInspectionToken': '9' * 64,
+    });
+    staged = true;
+    return token;
   }
 }
 
@@ -1601,6 +1658,123 @@ Future<void> _mount(
 }
 
 void main() {
+  test('parent gitlink review and receipt bind the exact parent, path and checkout', () async {
+    final client = _GitlinkClient();
+    final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+    expect(MobileNestedGitlinkReview.canReview(scope), isTrue);
+    final review = await client.reviewNestedGitlink(scope);
+    expect(review.previousGitlinkOid, _commit);
+    expect(review.newGitlinkOid, _head);
+    expect(review.parentRoot, '');
+    expect(review.relativePath, 'packages/inner');
+    expect(review.applyRequest['confirmed'], true);
+    final raw = client.gitlinkJson(scope);
+    expect(
+      () => MobileNestedGitlinkReview.parse({
+        ...raw,
+        'plan': {...review.plan, 'relativePath': 'other'},
+      }, scope),
+      throwsFormatException,
+    );
+    expect(
+      () => MobileNestedGitlinkReview.parse({
+        ...raw,
+        'plan': {...review.plan, 'newGitlinkOid': _commit},
+      }, scope),
+      throwsFormatException,
+    );
+    expect(
+      () => review.verifyReceipt({
+        ...raw,
+        'applied': true,
+        'newInspectionToken': scope.inspectionToken,
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => review.verifyReceipt({
+        ...raw,
+        'applied': true,
+        'newInspectionToken': '9' * 64,
+        'plan': {...review.plan, 'parentRoot': 'other'},
+      }),
+      throwsFormatException,
+    );
+    expect(await client.applyNestedGitlink(review), '9' * 64);
+    final fresh = await client.loadNestedGitScope('ws', 'packages/inner');
+    expect(MobileNestedGitlinkReview.canReview(fresh), isFalse);
+    final worktree = await _GitlinkClient(submodule: false)
+        .loadNestedGitScope('ws', 'packages/inner');
+    expect(MobileNestedGitlinkReview.canReview(worktree), isFalse);
+  });
+
+  testWidgets(
+    'submodule parent gitlink has separate confirmation and refreshes recorded commit',
+    (tester) async {
+      final client = _GitlinkClient();
+      await _mount(tester, client, () => true);
+      final button = find.byKey(const ValueKey('nested-gitlink-stage'));
+      expect(button, findsOneWidget);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Stage parent gitlink?'), findsOneWidget);
+      expect(client.applies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-gitlink-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.single.newGitlinkOid, _head);
+      expect(find.textContaining('Matches checkout'), findsOneWidget);
+      expect(button, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'parent gitlink confirmation retires on Host switch and old Host hides action',
+    (tester) async {
+      final client = _GitlinkClient()..gitlinkEnabled = false;
+      var current = true;
+      await _mount(tester, client, () => current);
+      final button = find.byKey(const ValueKey('nested-gitlink-stage'));
+      expect(button, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      client.gitlinkEnabled = true;
+      await _mount(tester, client, () => current);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Stage parent gitlink?'), findsOneWidget);
+      current = false;
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const ValueKey('nested-gitlink-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'unknown parent gitlink result disables repeated mutation until refresh',
+    (tester) async {
+      final client = _GitlinkClient()..failApply = true;
+      await _mount(tester, client, () => true);
+      final button = find.byKey(const ValueKey('nested-gitlink-stage'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-gitlink-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.length, 1);
+      expect(
+        find.textContaining('Parent gitlink result unconfirmed'),
+        findsOneWidget,
+      );
+      expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test(
     'linked staged review pins checkout, branch, HEAD and inspection identity',
     () async {

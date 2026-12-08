@@ -3227,6 +3227,112 @@ mod tests {
             std::fs::read(workspace.join("note.txt")).unwrap(),
             b"outer-original\n"
         );
+        // Stage the module's exact new HEAD in the parent's index only.
+        let child_head = module_repo.head().unwrap().target().unwrap();
+        let mut anchor = linked_anchor(&store, "deps/lib").await;
+        anchor["expectedGitlinkOid"] = json!(outer_oid.to_string());
+        let module_index = std::fs::read(module_repo.path().join("index")).unwrap();
+        let outer_before = std::fs::read(outer.path().join("index")).unwrap();
+        let mut req = anchor.clone();
+        let preview = write::handle(10, &store, WorkspaceGitScopeGitlinkReview, &req)
+            .await
+            .unwrap();
+        assert_eq!(preview["plan"]["parentRoot"], "");
+        assert_eq!(preview["plan"]["relativePath"], "deps/lib");
+        assert_eq!(preview["plan"]["previousGitlinkOid"], outer_oid.to_string());
+        assert_eq!(preview["plan"]["newGitlinkOid"], child_head.to_string());
+        assert_eq!(
+            std::fs::read(outer.path().join("index")).unwrap(),
+            outer_before
+        );
+        req["expectedToken"] = preview["reviewToken"].clone();
+        req["confirmed"] = json!(true);
+        assert!(
+            write::handle(11, &store, WorkspaceGitScopeGitlinkApply, &req)
+                .await
+                .is_err()
+        );
+        let lock = outer.path().join("index.lock");
+        std::fs::write(&lock, b"fixture lock").unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeGitlinkApply, &req)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&lock).unwrap(), b"fixture lock");
+        std::fs::remove_file(&lock).unwrap();
+        let child_lock = module_repo.path().join("index.lock");
+        std::fs::write(&child_lock, b"child lock").unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeGitlinkApply, &req)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&child_lock).unwrap(), b"child lock");
+        std::fs::remove_file(&child_lock).unwrap();
+        // Changing an unrelated parent's staged entry invalidates the review.
+        let mut index = outer.index().unwrap();
+        index.read(true).unwrap();
+        let mut note = index.get_path(Path::new("note.txt"), 0).unwrap();
+        note.id = outer.blob(b"unrelated staged data\n").unwrap();
+        index.add(&note).unwrap();
+        index.write().unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeGitlinkApply, &req)
+                .await
+                .is_err()
+        );
+        let preview = write::handle(10, &store, WorkspaceGitScopeGitlinkReview, &anchor)
+            .await
+            .unwrap();
+        req["expectedToken"] = preview["reviewToken"].clone();
+        let result = write::handle(10, &store, WorkspaceGitScopeGitlinkApply, &req)
+            .await
+            .unwrap();
+        assert_eq!(result["applied"], true);
+        index.read(true).unwrap();
+        let updated = index.get_path(Path::new("deps/lib"), 0).unwrap();
+        assert_eq!(updated.mode, 0o160000);
+        assert_eq!(updated.id, child_head);
+        assert_eq!(
+            index.get_path(Path::new("note.txt"), 0).unwrap().id,
+            note.id
+        );
+        assert_eq!(outer.head().unwrap().target(), Some(outer_oid));
+        assert_eq!(module_repo.head().unwrap().target(), Some(child_head));
+        assert_eq!(
+            std::fs::read(module_repo.path().join("index")).unwrap(),
+            module_index
+        );
+        assert_eq!(
+            std::fs::read(module.join("note.txt")).unwrap(),
+            b"submodule working\n"
+        );
+        assert_eq!(
+            std::fs::read(workspace.join("note.txt")).unwrap(),
+            b"outer-original\n"
+        );
+        let status = handle(
+            &store,
+            WorkspaceGitScopeStatus,
+            &json!({"workspaceId":"ws","gitRoot":"deps/lib","inspectLinked":true}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status["gitlinkOid"], child_head.to_string());
+        assert_eq!(status["inspectionToken"], result["newInspectionToken"]);
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeGitlinkApply, &req)
+                .await
+                .is_err()
+        );
+        let mut wrong = linked_anchor(&store, "linked").await;
+        wrong["expectedGitlinkOid"] = json!(outer_oid.to_string());
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeGitlinkReview, &wrong)
+                .await
+                .is_err()
+        );
         // A fake .git pointer, even into the actual common store, cannot
         // masquerade as the registered linked worktree or submodule.
         let fake = workspace.join("fake");
