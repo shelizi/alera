@@ -1,0 +1,367 @@
+import 'dart:async';
+
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// An explicit, route-local nested repository inspection. None of the legacy
+/// workspace-root mutation actions is mounted in this scoped view.
+class WorkspaceNestedGitScopeScreen extends ConsumerStatefulWidget {
+  const WorkspaceNestedGitScopeScreen({
+    super.key,
+    required this.hostId,
+    required this.workspaceId,
+    required this.workspaceName,
+    required this.gitRoot,
+    required this.client,
+    required this.isCurrent,
+  });
+  final String hostId;
+  final String workspaceId;
+  final String workspaceName;
+  final String gitRoot;
+  final MobileRuntimeClient client;
+  final bool Function() isCurrent;
+
+  @override
+  ConsumerState<WorkspaceNestedGitScopeScreen> createState() =>
+      _WorkspaceNestedGitScopeScreenState();
+}
+
+class _WorkspaceNestedGitScopeScreenState
+    extends ConsumerState<WorkspaceNestedGitScopeScreen> {
+  MobileNestedGitScope? _scope;
+  bool _loading = false;
+  bool _retired = false;
+  String? _error;
+  Timer? _guard;
+  int _epoch = 0;
+  bool get _current => mounted && !_retired && widget.isCurrent();
+
+  @override
+  void initState() {
+    super.initState();
+    _guard = Timer.periodic(
+      const Duration(milliseconds: 400),
+      (_) => _checkScope(),
+    );
+    unawaited(_refresh());
+  }
+
+  void _checkScope() {
+    if (!mounted || _retired || widget.isCurrent()) return;
+    setState(() {
+      _retired = true;
+      _epoch++;
+      _scope = null;
+      _loading = false;
+      _error = 'Host or folder changed. Reopen Source Control from Explorer.';
+    });
+    _guard?.cancel();
+  }
+
+  @override
+  void dispose() {
+    _guard?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (!_current || _loading) return;
+    final epoch = ++_epoch;
+    setState(() {
+      _scope = null;
+      _error = null;
+      _loading = true;
+    });
+    try {
+      final scope = await widget.client.loadNestedGitScope(
+        widget.workspaceId,
+        widget.gitRoot,
+      );
+      if (!_current || epoch != _epoch) return;
+      if (scope.workspaceId != widget.workspaceId ||
+          scope.gitRoot != widget.gitRoot) {
+        throw const FormatException('Unexpected repository scope');
+      }
+      setState(() => _scope = scope);
+    } on Object {
+      if (_current && epoch == _epoch) {
+        setState(
+          () => _error = 'Cannot inspect this folder as an independent Git repository. It may be a normal folder, a linked worktree, another registered workspace, or unavailable.',
+        );
+      }
+    } finally {
+      if (mounted && epoch == _epoch) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _openPatch(
+    MobileNestedGitScope scope,
+    MobileWorkspaceGitStatusEntry entry,
+    MobileGitDiffArea area,
+  ) async {
+    if (!_current || !identical(scope, _scope)) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _NestedGitPatchScreen(
+          scope: scope,
+          entry: entry,
+          area: area,
+          client: widget.client,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openWorkspaceRoot() async {
+    if (!_current || _loading) return;
+    // This is an explicit switch back to the original workspace root. Never
+    // pass a nested-relative file or nested scope to the legacy write API.
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceGitStatusScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+          workspaceName: widget.workspaceName,
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(
+      hostConnectionControllerProvider(widget.hostId),
+      (_, _) => _checkScope(),
+    );
+    final scope = _current ? _scope : null;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Source Control Root'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh nested repository',
+            onPressed: _current && !_loading ? _refresh : null,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '/${widget.gitRoot}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const Text('Nested repository · Read-only'),
+                  if (scope != null)
+                    Text(
+                      scope.detachedHead
+                          ? 'Detached HEAD'
+                          : scope.branch ?? 'No branch / unborn HEAD',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  if (scope?.truncated == true)
+                    const Text('First 200 changes only.'),
+                ],
+              ),
+            ),
+            if (_loading) const LinearProgressIndicator(),
+            Expanded(
+              child: _error != null
+                  ? ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        Text(_error!),
+                        if (_current)
+                          TextButton(
+                            onPressed: _refresh,
+                            child: const Text('Retry'),
+                          ),
+                      ],
+                    )
+                  : scope == null
+                  ? const SizedBox.shrink()
+                  : scope.items.isEmpty
+                  ? const Center(
+                      child: Text('No eligible changes in this repository.'),
+                    )
+                  : ListView(
+                      children: [
+                        for (final area in [
+                          MobileGitDiffArea.staged,
+                          MobileGitDiffArea.unstaged,
+                          MobileGitDiffArea.untracked,
+                        ])
+                          if (scope.changes(area).isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                              child: Text(
+                                '${area.label} · ${scope.changes(area).length}',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                            ),
+                            for (final entry in scope.changes(area))
+                              ListTile(
+                                key: ValueKey(
+                                  'nested-git-${area.name}-${entry.relativePath}',
+                                ),
+                                leading: const Icon(Icons.difference_outlined),
+                                title: Text(
+                                  entry.relativePath,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(entry.status),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => _openPatch(scope, entry, area),
+                              ),
+                          ],
+                      ],
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: OutlinedButton.icon(
+                key: const ValueKey('nested-git-workspace-root'),
+                onPressed: _current && !_loading ? _openWorkspaceRoot : null,
+                icon: const Icon(Icons.account_tree_outlined),
+                label: const Text('Open workspace-root Git'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NestedGitPatchScreen extends StatefulWidget {
+  const _NestedGitPatchScreen({
+    required this.scope,
+    required this.entry,
+    required this.area,
+    required this.client,
+    required this.isCurrent,
+  });
+  final MobileNestedGitScope scope;
+  final MobileWorkspaceGitStatusEntry entry;
+  final MobileGitDiffArea area;
+  final MobileRuntimeClient client;
+  final bool Function() isCurrent;
+  @override
+  State<_NestedGitPatchScreen> createState() => _NestedGitPatchScreenState();
+}
+
+class _NestedGitPatchScreenState extends State<_NestedGitPatchScreen> {
+  MobileWorkspaceFileDiff? _patch;
+  Timer? _guard;
+  bool _retired = false;
+  bool _loading = true;
+  String? _error;
+  bool get _current => mounted && !_retired && widget.isCurrent();
+  @override
+  void initState() {
+    super.initState();
+    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
+      if (mounted && !_retired && !widget.isCurrent()) {
+        setState(() {
+          _retired = true;
+          _loading = false;
+          _patch = null;
+          _error = 'Repository scope changed. Return to Source Control.';
+        });
+        _guard?.cancel();
+      }
+    });
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _guard?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final patch = await widget.client.loadNestedGitPatch(
+        widget.scope,
+        widget.entry.relativePath,
+        widget.area,
+      );
+      if (!_current) return;
+      if (patch.relativePath != widget.entry.relativePath ||
+          patch.area != widget.area.name ||
+          patch.fullContext) {
+        throw const FormatException('Unexpected Git patch');
+      }
+      setState(() => _patch = patch);
+    } on Object {
+      if (_current) {
+        setState(
+          () => _error =
+              'Change unavailable. Return to Source Control and refresh.',
+        );
+      }
+    } finally {
+      if (_current) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(widget.entry.relativePath, overflow: TextOverflow.ellipsis),
+    ),
+    body: SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              '/${widget.scope.gitRoot} · ${widget.area.label}',
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(_error!),
+                    ),
+                  )
+                : _current && _patch != null
+                ? MobileGitPatchView(
+                    patch: _patch!.patch,
+                    truncated: _patch!.truncated,
+                    emptyMessage: 'No patch in this change area.',
+                  )
+                : const Center(child: Text('Repository scope unavailable.')),
+          ),
+        ],
+      ),
+    ),
+  );
+}

@@ -67,6 +67,7 @@ pub const RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_OPTIONS_CAPABILITY: &str =
 /// arbitrary commands or sending workspace contents through a cloud server.
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY: &str = "mobileWorkspaceFileDiffV1";
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_GIT_STATUS_CAPABILITY: &str = "mobileWorkspaceGitStatusV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_READ_CAPABILITY: &str = "mobileWorkspaceGitScopeReadV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY: &str =
     "mobileWorkspaceDirectoryBrowseV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_VIEW_CAPABILITY: &str = "mobileWorkspaceDirectoryViewV1";

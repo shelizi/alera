@@ -46,6 +46,8 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceEntryDetails => false;
   @override
   bool get supportsDesktopNavigation => false;
+  @override
+  bool get supportsNestedGitScope => false;
   final folderReads = <(String, int, bool)>[];
   final fileReads = <String>[];
   Completer<MobileWorkspaceDirectoryPage>? pendingRoot;
@@ -330,6 +332,33 @@ class _DesktopClient extends _DetailsClient {
   }
 }
 
+class _NestedGitClient extends _DetailsClient {
+  final scopes = <String>[];
+  final patches = <(String, String, MobileGitDiffArea)>[];
+  @override
+  bool get supportsNestedGitScope => true;
+  @override
+  Future<MobileNestedGitScope> loadNestedGitScope(String workspaceId, String gitRoot) async {
+    expect(workspaceId, 'workspace');
+    scopes.add(gitRoot);
+    return MobileNestedGitScope.parse({
+      'workspaceId': workspaceId, 'gitRoot': gitRoot, 'branch': 'inner-main',
+      'detachedHead': false, 'checkoutSupported': false, 'truncated': false,
+      'items': [{'relativePath': 'note.txt', 'status': 'modified', 'staged': true,
+        'unstaged': false, 'untracked': false}],
+    }, workspaceId, gitRoot);
+  }
+  @override
+  Future<MobileWorkspaceFileDiff> loadNestedGitPatch(MobileNestedGitScope scope, String path, MobileGitDiffArea area) async {
+    patches.add((scope.gitRoot, path, area));
+    return parseNestedGitPatch({
+      'workspaceId': scope.workspaceId, 'gitRoot': scope.gitRoot,
+      'relativePath': path, 'area': area.name, 'fullContext': false, 'truncated': false,
+      'patch': '@@ -1 +1 @@\n-old\n+inner\n',
+    }, scope, path, area);
+  }
+}
+
 class _Connection extends HostConnectionController {
   _Connection(this.client);
   final _Client client;
@@ -340,6 +369,39 @@ class _Connection extends HostConnectionController {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Explorer uses only the selected nested folder root and never downloads or falls back', (tester) async {
+    final client = _NestedGitClient();
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
+        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Actions for src'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Use as Source Control Root'));
+    await tester.tap(find.text('Use as Source Control Root'));
+    await tester.pumpAndSettle();
+    expect(client.scopes, ['src']);
+    expect(find.text('/src'), findsOneWidget);
+    expect(find.text('inner-main'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nested-git-staged-note.txt')));
+    await tester.pumpAndSettle();
+    expect(client.patches, [('src', 'note.txt', MobileGitDiffArea.staged)]);
+    expect(find.text('/src · Staged'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(client.fileReads, isEmpty);
+    expect(client.folderReads, [('', 0, false)]);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('Explorer desktop navigation sends only the explicitly selected file and no file bytes', (tester) async {
     final client = _DesktopClient();
     tester.view.physicalSize = const Size(320, 740);

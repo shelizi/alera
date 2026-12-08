@@ -1,0 +1,328 @@
+//! Read-only nested source-control scope. No legacy mutation route accepts
+//! this scope; every status and patch request revalidates its exact root.
+use super::*;
+use alera_core::runtime::WorkspaceStatus;
+use alera_core::workspace_files::{WorkspaceNestedGitRoot, open_workspace_nested_git_root};
+
+static SCOPE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn portable_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 4096
+        && !path.contains('\u{fffd}')
+        && !is_protected_workspace_path(Path::new(path))
+        && path.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part.len() <= 255
+                && !part.chars().any(|c| {
+                    c.is_control() || matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                })
+        })
+}
+
+fn verify_repository(root: &WorkspaceNestedGitRoot) -> HostResult<Repository> {
+    let git_dir = root.canonical_path().join(".git");
+    for name in [
+        "objects",
+        "objects/info",
+        "objects/pack",
+        "refs",
+        "HEAD",
+        "config",
+        "index",
+        "packed-refs",
+    ] {
+        let path = git_dir.join(name);
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata)
+                if metadata.file_type().is_symlink()
+                    || dunce::canonicalize(&path).ok().as_ref() != Some(&path) =>
+            {
+                return Err(HostError::state(
+                    "Nested Git metadata contains a redirected path.",
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(HostError::state("Nested Git metadata cannot be verified.")),
+        }
+    }
+    let repo = open_mobile_git_repository(root.canonical_path())?;
+    if dunce::canonicalize(repo.path()).ok().as_ref() != Some(&git_dir)
+        || repo.is_bare()
+        || repo.is_worktree()
+    {
+        return Err(HostError::state(
+            "Select an independent nested Git repository.",
+        ));
+    }
+    // Reject external Git directory redirection and alternate object stores
+    // instead of following another repository's metadata.
+    for name in [
+        "commondir",
+        "objects/info/alternates",
+        "objects/info/http-alternates",
+    ] {
+        match std::fs::symlink_metadata(git_dir.join(name)) {
+            Ok(_) => {
+                return Err(HostError::state(
+                    "Nested Git metadata uses an unsupported external store.",
+                ));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(HostError::state("Nested Git metadata cannot be verified.")),
+        }
+    }
+    Ok(repo)
+}
+
+fn scope_status(root: &WorkspaceNestedGitRoot) -> HostResult<Value> {
+    let repo = verify_repository(root)?;
+    let mut status = workspace_git_status(root.canonical_path())?;
+    let items = status["items"].as_array_mut().expect("status items");
+    items.retain(|item| item["relativePath"].as_str().is_some_and(portable_path));
+    status["branch"] = json!(
+        repo.head()
+            .ok()
+            .filter(|head| head.is_branch())
+            .and_then(|head| head.shorthand().ok().map(str::to_owned))
+    );
+    status["detachedHead"] = json!(repo.head_detached().unwrap_or(false));
+    status["checkoutSupported"] = json!(false);
+    Ok(status)
+}
+
+pub(super) async fn handle(
+    store: &RuntimeStore,
+    operation: MobileWorkspaceFileOperation,
+    payload: &Value,
+) -> HostResult<Value> {
+    let patch = operation == MobileWorkspaceFileOperation::WorkspaceGitScopePatch;
+    let keys: &[&str] = if patch {
+        &["workspaceId", "gitRoot", "relativePath", "area"]
+    } else {
+        &["workspaceId", "gitRoot"]
+    };
+    if !payload.as_object().is_some_and(|object| {
+        object.len() == keys.len() && object.keys().all(|key| keys.contains(&key.as_str()))
+    }) {
+        return Err(HostError::format("Invalid scoped Git arguments."));
+    }
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
+        return Err(HostError::state("Select an active workspace."));
+    }
+    let relative_root = require_string_key(payload, "gitRoot")?;
+    if !portable_path(&relative_root) {
+        return Err(HostError::format("Invalid Git root."));
+    }
+    let file = if patch {
+        Some(require_string_key(payload, "relativePath")?)
+    } else {
+        None
+    };
+    if file.as_deref().is_some_and(|path| !portable_path(path)) {
+        return Err(HostError::format("Invalid scoped Git file."));
+    }
+    let area = MobileGitDiffArea::from_payload(payload)?;
+    if patch && area.is_none() {
+        return Err(HostError::format("Select a Git change area."));
+    }
+    let roots = known_workspace_paths(store).await?;
+    spawn_blocking_workspace("Nested Git inspection", move || {
+        let _guard = SCOPE_GATE
+            .try_lock()
+            .map_err(|_| HostError::state("Another nested Git inspection is running."))?;
+        let workspace_root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
+        mobile_workspace_directory_relocate::check_registered_boundaries(
+            &workspace_root,
+            &roots,
+            &relative_root,
+            "",
+        )?;
+        let root = open_workspace_nested_git_root(&workspace_root, &relative_root)
+            .map_err(workspace_file_error)?;
+        let mut status = scope_status(&root)?;
+        let mut response = if let Some(file) = file {
+            let combined = format!("{relative_root}/{file}");
+            mobile_workspace_directory_relocate::check_registered_boundaries(
+                &workspace_root,
+                &roots,
+                &combined,
+                "",
+            )?;
+            // Only a freshly verified changed file in the selected area can
+            // be diffed. Never use a path from the outer repository.
+            let area = area.expect("validated area");
+            let eligible = status["items"].as_array().is_some_and(|items| {
+                items.iter().any(|item| {
+                    item["relativePath"] == file
+                        && match area {
+                            MobileGitDiffArea::Staged => item["staged"] == true,
+                            MobileGitDiffArea::Unstaged => {
+                                item["unstaged"] == true && item["untracked"] == false
+                            }
+                            MobileGitDiffArea::Untracked => item["untracked"] == true,
+                        }
+                })
+            });
+            if !eligible {
+                return Err(HostError::state(
+                    "Git change area changed; refresh the selected root.",
+                ));
+            }
+            workspace_git_patch_scoped(root.canonical_path(), &file, false, Some(area))?
+        } else {
+            std::mem::take(&mut status)
+        };
+        // Refuse a root that was replaced/redirected during Git inspection.
+        let fresh = open_workspace_nested_git_root(&workspace_root, &relative_root)
+            .map_err(workspace_file_error)?;
+        if !root.same_identity(&fresh).map_err(workspace_file_error)? {
+            return Err(HostError::state("Nested Git repository changed; refresh."));
+        }
+        verify_repository(&fresh)?;
+        response["workspaceId"] = json!(workspace.id);
+        response["gitRoot"] = json!(relative_root);
+        Ok(response)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alera_core::runtime::{LOCAL_HOST_ID, Project, ProjectKind, Workspace, WorkspaceKind};
+
+    fn init_repo(path: &Path, original: &str) -> Repository {
+        std::fs::create_dir_all(path).unwrap();
+        let repo = Repository::init(path).unwrap();
+        std::fs::write(path.join("note.txt"), original).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("note.txt")).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "Initial", &tree, &[])
+            .unwrap();
+        drop(tree);
+        repo
+    }
+
+    #[tokio::test]
+    async fn nested_scope_status_and_patch_never_fall_back_to_outer_repository() {
+        use MobileWorkspaceFileOperation::*;
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("workspace");
+        let _outer = init_repo(&workspace, "outer-original\n");
+        let nested = workspace.join("packages/inner");
+        let inner = init_repo(&nested, "inner-original\n");
+        std::fs::write(workspace.join("note.txt"), "outer-changed\n").unwrap();
+        std::fs::write(nested.join("note.txt"), "inner-staged\n").unwrap();
+        let mut index = inner.index().unwrap();
+        index.add_path(Path::new("note.txt")).unwrap();
+        index.write().unwrap();
+        std::fs::write(nested.join("note.txt"), "inner-working\n").unwrap();
+        std::fs::write(nested.join("new.txt"), "new-file\n").unwrap();
+        let original_index = std::fs::read(inner.path().join("index")).unwrap();
+        let store = RuntimeStore::open(&dir.path().join("runtime"))
+            .await
+            .unwrap();
+        let now = chrono::Utc::now();
+        store
+            .upsert_project(Project {
+                id: "p".into(),
+                name: "Project".into(),
+                repo_path: workspace.to_string_lossy().into_owned(),
+                created_at: now,
+                updated_at: now,
+                kind: ProjectKind::GitRepository,
+            })
+            .await
+            .unwrap();
+        store
+            .upsert_workspace(Workspace {
+                id: "ws".into(),
+                instance_id: "instance".into(),
+                host_id: LOCAL_HOST_ID.into(),
+                project_id: "p".into(),
+                name: "Workspace".into(),
+                branch: None,
+                path: workspace.to_string_lossy().into_owned(),
+                created_at: now,
+                updated_at: now,
+                kind: WorkspaceKind::Main,
+                status: WorkspaceStatus::Active,
+                source_branch: None,
+                reuses_existing_branch: false,
+                is_pinned: false,
+                tag_ids: vec![],
+                tag_names: vec![],
+                section_id: None,
+                parent_workspace_id: None,
+                child_count: 0,
+                archived_at: None,
+            })
+            .await
+            .unwrap();
+        let request = json!({"workspaceId":"ws","gitRoot":"packages/inner"});
+        let status = handle(&store, WorkspaceGitScopeStatus, &request)
+            .await
+            .unwrap();
+        assert_eq!(status["gitRoot"], "packages/inner");
+        assert_eq!(status["workspaceId"], "ws");
+        assert_eq!(status["items"].as_array().unwrap().len(), 2);
+        assert_eq!(status["checkoutSupported"], false);
+        for (area, file, expected) in [
+            ("staged", "note.txt", "+inner-staged"),
+            ("unstaged", "note.txt", "+inner-working"),
+            ("untracked", "new.txt", "+new-file"),
+        ] {
+            let patch=handle(&store,WorkspaceGitScopePatch,&json!({"workspaceId":"ws","gitRoot":"packages/inner","relativePath":file,"area":area})).await.unwrap();
+            let text = patch["patch"].as_str().unwrap();
+            assert!(text.contains(expected), "{text}");
+            assert!(!text.contains("outer-changed"));
+            assert_eq!(patch["area"], area);
+        }
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            original_index
+        );
+        for root in ["", "packages", "../workspace", "packages/inner/.git"] {
+            assert!(
+                handle(
+                    &store,
+                    WorkspaceGitScopeStatus,
+                    &json!({"workspaceId":"ws","gitRoot":root})
+                )
+                .await
+                .is_err()
+            );
+        }
+        assert!(handle(&store,WorkspaceGitScopePatch,&json!({"workspaceId":"ws","gitRoot":"packages/inner","relativePath":"../../note.txt","area":"staged"})).await.is_err());
+        assert!(
+            handle(
+                &store,
+                WorkspaceGitScopeStatus,
+                &json!({"workspaceId":"ws","gitRoot":"packages/inner","cwd":workspace})
+            )
+            .await
+            .is_err()
+        );
+        let parent = store.find_workspace("ws").await.unwrap().unwrap();
+        store
+            .upsert_workspace(Workspace {
+                id: "child".into(),
+                instance_id: "child-instance".into(),
+                path: nested.to_string_lossy().into_owned(),
+                ..parent
+            })
+            .await
+            .unwrap();
+        assert!(
+            handle(&store, WorkspaceGitScopeStatus, &request)
+                .await
+                .is_err()
+        );
+    }
+}

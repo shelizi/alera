@@ -41,6 +41,8 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsDesktopNavigation => false;
   @override
+  bool get supportsNestedGitScope => false;
+  @override
   bool get supportsWorkspaceDirectoryBrowse => true;
 
   final directories = <(String, bool)>[];

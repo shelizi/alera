@@ -67,6 +67,8 @@ mod mobile_workspace_git_blame;
 mod mobile_workspace_git_discard;
 #[path = "mobile_workspace_git_ignore.rs"]
 mod mobile_workspace_git_ignore;
+#[path = "mobile_workspace_git_scope.rs"]
+mod mobile_workspace_git_scope;
 #[path = "mobile_workspace_content_search.rs"]
 mod mobile_workspace_content_search;
 #[path = "mobile_workspace_content_cursor.rs"]
@@ -343,6 +345,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitStatus => {
             read_mobile_workspace_git_status(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitScopeStatus | MobileWorkspaceFileOperation::WorkspaceGitScopePatch => {
+            mobile_workspace_git_scope::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitStage => {
             update_mobile_workspace_git_stage(&runtime_store, payload).await

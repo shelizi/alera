@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
 
@@ -58,6 +59,7 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload
 export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 
 part 'mobile_runtime_client_host_tools.dart';
 part 'mobile_runtime_client_lifecycle.dart';
@@ -73,6 +75,7 @@ part 'mobile_runtime_workspace_upload.dart';
 part 'mobile_runtime_workspace_zip.dart';
 part 'mobile_runtime_workspace_entry_details.dart';
 part 'mobile_runtime_desktop_navigation.dart';
+part 'mobile_runtime_nested_git.dart';
 
 final class const MobileRuntimeConflictException({
   required final String code,
@@ -100,7 +103,8 @@ class MobileRuntimeClient._(
         MobileRuntimeWorkspaceUploadRequests,
         MobileRuntimeWorkspaceZipRequests,
         MobileRuntimeWorkspaceEntryDetailsRequests,
-        MobileRuntimeDesktopNavigationRequests
+        MobileRuntimeDesktopNavigationRequests,
+        MobileRuntimeNestedGitRequests
     implements
         MobileTerminalClient,
         MobileWorkspaceClient,
