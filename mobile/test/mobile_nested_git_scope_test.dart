@@ -49,11 +49,14 @@ Map<String, Object?> patchJson({
 class _Client implements MobileRuntimeClient {
   final statuses = <String>[];
   final patches = <(String, String, MobileGitDiffArea)>[];
+  bool includeBranches = false;
   Completer<MobileWorkspaceFileDiff>? pending;
   @override
   bool get supportsNestedGitScope => true;
   @override
   bool get supportsNestedGitWrites => false;
+  @override
+  bool get supportsNestedGitBranchWrites => false;
   @override
   Future<MobileNestedGitScope> loadNestedGitScope(
     String workspaceId,
@@ -62,7 +65,8 @@ class _Client implements MobileRuntimeClient {
     expect(workspaceId, 'ws');
     statuses.add(gitRoot);
     return MobileNestedGitScope.parse(
-      scopeJson(root: gitRoot),
+      scopeJson(root: gitRoot)
+        ..addAll(includeBranches ? {'localBranches': _branchJson()} : {}),
       workspaceId,
       gitRoot,
     );
@@ -92,6 +96,16 @@ final _token = 'a' * 64;
 final _head = 'b' * 40;
 final _tree = 'c' * 40;
 final _commit = 'd' * 40;
+
+Map<String, Object?> _branchJson() => {
+  'branch': 'main',
+  'headOid': _head,
+  'truncated': false,
+  'items': [
+    {'name': 'topic/feature', 'oid': _commit, 'current': false},
+    {'name': 'main', 'oid': _head, 'current': true},
+  ],
+};
 
 Map<String, Object?> _stageJson(
   MobileNestedGitScope scope,
@@ -195,6 +209,93 @@ class _WriteClient extends _Client {
   }
 }
 
+class _BranchClient extends _WriteClient {
+  final refs = <String, String>{'main': _head, 'topic/feature': _commit};
+  final applied = <MobileNestedGitBranchReview>[];
+  String active = 'main';
+  bool dirty = false;
+  bool failApply = false;
+
+  @override
+  bool get supportsNestedGitBranchWrites => true;
+
+  @override
+  Future<MobileNestedGitScope> loadNestedGitScope(
+    String workspaceId,
+    String gitRoot,
+  ) async {
+    statuses.add(gitRoot);
+    final raw = scopeJson(root: gitRoot);
+    raw['branch'] = active;
+    if (!dirty) raw['items'] = [];
+    raw['localBranches'] = {
+      'branch': active,
+      'headOid': refs[active],
+      'truncated': false,
+      'items': [
+        for (final entry in refs.entries)
+          {
+            'name': entry.key,
+            'oid': entry.value,
+            'current': entry.key == active,
+          },
+      ],
+    };
+    return MobileNestedGitScope.parse(raw, workspaceId, gitRoot);
+  }
+
+  @override
+  Future<MobileNestedGitBranchReview> reviewNestedGitBranch(
+    MobileNestedGitScope scope,
+    MobileNestedGitBranch source,
+    MobileNestedGitBranchAction action,
+    String? destination,
+  ) async {
+    return MobileNestedGitBranchReview.parse(
+      {
+        ...MobileNestedGitBranchReview.buildRequest(
+          scope,
+          source,
+          action,
+          destination,
+        ),
+        'reviewToken': _token,
+        'applied': false,
+        'resultBranch': active,
+        'resultHeadOid': refs[active],
+      },
+      scope,
+      source,
+      action,
+      destination,
+    );
+  }
+
+  @override
+  Future<void> applyNestedGitBranch(MobileNestedGitBranchReview review) async {
+    applied.add(review);
+    if (failApply) throw StateError('unconfirmed');
+    switch (review.action) {
+      case MobileNestedGitBranchAction.create:
+        refs[review.destination!] = review.source.oid;
+      case MobileNestedGitBranchAction.rename:
+        refs.remove(review.source.name);
+        refs[review.destination!] = review.source.oid;
+      case MobileNestedGitBranchAction.delete:
+        refs.remove(review.source.name);
+      case MobileNestedGitBranchAction.checkout:
+        active = review.source.name;
+    }
+    review.verifyApplied({
+      ...review.request,
+      'reviewToken': review.reviewToken,
+      'applied': true,
+      'resultBranch': active,
+      'resultHeadOid': refs[active],
+    });
+  }
+}
+
 class _Connection extends HostConnectionController {
   _Connection(this.client);
   final MobileRuntimeClient client;
@@ -239,6 +340,270 @@ Future<void> _mount(
 }
 
 void main() {
+  test('branch review and receipt reject foreign scope, stale OID and protected selection', () {
+    final scope = MobileNestedGitScope.parse(
+      scopeJson()..['localBranches'] = _branchJson(),
+      'ws',
+      'packages/inner',
+    );
+    final source = scope.localBranches!.items.singleWhere(
+      (item) => !item.current,
+    );
+    final current = scope.localBranches!.items.singleWhere(
+      (item) => item.current,
+    );
+    expect(
+      validNestedBranchAction(
+        scope,
+        current,
+        MobileNestedGitBranchAction.delete,
+        null,
+      ),
+      isFalse,
+    );
+    expect(
+      validNestedBranchAction(
+        scope,
+        source,
+        MobileNestedGitBranchAction.checkout,
+        null,
+      ),
+      isFalse,
+    );
+    expect(
+      validNestedBranchAction(
+        scope,
+        source,
+        MobileNestedGitBranchAction.create,
+        'main',
+      ),
+      isFalse,
+    );
+    final request = MobileNestedGitBranchReview.buildRequest(
+      scope,
+      source,
+      MobileNestedGitBranchAction.rename,
+      'topic/renamed',
+    );
+    final raw = <String, Object?>{
+      ...request,
+      'reviewToken': _token,
+      'applied': false,
+      'resultBranch': 'main',
+      'resultHeadOid': _head,
+    };
+    final review = MobileNestedGitBranchReview.parse(
+      raw,
+      scope,
+      source,
+      MobileNestedGitBranchAction.rename,
+      'topic/renamed',
+    );
+    for (final bad in [
+      {...raw, 'gitRoot': 'outer'},
+      {...raw, 'sourceOid': _head},
+      {...raw, 'newBranch': 'unexpected'},
+      {...raw, 'resultBranch': 'other'},
+    ]) {
+      expect(
+        () => MobileNestedGitBranchReview.parse(
+          bad,
+          scope,
+          source,
+          MobileNestedGitBranchAction.rename,
+          'topic/renamed',
+        ),
+        throwsFormatException,
+      );
+    }
+    review.verifyApplied({...raw, 'applied': true});
+    expect(
+      () => review.verifyApplied({
+        ...raw,
+        'applied': true,
+        'reviewToken': 'e' * 64,
+      }),
+      throwsFormatException,
+    );
+  });
+
+  testWidgets(
+    'nested branch actions confirm and refresh exact local repository',
+    (tester) async {
+      final client = _BranchClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-branches')));
+      await tester.pumpAndSettle();
+      Future<void> select(String branch, String action) async {
+        final menu = find.byKey(ValueKey('nested-branch-actions-$branch'));
+        await tester.ensureVisible(menu);
+        await tester.tap(menu);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> name(String value) async {
+        await tester.enterText(
+          find.byKey(const ValueKey('nested-branch-name')),
+          value,
+        );
+        await tester.tap(find.text('Review'));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> confirm() async {
+        await tester.tap(find.byKey(const ValueKey('nested-branch-confirm')));
+        await tester.pumpAndSettle();
+      }
+
+      await select('main', 'Create branch');
+      await name('topic/new');
+      expect(find.text('Create branch?'), findsOneWidget);
+      expect(client.applied, isEmpty);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(client.applied, isEmpty);
+      await select('main', 'Create branch');
+      await name('topic/new');
+      await confirm();
+      expect(client.refs['topic/new'], _head);
+      expect(
+        find.byKey(const ValueKey('nested-branch-topic/new')),
+        findsOneWidget,
+      );
+      await select('topic/new', 'Rename branch');
+      await name('topic/renamed');
+      await confirm();
+      expect(client.refs.containsKey('topic/new'), isFalse);
+      expect(client.refs['topic/renamed'], _head);
+      await select('topic/renamed', 'Delete merged branch');
+      await confirm();
+      expect(client.refs.containsKey('topic/renamed'), isFalse);
+      await select('topic/feature', 'Switch branch');
+      await confirm();
+      expect(client.active, 'topic/feature');
+      expect(client.applied.map((review) => review.action).toList(), [
+        MobileNestedGitBranchAction.create,
+        MobileNestedGitBranchAction.rename,
+        MobileNestedGitBranchAction.delete,
+        MobileNestedGitBranchAction.checkout,
+      ]);
+      expect(
+        client.applied.every(
+          (review) => review.scope.gitRoot == 'packages/inner',
+        ),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Host replacement while branch confirmation is open prevents apply',
+    (tester) async {
+      final client = _BranchClient();
+      var current = true;
+      await _mount(tester, client, () => current);
+      await tester.tap(find.byKey(const ValueKey('nested-git-branches')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-branch-actions-topic/feature')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Switch branch'));
+      await tester.pumpAndSettle();
+      expect(find.text('Switch branch?'), findsOneWidget);
+      current = false;
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const ValueKey('nested-branch-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applied, isEmpty);
+      expect(
+        find.text('Repository scope changed. Return to Source Control.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('nested branch catalog validates current identity and old Host compatibility', () {
+    final old = MobileNestedGitScope.parse(scopeJson(), 'ws', 'packages/inner');
+    expect(old.localBranches, isNull);
+    final scope = MobileNestedGitScope.parse(
+      scopeJson()..['localBranches'] = _branchJson(),
+      'ws',
+      'packages/inner',
+    );
+    expect(scope.localBranches!.items.length, 2);
+    expect(
+      scope.localBranches!.items.where((item) => item.current).single.name,
+      'main',
+    );
+    for (final invalid in [
+      _branchJson()..['branch'] = 'outer',
+      _branchJson()..['headOid'] = _commit,
+      _branchJson()
+        ..['items'] = [
+          {'name': 'main', 'oid': _head, 'current': true},
+          {'name': 'main', 'oid': _head, 'current': true},
+        ],
+      _branchJson()
+        ..['items'] = [
+          {'name': 'topic/feature', 'oid': _commit, 'current': true},
+        ],
+    ]) {
+      expect(
+        () => MobileNestedGitScope.parse(
+          scopeJson()..['localBranches'] = invalid,
+          'ws',
+          'packages/inner',
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+
+  testWidgets(
+    'nested local branch list filters and retires when Host changes',
+    (tester) async {
+      final client = _Client()..includeBranches = true;
+      var current = true;
+      await _mount(tester, client, () => current);
+      await tester.tap(find.byKey(const ValueKey('nested-git-branches')));
+      await tester.pumpAndSettle();
+      expect(find.text('Local branches · Read-only'), findsOneWidget);
+      expect(find.byKey(const ValueKey('nested-branch-main')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('nested-branch-topic/feature')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Current · '), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-branch-search')),
+        'feature',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('nested-branch-main')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('nested-branch-topic/feature')),
+        findsOneWidget,
+      );
+      current = false;
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Repository scope changed. Return to Source Control.'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('nested-branch-topic/feature')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('nested status and patches require exact root and change area', () {
     final scope = MobileNestedGitScope.parse(
       scopeJson(),
@@ -329,6 +694,7 @@ void main() {
       expect(client.statuses, ['packages/inner']);
       expect(find.text('/packages/inner'), findsOneWidget);
       expect(find.text('Nested repository · Read-only'), findsOneWidget);
+      expect(find.byKey(const ValueKey('nested-git-branches')), findsNothing);
       expect(find.text('Staged · 1'), findsOneWidget);
       expect(find.text('Unstaged · 1'), findsOneWidget);
       final staged = find.byKey(const ValueKey('nested-git-staged-note.txt'));

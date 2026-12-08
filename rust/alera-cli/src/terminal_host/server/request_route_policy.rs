@@ -222,6 +222,8 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitScopeCommitPreview,
     WorkspaceGitScopeCommitPatch,
     WorkspaceGitScopeCommitApply,
+    WorkspaceGitScopeBranchReview,
+    WorkspaceGitScopeBranchApply,
     WorkspaceGitStage,
     WorkspaceGitStageBatch,
     WorkspaceGitBranchList,
@@ -600,6 +602,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.scopeCommitApply" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeCommitApply),
+        ),
+        "mobile.workspaceGit.scopeBranchReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeBranchReview),
+        ),
+        "mobile.workspaceGit.scopeBranchApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeBranchApply),
         ),
         "mobile.workspaceGit.stage" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStage),

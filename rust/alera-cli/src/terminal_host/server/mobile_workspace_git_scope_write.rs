@@ -41,7 +41,7 @@ fn index_fingerprint(index: &Index) -> String {
     }
     hex::encode(digest.finalize())
 }
-fn head_identity(repo: &Repository) -> HostResult<(String, String)> {
+pub(super) fn head_identity(repo: &Repository) -> HostResult<(String, String)> {
     if repo.state() != git2::RepositoryState::Clean {
         return Err(state("Finish the current Git operation first."));
     }
@@ -193,7 +193,7 @@ fn prepare_stage(
     })
 }
 
-fn token(
+pub(super) fn token(
     owner: u64,
     workspace: &Workspace,
     root: &WorkspaceNestedGitRoot,
@@ -215,19 +215,19 @@ fn token(
     ]);
     Ok(hex::encode(Sha256::digest(data.to_string().as_bytes())))
 }
-fn keys_exact(payload: &Value, keys: &[&str]) -> bool {
+pub(super) fn keys_exact(payload: &Value, keys: &[&str]) -> bool {
     payload.as_object().is_some_and(|object| {
         object.len() == keys.len() && object.keys().all(|key| keys.contains(&key.as_str()))
     })
 }
-fn check_token(payload: &Value, expected: &str) -> HostResult<()> {
+pub(super) fn check_token(payload: &Value, expected: &str) -> HostResult<()> {
     let got = require_string_key(payload, "expectedToken")?;
     if !checked_token(&got) || got != expected {
         return Err(state("Nested Git review changed; review again."));
     }
     Ok(())
 }
-fn ensure_same_root(
+pub(super) fn ensure_same_root(
     workspace_root: &WorkspaceFileRoot,
     root: &WorkspaceNestedGitRoot,
     git_root: &str,

@@ -1,10 +1,12 @@
 import 'dart:convert';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 
 const mobileGitScopeReadCapability = 'mobileWorkspaceGitScopeReadV1';
 const mobileGitScopeWriteCapability = 'mobileWorkspaceGitScopeWriteV1';
+const mobileGitScopeBranchCapability = 'mobileWorkspaceGitScopeBranchV1';
 const maxNestedGitStagePaths = 50;
 const maxScopedGitStatusItems = 200;
 const maxScopedGitPatchBytes = 512 * 1024 * 3;
@@ -28,6 +30,7 @@ class MobileNestedGitScope {
     this.detachedHead,
     this.items,
     this.truncated,
+    this.localBranches,
   );
   final String workspaceId;
   final String gitRoot;
@@ -35,6 +38,7 @@ class MobileNestedGitScope {
   final bool detachedHead;
   final List<MobileWorkspaceGitStatusEntry> items;
   final bool truncated;
+  final MobileNestedGitBranchCatalog? localBranches;
 
   factory MobileNestedGitScope.parse(
     Map<String, Object?> raw,
@@ -98,6 +102,9 @@ class MobileNestedGitScope {
       raw['detachedHead'] as bool,
       List.unmodifiable(parsed),
       raw['truncated'] as bool,
+      raw['localBranches'] == null
+          ? null
+          : MobileNestedGitBranchCatalog.parse(raw['localBranches'], branch),
     );
   }
 
@@ -110,6 +117,192 @@ class MobileNestedGitScope {
         },
       )
       .toList(growable: false);
+}
+
+class MobileNestedGitBranch {
+  const MobileNestedGitBranch(this.name, this.oid, this.current);
+  final String name;
+  final String oid;
+  final bool current;
+}
+
+/// Optional response extension, so a newer phone can still inspect older Hosts.
+class MobileNestedGitBranchCatalog {
+  const MobileNestedGitBranchCatalog._(
+    this.headOid,
+    this.items,
+    this.truncated,
+  );
+  final String? headOid;
+  final List<MobileNestedGitBranch> items;
+  final bool truncated;
+
+  factory MobileNestedGitBranchCatalog.parse(Object? raw, Object? branch) {
+    if (raw is! Map ||
+        raw['branch'] != branch ||
+        (raw['headOid'] != null && !_nestedGitOid(raw['headOid'])) ||
+        (branch != null && !_nestedGitOid(raw['headOid'])) ||
+        raw['truncated'] is! bool ||
+        raw['items'] is! List ||
+        (raw['items'] as List).length > 512) {
+      throw const FormatException('Invalid nested branch catalog');
+    }
+    final items = <MobileNestedGitBranch>[];
+    final names = <String>{};
+    for (final item in raw['items'] as List) {
+      if (item is! Map ||
+          !_nestedGitBranch(item['name']) ||
+          !_nestedGitOid(item['oid']) ||
+          !names.add(item['name'] as String) ||
+          item['current'] != (item['name'] == branch) ||
+          (item['current'] == true && item['oid'] != raw['headOid'])) {
+        throw const FormatException('Invalid nested branch entry');
+      }
+      items.add(
+        MobileNestedGitBranch(
+          item['name'] as String,
+          item['oid'] as String,
+          item['current'] as bool,
+        ),
+      );
+    }
+    if (branch != null &&
+        raw['truncated'] == false &&
+        !names.contains(branch)) {
+      throw const FormatException('Current nested branch missing');
+    }
+    return MobileNestedGitBranchCatalog._(
+      raw['headOid'] as String?,
+      List.unmodifiable(items),
+      raw['truncated'] as bool,
+    );
+  }
+}
+
+enum MobileNestedGitBranchAction { create, checkout, rename, delete }
+
+bool validNestedBranchAction(
+  MobileNestedGitScope scope,
+  MobileNestedGitBranch source,
+  MobileNestedGitBranchAction action,
+  String? destination,
+) {
+  final catalog = scope.localBranches;
+  if (catalog == null ||
+      catalog.truncated ||
+      scope.detachedHead ||
+      scope.branch == null ||
+      !_nestedGitOid(catalog.headOid) ||
+      !validMobileLocalBranchName(source.name) ||
+      !catalog.items.any(
+        (item) =>
+            item.name == source.name &&
+            item.oid == source.oid &&
+            item.current == source.current,
+      )) {
+    return false;
+  }
+  if (action == MobileNestedGitBranchAction.checkout) {
+    return destination == null &&
+        !source.current &&
+        !scope.truncated &&
+        scope.items.isEmpty;
+  }
+  if ((action == MobileNestedGitBranchAction.rename ||
+          action == MobileNestedGitBranchAction.delete) &&
+      (source.current || source.name == 'main' || source.name == 'master')) {
+    return false;
+  }
+  if (action == MobileNestedGitBranchAction.create ||
+      action == MobileNestedGitBranchAction.rename) {
+    return destination != null &&
+        validMobileLocalBranchName(destination) &&
+        !catalog.items.any((item) => item.name == destination);
+  }
+  return destination == null;
+}
+
+class MobileNestedGitBranchReview {
+  MobileNestedGitBranchReview._(
+    this.scope,
+    this.action,
+    this.source,
+    this.destination,
+    this.request,
+    this.reviewToken,
+  );
+  final MobileNestedGitScope scope;
+  final MobileNestedGitBranchAction action;
+  final MobileNestedGitBranch source;
+  final String? destination;
+  final Map<String, Object?> request;
+  final String reviewToken;
+
+  static Map<String, Object?> buildRequest(
+    MobileNestedGitScope scope,
+    MobileNestedGitBranch source,
+    MobileNestedGitBranchAction action,
+    String? destination,
+  ) {
+    if (!validNestedBranchAction(scope, source, action, destination)) {
+      throw ArgumentError('Invalid nested local branch selection.');
+    }
+    return {
+      'workspaceId': scope.workspaceId,
+      'gitRoot': scope.gitRoot,
+      'action': action.name,
+      'expectedBranch': scope.branch,
+      'expectedHeadOid': scope.localBranches!.headOid,
+      'sourceBranch': source.name,
+      'sourceOid': source.oid,
+      'newBranch': destination,
+    };
+  }
+
+  factory MobileNestedGitBranchReview.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitScope scope,
+    MobileNestedGitBranch source,
+    MobileNestedGitBranchAction action,
+    String? destination,
+  ) {
+    final request = buildRequest(scope, source, action, destination);
+    if (raw.length != request.length + 4 ||
+        !request.entries.every(
+          (entry) =>
+              raw.containsKey(entry.key) && raw[entry.key] == entry.value,
+        ) ||
+        raw['applied'] != false ||
+        raw['resultBranch'] != scope.branch ||
+        raw['resultHeadOid'] != scope.localBranches!.headOid ||
+        !_nestedGitToken(raw['reviewToken'])) {
+      throw const FormatException('Nested branch review differs');
+    }
+    return MobileNestedGitBranchReview._(
+      scope,
+      action,
+      source,
+      destination,
+      Map.unmodifiable(request),
+      raw['reviewToken'] as String,
+    );
+  }
+
+  void verifyApplied(Map<String, Object?> raw) {
+    final checkout = action == MobileNestedGitBranchAction.checkout;
+    if (raw.length != request.length + 4 ||
+        !request.entries.every(
+          (entry) =>
+              raw.containsKey(entry.key) && raw[entry.key] == entry.value,
+        ) ||
+        raw['applied'] != true ||
+        raw['reviewToken'] != reviewToken ||
+        raw['resultBranch'] != (checkout ? source.name : scope.branch) ||
+        raw['resultHeadOid'] !=
+            (checkout ? source.oid : scope.localBranches!.headOid)) {
+      throw const FormatException('Nested branch receipt differs');
+    }
+  }
 }
 
 MobileWorkspaceFileDiff parseNestedGitPatch(

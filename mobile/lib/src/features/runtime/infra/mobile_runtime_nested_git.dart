@@ -49,6 +49,50 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitScope &&
       runtimeCapabilities.contains(mobileGitScopeWriteCapability);
 
+  bool get supportsNestedGitBranchWrites =>
+      supportsNestedGitWrites &&
+      runtimeCapabilities.contains(mobileGitScopeBranchCapability);
+
+  Future<MobileNestedGitBranchReview> reviewNestedGitBranch(
+    MobileNestedGitScope scope,
+    MobileNestedGitBranch source,
+    MobileNestedGitBranchAction action,
+    String? destination,
+  ) async {
+    if (!supportsNestedGitBranchWrites) {
+      throw UnsupportedError('Update Host to manage nested branches.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeBranchReview',
+      MobileNestedGitBranchReview.buildRequest(
+        scope,
+        source,
+        action,
+        destination,
+      ),
+      const Duration(seconds: 60),
+    );
+    return MobileNestedGitBranchReview.parse(
+      raw,
+      scope,
+      source,
+      action,
+      destination,
+    );
+  }
+
+  Future<void> applyNestedGitBranch(MobileNestedGitBranchReview review) async {
+    if (!supportsNestedGitBranchWrites) {
+      throw UnsupportedError('Update Host to manage nested branches.');
+    }
+    final raw = await requestMap('mobile.workspaceGit.scopeBranchApply', {
+      ...review.request,
+      'expectedToken': review.reviewToken,
+      'confirmed': true,
+    }, const Duration(seconds: 60));
+    review.verifyApplied(raw);
+  }
+
   Future<MobileNestedGitStageReview> reviewNestedGitStage(
     MobileNestedGitScope scope,
     List<String> paths,
