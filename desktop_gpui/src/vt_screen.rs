@@ -6,6 +6,8 @@
 //! preview cannot create, attach, resize or control the Host by itself.
 
 use std::ops::Range;
+#[cfg(feature = "ghostty-vt-experiment")]
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::terminal_theme::TerminalTheme;
@@ -140,9 +142,9 @@ pub struct VtWordSelection {
 
 impl VtWordSelection {
     pub fn matches_screen(&self,screen:&VtScreen)->bool {
-        self.revision==screen.search_revision()
-            && self.offset==screen.scrollback_offset()
+        self.offset==screen.scrollback_offset()
             && self.dimensions==screen.dimensions()
+            && self.revision==screen.search_revision()
     }
     pub fn columns_at(&self,row:usize)->Option<Range<u16>> {
         self.columns.iter().find(|(index,_)|*index==row).map(|(_,range)|range.clone())
@@ -167,7 +169,7 @@ fn code_fence(text:&str)->Option<(&str,char,usize,&str)>{
     Some((&text[..pos],marker,count,text[pos+count..].trim()))
 }
 
-fn indexed_rgb(index: u8) -> u32 {
+pub(crate) fn indexed_rgb(index: u8) -> u32 {
     const ANSI: [u32; 16] = [
         0x000000, 0xcd3131, 0x0dbc79, 0xe5e510, 0x2472c8, 0xbc3fbc, 0x11a8cd, 0xe5e5e5, 0x666666,
         0xf14c4c, 0x23d18b, 0xf5f543, 0x3b8eea, 0xd670d6, 0x29b8db, 0xffffff,
@@ -233,7 +235,7 @@ fn color_rgb(color: Color, colors: &Colors, default: u32, theme: Option<&Termina
     }
 }
 
-fn blend_cursor_rgb(base: u32, cursor: u32, opacity: f32) -> u32 {
+pub(crate) fn blend_cursor_rgb(base: u32, cursor: u32, opacity: f32) -> u32 {
     let alpha = if opacity.is_finite() { opacity.clamp(0.0, 1.0) } else { 1.0 };
     [16,8,0].into_iter().fold(0, |rgb, shift| {
         let a = ((base >> shift) & 255) as f32;
@@ -282,13 +284,13 @@ fn cell_style(
 /// CSI 8;rows;cols t across incremental Host reads. Other control sequences
 /// stay the responsibility of the Alacritty parser; this probe never consumes or
 /// rewrites them and cannot trigger a Host resize.
-#[derive(Default)]
-struct ConptyResizeProbe {
+#[derive(Default, Clone)]
+pub(crate) struct ConptyResizeProbe {
     candidate: Vec<u8>,
 }
 
 impl ConptyResizeProbe {
-    fn observe(&mut self, byte: u8) -> Option<(u16, u16)> {
+    pub(crate) fn observe(&mut self, byte: u8) -> Option<(u16, u16)> {
         if byte == b'\x1b' {
             self.candidate.clear();
             self.candidate.push(byte);
@@ -388,7 +390,7 @@ fn next_search_revision() -> u64 {
 
 /// Fold Unicode while retaining original byte boundaries, including characters
 /// such as capital dotted I whose lowercase expansion changes byte length.
-fn literal_match_ranges(text: &str, needle: &str, folded_needle: &str) -> Vec<Range<usize>> {
+pub(crate) fn literal_match_ranges(text: &str, needle: &str, folded_needle: &str) -> Vec<Range<usize>> {
     if needle.is_empty() || folded_needle.is_empty() {
         return Vec::new();
     }
@@ -429,7 +431,15 @@ pub struct VtScreen {
     cols: u16,
     scrollback_lines: usize,
     resize_probe: ConptyResizeProbe,
-    search_revision: u64,
+    search_revision: AtomicU64,
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) ghostty: RefCell<Option<crate::ghostty_stream_mirror::GhosttyStreamMirror>>,
+    #[cfg(feature = "ghostty-vt-experiment")]
+    ghostty_visible: bool,
+    #[cfg(feature = "ghostty-vt-experiment")]
+    ghostty_input_epoch: u64,
+    #[cfg(all(feature = "ghostty-vt-experiment", any(debug_assertions, feature = "ghostty-vt-default-preview")))]
+    ghostty_projected_frames: AtomicU64,
 }
 
 impl std::fmt::Debug for VtScreen {
@@ -475,13 +485,175 @@ impl VtScreen {
             cols,
             scrollback_lines,
             resize_probe: ConptyResizeProbe::default(),
-            search_revision: next_search_revision(),
+            search_revision: AtomicU64::new(next_search_revision()),
+            #[cfg(feature = "ghostty-vt-experiment")]
+            ghostty: RefCell::new(None),
+            #[cfg(feature = "ghostty-vt-experiment")]
+            ghostty_visible: false,
+            #[cfg(feature = "ghostty-vt-experiment")]
+            ghostty_input_epoch: next_search_revision(),
+            #[cfg(all(feature = "ghostty-vt-experiment", any(debug_assertions, feature = "ghostty-vt-default-preview")))]
+            ghostty_projected_frames: AtomicU64::new(0),
         }
+    }
+
+    /// Attach only to a newly staged authoritative Host snapshot.
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn start_ghostty(&mut self, visible: bool) {
+        self.ghostty_visible = visible;
+        self.ghostty_input_epoch = next_search_revision();
+        #[cfg(any(debug_assertions, feature = "ghostty-vt-default-preview"))]
+        self.ghostty_projected_frames.store(0, Ordering::Relaxed);
+        *self.ghostty.get_mut() = crate::ghostty_stream_mirror::GhosttyStreamMirror::new(self.rows, self.cols, self.scrollback_lines).ok();
+        self.search_revision.store(next_search_revision(), Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn disable_ghostty(&mut self) {
+        if self.ghostty.get_mut().take().is_some() {
+            self.search_revision.store(next_search_revision(), Ordering::Relaxed);
+        }
+        self.ghostty_visible = false;
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn feed_ghostty_raw(&mut self, bytes: &[u8]) {
+        if self.ghostty.get_mut().is_some() && !bytes.is_empty() {
+            crate::ghostty_stream_mirror::feed_or_disable(self.ghostty.get_mut(), bytes);
+            self.search_revision.store(next_search_revision(), Ordering::Relaxed);
+        }
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn resize_ghostty_to_preview(&mut self) {
+        let dimensions = self.dimensions();
+        let was_some = self.ghostty.get_mut().is_some();
+        crate::ghostty_stream_mirror::resize_or_disable(self.ghostty.get_mut(), dimensions);
+        if was_some && self.ghostty.get_mut().is_none() {
+            self.search_revision.store(next_search_revision(), Ordering::Relaxed);
+        }
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub fn uses_ghostty(&self) -> bool {
+        self.ghostty_visible && self.ghostty.borrow().is_some()
+    }
+
+    /// All visible operations use one backend. On native failure retire the
+    /// entire mirror and invalidate every old selection/search coordinate.
+    /// Never mix native data and backup data within a successful operation.
+    #[cfg(feature = "ghostty-vt-experiment")]
+    fn try_visible<T>(&self, action: impl FnOnce(&mut crate::ghostty_stream_mirror::GhosttyStreamMirror) -> Result<T, crate::ghostty_vt::GhosttyError>) -> Option<T> {
+        if !self.ghostty_visible { return None; }
+        let mut slot = self.ghostty.borrow_mut();
+        match action(slot.as_mut()?) {
+            Ok(value) => Some(value),
+            Err(_) => {
+                *slot = None;
+                self.search_revision.store(next_search_revision(), Ordering::Relaxed);
+                None
+            }
+        }
+    }
+
+    /// An input lease changes only on backend replacement, not on ordinary
+    /// output. Do not use the content/search revision for held keys.
+    pub fn ghostty_input_epoch(&self)->Option<u64>{
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if self.uses_ghostty(){return Some(self.ghostty_input_epoch);}
+        None
+    }
+
+    /// Successful themed Ghostty grid projections. Plain diagnostic reads
+    /// cannot increment this isolated acceptance counter.
+    #[cfg(all(feature = "ghostty-vt-experiment", any(debug_assertions, feature = "ghostty-vt-default-preview")))]
+    pub fn ghostty_projected_frames(&self)->u64{
+        self.ghostty_projected_frames.load(Ordering::Relaxed)
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn ghostty_keyboard_flags(&self)->Option<u8>{
+        if !self.ghostty_visible{return None;}
+        self.ghostty.borrow().as_ref()?.vt.modes().ok().map(|m|m.kitty_keyboard_flags)
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn ghostty_focus_bytes(&self,focused:bool)->Option<Result<Vec<u8>,crate::ghostty_vt::GhosttyError>>{
+        if !self.ghostty_visible{return None;}
+        self.ghostty.borrow().as_ref().map(|m|m.vt.encode_focus(focused))
+    }
+
+    // Return None only when the visible native backend is not enabled.
+    // Encoder errors are not permission to resend a different sequence.
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn ghostty_key_bytes(&self, input: crate::ghostty_vt::GhosttyKeyInput<'_>) -> Option<Result<Vec<u8>, crate::ghostty_vt::GhosttyError>> {
+        if !self.ghostty_visible { return None; }
+        self.ghostty.borrow_mut().as_mut().map(|m| m.vt.encode_key(input))
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn ghostty_paste_bytes(&self, text: &str) -> Option<Result<Vec<u8>, crate::ghostty_vt::GhosttyError>> {
+        if !self.ghostty_visible { return None; }
+        self.ghostty.borrow().as_ref().map(|m| m.vt.encode_paste(text, false))
+    }
+
+    /// Viewport top in retained-screen coordinates, for a native range
+    /// gesture. Revisions fence eviction, resize and engine replacement.
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn ghostty_viewport_top(&self) -> Option<u32> {
+        self.try_visible(|m| {
+            let s = m.vt.scrollback()?;
+            u32::try_from(s.available.saturating_sub(s.offset)).map_err(|_| crate::ghostty_vt::GhosttyError::InvalidOutput)
+        })
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn ghostty_copy_absolute(&self, start:(u32,u16), end:(u32,u16), rectangle:bool) -> Option<String> {
+        if !self.ghostty_visible { return None; }
+        let mut slot = self.ghostty.borrow_mut();
+        let vt = &mut slot.as_mut()?.vt;
+        // The native selection is temporary. The UI owns the gesture and
+        // paint ranges; clearing it also prevents stale highlights after
+        // the shared selection model is dropped on focus/output changes.
+        let result = vt.select_absolute_range(start,end,rectangle).and_then(|()| vt.selected_text());
+        if vt.clear_selection().is_err() {
+            *slot = None;
+            self.search_revision.store(next_search_revision(), Ordering::Relaxed);
+            return None;
+        }
+        result.ok().flatten()
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn ghostty_mouse_bytes(&self, geometry: crate::ghostty_vt::GhosttyMouseGeometry, input: crate::ghostty_vt::GhosttyMouseInput) -> Option<Result<Vec<u8>, crate::ghostty_vt::GhosttyError>> {
+        if !self.ghostty_visible { return None; }
+        let mut slot = self.ghostty.borrow_mut();
+        let mirror = slot.as_mut()?;
+        let modes = match mirror.vt.modes() { Ok(m) => m, Err(e) => return Some(Err(e)) };
+        let offset = match mirror.vt.scrollback() { Ok(s) => s.offset, Err(e) => return Some(Err(e)) };
+        if !modes.mouse_tracking || offset != 0 { return None; }
+        Some(mirror.vt.encode_mouse(geometry,input))
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub(crate) fn replace_ghostty(&mut self, mirror: crate::ghostty_stream_mirror::GhosttyStreamMirror) {
+        *self.ghostty.get_mut() = Some(mirror);
+        self.ghostty_input_epoch = next_search_revision();
+        #[cfg(any(debug_assertions, feature = "ghostty-vt-default-preview"))]
+        self.ghostty_projected_frames.store(0, Ordering::Relaxed);
+        self.search_revision.store(next_search_revision(), Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    fn align_backup_offset(&mut self, offset: usize) {
+        let backup = self.terminal.grid().display_offset();
+        let offset = offset.min(self.terminal.grid().history_size());
+        self.terminal.scroll_display(Scroll::Delta(offset as i32 - backup as i32));
     }
 
     pub fn feed(&mut self, text: &str) {
         if !text.is_empty() {
-            self.search_revision = next_search_revision();
+            self.search_revision.store(next_search_revision(), Ordering::Relaxed);
         }
         let bytes = text.as_bytes();
         let mut start = 0;
@@ -515,7 +687,9 @@ impl VtScreen {
             return;
         }
         self.scrollback_lines = lines;
-        self.search_revision = next_search_revision();
+        #[cfg(feature = "ghostty-vt-experiment")]
+        crate::ghostty_stream_mirror::set_limits_or_disable(self.ghostty.get_mut(), lines);
+        self.search_revision.store(next_search_revision(), Ordering::Relaxed);
         self.terminal.set_options(Config {
             scrolling_history: lines,
             osc52: Osc52::Disabled,
@@ -524,16 +698,28 @@ impl VtScreen {
     }
 
     pub fn scrollback_offset(&self) -> usize {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(offset) = self.try_visible(|m| Ok(m.vt.scrollback()?.offset)) { return offset; }
         self.terminal.grid().display_offset()
     }
 
     pub fn scrollback_available(&self) -> usize {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(rows) = self.try_visible(|m| Ok(m.vt.scrollback()?.available)) { return rows; }
         self.terminal.grid().history_size()
     }
 
     /// Scroll only the standard terminal buffer, never a full-screen TUI's
     /// alternate screen. Returning false lets the normal PTY key path work.
     pub fn scroll_history_page(&mut self, toward_older: bool) -> bool {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some((changed, offset)) = self.try_visible(|m| {
+            let changed = m.vt.scroll_history_page(toward_older)?;
+            Ok((changed, m.vt.scrollback()?.offset))
+        }) {
+            self.align_backup_offset(offset);
+            return changed;
+        }
         if self.alternate_screen() {
             return false;
         }
@@ -546,7 +732,31 @@ impl VtScreen {
         self.scrollback_offset() != before
     }
 
+    /// A real Ghostty history scroll; positive lines go older. No PTY
+    /// resize, output replay, or scroll inside alternate-screen TUI.
+    pub fn scroll_ghostty_history_lines(&mut self, lines:i32) -> Option<bool> {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if self.uses_ghostty() {
+            let (changed, offset) = self.try_visible(|m| {
+                let state=m.vt.scrollback()?;
+                if m.vt.alternate_screen()? {return Ok((false,state.offset));}
+                let desired=(state.offset as i64+i64::from(lines)).clamp(0,state.available as i64) as usize;
+                let changed=m.vt.scroll_to_offset(desired)?;
+                Ok((changed,m.vt.scrollback()?.offset))
+            })?;
+            self.align_backup_offset(offset);
+            return Some(changed);
+        }
+        let _=lines;
+        None
+    }
+
     pub fn scroll_to_live(&mut self) -> bool {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(changed) = self.try_visible(|m| m.vt.scroll_to_live()) {
+            self.align_backup_offset(0);
+            return changed;
+        }
         if self.alternate_screen() {
             return false;
         }
@@ -556,7 +766,7 @@ impl VtScreen {
     }
 
     pub fn search_revision(&self) -> u64 {
-        self.search_revision
+        self.search_revision.load(Ordering::Relaxed)
     }
 
     pub fn search_row_text(&self, line: i32) -> Option<String> {
@@ -564,7 +774,9 @@ impl VtScreen {
     }
 
     fn grid_row_text(&self, line: i32, preserve_trailing_cells: bool) -> Option<String> {
-        let history = self.scrollback_available() as i32;
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(row) = self.try_visible(|m| m.vt.visible_grid_row_text(line, preserve_trailing_cells)) { return row; }
+        let history = self.terminal.grid().history_size() as i32;
         if line < -history || line >= i32::from(self.rows) {
             return None;
         }
@@ -589,7 +801,9 @@ impl VtScreen {
     }
 
     fn line_wraps(&self, line: i32) -> bool {
-        let history = self.scrollback_available() as i32;
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(wraps) = self.try_visible(|m| m.vt.visible_line_wraps(line)) { return wraps; }
+        let history = self.terminal.grid().history_size() as i32;
         line >= -history && line < i32::from(self.rows)
             && self.terminal.grid()[Line(line)][Column(usize::from(self.cols.saturating_sub(1)))].flags.contains(Flags::WRAPLINE)
     }
@@ -644,9 +858,10 @@ impl VtScreen {
     /// Start a search against the exact retained grid, not a fixed recent
     /// suffix. Callers on the UI thread advance it in bounded chunks.
     pub fn begin_literal_search(&self) -> TerminalSearchResults {
+        let total_rows = self.scrollback_available() + usize::from(self.rows);
         TerminalSearchResults {
-            revision: self.search_revision,
-            total_rows: self.scrollback_available() + usize::from(self.rows),
+            revision: self.search_revision(),
+            total_rows,
             ..Default::default()
         }
     }
@@ -657,7 +872,7 @@ impl VtScreen {
     pub fn scan_literal_search_chunk(
         &self, query: &str, result: &mut TerminalSearchResults, max_rows: usize,
     ) -> bool {
-        if result.revision != self.search_revision
+        if result.revision != self.search_revision()
             || result.total_rows != self.scrollback_available() + usize::from(self.rows)
             || result.scanned_rows >= result.total_rows
             || query.is_empty() || query.len() > 512 || max_rows == 0
@@ -666,12 +881,16 @@ impl VtScreen {
         }
         let folded = query.to_lowercase();
         let end = i32::from(self.rows) - result.scanned_rows as i32;
+        #[cfg(feature = "ghostty-vt-experiment")]
+        let max_rows = if self.uses_ghostty() { max_rows.min((16_384 / usize::from(self.cols)).max(1)) } else { max_rows };
         let count = (result.total_rows - result.scanned_rows).min(max_rows);
         let start = end - count as i32;
         let mut older_hits = Vec::new();
         for line in (start..end).rev() {
             result.scanned_rows += 1;
-            let Some(text) = self.search_row_text(line) else { continue; };
+            let text = self.search_row_text(line);
+            if result.revision != self.search_revision() { return false; }
+            let Some(text) = text else { continue; };
             for range in literal_match_ranges(&text, query, &folded).into_iter().rev() {
                 result.total_matches += 1;
                 if result.hits.len() + older_hits.len() < TERMINAL_SEARCH_MAX_HITS {
@@ -691,7 +910,7 @@ impl VtScreen {
     /// The native Workbench uses the incremental entry points above.
     pub fn search_literal(&self, query: &str) -> TerminalSearchResults {
         let mut result = self.begin_literal_search();
-        let _ = self.scan_literal_search_chunk(query, &mut result, usize::MAX);
+        while self.scan_literal_search_chunk(query, &mut result, usize::MAX) {}
         result
     }
 
@@ -699,12 +918,23 @@ impl VtScreen {
     /// The selected row is centered where possible; never scroll a TUI's
     /// alternate screen. Its on-screen matches are already visible.
     pub fn reveal_search_hit(&mut self, revision: u64, hit: &TerminalSearchHit) -> bool {
-        if revision != self.search_revision
+        if revision != self.search_revision()
             || self
                 .search_row_text(hit.line)
                 .is_none_or(|text| text.get(hit.range.clone()).is_none())
         {
             return false;
+        }
+        if revision != self.search_revision() { return false; }
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if self.uses_ghostty() {
+            let desired = (i32::from(self.rows) / 2 - hit.line).max(0) as usize;
+            let Some(offset) = self.try_visible(|m| {
+                if !m.vt.alternate_screen()? { m.vt.scroll_to_offset(desired)?; }
+                Ok(m.vt.scrollback()?.offset)
+            }) else { return false; };
+            self.align_backup_offset(offset);
+            return true;
         }
         if !self.alternate_screen() {
             let desired =
@@ -716,10 +946,11 @@ impl VtScreen {
     }
 
     pub fn visible_search_row(&self, revision: u64, hit: &TerminalSearchHit) -> Option<usize> {
-        if revision != self.search_revision {
+        if revision != self.search_revision() {
             return None;
         }
         let row = hit.line + self.scrollback_offset() as i32;
+        if revision != self.search_revision() { return None; }
         (0..i32::from(self.rows))
             .contains(&row)
             .then_some(row as usize)
@@ -750,6 +981,7 @@ impl VtScreen {
     /// UTF-8 byte or character offset. Include visible soft-wrapped rows,
     /// but never return an apparently complete word cut by the viewport.
     pub fn word_at_visible_cell(&self,row:usize,column:u16,custom:Option<&str>)->Option<VtWordSelection>{
+        let revision = self.search_revision();
         let rows=self.styled_rows();
         let clicked=rows.get(row)?;
         if column>=clicked.columns{return None;}
@@ -794,8 +1026,9 @@ impl VtScreen {
             }
             columns.push((index,cell.column..cell.column+cell.width));
         }
-        if text.trim().is_empty(){return None;}
-        Some(VtWordSelection{text,columns,revision:self.search_revision(),offset:self.scrollback_offset(),dimensions:self.dimensions()})
+        let offset = self.scrollback_offset();
+        if text.trim().is_empty() || revision != self.search_revision(){return None;}
+        Some(VtWordSelection{text,columns,revision,offset,dimensions:self.dimensions()})
     }
 
     /// Reproject the same VT grid with a Classic theme. The PTY output and
@@ -814,15 +1047,26 @@ impl VtScreen {
 
     pub fn styled_rows_with_cursor(&self, theme: &TerminalTheme, cursor: CursorPresentation, copy_blocks: bool) -> Vec<StyledRow> {
         let mut rows = self.styled_rows_inner(Some(theme), true, cursor);
+        let revision = self.search_revision();
         if copy_blocks && rows.iter().any(|row|code_fence(&row.text).is_some_and(|(_,_,_,language)|language.is_empty())) {
             for (index, code) in self.visible_fenced_code_blocks() {
                 if let Some(row)=rows.get_mut(index){row.code_copy=Some(code);}
             }
         }
+        if revision != self.search_revision() {
+            return self.styled_rows_inner(Some(theme), true, cursor);
+        }
         rows
     }
 
     fn styled_rows_inner(&self, theme: Option<&TerminalTheme>, include_cells: bool, presentation: CursorPresentation) -> Vec<StyledRow> {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(mut rows) = self.try_visible(|m| m.projected_rows(theme, presentation)) {
+            #[cfg(any(debug_assertions, feature = "ghostty-vt-default-preview"))]
+            if theme.is_some()&&include_cells{self.ghostty_projected_frames.fetch_add(1,Ordering::Relaxed);}
+            if !include_cells { for row in &mut rows { row.cells.clear(); } }
+            return rows;
+        }
         let grid = self.terminal.grid();
         let colors = self.terminal.colors();
         let cursor = grid.cursor.point;
@@ -896,19 +1140,27 @@ impl VtScreen {
     }
 
     pub fn cursor(&self) -> (u16, u16) {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(cursor) = self.try_visible(|m| m.vt.cursor_position()) { return cursor; }
         let point = self.terminal.grid().cursor.point;
         (point.line.0.max(0) as u16, point.column.0 as u16)
     }
 
     pub fn alternate_screen(&self) -> bool {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(enabled) = self.try_visible(|m| Ok(m.vt.modes()?.alternate_screen)) { return enabled; }
         self.terminal.mode().contains(TermMode::ALT_SCREEN)
     }
 
     pub fn bracketed_paste(&self) -> bool {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(enabled) = self.try_visible(|m| Ok(m.vt.modes()?.bracketed_paste)) { return enabled; }
         self.terminal.mode().contains(TermMode::BRACKETED_PASTE)
     }
 
     pub fn application_cursor_keys(&self) -> bool {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(enabled) = self.try_visible(|m| Ok(m.vt.modes()?.application_cursor_keys)) { return enabled; }
         self.terminal.mode().contains(TermMode::APP_CURSOR)
     }
 
@@ -919,7 +1171,7 @@ impl VtScreen {
     /// Local preview size only. Never assert to Host that it was resized.
     pub fn set_preview_size(&mut self, rows: u16, cols: u16) {
         if self.rows != rows.clamp(5, 200) || self.cols != cols.clamp(20, 512) {
-            self.search_revision = next_search_revision();
+            self.search_revision.store(next_search_revision(), Ordering::Relaxed);
         }
         let rows = rows.clamp(5, 200);
         let cols = cols.clamp(20, 512);

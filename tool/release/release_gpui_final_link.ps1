@@ -6,6 +6,8 @@ param(
     [string]$SharedClassicArchive,
     [ValidatePattern('^[a-f0-9]{64}$')][string]$SharedClassicSha256,
     [string]$DesktopVersion,
+    [string]$GhosttySdkArchive,
+    [switch]$GhosttyDefaultPreview,
     [switch]$Plan
 )
 Set-StrictMode -Version Latest
@@ -14,6 +16,7 @@ $repo=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $utf8=[Text.UTF8Encoding]::new($false)
 . (Join-Path $PSScriptRoot 'desktop_final_link_artifacts.ps1')
 . (Join-Path $PSScriptRoot 'local_publish_config.ps1')
+. (Join-Path $PSScriptRoot 'ghostty_vt_windows_sdk.ps1')
 function Git-Text([string[]]$Argv){
     $out=@(& git.exe -C $repo @Argv)
     if($LASTEXITCODE -ne 0){throw "Git failed: $($Argv -join ' ')"}
@@ -100,6 +103,15 @@ function Assert-Archive([string]$Zip){
         $reader=[IO.StreamReader]::new($archive.GetEntry('kit-manifest.json').Open())
         try{$m=$reader.ReadToEnd() | ConvertFrom-Json}finally{$reader.Dispose()}
         if($m.product -ne 'Alera Native' -or $m.sourceCommit -ne $SourceCommit -or $m.version -ne $version -or $m.architecture -ne 'x64' -or $m.requiresFinalLink -ne $true){throw 'Native manifest identity mismatch'}
+        $previewBase="gpui-"+$SourceCommit.Substring(0,12)+"-ghostty-1.0.2"
+        $previewExpected=$version -in @($previewBase,($previewBase+'-default'))
+        $expectedSelection=if($version -eq ($previewBase+'-default')){'default-preview'}else{'opt-in'}
+        $hasGhostty=$null -ne $m.PSObject.Properties['ghosttyVt']
+        $hasDll=$null -ne $archive.GetEntry('ghostty-vt.dll')
+        if($previewExpected -ne $hasGhostty -or $previewExpected -ne $hasDll){throw 'Native preview backend identity mismatch'}
+        if($previewExpected){
+            Assert-GhosttyVtKitArchive $archive $m.ghosttyVt $expectedSelection
+        }
     }finally{$archive.Dispose()}
 }
 function Get-VerifiedReceipt {
@@ -128,12 +140,19 @@ if(-not $SourceCommit){$SourceCommit=$main}
 $short=$SourceCommit.Substring(0,12)
 $version="gpui-$short"
 $name="AleraNative-Final-Link-Kit-$short.zip"
+$ghosttyPreview=Get-GhosttyPreviewIdentity $SourceCommit $GhosttySdkArchive ([bool]$NoPublish) $ReplaceArchiveSha256 ([bool]$GhosttyDefaultPreview)
+if($ghosttyPreview){
+    $GhosttySdkArchive=$ghosttyPreview.archive
+    $version=$ghosttyPreview.version
+    $name=$ghosttyPreview.name
+}
 $shared=$null
 if($SharedClassicArchive -or $SharedClassicSha256 -or $DesktopVersion){
     if(-not $NoPublish -or -not $SharedClassicArchive -or -not $SharedClassicSha256 -or $DesktopVersion -notmatch '^\d+\.\d+\.\d+\+\d+$'){throw 'Shared CLI requires verified Classic archive, exact desktop version, SHA-256 and build-only mode.'}
     $shared=Get-DesktopArchiveInfo $SharedClassicArchive $SourceCommit 'Classic' $DesktopVersion $SharedClassicSha256
 }
 $cacheKey=if($shared){$short+'-dual-'+$shared.cliSha256.Substring(0,16)}else{$short}
+if($ghosttyPreview){$cacheKey+=$ghosttyPreview.cacheSuffix}
 $releaseRoot=Join-Path $repo ".worktrees\gpui-final-link-releases\$cacheKey"
 $receiptPath=Join-Path $releaseRoot 'validated.json'
 $hasReceipt=Test-Path -LiteralPath $receiptPath -PathType Leaf
@@ -142,10 +161,10 @@ if($SourceCommit -ne $main){
     & git.exe -C $repo merge-base --is-ancestor $SourceCommit $main
     if($LASTEXITCODE -ne 0 -or (-not $hasReceipt -and -not $shared)){throw 'An older commit may only resume a verified local GPUI archive that belongs to main history.'}
 }
-$tools=@('tool/release/release_gpui_final_link.ps1','tool/release/export_native_link_inputs.ps1','tool/release/finalize_native_windows.ps1','tool/release/complete_native_link_kit.ps1','tool/release/finalize_native.bat','tool/release/finalize_native_with_portable_sdk.cmd','tool/release/desktop_final_link_artifacts.ps1','tool/release/local_publish_config.ps1')
+$tools=@('tool/release/release_gpui_final_link.ps1','tool/release/export_native_link_inputs.ps1','tool/release/finalize_native_windows.ps1','tool/release/complete_native_link_kit.ps1','tool/release/finalize_native.bat','tool/release/finalize_native_with_portable_sdk.cmd','tool/release/desktop_final_link_artifacts.ps1','tool/release/local_publish_config.ps1','tool/release/ghostty_vt_windows_sdk.ps1')
 if(Git-Text (@('status','--porcelain','--')+$tools)){throw 'Commit reviewed GPUI release tools before running.'}
 if($Plan){
-    [pscustomobject]@{sourceCommit=$SourceCommit;version=$version;archive=$name;hasValidatedArchive=$hasReceipt;mode=if($hasReceipt){'verify-or-upload-existing'}else{'build-relink-and-upload'}} | ConvertTo-Json
+    [pscustomobject]@{sourceCommit=$SourceCommit;version=$version;archive=$name;hasValidatedArchive=$hasReceipt;backend=if($GhosttyDefaultPreview){'ghostty-default-preview'}elseif($ghosttyPreview){'ghostty-preview'}else{'alacritty'};mode=if($hasReceipt){'verify-existing'}elseif($NoPublish){'build-relink-local'}else{'build-relink-and-upload'}} | ConvertTo-Json
     return
 }
 if(-not $NoPublish){$PublishConfig=Get-ReleasePublishConfig -RepoRoot $repo}
@@ -172,14 +191,28 @@ try{
         Run-Native git.exe @('-C',$repo,'worktree','add','--detach',$tree,$SourceCommit)
         $nativeTarget=Join-Path $repo 'build\gpui-final-link-native-target'
         $cliTarget=Join-Path $repo 'build\gpui-final-link-cli-target'
+        if($ghosttyPreview){
+            # Do not invalidate the normal production Native build cache.
+            $nativeTarget=Join-Path $repo 'build\gpui-final-link-ghostty-native-target'
+        }
         $nativeLog=Join-Path $run 'native-link.log'
         $cliLog=Join-Path $run 'cli-build.log'
         Push-Location $tree
         try{
             Write-Host '==> Compile optimized Windows x64 GPUI; retain actual linker inputs'
-            Cargo-Logged @('+1.98.0','rustc','--manifest-path','desktop_gpui/Cargo.toml','--release','--locked','--bin','alera-gpui-desktop','--target','x86_64-pc-windows-msvc','--target-dir',$nativeTarget,'--','-C','save-temps','--print','link-args') $nativeLog
+            $nativeArgs=@('+1.98.0','rustc','--manifest-path','desktop_gpui/Cargo.toml','--release','--locked','--bin','alera-gpui-desktop','--target','x86_64-pc-windows-msvc','--target-dir',$nativeTarget)
+            $previousGhosttyLib=$env:GHOSTTY_VT_LIB_DIR
+            try{
+                if($ghosttyPreview){
+                    $env:GHOSTTY_VT_LIB_DIR=New-GhosttyVtImportDirectory $GhosttySdkArchive (Join-Path $run 'ghostty-import')
+                    $nativeArgs+=@('--features',$ghosttyPreview.feature)
+                }
+                Cargo-Logged ($nativeArgs+@('--','-C','save-temps','--print','link-args')) $nativeLog
+            }finally{$env:GHOSTTY_VT_LIB_DIR=$previousGhosttyLib}
             $exe=Join-Path $nativeTarget 'x86_64-pc-windows-msvc\release\alera-gpui-desktop.exe'
             if(-not (Test-Path -LiteralPath $exe -PathType Leaf)){throw 'Missing compiled GPUI binary'}
+            $importsGhostty=@(Get-NativePeImports $exe) -contains 'ghostty-vt.dll'
+            if($importsGhostty -ne [bool]$ghosttyPreview){throw 'Compiled Native executable imports an unexpected backend'}
             if($shared){
                 Write-Host '==> Reuse validated Classic Runtime CLI; skip duplicate Cargo build'
                 $cli=Join-Path $run 'shared-alera.exe'
@@ -218,7 +251,9 @@ try{
         }finally{Pop-Location}
         Write-Host '==> Export genuine native Final-Link inputs, excluding compiled UI EXE'
         $kit=Join-Path $run 'kit'
-        & (Join-Path $PSScriptRoot 'export_native_link_inputs.ps1') -LinkLog $nativeLog -OriginalDirectory (Join-Path $tree 'desktop_gpui') -KitDirectory $kit -Version $version -SourceCommit $SourceCommit -CliExe $cli -ShortcutScript (Join-Path $tree 'tool\release\install_alera_native_toast_shortcut.ps1')
+        $ghosttyExport=@{}
+        if($ghosttyPreview){$ghosttyExport.GhosttySdkArchive=$GhosttySdkArchive;$ghosttyExport.GhosttySelection=$ghosttyPreview.selection}
+        & (Join-Path $PSScriptRoot 'export_native_link_inputs.ps1') @ghosttyExport -LinkLog $nativeLog -OriginalDirectory (Join-Path $tree 'desktop_gpui') -KitDirectory $kit -Version $version -SourceCommit $SourceCommit -CliExe $cli -ShortcutScript (Join-Path $tree 'tool\release\install_alera_native_toast_shortcut.ps1')
         $zip=Join-Path $run $name
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         Write-Host '==> Archive and extract independent verification copy'
@@ -261,6 +296,7 @@ try{
             $env:ALERA_WINDOWS_SDK_VERSION=$oldSdkVersion
         }
         $relinked=Get-Item -LiteralPath (Join-Path $verify 'AleraNative.exe') -ErrorAction Stop
+        if((@(Get-NativePeImports $relinked.FullName) -contains 'ghostty-vt.dll') -ne [bool]$ghosttyPreview){throw 'Relinked Native executable imports an unexpected backend'}
         $sha=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
         $size=(Get-Item -LiteralPath $zip).Length
         [IO.File]::WriteAllText("$zip.sha256","$sha  $name"+[Environment]::NewLine,[Text.Encoding]::ASCII)
@@ -272,7 +308,7 @@ try{
         $verified=[pscustomobject]@{zip=$zip;size=$size;sha256=$sha}
     }
     if($shared){
-        $native=Get-DesktopArchiveInfo $verified.zip $SourceCommit 'GPUI' $DesktopVersion $verified.sha256
+        $native=Get-DesktopArchiveInfo $verified.zip $SourceCommit 'GPUI' $DesktopVersion $verified.sha256 -GhosttyPreview:([bool]$ghosttyPreview) -GhosttyDefaultPreview:$GhosttyDefaultPreview
         Assert-DesktopPair $shared $native
     }
     if($NoPublish){

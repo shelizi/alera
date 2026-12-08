@@ -44,6 +44,21 @@ _version: 2
   zh-TW: "沒有結果"
   zh-CN: "没有结果"
   ja: "結果なし"
+"Clear Search":
+  en: "Clear Search"
+  zh-TW: "清除搜尋"
+  zh-CN: "清除搜索"
+  ja: "検索をクリア"
+"Searching...":
+  en: "Searching..."
+  zh-TW: "搜尋中…"
+  zh-CN: "搜索中…"
+  ja: "検索中…"
+"Search query is too long":
+  en: "Search query is too long"
+  zh-TW: "搜尋字串過長"
+  zh-CN: "搜索字符串过长"
+  ja: "検索語が長すぎます"
 "Terminal output changed; refresh search":
   en: "Terminal output changed; refresh search"
   zh-TW: "終端機輸出已變更，請重新搜尋"

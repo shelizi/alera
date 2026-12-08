@@ -121,6 +121,9 @@ mod tests {
     fn terminal_search_and_composer_controls_translate() {
         for source in [
             "Search Terminal",
+            "Clear Search",
+            "Searching...",
+            "Search query is too long",
             "Terminal Composer",
             "Type a prompt",
             "Refresh Search",

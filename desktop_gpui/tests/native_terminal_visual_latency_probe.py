@@ -32,13 +32,25 @@ def percentile(values, fraction):
     return data[lower] + (data[higher] - data[lower]) * (rank - lower)
 
 
-def isolated_window(pid):
+def is_native_fixture_executable(actual, expected=None):
+    """A packaged candidate is allowed only for the exact owned launch path."""
+    actual = Path(actual).resolve()
+    if expected is None:
+        return actual.name.lower() == "alera-gpui-desktop.exe"
+    expected = Path(expected).resolve()
+    return (
+        actual.name.lower() in ("alera-gpui-desktop.exe", "aleranative.exe")
+        and os.path.normcase(str(actual)) == os.path.normcase(str(expected))
+    )
+
+
+def isolated_window(pid, expected_exe=None):
     import psutil
     import win32gui
     import win32process
 
     process = psutil.Process(pid)
-    if Path(process.exe()).name.lower() != "alera-gpui-desktop.exe":
+    if not is_native_fixture_executable(process.exe(), expected_exe):
         raise RuntimeError("Refusing to send input: PID is not Native GPUI")
     if not any("alera_gpui_stream_isolated_" in arg.lower()
                for arg in process.cmdline()):

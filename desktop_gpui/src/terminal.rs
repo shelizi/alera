@@ -1155,6 +1155,124 @@ pub fn encode_terminal_key(
     Some(sequence.to_owned())
 }
 
+/// Use the visible engine's mode-aware encoding for named keys and control
+/// letters. Printable text and IME commits deliberately retain the existing
+/// keydown/TextInput deduplication path. Alt/platform accelerators are not
+/// broadened by this experiment.
+pub fn encode_terminal_key_on_screen(
+    screen: &VtScreen, key: &str, key_char: Option<&str>,
+    control: bool, shift: bool, alt: bool, platform: bool,
+) -> Option<String> {
+    encode_terminal_key_event_on_screen(screen,key,key_char,control,shift,alt,platform,false).map(|event|event.payload)
+}
+
+/// ASCII suppression refers to the original committed character, not the
+/// escaped Kitty sequence. KeyUp is permitted only for an accepted native
+/// KeyDown from the same screen generation and exact Host identity.
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct TerminalEncodedKey {
+    pub payload:String,
+    pub ascii_commit:Option<String>,
+    pub release_epoch:Option<u64>,
+}
+
+fn terminal_raw_ascii(key:&str,key_char:Option<&str>,control:bool,alt:bool,platform:bool)->Option<String>{
+    if control||alt||platform{return None;}
+    let raw=encode_terminal_key(key,key_char,false,false,false)?;
+    (raw.len()==1&&(raw.as_bytes()[0].is_ascii_graphic()||raw==" ")).then_some(raw)
+}
+
+pub fn encode_terminal_key_event_on_screen(
+    screen:&VtScreen,key:&str,key_char:Option<&str>,
+    control:bool,shift:bool,alt:bool,platform:bool,held:bool,
+)->Option<TerminalEncodedKey>{
+    let ascii_commit=terminal_raw_ascii(key,key_char,control,alt,platform);
+    #[cfg(feature = "ghostty-vt-experiment")]
+    if !alt && !platform && screen.uses_ghostty(){
+        use crate::ghostty_vt::{GhosttyKey,GhosttyKeyInput,GhosttyKeyAction};
+        let lower=key.to_ascii_lowercase();
+        let flags=screen.ghostty_keyboard_flags()?;
+        let control_letter=control&&lower.len()==1&&lower.as_bytes()[0].is_ascii_lowercase();
+        let named=matches!(lower.as_str(),"enter"|"return"|"backspace"|"tab"|"escape"|"esc"|
+            "up"|"arrowup"|"down"|"arrowdown"|"left"|"arrowleft"|"right"|"arrowright"|
+            "home"|"end"|"insert"|"delete"|"pageup"|"pagedown")
+            ||lower.strip_prefix('f').and_then(|s|s.parse::<u8>().ok()).is_some_and(|n|(1..=12).contains(&n));
+        // The UI's IME/clipboard dispatch runs before this helper. Only
+        // ordinary directly typed ASCII with a known physical key is added
+        // to native Kitty encoding; Unicode commits stay on TextInput.
+        let kitty_ascii=flags!=0&&ascii_commit.is_some()&&GhosttyKey::from_name(&lower).is_some();
+        if control_letter || (!control&&named) || (flags!=0&&named) || kitty_ascii {
+            let physical=GhosttyKey::from_name(&lower)?;
+            let text=if control_letter{lower.as_str()}else if kitty_ascii{ascii_commit.as_deref().unwrap_or("")}else{""};
+            let mut input=GhosttyKeyInput::press(physical,text);
+            if held{input.action=GhosttyKeyAction::Repeat;}
+            input.modifiers.control=control;
+            input.modifiers.shift=shift;
+            input.unshifted=if lower.len()==1{lower.chars().next()}else if lower=="space"{Some(' ')}else{None};
+            if kitty_ascii&&shift&&text!=lower{input.consumed_modifiers.shift=true;}
+            if let Some(result)=screen.ghostty_key_bytes(input){
+                let bytes=result.ok()?;
+                let payload=String::from_utf8(bytes).ok()?;
+                if payload.is_empty(){return None;}
+                return Some(TerminalEncodedKey{payload,ascii_commit,release_epoch:if flags&2!=0{screen.ghostty_input_epoch()}else{None}});
+            }
+        }
+    }
+    let _=(screen,shift,held);
+    let payload=encode_terminal_key(key,key_char,control,alt,platform)?;
+    Some(TerminalEncodedKey{payload,ascii_commit,release_epoch:None})
+}
+
+pub fn encode_terminal_key_release_on_screen(screen:&VtScreen,key:&str,control:bool,shift:bool,alt:bool,platform:bool,epoch:u64)->Option<String>{
+    #[cfg(feature = "ghostty-vt-experiment")]
+    if screen.ghostty_input_epoch()==Some(epoch)&&screen.ghostty_keyboard_flags().is_some_and(|f|f&2!=0){
+        use crate::ghostty_vt::{GhosttyKey,GhosttyKeyInput,GhosttyKeyAction};
+        let lower=key.to_ascii_lowercase();
+        let mut input=GhosttyKeyInput::press(GhosttyKey::from_name(&lower)?,"");
+        input.action=GhosttyKeyAction::Release;
+        input.modifiers.control=control;input.modifiers.shift=shift;
+        input.modifiers.alt=alt;input.modifiers.super_key=platform;
+        input.unshifted=if lower.len()==1{lower.chars().next()}else if lower=="space"{Some(' ')}else{None};
+        let bytes=screen.ghostty_key_bytes(input)?.ok()?;
+        return (!bytes.is_empty()).then(||String::from_utf8(bytes).ok()).flatten();
+    }
+    let _=(screen,key,control,shift,alt,platform,epoch);
+    None
+}
+
+pub fn terminal_focus_payload(screen:&VtScreen,focused:bool)->Option<String>{
+    #[cfg(feature = "ghostty-vt-experiment")]
+    {
+        let bytes=screen.ghostty_focus_bytes(focused)?.ok()?;
+        return (!bytes.is_empty()).then(||String::from_utf8(bytes).ok()).flatten();
+    }
+    #[cfg(not(feature = "ghostty-vt-experiment"))]
+    {let _=(screen,focused);None}
+}
+
+/// A bounded physical key lease. Output does not retire it; replacing the
+/// parser, changing tabs, losing focus or composing text does.
+#[derive(Debug,Default)]
+pub struct TerminalKeyReleaseGate {
+    owner:Option<(TerminalTabContextTarget,u64)>,
+    keys:Vec<String>,
+}
+impl TerminalKeyReleaseGate {
+    pub fn clear(&mut self){self.owner=None;self.keys.clear();}
+    pub fn record(&mut self,target:&TerminalTabContextTarget,epoch:u64,key:&str){
+        if self.owner.as_ref().is_none_or(|(t,e)|t!=target||*e!=epoch){
+            self.clear();self.owner=Some((target.clone(),epoch));
+        }
+        let key=key.to_ascii_lowercase();
+        if key.len()<=32&&self.keys.len()<64&&!self.keys.contains(&key){self.keys.push(key);}
+    }
+    pub fn take(&mut self,target:&TerminalTabContextTarget,epoch:u64,key:&str)->bool{
+        if self.owner.as_ref().is_none_or(|(t,e)|t!=target||*e!=epoch){self.clear();return false;}
+        let Some(i)=self.keys.iter().position(|k|k.eq_ignore_ascii_case(key))else{return false;};
+        self.keys.swap_remove(i);true
+    }
+}
+
 /// Windows Terminal clipboard shortcuts. Ordinary Ctrl+C must continue to
 /// reach the PTY as SIGINT, while Ctrl+Shift+C copies from the focused pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1202,6 +1320,21 @@ pub fn terminal_clipboard_payload(text: &str, bracketed: bool) -> Option<String>
         text.to_owned()
     };
     (payload.len() <= 4096).then_some(payload)
+}
+
+/// Clipboard input follows the selected backend. Ghostty's unsafe paste
+/// refusal is not silently retried through the old encoder. The existing
+/// composer is a separate explicit submission flow for multiline commands.
+pub fn terminal_clipboard_payload_on_screen(screen: &VtScreen, text: &str) -> Result<String, &'static str> {
+    #[cfg(feature = "ghostty-vt-experiment")]
+    if let Some(result) = screen.ghostty_paste_bytes(text) {
+        return match result {
+            Ok(bytes) if !bytes.is_empty() => String::from_utf8(bytes).map_err(|_| "Invalid terminal clipboard encoding"),
+            Err(crate::ghostty_vt::GhosttyError::PasteConfirmationRequired) => Err("Unsafe paste blocked; use the terminal composer for multiline commands"),
+            _ => Err("Clipboard text empty, invalid or exceeds 4 KiB Host limit"),
+        };
+    }
+    terminal_clipboard_payload(text, screen.bracketed_paste()).ok_or("Clipboard text empty, NUL-containing or exceeds 4 KiB Host limit")
 }
 
 /// IME owns Unicode commits. Ordinary ASCII keys must use KeyDown because
@@ -2142,6 +2275,8 @@ impl StagedTerminalSnapshot {
 
     fn feed(&mut self, bytes: &[u8]) {
         let started = Instant::now();
+        #[cfg(feature = "ghostty-vt-experiment")]
+        self.screen.feed_ghostty_raw(bytes);
         let text = decode_terminal_stream_text(&mut self.utf8_pending, bytes);
         self.screen.feed(&text);
         self.decoder.append(&mut self.output, &text);
@@ -2559,6 +2694,9 @@ pub struct TerminalLineSelection {
     current_row: usize,
     dragging: bool,
     word: Option<VtWordSelection>,
+    screen_stamp: Option<(u64, usize, (u16,u16))>,
+    #[cfg(feature = "ghostty-vt-experiment")]
+    native_range: Option<NativePointerRange>,
 }
 
 impl TerminalLineSelection {
@@ -2583,7 +2721,27 @@ impl TerminalLineSelection {
             current_row: row,
             dragging: true,
             word: None,
+            screen_stamp: None,
+            #[cfg(feature = "ghostty-vt-experiment")]
+            native_range: None,
         })
+    }
+
+    /// Bind visible row copies to the exact backend revision, viewport and
+    /// geometry, not merely the Host output cursor (which can stay unchanged
+    /// across an engine fallback or a local resize).
+    pub fn begin_on_screen(target: TerminalTabContextTarget, output_cursor: Option<u64>, screen: &VtScreen, row: usize) -> Option<Self> {
+        let rows = screen.styled_rows().into_iter().map(|row| row.text).collect();
+        let revision = screen.search_revision();
+        let offset = screen.scrollback_offset();
+        if screen.search_revision() != revision { return None; }
+        let mut selection = Self::begin(target, output_cursor, rows, row)?;
+        selection.screen_stamp = Some((revision, offset, screen.dimensions()));
+        Some(selection)
+    }
+
+    pub fn belongs_to_target(&self, target: &TerminalTabContextTarget) -> bool {
+        self.target == *target
     }
 
     pub fn is_current(&self, target: &TerminalTabContextTarget, cursor: Option<u64>) -> bool {
@@ -2592,15 +2750,125 @@ impl TerminalLineSelection {
 
     pub fn begin_word(target:TerminalTabContextTarget,output_cursor:Option<u64>,screen:&VtScreen,row:usize,column:u16,separators:Option<&str>)->Option<Self>{
         let word=screen.word_at_visible_cell(row,column,separators)?;
-        Some(Self{target,output_cursor,rows:Vec::new(),anchor_row:row,current_row:row,dragging:true,word:Some(word)})
+        Some(Self{target,output_cursor,rows:Vec::new(),anchor_row:row,current_row:row,dragging:true,word:Some(word),screen_stamp:None,#[cfg(feature = "ghostty-vt-experiment")] native_range:None})
     }
 
     pub fn is_current_on_screen(&self,target:&TerminalTabContextTarget,cursor:Option<u64>,screen:&VtScreen)->bool{
         self.is_current(target,cursor) && self.word.as_ref().is_none_or(|word|word.matches_screen(screen))
+            && self.screen_stamp.is_none_or(|(revision,offset,dimensions)| offset==screen.scrollback_offset() && dimensions==screen.dimensions() && revision==screen.search_revision())
     }
 
     pub fn word_columns(&self,row:usize)->Option<std::ops::Range<u16>>{
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(native)=&self.native_range { return native.columns_at(row); }
         self.word.as_ref()?.columns_at(row)
+    }
+
+    /// Start a cell-accurate Ghostty gesture when available. Old engine
+    /// retains its existing row-selection behavior.
+    pub fn begin_pointer(target:TerminalTabContextTarget, cursor:Option<u64>, screen:&VtScreen, row:usize, column:u16, rectangle:bool)->Option<Self>{
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if screen.uses_ghostty() {
+            let dimensions = screen.dimensions();
+            if row>=usize::from(dimensions.0) || column>=dimensions.1 { return None; }
+            let revision=screen.search_revision();
+            let top=screen.ghostty_viewport_top()?;
+            let offset=screen.scrollback_offset();
+            if revision!=screen.search_revision(){return None;}
+            let point=(top.checked_add(row as u32)?,column);
+            return Some(Self{
+                target,output_cursor:cursor,rows:Vec::new(),anchor_row:row,current_row:row,
+                dragging:true,word:None,screen_stamp:Some((revision,offset,dimensions)),
+                native_range:Some(NativePointerRange{anchor:point,current:point,top,columns:dimensions.1,rectangle,edge_scroll:None}),
+            });
+        }
+        let _=(column,rectangle);
+        Self::begin_on_screen(target,cursor,screen,row)
+    }
+
+    /// Only the original tab and unchanged grid may extend a gesture.
+    /// Scrolling may change viewport top; the anchor remains absolute.
+    pub fn extend_pointer(&mut self,target:&TerminalTabContextTarget,cursor:Option<u64>,screen:&VtScreen,row:usize,column:u16)->bool{
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if self.native_range.is_some() {
+            let Some((revision,_,dimensions))=self.screen_stamp else{return false;};
+            if !self.dragging || !self.is_current(target,cursor) || revision!=screen.search_revision()
+                || dimensions!=screen.dimensions() || row>=usize::from(dimensions.0) || column>=dimensions.1 {return false;}
+            let Some(top)=screen.ghostty_viewport_top() else{return false;};
+            let offset=screen.scrollback_offset();
+            if revision!=screen.search_revision(){return false;}
+            let Some(y)=top.checked_add(row as u32) else{return false;};
+            let range=self.native_range.as_mut().unwrap();
+            let changed=range.current!=(y,column)||range.top!=top;
+            range.current=(y,column);range.top=top;
+            self.screen_stamp=Some((revision,offset,dimensions));
+            return changed;
+        }
+        let _=column;
+        self.is_current_on_screen(target,cursor,screen)&&self.extend(row)
+    }
+
+    /// Arm continuous scroll only on an actual drag at the outer half of
+    /// the first/last visible cell row. Ordinary clicks never start a timer.
+    pub fn update_drag_edge(&mut self,target:&TerminalTabContextTarget,cursor:Option<u64>,screen:&VtScreen,sample:TerminalPointerSample)->bool{
+        self.clear_drag_edge();
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if self.dragging&&self.is_native_pointer()&&self.is_current_on_screen(target,cursor,screen)&&!screen.alternate_screen(){
+            let (rows,cols)=screen.dimensions();
+            if sample.column>=cols||sample.row>=rows||!(0.0..1.0).contains(&sample.y_fraction){return false;}
+            let lines=if sample.row==0&&sample.y_fraction<0.5{2}
+                else if sample.row+1==rows&&sample.y_fraction>=0.5{-2}else{return false;};
+            if (lines>0&&screen.scrollback_offset()>=screen.scrollback_available())||(lines<0&&screen.scrollback_offset()==0){return false;}
+            if !self.is_current_on_screen(target,cursor,screen){return false;}
+            self.native_range.as_mut().unwrap().edge_scroll=Some((lines,sample.column));
+            return true;
+        }
+        let _=(target,cursor,screen,sample);
+        false
+    }
+
+    pub fn clear_drag_edge(&mut self){
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(range)=self.native_range.as_mut(){range.edge_scroll=None;}
+    }
+
+    /// Revalidate before every tick, including after Host output or resize.
+    pub fn tick_drag_edge(&mut self,target:&TerminalTabContextTarget,cursor:Option<u64>,screen:&mut VtScreen)->bool{
+        #[cfg(feature = "ghostty-vt-experiment")]
+        {
+            let Some((lines,column))=self.native_range.as_ref().and_then(|r|r.edge_scroll)else{return false;};
+            if !self.dragging||!self.is_current_on_screen(target,cursor,screen)||screen.alternate_screen(){
+                self.clear_drag_edge();return false;
+            }
+            if screen.scroll_ghostty_history_lines(lines)!=Some(true){
+                self.clear_drag_edge();return false;
+            }
+            let row=if lines>0{0}else{usize::from(screen.dimensions().0.saturating_sub(1))};
+            if !self.extend_pointer(target,cursor,screen,row,column){
+                self.clear_drag_edge();return false;
+            }
+            return true;
+        }
+        #[cfg(not(feature = "ghostty-vt-experiment"))]
+        {let _=(target,cursor,screen);false}
+    }
+
+    pub fn is_native_pointer(&self)->bool{
+        #[cfg(feature = "ghostty-vt-experiment")]
+        { self.native_range.is_some() }
+        #[cfg(not(feature = "ghostty-vt-experiment"))]
+        { false }
+    }
+
+    /// Copy through the native selection API only for the exact live grid.
+    /// No native handle or cached text survives an invalidated gesture.
+    pub fn selected_text_on_screen(&self,target:&TerminalTabContextTarget,cursor:Option<u64>,screen:&VtScreen)->Option<String>{
+        if !self.is_current_on_screen(target,cursor,screen){return None;}
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(range)=&self.native_range {
+            return screen.ghostty_copy_absolute(range.anchor,range.current,range.rectangle);
+        }
+        Some(self.selected_text())
     }
 
     pub fn extend(&mut self, row: usize) -> bool {
@@ -2614,6 +2882,7 @@ impl TerminalLineSelection {
 
     pub fn finish(&mut self) {
         self.dragging = false;
+        self.clear_drag_edge();
     }
 
     pub fn is_dragging(&self) -> bool {
@@ -2621,12 +2890,13 @@ impl TerminalLineSelection {
     }
 
     pub fn includes_row(&self, row: usize) -> bool {
-        self.word.is_none() && (self.anchor_row.min(self.current_row)..=self.anchor_row.max(self.current_row))
+        !self.is_native_pointer() && self.word.is_none() && (self.anchor_row.min(self.current_row)..=self.anchor_row.max(self.current_row))
             .contains(&row)
     }
 
     pub fn selected_text(&self) -> String {
         if let Some(word)=&self.word {return word.text.clone();}
+        if self.is_native_pointer(){return String::new();}
         let from = self.anchor_row.min(self.current_row);
         let to = self.anchor_row.max(self.current_row);
         self.rows[from..=to]
@@ -2635,6 +2905,115 @@ impl TerminalLineSelection {
             .collect::<Vec<_>>()
             .join("\n")
     }
+}
+
+#[cfg(feature = "ghostty-vt-experiment")]
+#[derive(Debug,Clone)]
+struct NativePointerRange {
+    anchor:(u32,u16),
+    current:(u32,u16),
+    top:u32,
+    columns:u16,
+    rectangle:bool,
+    edge_scroll:Option<(i32,u16)>,
+}
+#[cfg(feature = "ghostty-vt-experiment")]
+impl NativePointerRange {
+    fn columns_at(&self,row:usize)->Option<std::ops::Range<u16>> {
+        let y=self.top.checked_add(u32::try_from(row).ok()?)?;
+        let (a,b)=if self.anchor<=self.current{(self.anchor,self.current)}else{(self.current,self.anchor)};
+        if !(a.0..=b.0).contains(&y){return None;}
+        let (start,end)=if self.rectangle {
+            (a.1.min(b.1),a.1.max(b.1))
+        }else{
+            (if y==a.0{a.1}else{0},if y==b.0{b.1}else{self.columns-1})
+        };
+        Some(start..end+1)
+    }
+}
+
+/// Measured cell-relative pointer sample. Coordinates use actual renderer
+/// geometry (including DPI), not inferred window or placeholder cell sizes.
+#[derive(Debug,Clone,Copy)]
+pub struct TerminalPointerSample {
+    pub row:u16,
+    pub column:u16,
+    pub x_fraction:f32,
+    pub y_fraction:f32,
+    pub cell_width:u32,
+    pub cell_height:u32,
+}
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub enum TerminalPointerButton { Left, Right, Middle }
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub enum TerminalPointerAction {
+    Press, Release, Motion, WheelUp, WheelDown,
+    ButtonPress(TerminalPointerButton), ButtonRelease(TerminalPointerButton),
+    ButtonMotion(TerminalPointerButton),
+}
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub enum TerminalPointerRoute { Local, Report(String), Consumed, Unsupported }
+
+/// A single pointer report lease belongs to one exact observed engine.
+/// Releases from another button, pane or recycled parser cannot reuse it.
+#[derive(Debug,Clone)]
+pub struct TerminalPointerCapture {
+    pub target:TerminalTabContextTarget,
+    pub epoch:u64,
+    pub sample:TerminalPointerSample,
+    pub button:TerminalPointerButton,
+    pub control:bool,
+    pub alt:bool,
+}
+impl TerminalPointerCapture {
+    pub fn matches_screen(&self,target:&TerminalTabContextTarget,screen:&VtScreen)->bool{
+        &self.target==target&&screen.ghostty_input_epoch()==Some(self.epoch)
+    }
+}
+
+/// Shift forces local selection. Alt selects a rectangle only in local mode.
+/// Binary legacy mouse reports cannot pass the existing UTF-8 input queue:
+/// consume them rather than corrupting bytes or accidentally selecting text.
+pub fn terminal_pointer_route(screen:&VtScreen,sample:TerminalPointerSample,action:TerminalPointerAction,shift:bool,control:bool,alt:bool,left_down:bool)->TerminalPointerRoute{
+    #[cfg(feature = "ghostty-vt-experiment")]
+    if !shift && screen.uses_ghostty(){
+        use crate::ghostty_vt::{GhosttyMouseAction as A,GhosttyMouseButton as B,GhosttyMouseGeometry,GhosttyMouseInput,GhosttyModifiers};
+        if sample.row>=screen.dimensions().0 || sample.column>=screen.dimensions().1
+            || !(0.0..1.0).contains(&sample.x_fraction)||!(0.0..1.0).contains(&sample.y_fraction)
+            || sample.cell_width==0 || sample.cell_height==0 {return TerminalPointerRoute::Consumed;}
+        let button_code=|button|match button{
+            TerminalPointerButton::Left=>B::Left,TerminalPointerButton::Right=>B::Right,TerminalPointerButton::Middle=>B::Middle,
+        };
+        let (event,button,pressed)=match action{
+            TerminalPointerAction::Press=>(A::Press,Some(B::Left),true),
+            TerminalPointerAction::Release=>(A::Release,Some(B::Left),false),
+            TerminalPointerAction::Motion=>(A::Motion,left_down.then_some(B::Left),left_down),
+            TerminalPointerAction::WheelUp=>(A::Press,Some(B::WheelUp),left_down),
+            TerminalPointerAction::WheelDown=>(A::Press,Some(B::WheelDown),left_down),
+            TerminalPointerAction::ButtonPress(button)=>(A::Press,Some(button_code(button)),true),
+            TerminalPointerAction::ButtonRelease(button)=>(A::Release,Some(button_code(button)),false),
+            TerminalPointerAction::ButtonMotion(button)=>(A::Motion,Some(button_code(button)),true),
+        };
+        let geometry=GhosttyMouseGeometry{cell_width:sample.cell_width,cell_height:sample.cell_height,padding_top:0,padding_bottom:0,padding_right:0,padding_left:0};
+        let input=GhosttyMouseInput{action:event,button,modifiers:GhosttyModifiers{control,alt,..Default::default()},
+            x:(f32::from(sample.column)+sample.x_fraction)*sample.cell_width as f32,
+            y:(f32::from(sample.row)+sample.y_fraction)*sample.cell_height as f32,any_button_pressed:pressed};
+        if let Some(result)=screen.ghostty_mouse_bytes(geometry,input){
+            return match result {
+                Ok(bytes) if bytes.is_empty()=>TerminalPointerRoute::Consumed,
+                Ok(bytes)=>String::from_utf8(bytes).map(TerminalPointerRoute::Report).unwrap_or(TerminalPointerRoute::Unsupported),
+                Err(_)=>TerminalPointerRoute::Unsupported,
+            };
+        }
+    }
+    let _=(screen,sample,action,shift,control,alt,left_down);
+    TerminalPointerRoute::Local
+}
+
+/// The legacy second pane is a passive preview until explicitly focused.
+/// No click or scroll in that pane may emit a TUI mouse report.
+pub fn terminal_preview_pointer_route(screen:&VtScreen,sample:TerminalPointerSample,action:TerminalPointerAction,control:bool,alt:bool,left_down:bool)->TerminalPointerRoute{
+    terminal_pointer_route(screen,sample,action,true,control,alt,left_down)
 }
 
 /// A late reply for PTY A may not discard pending keys for PTY B. Only
@@ -2709,6 +3088,10 @@ impl TerminalTab {
         if self.handle != chunk.handle {
             return false;
         }
+        // Only authenticated raw stream frames can maintain a Ghostty mirror.
+        // A polled CLI read has different replay/UTF-8 semantics.
+        #[cfg(feature = "ghostty-vt-experiment")]
+        self.screen.disable_ghostty();
         if self.stream_fallback_pending {
             // A stream snapshot may contain synthetic VT restore bytes rather
             // than a byte-for-byte replay of Host scrollback. Start the next
@@ -3154,10 +3537,16 @@ pub struct TerminalDock {
     next_generation: u64,
     workspace_generation: u64,
     scrollback_lines: usize,
+    #[cfg(feature = "ghostty-vt-experiment")]
+    ghostty_stream_experiment: bool,
+    #[cfg(feature = "ghostty-vt-experiment")]
+    ghostty_visible_experiment: bool,
 }
 
 impl Default for TerminalDock {
     fn default() -> Self {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        let backend = crate::ghostty_backend_policy::GhosttyBackendPolicy::from_environment();
         Self {
             sessions: Vec::new(),
             tabs: Vec::new(),
@@ -3168,6 +3557,10 @@ impl Default for TerminalDock {
             next_generation: 0,
             workspace_generation: 0,
             scrollback_lines: DEFAULT_SCROLLBACK_LINES,
+            #[cfg(feature = "ghostty-vt-experiment")]
+            ghostty_stream_experiment: backend.stream_enabled(),
+            #[cfg(feature = "ghostty-vt-experiment")]
+            ghostty_visible_experiment: backend.visible_enabled(),
         }
     }
 }
@@ -3201,6 +3594,67 @@ impl TerminalDock {
 
     pub fn scrollback_lines(&self) -> usize {
         self.scrollback_lines
+    }
+
+    /// Explicit shadow-mode control. New mirrors are created only from
+    /// authoritative Host snapshots, never from the old text transcript.
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub fn set_ghostty_stream_experiment(&mut self, enabled: bool) {
+        self.ghostty_stream_experiment = enabled;
+        if !enabled {
+            self.ghostty_visible_experiment = false;
+            for tab in &mut self.tabs {
+                tab.screen.disable_ghostty();
+                if let Some(staged) = tab.staged_snapshot.as_mut() { staged.screen.disable_ghostty(); }
+            }
+        }
+    }
+
+    /// A new visible backend is only selected at the next complete Host
+    /// snapshot. Disabling it immediately falls back to the preserved grid.
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub fn set_ghostty_visible_experiment(&mut self, enabled: bool) {
+        if enabled {
+            self.ghostty_stream_experiment = true;
+            self.ghostty_visible_experiment = true;
+        } else {
+            self.set_ghostty_stream_experiment(false);
+        }
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub fn ghostty_stream_frame(&mut self, target: &TerminalTabContextTarget) -> Result<Option<crate::ghostty_vt::GhosttyFrame>, crate::ghostty_vt::GhosttyError> {
+        if !self.observed_screen_ready(target) { return Ok(None); }
+        let Some(index) = self.index_for_context(target) else { return Ok(None); };
+        let tab = &mut self.tabs[index];
+        let Some(mirror) = tab.screen.ghostty.get_mut().as_mut() else { return Ok(None); };
+        mirror.frame().map(Some)
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub fn capture_ghostty_checkpoint(&self, target: &TerminalTabContextTarget) -> Result<Option<crate::ghostty_stream_mirror::GhosttyStreamCheckpoint>, crate::ghostty_vt::GhosttyError> {
+        if !self.observed_screen_ready(target) { return Ok(None); }
+        let Some(index) = self.index_for_context(target) else { return Ok(None); };
+        let tab = &self.tabs[index];
+        let slot = tab.screen.ghostty.borrow();
+        let (Some(mirror), Some(cursor)) = (slot.as_ref(), tab.next_cursor) else { return Ok(None); };
+        if mirror.dimensions() != tab.screen.dimensions() { return Ok(None); }
+        mirror.checkpoint(target.clone(), cursor).map(Some)
+    }
+
+    /// No stale checkpoint can replace a mirror after a new snapshot, output,
+    /// resize, history-limit change, or recycled Host/tab generation.
+    #[cfg(feature = "ghostty-vt-experiment")]
+    pub fn install_ghostty_checkpoint(&mut self, restored: crate::ghostty_stream_mirror::RestoredGhosttyCheckpoint) -> bool {
+        if !self.observed_screen_ready(restored.target()) { return false; }
+        let Some(index) = self.index_for_context(restored.target()) else { return false; };
+        let tab = &mut self.tabs[index];
+        if tab.next_cursor != Some(restored.cursor()) || tab.screen.dimensions() != restored.dimensions()
+            || tab.screen.ghostty.borrow().as_ref().is_none_or(|mirror| mirror.revision() != restored.source_revision()) {
+            return false;
+        }
+        tab.screen.replace_ghostty(restored.into_mirror());
+        true
     }
 
     pub fn workspace_generation(&self) -> u64 {
@@ -3261,6 +3715,10 @@ impl TerminalDock {
         if tab.retained_stream_resume_cursor() != Some(from_cursor)
             || tab.screen.dimensions() != (rows, cols) || !tab.stream_attached
         { return false; }
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if tab.screen.ghostty.borrow().as_ref().is_some_and(|mirror| mirror.dimensions() != (rows, cols)) {
+            tab.screen.disable_ghostty();
+        }
         tab.next_cursor = Some(from_cursor);
         tab.stream_fallback_pending = false;
         tab.stream_resume_cursor = None;
@@ -3300,6 +3758,8 @@ impl TerminalDock {
         cols: u16,
         bytes: &[u8],
     ) -> bool {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        let enable_ghostty = (self.ghostty_stream_experiment, self.ghostty_visible_experiment);
         let Some(tab) = self.live_stream_tab_mut(session_id, workspace_id, tab_id) else {
             return false;
         };
@@ -3309,6 +3769,10 @@ impl TerminalDock {
             tab.screen.scrollback_lines(),
             output_cursor.saturating_sub(bytes.len() as u64),
         );
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if enable_ghostty.0 {
+            staged.screen.start_ghostty(enable_ghostty.1);
+        }
         staged.feed(bytes);
         tab.stream_resume_cursor = None;
         tab.stream_resume_deadline = None;
@@ -3386,6 +3850,8 @@ impl TerminalDock {
         }
         if !tab.stream_attached || tab.stream_fallback_pending { return false; }
         let started = Instant::now();
+        #[cfg(feature = "ghostty-vt-experiment")]
+        tab.screen.feed_ghostty_raw(bytes);
         let text = decode_terminal_stream_text(&mut tab.stream_utf8_pending, bytes);
         tab.screen.feed(&text);
         tab.decoder.append(&mut tab.output, &text);
@@ -3431,6 +3897,8 @@ impl TerminalDock {
             return false;
         }
         tab.screen.set_preview_size(rows, cols);
+        #[cfg(feature = "ghostty-vt-experiment")]
+        tab.screen.resize_ghostty_to_preview();
         true
     }
 
@@ -5058,6 +5526,295 @@ mod tests {
         assert_eq!(tab.screen.search_literal("OLD_ANCHOR").total_matches, 1);
         assert!(tab.screen.scrollback_available() >= old_rows);
         assert!(!dock.apply_workspace_read(7, &late_poll, chunk("pty-1", 0, 4, "late")));
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_host_mirror_follows_staged_snapshot_delta_and_exact_identity() {
+        let mut dock = TerminalDock::for_workspace(7);
+        dock.set_ghostty_stream_experiment(true);
+        assert!(dock.apply_session_list(7, vec![session("pty-1")]));
+        assert!(dock.open("pty-1"));
+        let target = dock.context_target_at(0).unwrap();
+        let snapshot = format!("OLD_ANCHOR\r\n{}", "ordinary row\r\n".repeat(1000));
+        let bytes = snapshot.as_bytes();
+        let cursor = bytes.len() as u64;
+        assert!(dock.stage_stream_snapshot("pty-1","workspace-1","tab-pty-1",20,24,80,&bytes[..20]));
+        assert!(dock.ghostty_stream_frame(&target).unwrap().is_none());
+        assert!(dock.apply_stream_output("pty-1","workspace-1","tab-pty-1",&bytes[20..]));
+        assert!(dock.finish_stream_snapshot("pty-1","workspace-1","tab-pty-1"));
+        let split = "貓".as_bytes();
+        assert!(dock.apply_stream_output("pty-1","workspace-1","tab-pty-1",&split[..1]));
+        let checkpoint = dock.capture_ghostty_checkpoint(&target).unwrap().unwrap();
+        let mut restore = checkpoint.begin_restore().unwrap();
+        for _ in 0..10000 {
+            if restore.advance(2).unwrap().complete { break; }
+        }
+        assert!(dock.install_ghostty_checkpoint(restore.finish().unwrap()));
+        assert!(dock.active().unwrap().screen.ghostty.borrow().as_ref().unwrap().history_contains("OLD_ANCHOR").unwrap());
+        dock.prepare_stream_reconnect();
+        assert!(dock.ghostty_stream_frame(&target).unwrap().is_none());
+        assert!(!dock.resume_stream_delta("pty-1","wrong","tab-pty-1",cursor+1,24,80));
+        assert!(dock.resume_stream_delta("pty-1","workspace-1","tab-pty-1",cursor+1,24,80));
+        assert!(dock.apply_stream_output("pty-1","workspace-1","tab-pty-1",&split[1..]));
+        let frame = dock.ghostty_stream_frame(&target).unwrap().unwrap();
+        assert!(frame.rows.iter().flat_map(|row|row.cells.iter()).any(|cell|cell.text=="貓"));
+        let mut old = checkpoint.begin_restore().unwrap();
+        for _ in 0..10000 { if old.advance(16).unwrap().complete {break;} }
+        assert!(!dock.install_ghostty_checkpoint(old.finish().unwrap()));
+        assert_eq!(dock.active().unwrap().next_cursor, Some(cursor+3));
+        assert!(dock.active().unwrap().output.ends_with("貓"));
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_host_mirror_resize_fallback_and_opt_out() {
+        let mut dock = TerminalDock::for_workspace(4);
+        dock.set_ghostty_stream_experiment(true);
+        dock.update_sessions(vec![session("pty-1")]);
+        assert!(dock.open("pty-1"));
+        let target = dock.context_target_at(0).unwrap();
+        assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",10,24,80,b"old"));
+        assert!(dock.apply_stream_output("pty-1","workspace-1","tab-pty-1",b"\x1b[8;"));
+        assert!(dock.apply_stream_output("pty-1","workspace-1","tab-pty-1",b"12;44tredraw"));
+        assert_eq!(dock.active().unwrap().screen.dimensions(),(12,44));
+        assert_eq!(dock.active().unwrap().screen.ghostty.borrow().as_ref().unwrap().dimensions(),(12,44));
+        assert!(dock.apply_host_accepted_viewport(&target,100,30));
+        assert_eq!(dock.active().unwrap().screen.ghostty.borrow().as_ref().unwrap().dimensions(),(30,100));
+        assert!(dock.stage_stream_snapshot("pty-1","workspace-1","tab-pty-1",50,24,80,b"unfinished"));
+        dock.invalidate_stream_observers();
+        assert!(dock.ghostty_stream_frame(&target).unwrap().is_none());
+        let ticket=dock.active_ticket().unwrap();
+        assert!(dock.apply_workspace_read(4,&ticket,chunk("pty-1",0,8,"fallback")));
+        assert!(dock.active().unwrap().screen.ghostty.borrow().is_none());
+        dock.set_ghostty_stream_experiment(false);
+        assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",100,24,80,b"new"));
+        assert!(dock.ghostty_stream_frame(&target).unwrap().is_none());
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_pointer_native_range_and_mouse_route_use_exact_grid(){
+        let mut dock=TerminalDock::for_workspace(4);
+        dock.set_ghostty_visible_experiment(true);
+        dock.update_sessions(vec![session("pty-1")]);
+        assert!(dock.open("pty-1"));
+        let target=dock.context_target_at(0).unwrap();
+        let input="A中Bcd\r\n12345\r\n";
+        assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",20,5,40,input.as_bytes()));
+        let screen=&mut dock.tabs[0].screen;
+        let mut selection=TerminalLineSelection::begin_pointer(target.clone(),Some(20),screen,0,1,false).unwrap();
+        assert!(selection.is_native_pointer());
+        assert!(selection.extend_pointer(&target,Some(20),screen,1,2));
+        assert_eq!(selection.word_columns(0),Some(1..40));
+        assert_eq!(selection.word_columns(1),Some(0..3));
+        assert_eq!(selection.selected_text_on_screen(&target,Some(20),screen).as_deref(),Some("中Bcd\n123"));
+        let mut rect=TerminalLineSelection::begin_pointer(target.clone(),Some(20),screen,0,3,true).unwrap();
+        assert!(rect.extend_pointer(&target,Some(20),screen,1,4));
+        assert_eq!(rect.selected_text_on_screen(&target,Some(20),screen).as_deref(),Some("Bc\n45"));
+        let sample=TerminalPointerSample{row:1,column:2,x_fraction:0.2,y_fraction:0.4,cell_width:16,cell_height:32};
+        assert_eq!(terminal_pointer_route(screen,sample,TerminalPointerAction::Press,false,false,false,true),TerminalPointerRoute::Local);
+        screen.feed_ghostty_raw(b"\x1b[?1002h\x1b[?1006h");
+        screen.feed("\x1b[?1002h\x1b[?1006h");
+        assert!(selection.selected_text_on_screen(&target,Some(20),screen).is_none());
+        assert_eq!(terminal_pointer_route(screen,sample,TerminalPointerAction::Press,false,false,false,true),TerminalPointerRoute::Report("\x1b[<0;3;2M".into()));
+        assert_eq!(terminal_pointer_route(screen,sample,TerminalPointerAction::Release,false,false,false,false),TerminalPointerRoute::Report("\x1b[<0;3;2m".into()));
+        assert_eq!(terminal_pointer_route(screen,sample,TerminalPointerAction::Press,true,false,false,true),TerminalPointerRoute::Local);
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_drag_edge_ticks_preserve_anchor_and_stop_on_stale_output(){
+        let mut dock=TerminalDock::for_workspace(4);
+        dock.set_ghostty_visible_experiment(true);
+        dock.update_sessions(vec![session("pty-1")]);
+        assert!(dock.open("pty-1"));
+        let target=dock.context_target_at(0).unwrap();
+        let text=(0..30).map(|n|format!("row-{n:02}\r\n")).collect::<String>();
+        assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",text.len() as u64,5,40,text.as_bytes()));
+        let cursor=Some(text.len() as u64);
+        let screen=&mut dock.tabs[0].screen;
+        let mut range=TerminalLineSelection::begin_pointer(target.clone(),cursor,screen,1,0,false).unwrap();
+        let top=TerminalPointerSample{row:0,column:0,x_fraction:0.2,y_fraction:0.1,cell_width:16,cell_height:32};
+        let interior=TerminalPointerSample{row:2,..top};
+        let bottom=TerminalPointerSample{row:4,y_fraction:0.9,..top};
+        assert!(!range.tick_drag_edge(&target,cursor,screen));
+        assert!(range.update_drag_edge(&target,cursor,screen,top));
+        assert!(range.tick_drag_edge(&target,cursor,screen));
+        assert!(range.tick_drag_edge(&target,cursor,screen));
+        assert_eq!(screen.scrollback_offset(),4);
+        let copied=range.selected_text_on_screen(&target,cursor,screen).unwrap();
+        assert!(copied.starts_with("row-22"));
+        assert!(copied.contains("row-26"));
+        assert!(!range.update_drag_edge(&target,cursor,screen,interior));
+        assert!(!range.tick_drag_edge(&target,cursor,screen));
+        assert!(range.update_drag_edge(&target,cursor,screen,bottom));
+        assert!(range.tick_drag_edge(&target,cursor,screen));
+        assert_eq!(screen.scrollback_offset(),2);
+        assert!(range.tick_drag_edge(&target,cursor,screen));
+        assert_eq!(screen.scrollback_offset(),0);
+        assert!(!range.tick_drag_edge(&target,cursor,screen));
+        assert!(range.update_drag_edge(&target,cursor,screen,top));
+        screen.feed_ghostty_raw(b"new output");
+        let offset=screen.scrollback_offset();
+        assert!(!range.tick_drag_edge(&target,cursor,screen));
+        assert_eq!(screen.scrollback_offset(),offset);
+        assert!(range.selected_text_on_screen(&target,cursor,screen).is_none());
+        let mut next=TerminalLineSelection::begin_pointer(target.clone(),cursor,screen,1,0,false).unwrap();
+        assert!(next.update_drag_edge(&target,cursor,screen,top));
+        next.finish();
+        assert!(!next.tick_drag_edge(&target,cursor,screen));
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_native_range_preserves_anchor_when_scrolling_history(){
+        let mut dock=TerminalDock::for_workspace(4);
+        dock.set_ghostty_visible_experiment(true);
+        dock.update_sessions(vec![session("pty-1")]);
+        assert!(dock.open("pty-1"));
+        let target=dock.context_target_at(0).unwrap();
+        let text=(0..20).map(|n|format!("row-{n:02}\r\n")).collect::<String>();
+        assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",text.len() as u64,5,40,text.as_bytes()));
+        let cursor=Some(text.len() as u64);
+        let screen=&mut dock.tabs[0].screen;
+        let mut range=TerminalLineSelection::begin_pointer(target.clone(),cursor,screen,0,0,false).unwrap();
+        assert_eq!(screen.scroll_ghostty_history_lines(4),Some(true));
+        assert!(range.extend_pointer(&target,cursor,screen,0,0));
+        let copied=range.selected_text_on_screen(&target,cursor,screen).unwrap();
+        assert!(copied.starts_with("row-12"));
+        assert!(copied.contains("row-15"));
+        assert!(!copied.contains("row-11"));
+        let sample=TerminalPointerSample{row:1,column:2,x_fraction:0.2,y_fraction:0.4,cell_width:16,cell_height:32};
+        screen.scroll_to_live();
+        screen.feed_ghostty_raw(b"\x1b[?1000h\x1b[?1006h");
+        screen.feed("\x1b[?1000h\x1b[?1006h");
+        assert_eq!(terminal_pointer_route(screen,sample,TerminalPointerAction::WheelUp,false,false,false,false),TerminalPointerRoute::Report("\x1b[<64;3;2M".into()));
+        assert_eq!(terminal_pointer_route(screen,sample,TerminalPointerAction::WheelDown,false,false,false,false),TerminalPointerRoute::Report("\x1b[<65;3;2M".into()));
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_key_event_lease_repeat_release_and_focus(){
+        let mut screen=VtScreen::new(5,40);
+        screen.start_ghostty(true);
+        screen.feed_ghostty_raw(b"\x1b[>3u\x1b[?1004h");
+        let press=encode_terminal_key_event_on_screen(&screen,"escape",None,false,false,false,false,false).unwrap();
+        assert_eq!(press.payload,"\x1b[27u");
+        let epoch=press.release_epoch.unwrap();
+        let repeated=encode_terminal_key_event_on_screen(&screen,"escape",None,false,false,false,false,true).unwrap();
+        assert_eq!(repeated.payload,"\x1b[27;1:2u");
+        let mut dock=TerminalDock::for_workspace(4);
+        dock.update_sessions(vec![session("pty-1"),session("pty-2")]);
+        assert!(dock.open("pty-1"));
+        let target=dock.context_target_at(0).unwrap();
+        let mut gate=TerminalKeyReleaseGate::default();
+        gate.record(&target,epoch,"escape");
+        screen.feed_ghostty_raw(b"ordinary output");
+        assert_eq!(screen.ghostty_input_epoch(),Some(epoch));
+        assert!(gate.take(&target,epoch,"ESCAPE"));
+        assert!(!gate.take(&target,epoch,"escape"));
+        assert_eq!(encode_terminal_key_release_on_screen(&screen,"escape",false,false,false,false,epoch).as_deref(),Some("\x1b[27;1:3u"));
+        assert_eq!(terminal_focus_payload(&screen,true).as_deref(),Some("\x1b[I"));
+        assert_eq!(terminal_focus_payload(&screen,false).as_deref(),Some("\x1b[O"));
+        gate.record(&target,epoch,"escape");
+        assert!(dock.open("pty-2"));
+        let other=dock.context_target_at(1).unwrap();
+        assert!(!gate.take(&other,epoch,"escape"));
+        screen.disable_ghostty();
+        screen.start_ghostty(true);
+        assert_ne!(screen.ghostty_input_epoch(),Some(epoch));
+        assert!(encode_terminal_key_release_on_screen(&screen,"escape",false,false,false,false,epoch).is_none());
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_kitty_ascii_commit_gate_keeps_original_text(){
+        let mut screen=VtScreen::new(5,40);
+        screen.start_ghostty(true);
+        screen.feed_ghostty_raw(b"\x1b[>11u");
+        let key=encode_terminal_key_event_on_screen(&screen,"a",Some("a"),false,false,false,false,false).unwrap();
+        assert_eq!(key.ascii_commit.as_deref(),Some("a"));
+        assert!(key.payload.starts_with("\x1b["));
+        assert!(key.release_epoch.is_some());
+        let release=encode_terminal_key_release_on_screen(&screen,"a",false,false,false,false,key.release_epoch.unwrap()).unwrap();
+        assert_eq!(release,"\x1b[97;1:3u");
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_pointer_reports_right_middle_and_hover_only_in_tracking_mode(){
+        let mut screen=VtScreen::new(5,40);
+        screen.start_ghostty(true);
+        let sample=TerminalPointerSample{row:1,column:2,x_fraction:0.2,y_fraction:0.4,cell_width:16,cell_height:32};
+        let route=|screen:&VtScreen,action|terminal_pointer_route(screen,sample,action,false,false,false,false);
+        assert_eq!(route(&screen,TerminalPointerAction::ButtonPress(TerminalPointerButton::Right)),TerminalPointerRoute::Local);
+        screen.feed_ghostty_raw(b"\x1b[?1003h\x1b[?1006h");
+        assert_eq!(route(&screen,TerminalPointerAction::ButtonPress(TerminalPointerButton::Right)),TerminalPointerRoute::Report("\x1b[<2;3;2M".into()));
+        assert_eq!(route(&screen,TerminalPointerAction::ButtonRelease(TerminalPointerButton::Right)),TerminalPointerRoute::Report("\x1b[<2;3;2m".into()));
+        assert_eq!(route(&screen,TerminalPointerAction::ButtonPress(TerminalPointerButton::Middle)),TerminalPointerRoute::Report("\x1b[<1;3;2M".into()));
+        assert_eq!(route(&screen,TerminalPointerAction::ButtonRelease(TerminalPointerButton::Middle)),TerminalPointerRoute::Report("\x1b[<1;3;2m".into()));
+        let hover=TerminalPointerSample{column:3,..sample};
+        assert_eq!(terminal_pointer_route(&screen,hover,TerminalPointerAction::Motion,false,false,false,false),TerminalPointerRoute::Report("\x1b[<35;4;2M".into()));
+        assert_eq!(terminal_pointer_route(&screen,hover,TerminalPointerAction::Motion,false,false,false,false),TerminalPointerRoute::Consumed);
+        assert_eq!(terminal_pointer_route(&screen,hover,TerminalPointerAction::Motion,true,false,false,false),TerminalPointerRoute::Local);
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_visible_input_routes_special_keys_and_paste_without_reencoding_text() {
+        let mut screen = VtScreen::new(5,40);
+        screen.start_ghostty(true);
+        let raw = b"\x1b[?1h\x1b[?2004h";
+        screen.feed_ghostty_raw(raw);
+        screen.feed(std::str::from_utf8(raw).unwrap());
+        assert_eq!(encode_terminal_key_on_screen(&screen,"up",None,false,false,false,false).as_deref(),Some("\x1bOA"));
+        assert_eq!(encode_terminal_key_on_screen(&screen,"c",None,true,false,false,false).as_deref(),Some("\x03"));
+        assert_eq!(encode_terminal_key_on_screen(&screen,"tab",None,false,true,false,false).as_deref(),Some("\x1b[Z"));
+        assert_eq!(encode_terminal_key_on_screen(&screen,"a",Some("A"),false,true,false,false).as_deref(),Some("A"));
+        assert!(encode_terminal_key_on_screen(&screen,"a",None,false,false,true,false).is_none());
+        assert_eq!(terminal_clipboard_payload_on_screen(&screen,"中文\nOK").unwrap(),"\x1b[200~中文\nOK\x1b[201~");
+        assert!(terminal_clipboard_payload_on_screen(&screen,"bad\x1b[201~").is_err());
+        screen.disable_ghostty();
+        assert_eq!(encode_terminal_key_on_screen(&screen,"up",None,false,false,false,false).as_deref(),Some("\x1b[A"));
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_visible_backend_routes_grid_search_word_modes_and_safe_fallback() {
+        let mut dock = TerminalDock::for_workspace(4);
+        dock.set_ghostty_visible_experiment(true);
+        dock.update_sessions(vec![session("pty-1")]);
+        assert!(dock.open("pty-1"));
+        assert!(!dock.active().unwrap().screen.uses_ghostty());
+        let target = dock.context_target_at(0).unwrap();
+        let replay = format!("OLD Äbc\r\n{}\x1b[?2004h\x1b[?1h\x1b[38;2;1;2;3m中word\x1b[0m", "filler\r\n".repeat(100));
+        assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",replay.len() as u64,5,40,replay.as_bytes()));
+        let screen = &mut dock.tabs[0].screen;
+        assert!(screen.uses_ghostty());
+        assert!(screen.bracketed_paste());
+        assert!(screen.application_cursor_keys());
+        assert!(screen.contents().contains("中word"));
+        let rows = screen.styled_rows_themed(&crate::terminal_theme::CLASSIC_TERMINAL_THEMES[0]);
+        let row = rows.iter().position(|r| r.text.contains("中word")).unwrap();
+        assert_eq!(screen.word_at_visible_cell(row,1,None).unwrap().text,"中word");
+        let found = screen.search_literal("äbc");
+        assert_eq!(found.total_matches,1);
+        assert!(screen.reveal_search_hit(found.revision,&found.hits[0]));
+        assert!(screen.contents().contains("OLD Äbc"));
+        assert!(screen.visible_search_row(found.revision,&found.hits[0]).is_some());
+        assert!(screen.scroll_to_live());
+        let selection = TerminalLineSelection::begin_on_screen(target.clone(), Some(replay.len() as u64), screen, row).unwrap();
+        assert!(selection.is_current_on_screen(&target, Some(replay.len() as u64), screen));
+        let revision = screen.search_revision();
+        dock.set_ghostty_visible_experiment(false);
+        let screen = &dock.active().unwrap().screen;
+        assert!(!screen.uses_ghostty());
+        assert_ne!(screen.search_revision(),revision);
+        assert!(!selection.is_current_on_screen(&target, Some(replay.len() as u64), screen));
+        assert!(screen.contents().contains("中word"));
+        assert!(screen.visible_search_row(found.revision,&found.hits[0]).is_none());
+        assert!(dock.ghostty_stream_frame(&target).unwrap().is_none());
     }
 
     #[test]

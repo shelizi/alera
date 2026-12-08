@@ -20,8 +20,10 @@ function Get-DesktopEntryHash($Entry){
     $stream=$Entry.Open()
     try{return (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant()}finally{$stream.Dispose()}
 }
-function Get-DesktopArchiveInfo([string]$Zip,[string]$Commit,[string]$Edition,[string]$Version,[string]$ExpectedSha,[switch]$VerifyAll){
+function Get-DesktopArchiveInfo([string]$Zip,[string]$Commit,[string]$Edition,[string]$Version,[string]$ExpectedSha,[switch]$VerifyAll,[switch]$GhosttyPreview,[switch]$GhosttyDefaultPreview){
     if($Commit -notmatch '^[a-f0-9]{40}$' -or $Edition -notin @('Classic','GPUI')){throw 'Invalid desktop archive identity'}
+    if($GhosttyDefaultPreview -and -not $GhosttyPreview){throw 'Default Ghostty preview requires explicit preview validation'}
+    if($GhosttyPreview -and $Edition -ne 'GPUI'){throw 'Ghostty preview only supports Native GPUI'}
     $file=Get-Item -LiteralPath $Zip -ErrorAction Stop
     $sha=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     if($ExpectedSha -and ($ExpectedSha -notmatch '^[a-f0-9]{64}$' -or $sha -ne $ExpectedSha)){throw "$Edition archive SHA-256 mismatch"}
@@ -38,7 +40,18 @@ function Get-DesktopArchiveInfo([string]$Zip,[string]$Commit,[string]$Edition,[s
             $records=@(Read-DesktopZipJson $entries['sha256sums.json'])
             if($entries.ContainsKey('Alera.exe') -or $entries.ContainsKey('payload/Alera.exe')){throw 'Completed Classic UI executable in Final-Link archive'}
         }else{
-            if($m.product -ne 'Alera Native' -or $m.version -ne ('gpui-'+$Commit.Substring(0,12)) -or $m.requiresFinalLink -ne $true){throw 'GPUI manifest identity mismatch'}
+            $expectedNativeVersion='gpui-'+$Commit.Substring(0,12)
+            if($GhosttyPreview){$expectedNativeVersion+='-ghostty-1.0.2'}
+            if($GhosttyDefaultPreview){$expectedNativeVersion+='-default'}
+            if($m.product -ne 'Alera Native' -or $m.version -ne $expectedNativeVersion -or $m.requiresFinalLink -ne $true){throw 'GPUI manifest identity mismatch'}
+            $hasGhostty=$null -ne $m.PSObject.Properties['ghosttyVt']
+            if([bool]$GhosttyPreview -ne $hasGhostty -or [bool]$GhosttyPreview -ne $entries.ContainsKey('ghostty-vt.dll')){throw 'GPUI archive backend identity mismatch'}
+            if($GhosttyPreview){
+                # Only the explicit local preview caller may opt in. The
+                # standard coordinated publisher still rejects preview kits.
+                $selection=if($GhosttyDefaultPreview){'default-preview'}else{'opt-in'}
+                Assert-GhosttyVtKitArchive $a $m.ghosttyVt $selection
+            }
             $cli='alera.exe'
             $required=@('finalize.bat','finalize_with_portable_sdk.cmd','finalize_native_windows.ps1','link.rsp',$cli,'sha256sums.json')
             $records=@((Read-DesktopZipJson $entries['sha256sums.json']).files)

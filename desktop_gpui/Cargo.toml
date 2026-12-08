@@ -49,6 +49,11 @@ workbench-graph-smoke = ["kit-interaction-smoke"]
 # Explicitly opt-in visual QA build only; never enabled by default or
 # in a release build. The app does not contact the real Host in fixture mode.
 quota-visual-fixture = []
+# Opt-in ABI migration tests only. Requires an explicitly installed Ghostty SDK.
+ghostty-vt-experiment = []
+# Local acceptance only: select Ghostty without environment opt-in.
+# The ordinary/default release feature list deliberately excludes this.
+ghostty-vt-default-preview = ["ghostty-vt-experiment"]
 
 [dependencies]
 # Explicit language features: the default Kit component has no parser.
@@ -96,7 +101,7 @@ libc = "0.2"
 alera-native-preview = { path = "../native_preview" }
 # Native toast WinRT and isolated Win32 COM activation callback. Classic's
 # Flutter registration and Runtime Host dependencies remain untouched.
-windows = { version = "=0.62.2", features = ["Data_Xml_Dom", "UI_Notifications", "Foundation", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Security", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Notifications", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "=0.62.2", features = ["Data_Xml_Dom", "UI_Notifications", "Foundation", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Security", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Notifications", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging"] }
 raw-window-handle = "=0.6.2"
 # #[implement] generates direct windows_core references for COM vtables.
 windows-core = "=0.62.2"
