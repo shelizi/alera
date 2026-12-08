@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_commit_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -36,6 +37,18 @@ class _WorkspaceNestedGitScopeScreenState
     extends ConsumerState<WorkspaceNestedGitScopeScreen> {
   MobileNestedGitScope? _scope;
   bool _loading = false;
+  bool _mutating = false;
+  bool _awaitingInteraction = false;
+  bool _writeUnconfirmed = false;
+  String? _writeNotice;
+  bool get _busy => _loading || _mutating;
+  bool _canWrite(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      widget.client.supportsNestedGitWrites &&
+      scope.branch != null &&
+      !scope.detachedHead;
   bool _retired = false;
   String? _error;
   Timer? _guard;
@@ -59,6 +72,8 @@ class _WorkspaceNestedGitScopeScreenState
       _epoch++;
       _scope = null;
       _loading = false;
+      _mutating = false;
+      _awaitingInteraction = false;
       _error = 'Host or folder changed. Reopen Source Control from Explorer.';
     });
     _guard?.cancel();
@@ -71,11 +86,13 @@ class _WorkspaceNestedGitScopeScreenState
   }
 
   Future<void> _refresh() async {
-    if (!_current || _loading) return;
+    if (!_current || _busy) return;
     final epoch = ++_epoch;
     setState(() {
       _scope = null;
       _error = null;
+      _writeUnconfirmed = false;
+      _writeNotice = null;
       _loading = true;
     });
     try {
@@ -105,7 +122,7 @@ class _WorkspaceNestedGitScopeScreenState
     MobileWorkspaceGitStatusEntry entry,
     MobileGitDiffArea area,
   ) async {
-    if (!_current || !identical(scope, _scope)) return;
+    if (!_current || _busy || !identical(scope, _scope)) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => _NestedGitPatchScreen(
@@ -119,8 +136,136 @@ class _WorkspaceNestedGitScopeScreenState
     );
   }
 
+  List<String> _groupPaths(
+    MobileNestedGitScope scope,
+    MobileGitDiffArea area,
+  ) => scope
+      .changes(area)
+      .where(
+        (entry) =>
+            canStageNestedGitChange(entry, area != MobileGitDiffArea.staged),
+      )
+      .map((entry) => entry.relativePath)
+      .toList(growable: false);
+
+  Future<void> _stage(
+    MobileNestedGitScope scope,
+    List<String> paths,
+    bool stage,
+  ) async {
+    if (!_canWrite(scope) ||
+        !identical(scope, _scope) ||
+        !validNestedGitStageSelection(scope, paths, stage)) {
+      return;
+    }
+    final epoch = _epoch;
+    setState(() {
+      _mutating = true;
+      _writeNotice = null;
+    });
+    var attempted = false;
+    var success = false;
+    try {
+      final review = await widget.client.reviewNestedGitStage(
+        scope,
+        paths,
+        stage,
+      );
+      if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
+      if (!identical(review.scope, scope) ||
+          review.stage != stage ||
+          review.paths.length != paths.length ||
+          List.generate(
+            paths.length,
+            (i) => paths[i] == review.paths[i],
+          ).any((same) => !same)) {
+        throw const FormatException('Unexpected nested stage review');
+      }
+      if (!mounted) return;
+      setState(() => _awaitingInteraction = true);
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: Text(
+            stage ? 'Stage selected files?' : 'Unstage selected files?',
+          ),
+          content: SingleChildScrollView(
+            child: Text(
+              '/${scope.gitRoot}\nBranch: ${review.branch}\n\n${paths.join('\n')}\n\nOnly this repository’s Git index changes. Working files are kept.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(stage ? 'Stage' : 'Unstage'),
+            ),
+          ],
+        ),
+      );
+      if (!_current ||
+          epoch != _epoch ||
+          approved != true ||
+          !identical(scope, _scope)) {
+        return;
+      }
+      attempted = true;
+      setState(() => _awaitingInteraction = false);
+      await widget.client.applyNestedGitStage(review);
+      if (!_current || epoch != _epoch) return;
+      success = true;
+    } on Object {
+      if (_current && epoch == _epoch) {
+        setState(() {
+          _writeUnconfirmed = true;
+          _writeNotice = attempted
+              ? 'Staging result unconfirmed. Refresh Git status before retrying.'
+              : 'Cannot review selected changes. Refresh Git status.';
+        });
+      }
+    } finally {
+      if (mounted && epoch == _epoch) {
+        setState(() {
+          _mutating = false;
+          _awaitingInteraction = false;
+        });
+      }
+    }
+    if (success && _current && epoch == _epoch) await _refresh();
+  }
+
+  Future<void> _openCommit(MobileNestedGitScope scope) async {
+    if (!_canWrite(scope) || !identical(scope, _scope)) return;
+    setState(() {
+      _mutating = true;
+      _awaitingInteraction = true;
+    });
+    try {
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceNestedGitCommitScreen(
+            scope: scope,
+            client: widget.client,
+            isCurrent: () => _current && identical(scope, _scope),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _mutating = false;
+          _awaitingInteraction = false;
+        });
+      }
+    }
+    if (_current) await _refresh();
+  }
+
   Future<void> _openWorkspaceRoot() async {
-    if (!_current || _loading) return;
+    if (!_current || _busy) return;
     // This is an explicit switch back to the original workspace root. Never
     // pass a nested-relative file or nested scope to the legacy write API.
     await Navigator.of(context).push<void>(
@@ -148,7 +293,7 @@ class _WorkspaceNestedGitScopeScreenState
         actions: [
           IconButton(
             tooltip: 'Refresh nested repository',
-            onPressed: _current && !_loading ? _refresh : null,
+            onPressed: _current && !_busy ? _refresh : null,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -168,7 +313,11 @@ class _WorkspaceNestedGitScopeScreenState
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const Text('Nested repository · Read-only'),
+                  Text(
+                    widget.client.supportsNestedGitWrites
+                        ? 'Nested repository'
+                        : 'Nested repository · Read-only',
+                  ),
                   if (scope != null)
                     Text(
                       scope.detachedHead
@@ -182,7 +331,15 @@ class _WorkspaceNestedGitScopeScreenState
                 ],
               ),
             ),
-            if (_loading) const LinearProgressIndicator(),
+            if (_busy && !_awaitingInteraction) const LinearProgressIndicator(),
+            if (_writeNotice != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Text(_writeNotice!),
+              ),
             Expanded(
               child: _error != null
                   ? ListView(
@@ -212,9 +369,34 @@ class _WorkspaceNestedGitScopeScreenState
                           if (scope.changes(area).isNotEmpty) ...[
                             Padding(
                               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                              child: Text(
-                                '${area.label} · ${scope.changes(area).length}',
-                                style: Theme.of(context).textTheme.titleSmall,
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${area.label} · ${scope.changes(area).length}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                  ),
+                                  if (_canWrite(scope) &&
+                                      !scope.truncated &&
+                                      _groupPaths(scope, area).length > 1 &&
+                                      _groupPaths(scope, area).length <=
+                                          maxNestedGitStagePaths)
+                                    TextButton(
+                                      onPressed: () => _stage(
+                                        scope,
+                                        _groupPaths(scope, area),
+                                        area != MobileGitDiffArea.staged,
+                                      ),
+                                      child: Text(
+                                        area == MobileGitDiffArea.staged
+                                            ? 'Unstage all'
+                                            : 'Stage all',
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                             for (final entry in scope.changes(area))
@@ -229,8 +411,38 @@ class _WorkspaceNestedGitScopeScreenState
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: Text(entry.status),
-                                trailing: const Icon(Icons.chevron_right),
-                                onTap: () => _openPatch(scope, entry, area),
+                                trailing:
+                                    widget.client.supportsNestedGitWrites &&
+                                        canStageNestedGitChange(
+                                          entry,
+                                          area != MobileGitDiffArea.staged,
+                                        )
+                                    ? IconButton(
+                                        key: ValueKey(
+                                          'nested-stage-${area.name}-${entry.relativePath}',
+                                        ),
+                                        tooltip:
+                                            area == MobileGitDiffArea.staged
+                                            ? 'Unstage ${entry.relativePath}'
+                                            : 'Stage ${entry.relativePath}',
+                                        onPressed: _canWrite(scope)
+                                            ? () => _stage(
+                                                scope,
+                                                [entry.relativePath],
+                                                area !=
+                                                    MobileGitDiffArea.staged,
+                                              )
+                                            : null,
+                                        icon: Icon(
+                                          area == MobileGitDiffArea.staged
+                                              ? Icons.remove_circle_outline
+                                              : Icons.add_circle_outline,
+                                        ),
+                                      )
+                                    : const Icon(Icons.chevron_right),
+                                onTap: _busy
+                                    ? null
+                                    : () => _openPatch(scope, entry, area),
                               ),
                           ],
                       ],
@@ -238,11 +450,27 @@ class _WorkspaceNestedGitScopeScreenState
             ),
             Padding(
               padding: const EdgeInsets.all(12),
-              child: OutlinedButton.icon(
-                key: const ValueKey('nested-git-workspace-root'),
-                onPressed: _current && !_loading ? _openWorkspaceRoot : null,
-                icon: const Icon(Icons.account_tree_outlined),
-                label: const Text('Open workspace-root Git'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (scope != null &&
+                      widget.client.supportsNestedGitWrites &&
+                      scope.items.any((item) => item.staged))
+                    FilledButton.icon(
+                      key: const ValueKey('nested-git-commit'),
+                      onPressed: _canWrite(scope)
+                          ? () => _openCommit(scope)
+                          : null,
+                      icon: const Icon(Icons.check),
+                      label: const Text('Review staged commit'),
+                    ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('nested-git-workspace-root'),
+                    onPressed: _current && !_busy ? _openWorkspaceRoot : null,
+                    icon: const Icon(Icons.account_tree_outlined),
+                    label: const Text('Open workspace-root Git'),
+                  ),
+                ],
               ),
             ),
           ],

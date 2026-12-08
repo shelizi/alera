@@ -338,6 +338,8 @@ class _NestedGitClient extends _DetailsClient {
   @override
   bool get supportsNestedGitScope => true;
   @override
+  bool get supportsNestedGitWrites => false;
+  @override
   Future<MobileNestedGitScope> loadNestedGitScope(String workspaceId, String gitRoot) async {
     expect(workspaceId, 'workspace');
     scopes.add(gitRoot);

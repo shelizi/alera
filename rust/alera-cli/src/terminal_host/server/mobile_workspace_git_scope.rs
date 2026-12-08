@@ -4,6 +4,9 @@ use super::*;
 use alera_core::runtime::WorkspaceStatus;
 use alera_core::workspace_files::{WorkspaceNestedGitRoot, open_workspace_nested_git_root};
 
+#[path = "mobile_workspace_git_scope_write.rs"]
+pub(super) mod write;
+
 static SCOPE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn portable_path(path: &str) -> bool {
@@ -308,6 +311,150 @@ mod tests {
             )
             .await
             .is_err()
+        );
+        // Reviewed writes must affect only the selected independent repo.
+        let outer_head = _outer.head().unwrap().target().unwrap();
+        let outer_index = std::fs::read(_outer.path().join("index")).unwrap();
+        let mut config = inner.config().unwrap();
+        config.set_str("user.name", "Nested Test").unwrap();
+        config
+            .set_str("user.email", "nested@example.invalid")
+            .unwrap();
+        config.set_bool("commit.gpgsign", false).unwrap();
+        drop(config);
+        let stage_request = json!({"workspaceId":"ws","gitRoot":"packages/inner","relativePaths":["note.txt","new.txt"],"stage":true});
+        let review = write::handle(10, &store, WorkspaceGitScopeStageReview, &stage_request)
+            .await
+            .unwrap();
+        assert_eq!(review["applied"], false);
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            original_index
+        );
+        let mut apply = stage_request.clone();
+        apply["expectedToken"] = review["reviewToken"].clone();
+        apply["confirmed"] = json!(false);
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &apply)
+                .await
+                .is_err()
+        );
+        apply["confirmed"] = json!(true);
+        assert!(
+            write::handle(11, &store, WorkspaceGitScopeStageApply, &apply)
+                .await
+                .is_err()
+        );
+        std::fs::write(nested.join("new.txt"), "changed after review").unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &apply)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            original_index
+        );
+        std::fs::write(nested.join("new.txt"), "new-file\n").unwrap();
+        let review = write::handle(10, &store, WorkspaceGitScopeStageReview, &stage_request)
+            .await
+            .unwrap();
+        apply["expectedToken"] = review["reviewToken"].clone();
+        assert_eq!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &apply)
+                .await
+                .unwrap()["applied"],
+            true
+        );
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &apply)
+                .await
+                .is_err()
+        );
+        let mut observed = inner.index().unwrap();
+        observed.read(true).unwrap();
+        assert_eq!(
+            inner
+                .find_blob(observed.get_path(Path::new("note.txt"), 0).unwrap().id)
+                .unwrap()
+                .content(),
+            b"inner-working\n"
+        );
+        assert!(observed.get_path(Path::new("new.txt"), 0).is_some());
+        drop(observed);
+        let mut unstage = json!({"workspaceId":"ws","gitRoot":"packages/inner","relativePaths":["new.txt"],"stage":false});
+        let review = write::handle(10, &store, WorkspaceGitScopeStageReview, &unstage)
+            .await
+            .unwrap();
+        unstage["expectedToken"] = review["reviewToken"].clone();
+        unstage["confirmed"] = json!(true);
+        assert_eq!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &unstage)
+                .await
+                .unwrap()["applied"],
+            true
+        );
+        let preview = write::handle(10, &store, WorkspaceGitScopeCommitPreview, &request)
+            .await
+            .unwrap();
+        assert_eq!(preview["paths"], json!(["note.txt"]));
+        assert_eq!(preview["stagedFiles"], 1);
+        let patch=write::handle(10,&store,WorkspaceGitScopeCommitPatch,&json!({"workspaceId":"ws","gitRoot":"packages/inner","relativePath":"note.txt","expectedToken":preview["reviewToken"]})).await.unwrap();
+        assert!(patch["patch"].as_str().unwrap().contains("+inner-working"));
+        assert!(!patch["patch"].as_str().unwrap().contains("outer"));
+        let commit = json!({"workspaceId":"ws","gitRoot":"packages/inner","expectedToken":preview["reviewToken"],"message":"Nested reviewed commit","confirmed":true});
+        assert!(
+            write::handle(11, &store, WorkspaceGitScopeCommitApply, &commit)
+                .await
+                .is_err()
+        );
+        // An external staged change invalidates the exact preview.
+        let mut index = inner.index().unwrap();
+        index.read(true).unwrap();
+        index.add_path(Path::new("new.txt")).unwrap();
+        index.write().unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeCommitApply, &commit)
+                .await
+                .is_err()
+        );
+        index.remove_path(Path::new("new.txt")).unwrap();
+        index.write().unwrap();
+        std::fs::write(nested.join("note.txt"), "later unstaged\n").unwrap();
+        let done = write::handle(10, &store, WorkspaceGitScopeCommitApply, &commit)
+            .await
+            .unwrap();
+        assert_eq!(done["applied"], true);
+        let head = inner.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.id().to_string(), done["commitOid"]);
+        assert_eq!(head.tree_id().to_string(), preview["indexTreeOid"]);
+        let tree = head.tree().unwrap();
+        let blob = tree
+            .get_path(Path::new("note.txt"))
+            .unwrap()
+            .to_object(&inner)
+            .unwrap()
+            .peel_to_blob()
+            .unwrap();
+        assert_eq!(blob.content(), b"inner-working\n");
+        assert!(tree.get_path(Path::new("new.txt")).is_err());
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"later unstaged\n"
+        );
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeCommitApply, &commit)
+                .await
+                .is_err()
+        );
+        assert_eq!(_outer.head().unwrap().target().unwrap(), outer_head);
+        assert_eq!(
+            std::fs::read(_outer.path().join("index")).unwrap(),
+            outer_index
+        );
+        assert_eq!(
+            std::fs::read(workspace.join("note.txt")).unwrap(),
+            b"outer-changed\n"
         );
         let parent = store.find_workspace("ws").await.unwrap().unwrap();
         store

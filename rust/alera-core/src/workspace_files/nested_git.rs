@@ -14,6 +14,84 @@ impl WorkspaceNestedGitRoot {
         self.root.canonical_path()
     }
 
+    pub fn identity_fingerprint(&self) -> Result<u64, WorkspaceFileError> {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for dir in [&self.root.directory, &self.git] {
+            Handle::from_file(
+                dir.try_clone()
+                    .map_err(|e| WorkspaceFileError::from_io(e, "Git scope"))?
+                    .into_std_file(),
+            )
+            .map_err(|e| WorkspaceFileError::from_io(e, "Git scope"))?
+            .hash(&mut hasher);
+        }
+        Ok(hasher.finish())
+    }
+
+    /// Validate an index path, including deleted paths, without crossing
+    /// symlinks, special files or another nested Git repository.
+    pub fn validate_regular_path(&self, path: &str) -> Result<bool, WorkspaceFileError> {
+        let invalid = || {
+            WorkspaceFileError::new(
+                WorkspaceFileErrorKind::InvalidPath,
+                "Invalid scoped Git file",
+            )
+        };
+        if path.is_empty()
+            || path.len() > 4096
+            || path.split('/').any(|part| {
+                part.len() > 255
+                    || matches!(part, "" | "." | "..")
+                    || !mobile_workspace_leaf_name_is_safe(std::ffi::OsStr::new(part))
+                    || is_protected_workspace_path(Path::new(part))
+            })
+        {
+            return Err(invalid());
+        }
+        let parts = path.split('/').collect::<Vec<_>>();
+        let mut current = self
+            .root
+            .directory
+            .try_clone()
+            .map_err(|e| WorkspaceFileError::from_io(e, path))?;
+        for (i, component) in parts.iter().enumerate() {
+            let metadata = match current.symlink_metadata(component) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+                Err(error) => return Err(WorkspaceFileError::from_io(error, path)),
+            };
+            if metadata.file_type().is_symlink() {
+                return Err(invalid());
+            }
+            if i + 1 == parts.len() {
+                if !metadata.is_file() {
+                    return Err(invalid());
+                }
+                return Ok(true);
+            }
+            if !metadata.is_dir() {
+                return Err(invalid());
+            }
+            current = current
+                .open_dir_nofollow(component)
+                .map_err(|e| WorkspaceFileError::from_io(e, path))?;
+            match current.symlink_metadata(".git") {
+                Ok(_) => return Err(invalid()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(WorkspaceFileError::from_io(error, path)),
+            }
+        }
+        Err(invalid())
+    }
+
+    pub fn review_regular_source(
+        &self,
+        path: &str,
+    ) -> Result<RegularRenameReview, WorkspaceFileError> {
+        super::review_regular_copy_source(&self.root, path)
+    }
+
     pub fn same_identity(&self, other: &Self) -> Result<bool, WorkspaceFileError> {
         fn identity(dir: &Dir) -> Result<Handle, WorkspaceFileError> {
             Handle::from_file(
