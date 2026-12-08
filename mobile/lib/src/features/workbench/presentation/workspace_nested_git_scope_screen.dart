@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_neste
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_remote_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_stash_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_tag_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -484,6 +485,27 @@ class _WorkspaceNestedGitScopeScreenState
     }
   }
 
+  Future<void> _openTags(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        !widget.client.supportsNestedGitTags ||
+        scope.localBranches?.headOid == null) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitTagScreen(
+          scope: scope,
+          client: widget.client,
+          allowWrites: !_writeUnconfirmed,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
   Future<void> _openBranches(MobileNestedGitScope scope) async {
     if (!_current ||
         _busy ||
@@ -718,13 +740,32 @@ class _WorkspaceNestedGitScopeScreenState
                 children: [
                   if (scope?.localBranches?.headOid != null &&
                       widget.client.supportsNestedGitHistory)
-                    OutlinedButton.icon(
-                      key: const ValueKey('nested-git-history'),
-                      onPressed: _current && !_busy
-                          ? () => _openHistory(scope!)
-                          : null,
-                      icon: const Icon(Icons.history),
-                      label: const Text('Git history'),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('nested-git-history'),
+                            onPressed: _current && !_busy
+                                ? () => _openHistory(scope!)
+                                : null,
+                            icon: const Icon(Icons.history),
+                            label: const Text('Git history'),
+                          ),
+                        ),
+                        if (widget.client.supportsNestedGitTags) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('nested-git-tags'),
+                              onPressed: _current && !_busy
+                                  ? () => _openTags(scope!)
+                                  : null,
+                              icon: const Icon(Icons.sell_outlined),
+                              label: const Text('Tags'),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   if (scope?.localBranches != null)
                     OutlinedButton.icon(

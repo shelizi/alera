@@ -12,6 +12,8 @@ pub(super) mod history;
 pub(super) mod stash;
 #[path = "mobile_workspace_git_scope_sync.rs"]
 pub(super) mod sync;
+#[path = "mobile_workspace_git_scope_tags.rs"]
+pub(super) mod tags;
 #[path = "mobile_workspace_git_scope_write.rs"]
 pub(super) mod write;
 
@@ -1603,6 +1605,203 @@ mod tests {
             })
         };
         let commit_selection = selection("commit", tip, None);
+        // Lightweight and annotated tags pin both ref object and peeled commit.
+        // Ref-only mutations preserve the dirty working file and exact index.
+        let tag_anchor = json!({"workspaceId":"ws","gitRoot":"packages/inner",
+            "expectedBranch":active,"expectedHeadOid":tip.to_string(),"scopeToken":page["scopeToken"]});
+        async fn tag_request(
+            store: &RuntimeStore,
+            anchor: &Value,
+            action: &str,
+            name: &str,
+            commit: Oid,
+            tag: Option<&str>,
+            message: Option<&str>,
+        ) -> Value {
+            let catalog = tags::handle(10, store, WorkspaceGitScopeTagList, anchor)
+                .await
+                .unwrap();
+            let mut req = anchor.clone();
+            req["tagToken"] = catalog["tagToken"].clone();
+            req["action"] = json!(action);
+            req["name"] = json!(name);
+            req["commitOid"] = json!(commit.to_string());
+            req["tagOid"] = json!(tag);
+            req["message"] = json!(message);
+            req
+        }
+        async fn tag_review(store: &RuntimeStore, mut req: Value) -> Value {
+            let review = tags::handle(10, store, WorkspaceGitScopeTagReview, &req)
+                .await
+                .unwrap();
+            req["expectedToken"] = review["reviewToken"].clone();
+            req["confirmed"] = json!(true);
+            req
+        }
+        let req = tag_request(
+            &store,
+            &tag_anchor,
+            "create",
+            "release/v1",
+            inner_oid,
+            None,
+            None,
+        )
+        .await;
+        let reviewed = tag_review(&store, req).await;
+        assert!(
+            tags::handle(11, &store, WorkspaceGitScopeTagApply, &reviewed)
+                .await
+                .is_err()
+        );
+        let made = tags::handle(10, &store, WorkspaceGitScopeTagApply, &reviewed)
+            .await
+            .unwrap();
+        assert_eq!(made["createdTag"]["oid"], inner_oid.to_string());
+        assert_eq!(made["createdTag"]["annotated"], false);
+        assert!(
+            tags::handle(10, &store, WorkspaceGitScopeTagApply, &reviewed)
+                .await
+                .is_err()
+        );
+        let duplicate =
+            tag_request(&store, &tag_anchor, "create", "Release/V1", tip, None, None).await;
+        assert!(
+            tags::handle(10, &store, WorkspaceGitScopeTagReview, &duplicate)
+                .await
+                .is_err()
+        );
+        let prefix = tag_request(
+            &store,
+            &tag_anchor,
+            "create",
+            "release/v1/sub",
+            tip,
+            None,
+            None,
+        )
+        .await;
+        assert!(
+            tags::handle(10, &store, WorkspaceGitScopeTagReview, &prefix)
+                .await
+                .is_err()
+        );
+        let outside = tag_request(
+            &store,
+            &tag_anchor,
+            "create",
+            "outside",
+            outer_oid,
+            None,
+            None,
+        )
+        .await;
+        assert!(
+            tags::handle(10, &store, WorkspaceGitScopeTagReview, &outside)
+                .await
+                .is_err()
+        );
+        let mut cfg = inner.config().unwrap();
+        cfg.set_str("user.name", "Tag Test").unwrap();
+        cfg.set_str("user.email", "tag@example.invalid").unwrap();
+        let req = tag_request(
+            &store,
+            &tag_anchor,
+            "create",
+            "release/v2",
+            inner_oid,
+            None,
+            Some("Version two\nDetails"),
+        )
+        .await;
+        let reviewed = tag_review(&store, req).await;
+        let made = tags::handle(10, &store, WorkspaceGitScopeTagApply, &reviewed)
+            .await
+            .unwrap();
+        let tag_oid = made["createdTag"]["oid"].as_str().unwrap().to_owned();
+        assert_ne!(tag_oid, inner_oid.to_string());
+        assert_eq!(made["createdTag"]["commitOid"], inner_oid.to_string());
+        assert_eq!(made["createdTag"]["summary"], "Version two");
+        let mut comparison = selection("tag", inner_oid, Some("release/v2"));
+        comparison["targetTagOid"] = json!(tag_oid);
+        let files = history::handle(10, &store, WorkspaceGitScopeRevisionFiles, &comparison)
+            .await
+            .unwrap();
+        assert_eq!(files["targetTagOid"], tag_oid);
+        assert_eq!(
+            files["items"],
+            json!([{"relativePath":"note.txt","status":"modified"}])
+        );
+        let mut patch_req = comparison.clone();
+        patch_req["revisionToken"] = files["revisionToken"].clone();
+        patch_req["relativePath"] = json!("note.txt");
+        let patch = history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &patch_req)
+            .await
+            .unwrap();
+        assert!(patch["patch"].as_str().unwrap().contains("inner-working"));
+        let req = tag_request(
+            &store,
+            &tag_anchor,
+            "delete",
+            "release/v2",
+            inner_oid,
+            Some(&tag_oid),
+            None,
+        )
+        .await;
+        let reviewed = tag_review(&store, req).await;
+        // Same peeled commit but a changed tag object must invalidate previews and deletion.
+        let object = inner.find_commit(inner_oid).unwrap();
+        let sig = git2::Signature::now("Tag Test", "tag@example.invalid").unwrap();
+        let changed = inner
+            .tag(
+                "release/v2",
+                object.as_object(),
+                &sig,
+                "Changed annotation",
+                true,
+            )
+            .unwrap();
+        assert_ne!(changed.to_string(), tag_oid);
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &patch_req)
+                .await
+                .is_err()
+        );
+        assert!(
+            tags::handle(10, &store, WorkspaceGitScopeTagApply, &reviewed)
+                .await
+                .is_err()
+        );
+        let req = tag_request(
+            &store,
+            &tag_anchor,
+            "delete",
+            "release/v2",
+            inner_oid,
+            Some(&changed.to_string()),
+            None,
+        )
+        .await;
+        let reviewed = tag_review(&store, req).await;
+        tags::handle(10, &store, WorkspaceGitScopeTagApply, &reviewed)
+            .await
+            .unwrap();
+        let listed = tags::handle(10, &store, WorkspaceGitScopeTagList, &tag_anchor)
+            .await
+            .unwrap();
+        assert_eq!(listed["items"].as_array().unwrap().len(), 1);
+        assert_eq!(listed["items"][0]["name"], "release/v1");
+        assert_eq!(inner.head().unwrap().target(), Some(tip));
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            before_history_index
+        );
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"later unstaged\n"
+        );
+        assert!(_outer.find_reference("refs/tags/release/v1").is_err());
         // Read only configured remote-tracking refs in the selected nested
         // repository; no network, no remote URL, and no outer repo fallback.
         inner

@@ -120,6 +120,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_BRANCH_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_BATCH_IGNORE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_TAG_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY,
@@ -241,6 +242,10 @@ mod mobile_codex_file_surface_tests {
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_BRANCH_CAPABILITY));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_CAPABILITY));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_BATCH_IGNORE_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_TAG_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeTagList"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeTagReview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeTagApply"));
         assert!(mobile_request_allowed("mobile.workspaceGit.scopeStashList"));
         assert!(mobile_request_allowed("mobile.workspaceGit.scopeStashPreview"));
         assert!(mobile_request_allowed("mobile.workspaceGit.scopeStashReview"));

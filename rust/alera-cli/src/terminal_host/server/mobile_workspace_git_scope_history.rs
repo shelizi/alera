@@ -88,12 +88,17 @@ struct Revision {
     branch: Option<String>,
     base: Option<Oid>,
     target: Oid,
+    tag_oid: Option<Oid>,
 }
 
 impl Revision {
     fn json(&self) -> Value {
-        json!({"kind":self.kind,"targetBranch":self.branch,
-            "baseCommit":self.base.map(|v|v.to_string()),"targetCommit":self.target.to_string()})
+        let mut result = json!({"kind":self.kind,"targetBranch":self.branch,
+            "baseCommit":self.base.map(|v|v.to_string()),"targetCommit":self.target.to_string()});
+        if let Some(oid) = self.tag_oid {
+            result["targetTagOid"] = json!(oid.to_string());
+        }
+        result
     }
 }
 
@@ -105,6 +110,7 @@ fn revision(
 ) -> HostResult<Revision> {
     let kind = require_string_key(payload, "kind")?;
     let target = oid(&require_string_key(payload, "targetCommit")?)?;
+    let mut tag_oid = None;
     let (branch, base) = match kind.as_str() {
         "commit" => {
             if !payload["targetBranch"].is_null()
@@ -140,6 +146,17 @@ fn revision(
             }
             (Some(name), Some(head))
         }
+        "tag" => {
+            let name = require_string_key(payload, "targetBranch")?;
+            let observed = tags::exact(root, repo, &name)?;
+            if observed.commit != target
+                || observed.oid != oid(&require_string_key(payload, "targetTagOid")?)?
+            {
+                return Err(unavailable());
+            }
+            tag_oid = Some(observed.oid);
+            (Some(name), Some(head))
+        }
         _ => return Err(HostError::format("Unknown nested revision selection.")),
     };
     Ok(Revision {
@@ -147,6 +164,7 @@ fn revision(
         branch,
         base,
         target,
+        tag_oid,
     })
 }
 
@@ -299,6 +317,13 @@ pub(in super::super) async fn handle(
             "relativePath",
         ]),
         _ => return Err(HostError::format("Unknown nested history request.")),
+    }
+    if matches!(
+        operation,
+        WorkspaceGitScopeRevisionFiles | WorkspaceGitScopeRevisionPatch
+    ) && payload["kind"] == "tag"
+    {
+        keys.push("targetTagOid");
     }
     if !write::keys_exact(payload, &keys) {
         return Err(HostError::format("Invalid nested history arguments."));

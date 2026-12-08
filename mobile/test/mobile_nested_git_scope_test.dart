@@ -60,6 +60,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitHistory => false;
   @override
+  bool get supportsNestedGitTags => false;
+  @override
   bool get supportsNestedGitRemote => false;
   @override
   bool get supportsNestedGitSync => false;
@@ -391,6 +393,86 @@ class _HistoryClient extends _Client {
       'truncated': false,
       'fullContext': false,
     }, path);
+  }
+}
+
+class _TagClient extends _HistoryClient {
+  bool enabled = true, failApply = false;
+  final tags = <Map<String, Object?>>[
+    {
+      'name': 'release/v1',
+      'oid': _HistoryClient.oidFor(1),
+      'commitOid': _HistoryClient.oidFor(1),
+      'annotated': false,
+      'summary': 'First release',
+    },
+    {
+      'name': 'release/v2',
+      'oid': 'e' * 40,
+      'commitOid': _HistoryClient.oidFor(2),
+      'annotated': true,
+      'summary': 'Second release',
+    },
+  ];
+  final reviews = <MobileNestedGitTagSelection>[];
+  final applies = <MobileNestedGitTagReview>[];
+  @override
+  bool get supportsNestedGitTags => enabled;
+  Map<String, Object?> tagJson(MobileNestedGitHistoryPage anchor) => {
+    ...MobileNestedGitTagCatalog.request(anchor),
+    'tagToken': _token,
+    'items': tags.map((item) => Map<String, Object?>.from(item)).toList(),
+    'truncated': false,
+    'omitted': 0,
+    'canMutate': true,
+  };
+  @override
+  Future<MobileNestedGitTagCatalog> loadNestedGitTags(
+    MobileNestedGitHistoryPage anchor,
+  ) async => MobileNestedGitTagCatalog.parse(tagJson(anchor), anchor);
+  @override
+  Future<MobileNestedGitTagReview> reviewNestedGitTag(
+    MobileNestedGitTagSelection selection,
+  ) async {
+    reviews.add(selection);
+    return MobileNestedGitTagReview.parse({
+      ...selection.request,
+      'reviewToken': _token,
+      'applied': false,
+      'createdTag': null,
+    }, selection);
+  }
+
+  @override
+  Future<MobileNestedGitTag?> applyNestedGitTag(
+    MobileNestedGitTagReview review,
+  ) async {
+    applies.add(review);
+    if (failApply) throw StateError('unconfirmed');
+    final selection = review.selection;
+    Map<String, Object?>? created;
+    if (selection.action == MobileNestedGitTagAction.create) {
+      created = {
+        'name': selection.name,
+        'oid': selection.message == null ? selection.commitOid : 'f' * 40,
+        'commitOid': selection.commitOid,
+        'annotated': selection.message != null,
+        'summary': selection.message?.split('\n').first ?? 'Created',
+      };
+      tags.add(created);
+      tags.sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
+    } else {
+      tags.removeWhere(
+        (row) =>
+            row['name'] == selection.name && row['oid'] == selection.tagOid,
+      );
+    }
+    return review.verifyReceipt({
+      ...selection.request,
+      'reviewToken': review.token,
+      'applied': true,
+      'createdTag': created,
+    });
   }
 }
 
@@ -872,6 +954,174 @@ Future<void> _mount(
 }
 
 void main() {
+  test('nested tag selection pins object and commit, rejects conflicting names and wrong receipts', () async {
+    final client = _TagClient();
+    final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+    final anchor = await client.loadNestedGitHistory(scope);
+    final raw = client.tagJson(anchor);
+    final catalog = MobileNestedGitTagCatalog.parse(raw, anchor);
+    expect(
+      () =>
+          MobileNestedGitTagCatalog.parse({...raw, 'gitRoot': 'outer'}, anchor),
+      throwsFormatException,
+    );
+    expect(
+      MobileNestedGitTagSelection.create(
+        catalog,
+        'Release/V1',
+        anchor.items.first,
+      ),
+      isNull,
+    );
+    expect(
+      MobileNestedGitTagSelection.create(
+        catalog,
+        'release/v1/sub',
+        anchor.items.first,
+      ),
+      isNull,
+    );
+    expect(
+      MobileNestedGitTagSelection.create(catalog, 'CON', anchor.items.first),
+      isNull,
+    );
+    final tag = catalog.items.last;
+    final compare = MobileNestedGitRevisionSelection.tag(catalog, tag);
+    expect(compare.request['targetTagOid'], tag.oid);
+    expect(compare.request['targetCommit'], tag.commitOid);
+    expect(
+      compare.matches({
+        ...compare.request,
+        'targetTagOid': '9' * 40,
+        'baseCommit': compare.baseCommit,
+      }),
+      isFalse,
+    );
+    final selection = MobileNestedGitTagSelection.create(
+      catalog,
+      'release/v3',
+      anchor.items[3],
+      message: 'Annotation',
+    )!;
+    final review = await client.reviewNestedGitTag(selection);
+    expect(
+      () => review.verifyReceipt({
+        ...selection.request,
+        'reviewToken': _token,
+        'applied': true,
+        'createdTag': {
+          'name': 'release/v3',
+          'oid': 'f' * 40,
+          'commitOid': _head,
+          'annotated': true,
+          'summary': 'Annotation',
+        },
+      }),
+      throwsFormatException,
+    );
+  });
+
+  testWidgets(
+    'nested tag search opens exact tag comparison and reviewed deletion',
+    (tester) async {
+      final client = _TagClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-tags')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-tag-search')),
+        'second release',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('nested-tag-release/v1')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('nested-tag-release/v2')));
+      await tester.pumpAndSettle();
+      expect(client.revisions.single.kind, 'tag');
+      expect(client.revisions.single.targetTagOid, 'e' * 40);
+      expect(client.revisions.single.targetCommit, _HistoryClient.oidFor(2));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-tag-delete-release/v2')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Delete local tag?'), findsOneWidget);
+      expect(find.text('e' * 40), findsOneWidget);
+      expect(client.applies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-tag-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.single.selection.tagOid, 'e' * 40);
+      expect(client.tags.single['name'], 'release/v1');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'nested annotated tag creation selects exact recent commit and confirms',
+    (tester) async {
+      final client = _TagClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-tags')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-tag-create')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-tag-name')),
+        'release/v3',
+      );
+      await tester.tap(find.byKey(const ValueKey('nested-tag-commit')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Commit 1').first);
+      await tester.pumpAndSettle();
+      final annotate = find.byKey(const ValueKey('nested-tag-annotated'));
+      await tester.ensureVisible(annotate);
+      await tester.tap(annotate);
+      await tester.pumpAndSettle();
+      final message = find.byKey(const ValueKey('nested-tag-message'));
+      await tester.ensureVisible(message);
+      await tester.enterText(message, 'Release notes');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-tag-create-review')));
+      await tester.pumpAndSettle();
+      expect(client.applies, isEmpty);
+      expect(find.text('Create local tag?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('nested-tag-confirm')));
+      await tester.pumpAndSettle();
+      final selection = client.applies.single.selection;
+      expect(selection.name, 'release/v3');
+      expect(selection.message, 'Release notes');
+      expect(selection.commitOid, _HistoryClient.oidFor(1));
+      expect(client.tags.last['annotated'], true);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'nested tag mutations are hidden on old Host and blocked after Host retirement',
+    (tester) async {
+      final client = _TagClient()..enabled = false;
+      var current = true;
+      await _mount(tester, client, () => current);
+      expect(find.byKey(const ValueKey('nested-git-tags')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      client.enabled = true;
+      await _mount(tester, client, () => current);
+      await tester.tap(find.byKey(const ValueKey('nested-git-tags')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-tag-delete-release/v2')),
+      );
+      await tester.pumpAndSettle();
+      current = false;
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const ValueKey('nested-tag-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test(
     'nested batch selections use catalog order and exact OID receipts',
     () async {

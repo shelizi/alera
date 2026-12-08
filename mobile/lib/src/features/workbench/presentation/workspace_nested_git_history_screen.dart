@@ -498,7 +498,8 @@ class _NestedRevisionScreenState
             )
             .toList() ??
         [];
-    final compare = sel.kind == 'branch' || sel.kind == 'remote';
+    final compare =
+        sel.kind == 'branch' || sel.kind == 'remote' || sel.kind == 'tag';
     final base = sel.baseCommit?.substring(0, 12) ?? 'Empty tree';
     return Scaffold(
       appBar: AppBar(
@@ -548,6 +549,8 @@ class _NestedRevisionScreenState
                         Text(
                           sel.kind == 'remote'
                               ? 'HEAD → remote-tracking branch'
+                              : sel.kind == 'tag'
+                              ? 'HEAD → selected tag'
                               : compare
                               ? 'HEAD → selected branch'
                               : 'Commit versus first parent (or empty tree)',

@@ -23,6 +23,57 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitHistory &&
       runtimeCapabilities.contains(mobileGitScopeRemoteCapability);
 
+  bool get supportsNestedGitTags =>
+      supportsNestedGitHistory &&
+      runtimeCapabilities.contains(mobileGitScopeTagCapability);
+
+  Future<MobileNestedGitTagCatalog> loadNestedGitTags(
+    MobileNestedGitHistoryPage anchor,
+  ) async {
+    if (!supportsNestedGitTags) {
+      throw UnsupportedError('Update Host to inspect nested tags.');
+    }
+    return MobileNestedGitTagCatalog.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeTagList',
+        MobileNestedGitTagCatalog.request(anchor),
+        const Duration(seconds: 30),
+      ),
+      anchor,
+    );
+  }
+
+  Future<MobileNestedGitTagReview> reviewNestedGitTag(
+    MobileNestedGitTagSelection selection,
+  ) async {
+    if (!supportsNestedGitTags) {
+      throw UnsupportedError('Update Host to review nested tags.');
+    }
+    return MobileNestedGitTagReview.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeTagReview',
+        selection.request,
+        const Duration(seconds: 30),
+      ),
+      selection,
+    );
+  }
+
+  Future<MobileNestedGitTag?> applyNestedGitTag(
+    MobileNestedGitTagReview review,
+  ) async {
+    if (!supportsNestedGitTags) {
+      throw UnsupportedError('Update Host to manage nested tags.');
+    }
+    return review.verifyReceipt(
+      await requestMap(
+        'mobile.workspaceGit.scopeTagApply',
+        review.applyRequest,
+        const Duration(seconds: 60),
+      ),
+    );
+  }
+
   bool get supportsNestedGitSync =>
       supportsNestedGitRemote &&
       runtimeCapabilities.contains(mobileGitScopeSyncCapability);
@@ -217,7 +268,8 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedGitRevisionSelection selection,
   ) async {
     if (!supportsNestedGitHistory ||
-        (selection.kind == 'remote' && !supportsNestedGitRemote)) {
+        (selection.kind == 'remote' && !supportsNestedGitRemote) ||
+        (selection.kind == 'tag' && !supportsNestedGitTags)) {
       throw UnsupportedError('Update Host to inspect nested revisions.');
     }
     final raw = await requestMap(
@@ -233,7 +285,8 @@ mixin MobileRuntimeNestedGitRequests {
     String path,
   ) async {
     if (!supportsNestedGitHistory ||
-        (files.selection.kind == 'remote' && !supportsNestedGitRemote)) {
+        (files.selection.kind == 'remote' && !supportsNestedGitRemote) ||
+        (files.selection.kind == 'tag' && !supportsNestedGitTags)) {
       throw UnsupportedError('Update Host to inspect nested patches.');
     }
     final raw = await requestMap(

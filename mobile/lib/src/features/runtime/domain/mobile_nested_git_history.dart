@@ -162,19 +162,260 @@ class MobileNestedGitHistoryPage {
   }
 }
 
+const mobileGitScopeTagCapability = 'mobileWorkspaceGitScopeTagV1';
+const maxNestedGitTags = 512;
+
+bool validNestedGitTagName(String name) =>
+    validMobileLocalBranchName(name) &&
+    validNestedGitPath(name) &&
+    name
+        .split('/')
+        .every(
+          (part) =>
+              !part.endsWith('.') &&
+              !part.endsWith(' ') &&
+              !RegExp(
+                r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$',
+                caseSensitive: false,
+              ).hasMatch(part.split('.').first),
+        );
+
+class MobileNestedGitTag {
+  const MobileNestedGitTag._(
+    this.name,
+    this.oid,
+    this.commitOid,
+    this.annotated,
+    this.summary,
+  );
+  final String name, oid, commitOid, summary;
+  final bool annotated;
+  factory MobileNestedGitTag.parse(Object? raw) {
+    if (raw is! Map ||
+        raw['name'] is! String ||
+        !validNestedGitTagName(raw['name'] as String) ||
+        !_oid(raw['oid']) ||
+        !_oid(raw['commitOid']) ||
+        raw['annotated'] is! bool ||
+        raw['summary'] is! String ||
+        utf8.encode(raw['summary'] as String).length > 1200 ||
+        (raw['annotated'] == false && raw['oid'] != raw['commitOid']) ||
+        (raw['annotated'] == true && raw['oid'] == raw['commitOid'])) {
+      throw const FormatException('Invalid nested tag.');
+    }
+    return MobileNestedGitTag._(
+      raw['name'] as String,
+      raw['oid'] as String,
+      raw['commitOid'] as String,
+      raw['annotated'] as bool,
+      raw['summary'] as String,
+    );
+  }
+}
+
+class MobileNestedGitTagCatalog {
+  const MobileNestedGitTagCatalog._(
+    this.anchor,
+    this.token,
+    this.items,
+    this.truncated,
+    this.omitted,
+    this.canMutate,
+  );
+  final MobileNestedGitHistoryPage anchor;
+  final String token;
+  final List<MobileNestedGitTag> items;
+  final bool truncated, canMutate;
+  final int omitted;
+  static Map<String, Object?> request(MobileNestedGitHistoryPage anchor) =>
+      nestedHistoryAnchor(anchor.scope, anchor.scopeToken);
+  factory MobileNestedGitTagCatalog.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitHistoryPage anchor,
+  ) {
+    final rows = raw['items'];
+    if (!_same(raw, request(anchor)) ||
+        !_token(raw['tagToken']) ||
+        rows is! List ||
+        rows.length > maxNestedGitTags ||
+        raw['truncated'] is! bool ||
+        raw['omitted'] is! int ||
+        (raw['omitted'] as int) < 0 ||
+        (raw['omitted'] as int) > 4096 ||
+        raw['canMutate'] is! bool ||
+        (raw['canMutate'] == true &&
+            (raw['truncated'] == true || raw['omitted'] != 0))) {
+      throw const FormatException('Nested tag catalog differs.');
+    }
+    final tags = rows.map(MobileNestedGitTag.parse).toList();
+    if (tags.map((tag) => tag.name).toSet().length != tags.length ||
+        (raw['canMutate'] == true &&
+            tags.map((tag) => tag.name.toLowerCase()).toSet().length !=
+                tags.length)) {
+      throw const FormatException('Duplicate nested tags.');
+    }
+    return MobileNestedGitTagCatalog._(
+      anchor,
+      raw['tagToken'] as String,
+      List.unmodifiable(tags),
+      raw['truncated'] as bool,
+      raw['omitted'] as int,
+      raw['canMutate'] as bool,
+    );
+  }
+}
+
+enum MobileNestedGitTagAction { create, delete }
+
+class MobileNestedGitTagSelection {
+  const MobileNestedGitTagSelection._(
+    this.catalog,
+    this.action,
+    this.name,
+    this.commitOid,
+    this.tagOid,
+    this.message,
+  );
+  final MobileNestedGitTagCatalog catalog;
+  final MobileNestedGitTagAction action;
+  final String name, commitOid;
+  final String? tagOid, message;
+  static MobileNestedGitTagSelection? create(
+    MobileNestedGitTagCatalog catalog,
+    String name,
+    MobileNestedGitCommit commit, {
+    String? message,
+  }) {
+    final folded = name.toLowerCase();
+    if (!catalog.canMutate ||
+        !validNestedGitTagName(name) ||
+        !catalog.anchor.items.contains(commit) ||
+        catalog.items.any((tag) {
+          final other = tag.name.toLowerCase();
+          return other == folded ||
+              other.startsWith('$folded/') ||
+              folded.startsWith('$other/');
+        }) ||
+        (message != null &&
+            (message.trim().isEmpty ||
+                utf8.encode(message).length > 4096 ||
+                message.runes.any(
+                  (r) =>
+                      (r < 32 && r != 10 && r != 9) || (r >= 127 && r <= 159),
+                )))) {
+      return null;
+    }
+    return MobileNestedGitTagSelection._(
+      catalog,
+      MobileNestedGitTagAction.create,
+      name,
+      commit.oid,
+      null,
+      message,
+    );
+  }
+
+  static MobileNestedGitTagSelection? delete(
+    MobileNestedGitTagCatalog catalog,
+    MobileNestedGitTag tag,
+  ) {
+    if (!catalog.canMutate || !catalog.items.contains(tag)) return null;
+    return MobileNestedGitTagSelection._(
+      catalog,
+      MobileNestedGitTagAction.delete,
+      tag.name,
+      tag.commitOid,
+      tag.oid,
+      null,
+    );
+  }
+
+  Map<String, Object?> get request => {
+    ...MobileNestedGitTagCatalog.request(catalog.anchor),
+    'tagToken': catalog.token,
+    'action': action.name,
+    'name': name,
+    'commitOid': commitOid,
+    'tagOid': tagOid,
+    'message': message,
+  };
+}
+
+class MobileNestedGitTagReview {
+  const MobileNestedGitTagReview._(this.selection, this.token);
+  final MobileNestedGitTagSelection selection;
+  final String token;
+  factory MobileNestedGitTagReview.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitTagSelection selection,
+  ) {
+    if (!_same(raw, selection.request) ||
+        !_token(raw['reviewToken']) ||
+        raw['applied'] != false ||
+        raw['createdTag'] != null) {
+      throw const FormatException('Nested tag review differs.');
+    }
+    return MobileNestedGitTagReview._(selection, raw['reviewToken'] as String);
+  }
+  Map<String, Object?> get applyRequest => {
+    ...selection.request,
+    'expectedToken': token,
+    'confirmed': true,
+  };
+  MobileNestedGitTag? verifyReceipt(Map<String, Object?> raw) {
+    if (!_same(raw, selection.request) ||
+        raw['applied'] != true ||
+        raw['reviewToken'] != token) {
+      throw const FormatException('Nested tag receipt differs.');
+    }
+    if (selection.action == MobileNestedGitTagAction.delete) {
+      if (raw['createdTag'] != null) {
+        throw const FormatException('Unexpected tag creation.');
+      }
+      return null;
+    }
+    final tag = MobileNestedGitTag.parse(raw['createdTag']);
+    if (tag.name != selection.name ||
+        tag.commitOid != selection.commitOid ||
+        tag.annotated != (selection.message != null)) {
+      throw const FormatException('Created tag differs from review.');
+    }
+    return tag;
+  }
+}
+
 class MobileNestedGitRevisionSelection {
   const MobileNestedGitRevisionSelection._(
     this.page,
     this.kind,
     this.baseCommit,
     this.targetCommit,
-    this.targetBranch,
-  );
+    this.targetBranch, [
+    this.targetTagOid,
+  ]);
   final MobileNestedGitHistoryPage page;
   final String kind;
   final String? baseCommit;
   final String targetCommit;
   final String? targetBranch;
+  final String? targetTagOid;
+
+  factory MobileNestedGitRevisionSelection.tag(
+    MobileNestedGitTagCatalog catalog,
+    MobileNestedGitTag tag,
+  ) {
+    if (!catalog.items.contains(tag)) {
+      throw ArgumentError('Select a verified nested tag.');
+    }
+    return MobileNestedGitRevisionSelection._(
+      catalog.anchor,
+      'tag',
+      catalog.anchor.scope.localBranches!.headOid,
+      tag.commitOid,
+      tag.name,
+      tag.oid,
+    );
+  }
 
   factory MobileNestedGitRevisionSelection.commit(
     MobileNestedGitHistoryPage page,
@@ -245,6 +486,7 @@ class MobileNestedGitRevisionSelection {
     'kind': kind,
     'targetCommit': targetCommit,
     'targetBranch': targetBranch,
+    if (kind == 'tag') 'targetTagOid': targetTagOid,
   };
 
   bool matches(Map<String, Object?> raw) =>
