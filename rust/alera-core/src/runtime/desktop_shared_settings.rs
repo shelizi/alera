@@ -22,7 +22,7 @@ pub struct DesktopSettingChange {
 }
 
 fn local_path(path: &str) -> bool {
-    matches!(
+    crate::desktop_settings_contract::terminal_runtime_preference(path) || matches!(
         path,
         "general.language"
             | "general.autoGitFetchEnabled"
@@ -86,6 +86,11 @@ fn default_value(path: &str) -> Result<Value> {
         "terminal.showComposerByDefault" => json!(false),
         "terminal.toolbarCorner" => json!("topRight"),
         "terminal.wordSeparators" | "terminal.loginShell" => Value::Null,
+        "terminal.hostScrollbackBytes" => json!(crate::desktop_settings_contract::DEFAULT_HOST_SCROLLBACK_BYTES),
+        "terminal.outputRefreshFps" => json!(crate::desktop_settings_contract::DEFAULT_OUTPUT_REFRESH_FPS),
+        "terminal.bufferBudgetMegabytes" => json!(crate::desktop_settings_contract::DEFAULT_TERMINAL_MEMORY_BUDGET_MB),
+        "terminal.hostEmptyShutdownDelaySeconds" => json!(crate::desktop_settings_contract::DEFAULT_HOST_EMPTY_SHUTDOWN_SECONDS),
+        "terminal.hostDetachedSessionShutdownDelaySeconds" => json!(crate::desktop_settings_contract::DEFAULT_HOST_DETACHED_SHUTDOWN_SECONDS),
         "terminal.colorOverrides" => json!({"foreground":null,"background":null,"cursor":null,"selection":null}),
         "terminal.tuiScrollSensitivity" => json!(1),
         "terminal.clipboardOnSelect" => json!(false),
@@ -128,6 +133,7 @@ fn validate(path: &str, value: &Value) -> Result<()> {
         bail!("Unsupported or invalid extended portable setting");
     }
     let valid = match path {
+        path if crate::desktop_settings_contract::terminal_runtime_preference(path) => crate::desktop_settings_contract::valid_terminal_runtime_preference(path, value),
         "terminal.loginShell" => value.is_null() || value.is_boolean(),
         "general.language" => value.as_str().is_some_and(|s| {
             matches!(
@@ -359,6 +365,46 @@ impl RuntimeStore {
         let value = read_setting_in(&mut tx, path).await?.0;
         tx.commit().await?;
         Ok(value)
+    }
+
+    /// Distinguish a saved local preference from its compatibility default.
+    pub async fn desktop_shared_setting_if_present(&self, path: &str) -> Result<Option<Value>> {
+        validate(path, &default_value(path)?)?;
+        let mut tx = self.pool().begin().await?;
+        let (value,present) = read_setting_in(&mut tx,path).await?;
+        tx.commit().await?;
+        Ok(present.then_some(value))
+    }
+
+    /// Read or migrate only the three Host operational limits. A late legacy
+    /// configure cannot overwrite an already saved desktop choice. Startup
+    /// flags outside the desktop UI bounds remain usable for legacy clients
+    /// until an explicit reviewed desktop preference exists.
+    pub async fn resolve_desktop_terminal_host_value(&self, path: &str, configured: u64) -> Result<u64> {
+        use crate::desktop_settings_contract::{
+            HOST_SCROLLBACK_PATH, HOST_EMPTY_SHUTDOWN_PATH, HOST_DETACHED_SHUTDOWN_PATH,
+            valid_terminal_runtime_preference,
+        };
+        if !matches!(path, HOST_SCROLLBACK_PATH | HOST_EMPTY_SHUTDOWN_PATH | HOST_DETACHED_SHUTDOWN_PATH) {
+            bail!("Unsupported terminal Host limit");
+        }
+        if let Some(value) = self.desktop_shared_setting_if_present(path).await? {
+            return value.as_u64().context("Invalid saved terminal Host limit");
+        }
+        let legacy = json!(configured);
+        if legacy != default_value(path)? && valid_terminal_runtime_preference(path, &legacy) {
+            let mut fields = Map::new();
+            fields.insert(path.to_owned(), legacy);
+            let snapshot = self.desktop_shared_seed_local(&Value::Object(fields)).await?;
+            return snapshot["values"][path].as_u64().context("Missing migrated terminal Host limit");
+        }
+        Ok(configured)
+    }
+
+    pub async fn resolve_desktop_terminal_retention(&self, configured: u64) -> Result<u64> {
+        self.resolve_desktop_terminal_host_value(
+            crate::desktop_settings_contract::HOST_SCROLLBACK_PATH, configured,
+        ).await
     }
 
     /// A narrow, secret-free view. Never returns executable paths, tokens or
@@ -654,6 +700,68 @@ mod tests {
         assert!(native.desktop_shared_compare_and_set(path,&saved,&json!({"cursor":"oops"})).await.is_err());
         native.desktop_shared_compare_and_set(path,&saved,&empty).await.unwrap();
         assert_eq!(classic.desktop_shared_setting(path).await.unwrap(),empty);
+    }
+
+    #[tokio::test]
+    async fn terminal_runtime_preferences_are_local_and_migrate_without_overwriting() {
+        let dir=tempfile::tempdir().unwrap();
+        let classic=RuntimeStore::open(dir.path()).await.unwrap();
+        let native=RuntimeStore::open(dir.path()).await.unwrap();
+        let retention="terminal.hostScrollbackBytes";
+        let fps="terminal.outputRefreshFps";
+        let budget="terminal.bufferBudgetMegabytes";
+        assert_eq!(classic.desktop_shared_setting(budget).await.unwrap(),256);
+        classic.desktop_shared_seed_local(&json!({"terminal.bufferBudgetMegabytes":512})).await.unwrap();
+        native.desktop_shared_compare_and_set(budget,&json!(512),&json!(0)).await.unwrap();
+        classic.desktop_shared_seed_local(&json!({"terminal.bufferBudgetMegabytes":512})).await.unwrap();
+        assert_eq!(classic.desktop_shared_setting(budget).await.unwrap(),0);
+        assert!(classic.desktop_shared_setting_if_present(retention).await.unwrap().is_none());
+        assert_eq!(classic.desktop_shared_setting(retention).await.unwrap(),10_000_000);
+        assert_eq!(classic.resolve_desktop_terminal_retention(30_000_000).await.unwrap(),30_000_000);
+        classic.desktop_shared_seed_local(&json!({"terminal.hostScrollbackBytes":10_000_000,"terminal.outputRefreshFps":25})).await.unwrap();
+        native.desktop_shared_compare_and_set(retention,&json!(30_000_000),&json!(40_000_000)).await.unwrap();
+        native.desktop_shared_compare_and_set(fps,&json!(25),&json!(60)).await.unwrap();
+        classic.desktop_shared_seed_local(&json!({"terminal.hostScrollbackBytes":30_000_000,"terminal.outputRefreshFps":25})).await.unwrap();
+        assert_eq!(classic.desktop_shared_setting(retention).await.unwrap(),40_000_000);
+        assert_eq!(classic.resolve_desktop_terminal_retention(25_000_000).await.unwrap(),40_000_000);
+        assert_eq!(classic.desktop_shared_setting(fps).await.unwrap(),60);
+        assert!(classic.desktop_shared_compare_and_set(retention,&json!(30_000_000),&json!(20_000_000)).await.is_err());
+        assert!(native.desktop_shared_compare_and_set(fps,&json!(60),&json!(121)).await.is_err());
+        let portable=classic.configuration_settings().await.unwrap();
+        assert!(portable["terminal"].get("hostScrollbackBytes").is_none());
+        assert!(portable["terminal"].get("outputRefreshFps").is_none());
+        assert!(portable["terminal"].get("bufferBudgetMegabytes").is_none());
+        let reopened=RuntimeStore::open(dir.path()).await.unwrap();
+        assert_eq!(reopened.desktop_shared_setting_if_present(retention).await.unwrap(),Some(json!(40_000_000)));
+    }
+
+    #[tokio::test]
+    async fn terminal_host_lifecycle_values_are_local_and_survive_stale_configure() {
+        use crate::desktop_settings_contract::{HOST_EMPTY_SHUTDOWN_PATH, HOST_DETACHED_SHUTDOWN_PATH};
+        let dir = tempfile::tempdir().unwrap();
+        let classic = RuntimeStore::open(dir.path()).await.unwrap();
+        let native = RuntimeStore::open(dir.path()).await.unwrap();
+        for (path, default, legacy, next, stale) in [
+            (HOST_EMPTY_SHUTDOWN_PATH, 30, 120, 300, 60),
+            (HOST_DETACHED_SHUTDOWN_PATH, 3600, 7200, 14400, 1800),
+        ] {
+            assert_eq!(classic.desktop_shared_setting(path).await.unwrap(), default);
+            assert!(classic.desktop_shared_setting_if_present(path).await.unwrap().is_none());
+            assert_eq!(classic.resolve_desktop_terminal_host_value(path, legacy).await.unwrap(), legacy);
+            native.desktop_shared_compare_and_set(path, &json!(legacy), &json!(next)).await.unwrap();
+            assert_eq!(classic.resolve_desktop_terminal_host_value(path, stale).await.unwrap(), next);
+            let mut seed = Map::new();
+            seed.insert(path.to_owned(), json!(legacy));
+            classic.desktop_shared_seed_local(&Value::Object(seed)).await.unwrap();
+            assert_eq!(classic.desktop_shared_setting(path).await.unwrap(), next);
+            assert!(native.desktop_shared_compare_and_set(path, &json!(next), &json!(4)).await.is_err());
+            let field = path.split_once('.').unwrap().1;
+            assert!(classic.configuration_settings().await.unwrap()["terminal"].get(field).is_none());
+        }
+        let reopened = RuntimeStore::open(dir.path()).await.unwrap();
+        assert_eq!(reopened.resolve_desktop_terminal_host_value(HOST_EMPTY_SHUTDOWN_PATH, 30).await.unwrap(), 300);
+        assert_eq!(reopened.resolve_desktop_terminal_host_value(HOST_DETACHED_SHUTDOWN_PATH, 3600).await.unwrap(), 14400);
+        assert!(reopened.resolve_desktop_terminal_host_value("terminal.outputRefreshFps", 60).await.is_err());
     }
 
     #[tokio::test]

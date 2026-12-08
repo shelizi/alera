@@ -43,6 +43,22 @@ pub async fn run_terminal_host_server(
     let history = TerminalHostHistoryRepository::open(&runtime_dir).await?;
     startup("open-runtime-store", "opening runtime database");
     let runtime_store = RuntimeStore::open(&runtime_dir).await?;
+    // Resolve local limits before creating the actor or restoring sessions.
+    let mut config = config;
+    use alera_core::desktop_settings_contract::{
+        HOST_SCROLLBACK_PATH, HOST_EMPTY_SHUTDOWN_PATH, HOST_DETACHED_SHUTDOWN_PATH,
+    };
+    for (path, field) in [
+        (HOST_SCROLLBACK_PATH, &mut config.scrollback_bytes),
+        (HOST_EMPTY_SHUTDOWN_PATH, &mut config.empty_shutdown_delay_seconds),
+        (HOST_DETACHED_SHUTDOWN_PATH, &mut config.detached_session_shutdown_delay_seconds),
+    ] {
+        match runtime_store.resolve_desktop_terminal_host_value(path, *field).await {
+            Ok(value) => *field = value,
+            Err(error) => tracing::warn!(%error, path, "Could not load saved terminal Host limit; keeping startup value"),
+        }
+    }
+    config.restore_snapshot_bytes = config.restore_snapshot_bytes.min(config.scrollback_bytes);
     runtime_store.retire_removed_features().await?;
     let history_sync_ticker = crate::agent_history_sync::spawn(
         runtime_store.clone(),

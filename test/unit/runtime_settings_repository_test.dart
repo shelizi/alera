@@ -732,6 +732,11 @@ void main() {
         'terminal.wordSeparators': ':-',
         'terminal.colorOverrides': {'foreground':'#abcdef','background':null,'cursor':'#ff0022','selection':null},
         'terminal.loginShell': true,
+        'terminal.hostScrollbackBytes':30000000,
+        'terminal.outputRefreshFps':25,
+        'terminal.bufferBudgetMegabytes':512,
+        'terminal.hostEmptyShutdownDelaySeconds':120,
+        'terminal.hostDetachedSessionShutdownDelaySeconds':7200,
         'terminal.cursorShape': 'bar',
         'terminal.cursorBlink': true,
         'terminal.themeName': 'Dracula',
@@ -773,6 +778,11 @@ void main() {
     expect(loaded.terminal.colorOverrides.foreground, '#abcdef');
     expect(loaded.terminal.colorOverrides.cursor, '#ff0022');
     expect(loaded.terminal.loginShell, isTrue);
+    expect(loaded.terminal.hostScrollbackBytes,30000000);
+    expect(loaded.terminal.outputRefreshFps,25);
+    expect(loaded.terminal.bufferBudgetMegabytes,512);
+    expect(loaded.terminal.hostEmptyShutdownDelaySeconds,120);
+    expect(loaded.terminal.hostDetachedSessionShutdownDelaySeconds,7200);
     expect(loaded.terminal.cursorShape, TerminalCursorShape.bar);
     expect(loaded.terminal.backgroundOpacity, 0.8);
     expect(loaded.terminal.clipboardOnSelect, isTrue);
@@ -813,6 +823,11 @@ void main() {
         wordSeparators: null,
         colorOverrides: loaded.terminal.colorOverrides.copyWith(background:'#010203'),
         loginShell: false,
+        hostScrollbackBytes:40000000,
+        outputRefreshFps:60,
+        bufferBudgetMegabytes:0,
+        hostEmptyShutdownDelaySeconds:300,
+        hostDetachedSessionShutdownDelaySeconds:14400,
       ),
       editor: loaded.editor.copyWith(
         autosaveDelaySeconds: 10,
@@ -843,6 +858,11 @@ void main() {
           {'path': 'terminal.wordSeparators', 'expectedValue': ':-', 'value': null},
           {'path': 'terminal.colorOverrides', 'expectedValue': {'foreground':'#abcdef','background':null,'cursor':'#ff0022','selection':null}, 'value': {'foreground':'#abcdef','background':'#010203','cursor':'#ff0022','selection':null}},
           {'path': 'terminal.loginShell', 'expectedValue': true, 'value': false},
+          {'path':'terminal.hostScrollbackBytes','expectedValue':30000000,'value':40000000},
+          {'path':'terminal.outputRefreshFps','expectedValue':25,'value':60},
+          {'path':'terminal.bufferBudgetMegabytes','expectedValue':512,'value':0},
+          {'path':'terminal.hostEmptyShutdownDelaySeconds','expectedValue':120,'value':300},
+          {'path':'terminal.hostDetachedSessionShutdownDelaySeconds','expectedValue':7200,'value':14400},
         ],
       },
     ]);

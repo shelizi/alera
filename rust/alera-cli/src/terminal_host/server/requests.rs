@@ -956,6 +956,7 @@ impl ServerActor {
                     .desktop_shared_seed_local(&payload["values"])
                     .await
                     .map_err(|error| HostError::state(error.to_string()))?;
+                self.apply_shared_terminal_host_settings(&result).await;
                 // Idempotent migration runs on each Classic settings reload.
                 // Broadcasting here would cause an infinite reload/seed loop.
                 Ok(result)
@@ -1007,6 +1008,7 @@ impl ServerActor {
                     .desktop_shared_compare_and_set_batch(&changes)
                     .await
                     .map_err(shared_desktop_settings_error)?;
+                self.apply_shared_terminal_host_settings(&result).await;
                 result["builtinMcpDiagnostics"] = self.builtin_mcp_diagnostics();
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
                 Ok(result)
@@ -1027,6 +1029,7 @@ impl ServerActor {
                     .desktop_shared_compare_and_set(path, expected, next)
                     .await
                     .map_err(shared_desktop_settings_error)?;
+                self.apply_shared_terminal_host_settings(&result).await;
                 result["builtinMcpDiagnostics"] = self.builtin_mcp_diagnostics();
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
                 Ok(result)
