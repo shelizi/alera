@@ -8,6 +8,8 @@ use alera_core::workspace_files::{WorkspaceNestedGitRoot, open_workspace_nested_
 pub(super) mod branches;
 #[path = "mobile_workspace_git_scope_history.rs"]
 pub(super) mod history;
+#[path = "mobile_workspace_git_scope_sync.rs"]
+pub(super) mod sync;
 #[path = "mobile_workspace_git_scope_write.rs"]
 pub(super) mod write;
 
@@ -272,6 +274,357 @@ mod tests {
             .unwrap();
         drop(tree);
         repo
+    }
+
+    #[tokio::test]
+    async fn reviewed_nested_sync_round_trip_preserves_outer_and_rejects_stale_pull() {
+        use MobileWorkspaceFileOperation::*;
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("workspace");
+        let outer = init_repo(&workspace, "outer\n");
+        let outer_head = outer.head().unwrap().target().unwrap();
+        let outer_index = std::fs::read(outer.path().join("index")).unwrap();
+        let nested = workspace.join("packages/inner");
+        let inner = init_repo(&nested, "initial\n");
+        let local_head = inner.head().unwrap().target().unwrap();
+        let local_branch = inner.head().unwrap().shorthand().unwrap().to_owned();
+        let bare_path = dir.path().join("remote.git");
+        let bare = Repository::init_bare(&bare_path).unwrap();
+        inner.remote("origin", bare_path.to_str().unwrap()).unwrap();
+        inner
+            .config()
+            .unwrap()
+            .set_bool("push.gpgsign", false)
+            .unwrap();
+        let seeded = std::process::Command::new("git")
+            .current_dir(&nested)
+            .args([
+                "push",
+                "--no-force",
+                "--no-follow-tags",
+                "--",
+                "origin",
+                "HEAD:refs/heads/main",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            seeded.status.success(),
+            "could not seed local fixture remote"
+        );
+        if let Ok(mut reference) = inner.find_reference("refs/remotes/origin/main") {
+            reference.delete().unwrap();
+        }
+        inner
+            .reference("refs/remotes/origin/obsolete", local_head, true, "fixture")
+            .unwrap();
+        let advance = |parent: Oid, body: &str| -> Oid {
+            let parent = bare.find_commit(parent).unwrap();
+            let mut tree = bare.treebuilder(Some(&parent.tree().unwrap())).unwrap();
+            tree.insert("note.txt", bare.blob(body.as_bytes()).unwrap(), 0o100644)
+                .unwrap();
+            let tree = bare.find_tree(tree.write().unwrap()).unwrap();
+            let sig = git2::Signature::now("Remote Test", "remote@example.invalid").unwrap();
+            bare.commit(
+                Some("refs/heads/main"),
+                &sig,
+                &sig,
+                "Remote update",
+                &tree,
+                &[&parent],
+            )
+            .unwrap()
+        };
+        let remote_head = advance(local_head, "remote update\n");
+        bare.reference("refs/tags/no-fetch", remote_head, true, "fixture")
+            .unwrap();
+        let store = RuntimeStore::open(&dir.path().join("runtime"))
+            .await
+            .unwrap();
+        let now = chrono::Utc::now();
+        store
+            .upsert_project(Project {
+                id: "p".into(),
+                name: "Project".into(),
+                repo_path: workspace.to_string_lossy().into_owned(),
+                created_at: now,
+                updated_at: now,
+                kind: ProjectKind::GitRepository,
+            })
+            .await
+            .unwrap();
+        store
+            .upsert_workspace(Workspace {
+                id: "ws".into(),
+                instance_id: "instance".into(),
+                host_id: LOCAL_HOST_ID.into(),
+                project_id: "p".into(),
+                name: "Workspace".into(),
+                branch: None,
+                path: workspace.to_string_lossy().into_owned(),
+                created_at: now,
+                updated_at: now,
+                kind: WorkspaceKind::Main,
+                status: WorkspaceStatus::Active,
+                source_branch: None,
+                reuses_existing_branch: false,
+                is_pinned: false,
+                tag_ids: vec![],
+                tag_names: vec![],
+                section_id: None,
+                parent_workspace_id: None,
+                child_count: 0,
+                archived_at: None,
+            })
+            .await
+            .unwrap();
+        async fn request(
+            store: &RuntimeStore,
+            branch: &str,
+            head: Oid,
+            action: &str,
+            target: Option<Oid>,
+        ) -> Value {
+            let page = history::handle(
+                10,
+                store,
+                WorkspaceGitScopeHistory,
+                &json!({
+                    "workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,
+                    "expectedHeadOid":head.to_string(),"scopeToken":null,"offset":0,
+                }),
+            )
+            .await
+            .unwrap();
+            let anchor = json!({"workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,
+                "expectedHeadOid":head.to_string(),"scopeToken":page["scopeToken"]});
+            let status = history::handle(10, store, WorkspaceGitScopeRemoteStatus, &anchor)
+                .await
+                .unwrap();
+            let mut result = anchor;
+            result["action"] = json!(action);
+            result["remote"] = json!("origin");
+            result["remoteBranch"] = json!(target.map(|_| "main"));
+            result["expectedTargetOid"] = json!(target.map(|oid| oid.to_string()));
+            result["expectedUpstreamState"] = status["upstreamState"].clone();
+            result["expectedUpstreamName"] = status["upstreamName"].clone();
+            result["expectedUpstreamOid"] = status["upstreamOid"].clone();
+            result
+        }
+        async fn review(store: &RuntimeStore, mut req: Value) -> Value {
+            let preview = sync::handle(10, store, WorkspaceGitScopeSyncReview, &req)
+                .await
+                .unwrap();
+            assert_eq!(preview["applied"], false);
+            assert_eq!(preview["resultHeadOid"], req["expectedHeadOid"]);
+            req["expectedToken"] = preview["reviewToken"].clone();
+            req["confirmed"] = json!(true);
+            req
+        }
+        let original_index = std::fs::read(inner.path().join("index")).unwrap();
+        let mut fetch = review(
+            &store,
+            request(&store, &local_branch, local_head, "fetch", None).await,
+        )
+        .await;
+        assert!(
+            sync::handle(11, &store, WorkspaceGitScopeSyncApply, &fetch)
+                .await
+                .is_err()
+        );
+        fetch["confirmed"] = json!(false);
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncApply, &fetch)
+                .await
+                .is_err()
+        );
+        fetch["confirmed"] = json!(true);
+        let mut config = inner.config().unwrap();
+        config
+            .set_str(
+                "remote.origin.url",
+                dir.path().join("missing.git").to_str().unwrap(),
+            )
+            .unwrap();
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncApply, &fetch)
+                .await
+                .is_err()
+        );
+        config
+            .set_str("remote.origin.url", bare_path.to_str().unwrap())
+            .unwrap();
+        let fetch = review(
+            &store,
+            request(&store, &local_branch, local_head, "fetch", None).await,
+        )
+        .await;
+        let result = sync::handle(10, &store, WorkspaceGitScopeSyncApply, &fetch)
+            .await
+            .unwrap();
+        assert_eq!(result["applied"], true);
+        assert_eq!(
+            inner
+                .find_reference("refs/remotes/origin/main")
+                .unwrap()
+                .target(),
+            Some(remote_head)
+        );
+        assert_eq!(
+            inner
+                .find_reference("refs/remotes/origin/obsolete")
+                .unwrap()
+                .target(),
+            Some(local_head)
+        );
+        assert!(inner.find_reference("refs/tags/no-fetch").is_err());
+        assert_eq!(inner.head().unwrap().target(), Some(local_head));
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            original_index
+        );
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"initial\n"
+        );
+        let upstream = review(
+            &store,
+            request(
+                &store,
+                &local_branch,
+                local_head,
+                "setUpstream",
+                Some(remote_head),
+            )
+            .await,
+        )
+        .await;
+        sync::handle(10, &store, WorkspaceGitScopeSyncApply, &upstream)
+            .await
+            .unwrap();
+        assert_eq!(
+            inner
+                .find_branch(&local_branch, git2::BranchType::Local)
+                .unwrap()
+                .upstream()
+                .unwrap()
+                .name()
+                .unwrap(),
+            Some("origin/main")
+        );
+        let pull_request =
+            request(&store, &local_branch, local_head, "pull", Some(remote_head)).await;
+        std::fs::write(nested.join("dirty.txt"), "dirty").unwrap();
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncReview, &pull_request)
+                .await
+                .is_err()
+        );
+        std::fs::remove_file(nested.join("dirty.txt")).unwrap();
+        let stale_pull = review(&store, pull_request).await;
+        let latest = advance(remote_head, "latest remote\n");
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncApply, &stale_pull)
+                .await
+                .is_err()
+        );
+        assert_eq!(inner.head().unwrap().target(), Some(local_head));
+        assert_eq!(
+            inner
+                .find_reference("refs/remotes/origin/main")
+                .unwrap()
+                .target(),
+            Some(latest)
+        );
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"initial\n"
+        );
+        let pull = review(
+            &store,
+            request(&store, &local_branch, local_head, "pull", Some(latest)).await,
+        )
+        .await;
+        let pulled = sync::handle(10, &store, WorkspaceGitScopeSyncApply, &pull)
+            .await
+            .unwrap();
+        assert_eq!(pulled["resultHeadOid"], latest.to_string());
+        assert_eq!(inner.head().unwrap().target(), Some(latest));
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"latest remote\n"
+        );
+        std::fs::write(nested.join("note.txt"), "local update\n").unwrap();
+        let mut index = inner.index().unwrap();
+        index.read(true).unwrap();
+        index.add_path(Path::new("note.txt")).unwrap();
+        index.write().unwrap();
+        let tree = inner.find_tree(index.write_tree().unwrap()).unwrap();
+        let sig = git2::Signature::now("Local Test", "local@example.invalid").unwrap();
+        let local_tip = inner
+            .commit(
+                Some("HEAD"),
+                &sig,
+                &sig,
+                "Local update",
+                &tree,
+                &[&inner.find_commit(latest).unwrap()],
+            )
+            .unwrap();
+        std::fs::write(nested.join("dirty.txt"), "preserve me").unwrap();
+        let push = review(
+            &store,
+            request(&store, &local_branch, local_tip, "push", Some(latest)).await,
+        )
+        .await;
+        sync::handle(10, &store, WorkspaceGitScopeSyncApply, &push)
+            .await
+            .unwrap();
+        assert_eq!(
+            bare.find_reference("refs/heads/main").unwrap().target(),
+            Some(local_tip)
+        );
+        // A remote can advance after review. The non-force, immutable SHA
+        // push must not overwrite that new remote commit.
+        let local_next = inner
+            .commit(
+                Some("HEAD"),
+                &sig,
+                &sig,
+                "Another local commit",
+                &tree,
+                &[&inner.find_commit(local_tip).unwrap()],
+            )
+            .unwrap();
+        let stale_push = review(
+            &store,
+            request(&store, &local_branch, local_next, "push", Some(local_tip)).await,
+        )
+        .await;
+        let remote_next = advance(local_tip, "independent remote update\n");
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncApply, &stale_push)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            bare.find_reference("refs/heads/main").unwrap().target(),
+            Some(remote_next)
+        );
+        assert_eq!(inner.head().unwrap().target(), Some(local_next));
+        assert_eq!(
+            std::fs::read(nested.join("dirty.txt")).unwrap(),
+            b"preserve me"
+        );
+        assert_eq!(outer.head().unwrap().target(), Some(outer_head));
+        assert_eq!(
+            std::fs::read(outer.path().join("index")).unwrap(),
+            outer_index
+        );
+        assert_eq!(
+            std::fs::read(workspace.join("note.txt")).unwrap(),
+            b"outer\n"
+        );
     }
 
     #[tokio::test]

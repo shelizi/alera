@@ -318,6 +318,7 @@ class _WorkspaceNestedGitScopeScreenState
         builder: (_) => WorkspaceNestedGitRemoteScreen(
           scope: scope,
           client: widget.client,
+          allowSync: !_writeUnconfirmed,
           isCurrent: () => _current && identical(scope, _scope),
         ),
       ),

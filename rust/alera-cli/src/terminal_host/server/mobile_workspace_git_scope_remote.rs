@@ -61,7 +61,7 @@ fn checked_tracking(
     Ok(Some(target))
 }
 
-pub(super) fn tracking_oid(
+pub(in super::super) fn tracking_oid(
     root: &WorkspaceNestedGitRoot,
     repo: &Repository,
     name: &str,
@@ -77,7 +77,7 @@ fn config_string(config: &git2::Config, key: &str) -> HostResult<Option<String>>
     }
 }
 
-pub(super) fn catalog(
+pub(in super::super) fn catalog(
     root: &WorkspaceNestedGitRoot,
     repo: &Repository,
     branch: Option<&str>,

@@ -23,6 +23,36 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitHistory &&
       runtimeCapabilities.contains(mobileGitScopeRemoteCapability);
 
+  bool get supportsNestedGitSync =>
+      supportsNestedGitRemote &&
+      runtimeCapabilities.contains(mobileGitScopeSyncCapability);
+
+  Future<MobileNestedGitSyncReview> reviewNestedGitSync(
+    MobileNestedGitSyncSelection selection,
+  ) async {
+    if (!supportsNestedGitSync) {
+      throw UnsupportedError('Update Host to synchronize nested repositories.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeSyncReview',
+      selection.request,
+      const Duration(seconds: 30),
+    );
+    return MobileNestedGitSyncReview.parse(raw, selection);
+  }
+
+  Future<String> applyNestedGitSync(MobileNestedGitSyncReview review) async {
+    if (!supportsNestedGitSync) {
+      throw UnsupportedError('Update Host to synchronize nested repositories.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeSyncApply',
+      review.applyRequest,
+      const Duration(seconds: 210),
+    );
+    return review.verifyReceipt(raw);
+  }
+
   Future<MobileNestedGitRemoteCatalog> loadNestedGitRemoteStatus(
     MobileNestedGitHistoryPage anchor,
   ) async {

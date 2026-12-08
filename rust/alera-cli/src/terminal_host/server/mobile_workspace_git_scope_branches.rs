@@ -127,7 +127,7 @@ fn clean_checkout(repo: &Repository) -> HostResult<()> {
     Ok(())
 }
 
-fn checkout_preflight(
+pub(super) fn checkout_preflight(
     root: &WorkspaceNestedGitRoot,
     repo: &Repository,
     target: &git2::Commit<'_>,

@@ -7,6 +7,7 @@ const mobileGitScopeHistoryCapability = 'mobileWorkspaceGitScopeHistoryV1';
 const mobileGitScopeFileHistoryCapability =
     'mobileWorkspaceGitScopeFileHistoryV1';
 const mobileGitScopeRemoteCapability = 'mobileWorkspaceGitScopeRemoteV1';
+const mobileGitScopeSyncCapability = 'mobileWorkspaceGitScopeSyncV1';
 const nestedBlamePageSize = 60;
 const nestedBlameLineLimit = 10000;
 const nestedHistoryPageSize = 40;
@@ -689,5 +690,130 @@ class MobileNestedGitRemoteCatalog {
       ahead as int?,
       behind as int?,
     );
+  }
+}
+
+enum MobileNestedGitSyncAction { fetch, pull, push, setUpstream }
+
+class MobileNestedGitSyncSelection {
+  const MobileNestedGitSyncSelection._(
+    this.catalog,
+    this.action,
+    this.remote,
+    this.target,
+  );
+  final MobileNestedGitRemoteCatalog catalog;
+  final MobileNestedGitSyncAction action;
+  final String remote;
+  final MobileNestedGitRemoteBranch? target;
+
+  static MobileNestedGitSyncSelection? select(
+    MobileNestedGitRemoteCatalog catalog,
+    MobileNestedGitSyncAction action,
+    String remote, {
+    MobileNestedGitRemoteBranch? target,
+  }) {
+    final scope = catalog.anchor.scope;
+    if (scope.detachedHead ||
+        scope.branch == null ||
+        !catalog.remotes.contains(remote) ||
+        remote.contains('/') ||
+        !_remoteName(remote) ||
+        catalog.remotes.any(
+          (other) =>
+              other != remote &&
+              (other.toLowerCase() == remote.toLowerCase() ||
+                  other.toLowerCase().startsWith('${remote.toLowerCase()}/')),
+        )) {
+      return null;
+    }
+    if (action == MobileNestedGitSyncAction.fetch) {
+      return target == null
+          ? MobileNestedGitSyncSelection._(catalog, action, remote, null)
+          : null;
+    }
+    if (target == null ||
+        !catalog.items.contains(target) ||
+        target.remote != remote) {
+      return null;
+    }
+    if (action == MobileNestedGitSyncAction.setUpstream) {
+      if (!const {
+            'tracking',
+            'missing',
+            'noUpstream',
+          }.contains(catalog.upstreamState) ||
+          catalog.upstreamName == target.name) {
+        return null;
+      }
+    } else {
+      if (catalog.upstreamState != 'tracking' ||
+          catalog.upstreamName != target.name ||
+          catalog.upstreamOid != target.oid) {
+        return null;
+      }
+      if (action == MobileNestedGitSyncAction.pull &&
+          (catalog.ahead != 0 ||
+              (catalog.behind ?? 0) <= 0 ||
+              scope.truncated ||
+              scope.items.isNotEmpty)) {
+        return null;
+      }
+      if (action == MobileNestedGitSyncAction.push &&
+          (catalog.behind != 0 || (catalog.ahead ?? 0) <= 0)) {
+        return null;
+      }
+    }
+    return MobileNestedGitSyncSelection._(catalog, action, remote, target);
+  }
+
+  Map<String, Object?> get request => {
+    ...MobileNestedGitRemoteCatalog.request(catalog.anchor),
+    'action': action.name,
+    'remote': remote,
+    'remoteBranch': target?.branch,
+    'expectedTargetOid': target?.oid,
+    'expectedUpstreamState': catalog.upstreamState,
+    'expectedUpstreamName': catalog.upstreamName,
+    'expectedUpstreamOid': catalog.upstreamOid,
+  };
+
+  String get head => catalog.anchor.scope.localBranches!.headOid!;
+  String get resultHead =>
+      action == MobileNestedGitSyncAction.pull ? target!.oid : head;
+}
+
+class MobileNestedGitSyncReview {
+  const MobileNestedGitSyncReview._(this.selection, this.token);
+  final MobileNestedGitSyncSelection selection;
+  final String token;
+
+  factory MobileNestedGitSyncReview.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitSyncSelection selection,
+  ) {
+    if (!_same(raw, selection.request) ||
+        raw['applied'] != false ||
+        raw['resultHeadOid'] != selection.head ||
+        !_token(raw['reviewToken'])) {
+      throw const FormatException('Nested sync review differs.');
+    }
+    return MobileNestedGitSyncReview._(selection, raw['reviewToken'] as String);
+  }
+
+  Map<String, Object?> get applyRequest => {
+    ...selection.request,
+    'expectedToken': token,
+    'confirmed': true,
+  };
+
+  String verifyReceipt(Map<String, Object?> raw) {
+    if (!_same(raw, selection.request) ||
+        raw['applied'] != true ||
+        raw['reviewToken'] != token ||
+        raw['resultHeadOid'] != selection.resultHead) {
+      throw const FormatException('Nested synchronization result differs.');
+    }
+    return raw['resultHeadOid'] as String;
   }
 }

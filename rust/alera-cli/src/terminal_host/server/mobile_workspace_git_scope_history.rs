@@ -4,7 +4,7 @@ use git2::{BranchType, FileMode, Sort};
 #[path = "mobile_workspace_git_scope_file_history.rs"]
 mod file_history;
 #[path = "mobile_workspace_git_scope_remote.rs"]
-mod remote;
+pub(super) mod remote;
 
 const PAGE: usize = 40;
 const HISTORY_LIMIT: usize = 2000;
@@ -17,7 +17,7 @@ fn unavailable() -> HostError {
 fn git_error(_: git2::Error) -> HostError {
     unavailable()
 }
-fn oid(raw: &str) -> HostResult<Oid> {
+pub(super) fn oid(raw: &str) -> HostResult<Oid> {
     if raw.len() != 40
         || !raw
             .bytes()
@@ -27,7 +27,7 @@ fn oid(raw: &str) -> HostResult<Oid> {
     }
     Oid::from_str(raw).map_err(git_error)
 }
-fn observed_head(
+pub(super) fn observed_head(
     root: &WorkspaceNestedGitRoot,
     repo: &Repository,
 ) -> HostResult<(Option<String>, Oid)> {

@@ -62,6 +62,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitRemote => false;
   @override
+  bool get supportsNestedGitSync => false;
+  @override
   bool get supportsNestedGitFileHistory => false;
   @override
   Future<MobileNestedGitScope> loadNestedGitScope(
@@ -428,6 +430,115 @@ class _RemoteClient extends _HistoryClient {
   }
 }
 
+class _SyncClient extends _RemoteClient {
+  final reviews = <MobileNestedGitSyncSelection>[];
+  final applies = <MobileNestedGitSyncReview>[];
+  String head = _head;
+  String upstream = 'origin/main';
+  int ahead = 0;
+  int behind = 1;
+  bool dirty = false;
+  bool failApply = false;
+  @override
+  bool get supportsNestedGitSync => true;
+
+  @override
+  Future<MobileNestedGitScope> loadNestedGitScope(
+    String workspaceId,
+    String gitRoot,
+  ) async {
+    statuses.add(gitRoot);
+    return MobileNestedGitScope.parse(
+      {
+        ...scopeJson(root: gitRoot),
+        if (!dirty) 'items': [],
+        'localBranches': {
+          'branch': 'main',
+          'headOid': head,
+          'truncated': false,
+          'items': [
+            {'name': 'main', 'oid': head, 'current': true},
+          ],
+        },
+      },
+      workspaceId,
+      gitRoot,
+    );
+  }
+
+  @override
+  Future<MobileNestedGitHistoryPage> loadNestedGitHistory(
+    MobileNestedGitScope scope, {
+    int offset = 0,
+    String? scopeToken,
+  }) async => MobileNestedGitHistoryPage.parse(
+    {
+      ...MobileNestedGitHistoryPage.request(scope, offset, scopeToken),
+      'scopeToken': _token,
+      'nextOffset': null,
+      'truncated': false,
+      'items': [
+        {
+          'oid': scope.localBranches!.headOid,
+          'summary': 'HEAD',
+          'author': 'Test',
+          'time': 0,
+          'parentCount': 0,
+          'firstParent': null,
+        },
+      ],
+    },
+    scope,
+    offset,
+    scopeToken,
+  );
+
+  @override
+  Map<String, Object?> remoteJson(MobileNestedGitHistoryPage anchor) => {
+    ...super.remoteJson(anchor),
+    'ahead': ahead,
+    'behind': behind,
+    'upstreamName': upstream,
+    'upstreamOid': upstream == 'origin/main' ? _commit : _head,
+  };
+
+  @override
+  Future<MobileNestedGitSyncReview> reviewNestedGitSync(
+    MobileNestedGitSyncSelection selection,
+  ) async {
+    reviews.add(selection);
+    return MobileNestedGitSyncReview.parse({
+      ...selection.request,
+      'reviewToken': _token,
+      'applied': false,
+      'resultHeadOid': selection.head,
+    }, selection);
+  }
+
+  @override
+  Future<String> applyNestedGitSync(MobileNestedGitSyncReview review) async {
+    applies.add(review);
+    if (failApply) throw StateError('Unconfirmed sync');
+    final selection = review.selection;
+    if (selection.action == MobileNestedGitSyncAction.pull) {
+      head = selection.resultHead;
+      behind = 0;
+    } else if (selection.action == MobileNestedGitSyncAction.push) {
+      ahead = 0;
+    } else if (selection.action == MobileNestedGitSyncAction.setUpstream) {
+      upstream = selection.target!.name;
+      ahead = 0;
+      behind = 0;
+    }
+    return review.verifyReceipt({
+      ...selection.request,
+      'reviewToken': review.token,
+      'applied': true,
+      'resultHeadOid': selection.resultHead,
+    });
+  }
+}
+
 class _FileHistoryClient extends _HistoryClient {
   final fileOffsets = <int>[];
   final blameOffsets = <int>[];
@@ -549,6 +660,234 @@ Future<void> _mount(
 }
 
 void main() {
+  test(
+    'sync selections require exact upstream, divergence and clean pull',
+    () async {
+      final client = _SyncClient();
+      Future<MobileNestedGitRemoteCatalog> catalog() async {
+        final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+        return client.loadNestedGitRemoteStatus(
+          await client.loadNestedGitHistory(scope),
+        );
+      }
+
+      var current = await catalog();
+      final target = current.items.first;
+      final pull = MobileNestedGitSyncSelection.select(
+        current,
+        MobileNestedGitSyncAction.pull,
+        'origin',
+        target: target,
+      )!;
+      final review = await client.reviewNestedGitSync(pull);
+      expect(pull.resultHead, _commit);
+      expect(review.applyRequest['confirmed'], true);
+      expect(review.applyRequest['expectedTargetOid'], _commit);
+      expect(
+        () => review.verifyReceipt({
+          ...pull.request,
+          'reviewToken': _token,
+          'applied': true,
+          'resultHeadOid': _head,
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => review.verifyReceipt({
+          ...pull.request,
+          'gitRoot': 'outer',
+          'reviewToken': _token,
+          'applied': true,
+          'resultHeadOid': _commit,
+        }),
+        throwsFormatException,
+      );
+      expect(
+        MobileNestedGitSyncSelection.select(
+          current,
+          MobileNestedGitSyncAction.push,
+          'origin',
+          target: target,
+        ),
+        isNull,
+      );
+      expect(
+        MobileNestedGitSyncSelection.select(
+          current,
+          MobileNestedGitSyncAction.pull,
+          'upstream',
+          target: current.items.last,
+        ),
+        isNull,
+      );
+      client.dirty = true;
+      current = await catalog();
+      expect(
+        MobileNestedGitSyncSelection.select(
+          current,
+          MobileNestedGitSyncAction.pull,
+          'origin',
+          target: current.items.first,
+        ),
+        isNull,
+      );
+      client.ahead = 1;
+      current = await catalog();
+      expect(
+        MobileNestedGitSyncSelection.select(
+          current,
+          MobileNestedGitSyncAction.push,
+          'origin',
+          target: current.items.first,
+        ),
+        isNull,
+      );
+      client.behind = 0;
+      current = await catalog();
+      expect(
+        MobileNestedGitSyncSelection.select(
+          current,
+          MobileNestedGitSyncAction.push,
+          'origin',
+          target: current.items.first,
+        ),
+        isNotNull,
+      );
+      expect(
+        MobileNestedGitSyncSelection.select(
+          current,
+          MobileNestedGitSyncAction.setUpstream,
+          'upstream',
+          target: current.items.last,
+        ),
+        isNotNull,
+      );
+      expect(
+        MobileNestedGitSyncSelection.select(
+          current,
+          MobileNestedGitSyncAction.fetch,
+          'missing',
+        ),
+        isNull,
+      );
+    },
+  );
+
+  Future<void> syncMenu(WidgetTester tester, String action) async {
+    await tester.tap(find.byKey(const ValueKey('nested-remote-sync-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('nested-sync-$action')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'nested sync fetch confirms target and does not retry uncertain result',
+    (tester) async {
+      final client = _SyncClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-remotes')));
+      await tester.pumpAndSettle();
+      await syncMenu(tester, 'fetch');
+      await tester.tap(find.byKey(const ValueKey('nested-sync-target-origin')));
+      await tester.pumpAndSettle();
+      expect(find.text('Review Fetch'), findsOneWidget);
+      expect(client.applies, isEmpty);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(client.applies, isEmpty);
+      await syncMenu(tester, 'fetch');
+      await tester.tap(find.byKey(const ValueKey('nested-sync-target-origin')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-sync-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.single.selection.remote, 'origin');
+      expect(client.applies.single.selection.target, isNull);
+      expect(find.text('Fetch completed.'), findsOneWidget);
+      expect(client.statuses.length, greaterThanOrEqualTo(2));
+      client.failApply = true;
+      await syncMenu(tester, 'fetch');
+      await tester.tap(find.byKey(const ValueKey('nested-sync-target-origin')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-sync-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies, hasLength(2));
+      expect(
+        find.textContaining('Synchronization result not confirmed'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('nested-remote-sync-menu')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('nested-remote-refresh')));
+      await tester.pumpAndSettle();
+      expect(client.applies, hasLength(2));
+      expect(
+        find.byKey(const ValueKey('nested-remote-sync-menu')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'nested sync pull push and upstream require reviewed exact commits',
+    (tester) async {
+      final client = _SyncClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-remotes')));
+      await tester.pumpAndSettle();
+      await syncMenu(tester, 'pull');
+      expect(find.text('Review Pull (fast-forward)'), findsOneWidget);
+      expect(client.applies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-sync-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.single.selection.target!.oid, _commit);
+      expect(client.head, _commit);
+      expect(find.text('Ahead 0 · Behind 0'), findsOneWidget);
+      client.head = _head;
+      client.ahead = 1;
+      await tester.tap(find.byKey(const ValueKey('nested-remote-refresh')));
+      await tester.pumpAndSettle();
+      await syncMenu(tester, 'push');
+      await tester.tap(find.byKey(const ValueKey('nested-sync-confirm')));
+      await tester.pumpAndSettle();
+      expect(
+        client.applies.last.selection.action,
+        MobileNestedGitSyncAction.push,
+      );
+      expect(client.applies.last.selection.head, _head);
+      await syncMenu(tester, 'setUpstream');
+      await tester.tap(find.byKey(const ValueKey('nested-sync-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.last.selection.target!.name, 'upstream/topic');
+      expect(find.text('Upstream: upstream/topic'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('retired Host during sync confirmation never applies', (
+    tester,
+  ) async {
+    final client = _SyncClient();
+    var current = true;
+    await _mount(tester, client, () => current);
+    await tester.tap(find.byKey(const ValueKey('nested-git-remotes')));
+    await tester.pumpAndSettle();
+    await syncMenu(tester, 'pull');
+    expect(client.reviews, hasLength(1));
+    current = false;
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('nested-sync-confirm')));
+    await tester.pumpAndSettle();
+    expect(client.applies, isEmpty);
+    expect(
+      find.text('Repository scope changed. Return to Source Control.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('retired Host never displays late remote catalog', (
     tester,
   ) async {
