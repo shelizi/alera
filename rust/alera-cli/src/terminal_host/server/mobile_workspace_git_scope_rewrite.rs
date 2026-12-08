@@ -237,29 +237,10 @@ pub(super) fn prepare(
     }
     let target = history::oid(&require_string_key(payload, "targetOid")?)?;
     let source = repo.find_commit(target).map_err(git_error)?;
-    if let Some(name) = payload["sourceBranch"].as_str() {
-        if action == "dropCommit" {
-            return Err(unavailable());
-        }
-        branches::metadata_branch(&root.canonical_path().join(".git"), name)?;
-        if !state["items"].as_array().is_some_and(|items| {
-            items
-                .iter()
-                .any(|row| row["name"] == name && row["oid"] == target.to_string())
-        }) || repo
-            .find_branch(name, BranchType::Local)
-            .map_err(git_error)?
-            .get()
-            .target()
-            != Some(target)
-        {
-            return Err(unavailable());
-        }
-    } else if !payload["sourceBranch"].is_null()
-        || (target != head && !repo.graph_descendant_of(head, target).map_err(git_error)?)
-    {
+    if action == "dropCommit" && !payload["sourceBranch"].is_null() {
         return Err(unavailable());
     }
+    validate_source(root, repo, state, payload, head, target)?;
     let current = repo.find_commit(head).map_err(git_error)?;
     let old_tree = current.tree().map_err(git_error)?;
     let mut index = repo.index().map_err(git_error)?;
@@ -383,8 +364,8 @@ pub(super) fn apply(
     }
     let reference = format!("refs/heads/{branch}");
     let mut refs = vec![reference.clone(), "ORIG_HEAD".into()];
-    if let Some(source) = payload["sourceBranch"].as_str() {
-        refs.push(format!("refs/heads/{source}"));
+    if let Some(source) = source_ref(payload)? {
+        refs.push(source);
     }
     refs.sort();
     refs.dedup();

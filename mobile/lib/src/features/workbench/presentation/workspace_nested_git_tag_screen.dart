@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_remote_tag_screen.dart';
 import 'package:flutter/material.dart';
 
 class WorkspaceNestedGitTagScreen extends StatefulWidget {
@@ -99,6 +100,28 @@ class _WorkspaceNestedGitTagScreenState
       }
     } finally {
       if (_current) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openRemoteTags(MobileNestedGitTagCatalog catalog) async {
+    if (!_current ||
+        _busy ||
+        !identical(catalog, _catalog) ||
+        !widget.client.supportsNestedGitRemoteTags) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitRemoteTagScreen(
+          anchor: catalog.anchor,
+          client: widget.client,
+          allowWrites: widget.allowWrites,
+          isCurrent: () => _current && identical(catalog, _catalog),
+        ),
+      ),
+    );
+    if (_current) {
+      await _load();
     }
   }
 
@@ -354,6 +377,14 @@ class _WorkspaceNestedGitTagScreenState
         appBar: AppBar(
           title: const Text('Git tags'),
           actions: [
+            if (catalog != null && widget.client.supportsNestedGitRemoteTags)
+              TextButton(
+                key: const ValueKey('nested-tag-remote'),
+                onPressed: _current && !_busy
+                    ? () => _openRemoteTags(catalog)
+                    : null,
+                child: const Text('Remote'),
+              ),
             IconButton(
               key: const ValueKey('nested-tag-refresh'),
               tooltip: 'Refresh tags',

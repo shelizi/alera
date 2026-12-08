@@ -23,7 +23,7 @@ fn optional_string(payload: &Value, key: &str) -> HostResult<Option<String>> {
 
 // Hash effective Git configuration, including URL rewrites and credential
 // settings, without returning configuration values to a phone.
-fn configuration(repo: &Repository, remote: &str) -> HostResult<String> {
+pub(super) fn configuration(repo: &Repository, remote: &str) -> HostResult<String> {
     let config = repo.config().map_err(git_error)?;
     let mut entries = config.entries(None).map_err(git_error)?;
     let mut digest = Sha256::new();
@@ -72,7 +72,7 @@ fn configuration(repo: &Repository, remote: &str) -> HostResult<String> {
     Ok(hex::encode(digest.finalize()))
 }
 
-fn check_namespace(git: &Path, relative: &str, count: &mut usize) -> HostResult<()> {
+pub(super) fn check_namespace(git: &Path, relative: &str, count: &mut usize) -> HostResult<()> {
     if relative.len() > 4096 {
         return Err(unavailable());
     }
@@ -99,7 +99,7 @@ fn check_namespace(git: &Path, relative: &str, count: &mut usize) -> HostResult<
     Ok(())
 }
 
-fn validate_remote(
+pub(super) fn validate_remote(
     root: &WorkspaceNestedGitRoot,
     repo: &Repository,
     catalog: &Value,
@@ -341,7 +341,7 @@ fn fetch_args(remote: &str) -> Vec<String> {
     ]
 }
 
-fn command(root: &Path, args: Vec<String>) -> tokio::process::Command {
+pub(super) fn command(root: &Path, args: Vec<String>) -> tokio::process::Command {
     let mut command = alera_core::child_process::windowless_async_command("git");
     command
         .arg("--git-dir")

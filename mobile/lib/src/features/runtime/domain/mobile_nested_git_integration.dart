@@ -6,6 +6,8 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope
 const mobileGitScopeIntegrateCapability = 'mobileWorkspaceGitScopeIntegrateV1';
 const mobileGitScopeRecoveryCapability = 'mobileWorkspaceGitScopeRecoveryV1';
 const mobileGitScopeRewriteCapability = 'mobileWorkspaceGitScopeRewriteV1';
+const mobileGitScopeRemoteIntegrateCapability =
+    'mobileWorkspaceGitScopeRemoteIntegrateV1';
 const maxNestedConflictTextBytes = 16 * 1024;
 
 bool validNestedConflictText(String text) =>
@@ -43,11 +45,13 @@ class MobileNestedIntegrationTarget {
     this.branch,
     this.oid,
     this.parentCount,
-    this.summary,
-  );
+    this.summary, {
+    this.isRemote = false,
+  });
   final String? branch;
   final String oid, summary;
   final int parentCount;
+  final bool isRemote;
 }
 
 class MobileNestedIntegrationCatalog {
@@ -59,12 +63,14 @@ class MobileNestedIntegrationCatalog {
     this.truncated,
     this.omitted,
     this.canReset,
+    this.remoteComplete,
   );
   final MobileNestedGitHistoryPage anchor;
   final String token;
   final List<MobileNestedIntegrationTarget> targets;
   final bool clean, truncated;
   final bool canReset;
+  final bool remoteComplete;
   final int omitted;
   bool get canIntegrate => clean && !truncated && omitted == 0;
 
@@ -123,6 +129,43 @@ class MobileNestedIntegrationCatalog {
         ),
       );
     }
+    final remoteItems = raw['remoteItems'];
+    final remoteComplete = raw['remoteComplete'];
+    if (raw.containsKey('remoteItems') || raw.containsKey('remoteComplete')) {
+      if (remoteItems is! List ||
+          remoteItems.length > 512 ||
+          remoteComplete is! bool) {
+        throw const FormatException('Invalid remote integration targets.');
+      }
+      final remoteNames = <String>{};
+      for (final row in remoteItems) {
+        if (row is! Map ||
+            row['name'] is! String ||
+            !validNestedGitTagName(row['name'] as String) ||
+            !(row['name'] as String).contains('/') ||
+            !remoteNames.add(row['name'] as String) ||
+            !_oid(row['oid']) ||
+            row['parentCount'] is! int ||
+            (row['parentCount'] as int) < 0 ||
+            row['summary'] is! String ||
+            utf8.encode(row['summary'] as String).length > 1200) {
+          throw const FormatException(
+            'Invalid remote-tracking integration target.',
+          );
+        }
+        if (remoteComplete) {
+          targets.add(
+            MobileNestedIntegrationTarget._(
+              row['name'] as String,
+              row['oid'] as String,
+              row['parentCount'] as int,
+              row['summary'] as String,
+              isRemote: true,
+            ),
+          );
+        }
+      }
+    }
     for (final commit in anchor.items) {
       targets.add(
         MobileNestedIntegrationTarget._(
@@ -141,6 +184,7 @@ class MobileNestedIntegrationCatalog {
       raw['truncated'] as bool,
       raw['omitted'] as int,
       (raw['canReset'] ?? raw['clean']) as bool,
+      remoteComplete == true,
     );
   }
 }
@@ -162,8 +206,10 @@ enum MobileNestedIntegrationAction {
       (this == resetSoft || this == resetMixed)
       ? catalog.canReset && !catalog.truncated && catalog.omitted == 0
       : catalog.canIntegrate;
-  bool supportsTarget(MobileNestedIntegrationTarget target) =>
-      this != dropCommit || (target.branch == null && target.parentCount == 1);
+  bool supportsTarget(MobileNestedIntegrationTarget target) => target.isRemote
+      ? this == merge || this == rebase
+      : this != dropCommit ||
+            (target.branch == null && target.parentCount == 1);
 }
 
 enum MobileNestedConflictChoice { ours, theirs, manual }
@@ -192,7 +238,8 @@ class MobileNestedIntegrationSelection {
   }) {
     if (!action.canUse(catalog) ||
         !catalog.targets.contains(target) ||
-        !action.supportsTarget(target)) {
+        !action.supportsTarget(target) ||
+        (target.isRemote && !catalog.remoteComplete)) {
       return null;
     }
     final needsMainline = action.requiresMainline && target.parentCount > 1;
@@ -216,6 +263,7 @@ class MobileNestedIntegrationSelection {
     'integrationToken': catalog.token,
     'action': action.name,
     'sourceBranch': target.branch,
+    if (target.isRemote) 'sourceRemote': true,
     'targetOid': target.oid,
     'mainline': mainline,
     'resolutions': [

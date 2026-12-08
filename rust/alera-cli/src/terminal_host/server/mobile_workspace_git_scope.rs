@@ -2159,6 +2159,512 @@ mod tests {
                 .is_err()
         );
         assert_eq!(inner.head().unwrap().target(), Some(remote_next));
+        // Live tag operations must never modify a branch, index or working
+        // files. Annotated tags retain their object OID, not their peeled tip.
+        async fn tag_list(store: &RuntimeStore, branch: &str, head: Oid) -> Value {
+            let page = history::handle(
+                10,
+                store,
+                WorkspaceGitScopeHistory,
+                &json!({
+                    "workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,
+                    "expectedHeadOid":head.to_string(),"scopeToken":null,"offset":0,
+                }),
+            )
+            .await
+            .unwrap();
+            tags::remote_tags::handle(10,store,WorkspaceGitScopeRemoteTagList,&json!({
+                "workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,
+                "expectedHeadOid":head.to_string(),"scopeToken":page["scopeToken"],"remote":"origin",
+            })).await.unwrap()
+        }
+        async fn tag_request(
+            store: &RuntimeStore,
+            branch: &str,
+            head: Oid,
+            action: &str,
+            name: Option<&str>,
+        ) -> Value {
+            let state = tag_list(store, branch, head).await;
+            let find = |rows: &Value| {
+                rows.as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|row| row["name"].as_str() == name)
+                    .map(|row| row["oid"].clone())
+                    .unwrap_or(Value::Null)
+            };
+            json!({"workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,
+                "expectedHeadOid":head.to_string(),"scopeToken":state["scopeToken"],"remote":"origin",
+                "remoteTagToken":state["remoteTagToken"],"action":action,"name":name,
+                "localOid":find(&state["local"]["items"]),"remoteOid":find(&state["remoteItems"])})
+        }
+        async fn tag_review(store: &RuntimeStore, mut req: Value) -> (Value, Value) {
+            let preview =
+                tags::remote_tags::handle(10, store, WorkspaceGitScopeRemoteTagReview, &req)
+                    .await
+                    .unwrap();
+            assert_eq!(preview["applied"], false);
+            req["expectedToken"] = preview["reviewToken"].clone();
+            req["confirmed"] = json!(true);
+            (req, preview)
+        }
+        let tag_index = std::fs::read(inner.path().join("index")).unwrap();
+        let tag_working = std::fs::read(nested.join("note.txt")).unwrap();
+        let sig = git2::Signature::now("Tag Test", "tag@example.invalid").unwrap();
+        let local_tag = inner
+            .tag(
+                "release/local",
+                inner.find_commit(remote_next).unwrap().as_object(),
+                &sig,
+                "Local release",
+                false,
+            )
+            .unwrap();
+        let remote_tag = bare
+            .tag(
+                "release/remote",
+                bare.find_commit(remote_next).unwrap().as_object(),
+                &sig,
+                "Remote release",
+                false,
+            )
+            .unwrap();
+        inner
+            .reference("refs/tags/collision", local_head, false, "fixture")
+            .unwrap();
+        bare.reference("refs/tags/collision", remote_next, false, "fixture")
+            .unwrap();
+        bare.reference("refs/heads/tag-only", remote_next, false, "fixture")
+            .unwrap();
+        let state = tag_list(&store, "topic/publish", remote_next).await;
+        assert!(
+            state["remoteItems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["name"] == "release/remote" && row["oid"] == remote_tag.to_string())
+        );
+        assert!(!state.to_string().contains(bare_path.to_str().unwrap()));
+        let mismatch = tag_request(
+            &store,
+            "topic/publish",
+            remote_next,
+            "fetchTag",
+            Some("collision"),
+        )
+        .await;
+        assert!(
+            tags::remote_tags::handle(10, &store, WorkspaceGitScopeRemoteTagReview, &mismatch)
+                .await
+                .is_err()
+        );
+        let (stale, _) = tag_review(
+            &store,
+            tag_request(&store, "topic/publish", remote_next, "fetchTags", None).await,
+        )
+        .await;
+        bare.reference("refs/tags/no-fetch", latest, true, "fixture advance")
+            .unwrap();
+        assert!(
+            tags::remote_tags::handle(10, &store, WorkspaceGitScopeRemoteTagApply, &stale)
+                .await
+                .is_err()
+        );
+        assert!(inner.find_reference("refs/tags/no-fetch").is_err());
+        let (fetch, preview) = tag_review(
+            &store,
+            tag_request(&store, "topic/publish", remote_next, "fetchTags", None).await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["changes"].as_array().unwrap().len(), 2);
+        assert!(
+            tags::remote_tags::handle(11, &store, WorkspaceGitScopeRemoteTagApply, &fetch)
+                .await
+                .is_err()
+        );
+        let fetched =
+            tags::remote_tags::handle(10, &store, WorkspaceGitScopeRemoteTagApply, &fetch)
+                .await
+                .unwrap();
+        assert_eq!(fetched["applied"], true);
+        assert_eq!(
+            inner.find_reference("refs/tags/no-fetch").unwrap().target(),
+            Some(latest)
+        );
+        assert_eq!(
+            inner
+                .find_reference("refs/tags/release/remote")
+                .unwrap()
+                .target(),
+            Some(remote_tag)
+        );
+        assert_eq!(
+            inner
+                .find_reference("refs/tags/collision")
+                .unwrap()
+                .target(),
+            Some(local_head)
+        );
+        assert!(
+            inner
+                .find_reference("refs/remotes/origin/tag-only")
+                .is_err()
+        );
+        let blob = bare.blob(b"not a commit").unwrap();
+        bare.reference("refs/tags/noncommit", blob, false, "fixture")
+            .unwrap();
+        let (bad, _) = tag_review(
+            &store,
+            tag_request(
+                &store,
+                "topic/publish",
+                remote_next,
+                "fetchTag",
+                Some("noncommit"),
+            )
+            .await,
+        )
+        .await;
+        assert!(
+            tags::remote_tags::handle(10, &store, WorkspaceGitScopeRemoteTagApply, &bad)
+                .await
+                .is_err()
+        );
+        assert!(inner.find_reference("refs/tags/noncommit").is_err());
+        bare.find_reference("refs/tags/noncommit")
+            .unwrap()
+            .delete()
+            .unwrap();
+        let (stale, _) = tag_review(
+            &store,
+            tag_request(
+                &store,
+                "topic/publish",
+                remote_next,
+                "pushTag",
+                Some("release/local"),
+            )
+            .await,
+        )
+        .await;
+        bare.reference(
+            "refs/tags/release/local",
+            latest,
+            false,
+            "fixture collision",
+        )
+        .unwrap();
+        assert!(
+            tags::remote_tags::handle(10, &store, WorkspaceGitScopeRemoteTagApply, &stale)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            bare.find_reference("refs/tags/release/local")
+                .unwrap()
+                .target(),
+            Some(latest)
+        );
+        bare.find_reference("refs/tags/release/local")
+            .unwrap()
+            .delete()
+            .unwrap();
+        let (push, _) = tag_review(
+            &store,
+            tag_request(
+                &store,
+                "topic/publish",
+                remote_next,
+                "pushTag",
+                Some("release/local"),
+            )
+            .await,
+        )
+        .await;
+        tags::remote_tags::handle(10, &store, WorkspaceGitScopeRemoteTagApply, &push)
+            .await
+            .unwrap();
+        assert_eq!(
+            bare.find_reference("refs/tags/release/local")
+                .unwrap()
+                .target(),
+            Some(local_tag)
+        );
+        let (stale, _) = tag_review(
+            &store,
+            tag_request(
+                &store,
+                "topic/publish",
+                remote_next,
+                "deleteRemoteTag",
+                Some("release/local"),
+            )
+            .await,
+        )
+        .await;
+        bare.reference("refs/tags/release/local", latest, true, "fixture advance")
+            .unwrap();
+        assert!(
+            tags::remote_tags::handle(10, &store, WorkspaceGitScopeRemoteTagApply, &stale)
+                .await
+                .is_err()
+        );
+        bare.reference(
+            "refs/tags/release/local",
+            local_tag,
+            true,
+            "fixture restore",
+        )
+        .unwrap();
+        let (delete, _) = tag_review(
+            &store,
+            tag_request(
+                &store,
+                "topic/publish",
+                remote_next,
+                "deleteRemoteTag",
+                Some("release/local"),
+            )
+            .await,
+        )
+        .await;
+        tags::remote_tags::handle(10, &store, WorkspaceGitScopeRemoteTagApply, &delete)
+            .await
+            .unwrap();
+        assert!(bare.find_reference("refs/tags/release/local").is_err());
+        assert_eq!(
+            inner
+                .find_reference("refs/tags/release/local")
+                .unwrap()
+                .target(),
+            Some(local_tag)
+        );
+        assert_eq!(
+            bare.find_reference("refs/tags/release/remote")
+                .unwrap()
+                .target(),
+            Some(remote_tag)
+        );
+        assert_eq!(inner.head().unwrap().target(), Some(remote_next));
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            tag_index
+        );
+        assert_eq!(std::fs::read(nested.join("note.txt")).unwrap(), tag_working);
+
+        // Explicit remote-tracking Merge/Rebase never fetches or changes an
+        // upstream. The reviewed tracking ref, not a local branch of the same
+        // name, identifies the source.
+        fn add_file_commit(
+            repo: &Repository,
+            parent: Oid,
+            reference: Option<&str>,
+            path: &str,
+            bytes: &[u8],
+        ) -> Oid {
+            let parent = repo.find_commit(parent).unwrap();
+            let mut tree = repo.treebuilder(Some(&parent.tree().unwrap())).unwrap();
+            tree.insert(path, repo.blob(bytes).unwrap(), 0o100644)
+                .unwrap();
+            let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+            let sig = git2::Signature::now("Integration Test", "merge@example.invalid").unwrap();
+            repo.commit(
+                reference,
+                &sig,
+                &sig,
+                "Integration fixture",
+                &tree,
+                &[&parent],
+            )
+            .unwrap()
+        }
+        async fn remote_integrate_request(
+            store: &RuntimeStore,
+            branch: &str,
+            head: Oid,
+            action: &str,
+            name: &str,
+            target: Oid,
+        ) -> Value {
+            let page = history::handle(
+                10,
+                store,
+                WorkspaceGitScopeHistory,
+                &json!({
+                    "workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,
+                    "expectedHeadOid":head.to_string(),"scopeToken":null,"offset":0,
+                }),
+            )
+            .await
+            .unwrap();
+            let anchor = json!({"workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,
+                "expectedHeadOid":head.to_string(),"scopeToken":page["scopeToken"]});
+            let catalog = integrate::handle(10, store, WorkspaceGitScopeIntegrateTargets, &anchor)
+                .await
+                .unwrap();
+            assert_eq!(catalog["remoteComplete"], true);
+            assert!(
+                catalog["remoteItems"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["name"] == name && row["oid"] == target.to_string())
+            );
+            let mut req = anchor;
+            req["integrationToken"] = catalog["integrationToken"].clone();
+            req["action"] = json!(action);
+            req["sourceBranch"] = json!(name);
+            req["sourceRemote"] = json!(true);
+            req["targetOid"] = json!(target.to_string());
+            req["mainline"] = Value::Null;
+            req["resolutions"] = json!([]);
+            req
+        }
+        async fn integrate_review(store: &RuntimeStore, mut req: Value) -> (Value, Value) {
+            let preview = integrate::handle(10, store, WorkspaceGitScopeIntegrateReview, &req)
+                .await
+                .unwrap();
+            req["expectedToken"] = preview["reviewToken"].clone();
+            req["confirmed"] = json!(true);
+            (req, preview)
+        }
+        let tip = add_file_commit(
+            &bare,
+            remote_next,
+            Some("refs/heads/topic/integrate"),
+            "integrated.txt",
+            b"remote merge\n",
+        );
+        let fetch = review(
+            &store,
+            request(&store, "topic/publish", remote_next, "fetch", None).await,
+        )
+        .await;
+        sync::handle(10, &store, WorkspaceGitScopeSyncApply, &fetch)
+            .await
+            .unwrap();
+        let (stale, preview) = integrate_review(
+            &store,
+            remote_integrate_request(
+                &store,
+                "topic/publish",
+                remote_next,
+                "merge",
+                "origin/topic/integrate",
+                tip,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["result"], "fastForward");
+        inner
+            .reference(
+                "refs/remotes/origin/topic/integrate",
+                remote_next,
+                true,
+                "fixture changed tracking",
+            )
+            .unwrap();
+        assert!(
+            integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &stale)
+                .await
+                .is_err()
+        );
+        inner
+            .reference(
+                "refs/remotes/origin/topic/integrate",
+                tip,
+                true,
+                "fixture restore",
+            )
+            .unwrap();
+        let (merge, _) = integrate_review(
+            &store,
+            remote_integrate_request(
+                &store,
+                "topic/publish",
+                remote_next,
+                "merge",
+                "origin/topic/integrate",
+                tip,
+            )
+            .await,
+        )
+        .await;
+        let merged = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &merge)
+            .await
+            .unwrap();
+        assert_eq!(merged["resultHeadOid"], tip.to_string());
+        assert_eq!(
+            std::fs::read(nested.join("integrated.txt")).unwrap(),
+            b"remote merge\n"
+        );
+        let local = add_file_commit(&inner, tip, Some("HEAD"), "local.txt", b"local replay\n");
+        inner
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let onto = add_file_commit(
+            &bare,
+            tip,
+            Some("refs/heads/topic/rebase"),
+            "onto.txt",
+            b"remote base\n",
+        );
+        let fetch = review(
+            &store,
+            request(&store, "topic/publish", local, "fetch", None).await,
+        )
+        .await;
+        sync::handle(10, &store, WorkspaceGitScopeSyncApply, &fetch)
+            .await
+            .unwrap();
+        let (rebase, preview) = integrate_review(
+            &store,
+            remote_integrate_request(
+                &store,
+                "topic/publish",
+                local,
+                "rebase",
+                "origin/topic/rebase",
+                onto,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            preview["plan"]["rewrite"]["replayed"][0]["oldOid"],
+            local.to_string()
+        );
+        let result = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &rebase)
+            .await
+            .unwrap();
+        let head = Oid::from_str(result["resultHeadOid"].as_str().unwrap()).unwrap();
+        assert_eq!(inner.find_commit(head).unwrap().parent_id(0).unwrap(), onto);
+        assert_eq!(
+            std::fs::read(nested.join("local.txt")).unwrap(),
+            b"local replay\n"
+        );
+        assert_eq!(
+            std::fs::read(nested.join("onto.txt")).unwrap(),
+            b"remote base\n"
+        );
+        assert_eq!(
+            inner
+                .find_branch("topic/publish", git2::BranchType::Local)
+                .unwrap()
+                .upstream()
+                .unwrap()
+                .name()
+                .unwrap(),
+            Some("origin/topic/publish")
+        );
+        assert_eq!(
+            bare.find_reference("refs/heads/topic/publish")
+                .unwrap()
+                .target(),
+            Some(remote_next)
+        );
         assert_eq!(outer.head().unwrap().target(), Some(outer_head));
         assert_eq!(
             std::fs::read(outer.path().join("index")).unwrap(),

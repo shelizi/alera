@@ -1,6 +1,8 @@
 //! Exact local tag catalog and reviewed ref-only mutations for nested Git roots.
 use super::*;
 use git2::{ErrorCode, ObjectType, RepositoryState};
+#[path = "mobile_workspace_git_scope_remote_tags.rs"]
+pub(in super::super) mod remote_tags;
 const MAX_TAGS: usize = 512;
 const MAX_SCAN: usize = 4096;
 

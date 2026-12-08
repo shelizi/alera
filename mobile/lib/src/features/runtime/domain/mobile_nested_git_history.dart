@@ -384,6 +384,288 @@ class MobileNestedGitTagReview {
   }
 }
 
+const mobileGitScopeRemoteTagCapability = 'mobileWorkspaceGitScopeRemoteTagV1';
+
+class MobileNestedRemoteTag {
+  const MobileNestedRemoteTag(this.name, this.oid);
+  final String name, oid;
+}
+
+class MobileNestedRemoteTagRow {
+  const MobileNestedRemoteTagRow(this.name, this.local, this.remote);
+  final String name;
+  final MobileNestedGitTag? local;
+  final MobileNestedRemoteTag? remote;
+  bool get matches =>
+      local != null && remote != null && local!.oid == remote!.oid;
+}
+
+class MobileNestedRemoteTagCatalog {
+  const MobileNestedRemoteTagCatalog._(
+    this.anchor,
+    this.remote,
+    this.token,
+    this.rows,
+    this.canMutate,
+  );
+  final MobileNestedGitHistoryPage anchor;
+  final String remote, token;
+  final List<MobileNestedRemoteTagRow> rows;
+  final bool canMutate;
+  static Map<String, Object?> request(
+    MobileNestedGitHistoryPage anchor,
+    String remote,
+  ) {
+    if (!validNestedGitTagName(remote) || remote.contains('/')) {
+      throw ArgumentError('Select an ordinary configured remote.');
+    }
+    return {
+      ...nestedHistoryAnchor(anchor.scope, anchor.scopeToken),
+      'remote': remote,
+    };
+  }
+
+  static bool _compatible(Iterable<String> names) {
+    final seen = <String>{};
+    for (final name in names) {
+      final folded = name.toLowerCase();
+      if (!seen.add(folded)) {
+        return false;
+      }
+    }
+    for (final name in seen) {
+      for (var i = name.indexOf('/'); i >= 0; i = name.indexOf('/', i + 1)) {
+        if (seen.contains(name.substring(0, i))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  static int _refOrder(String a, String b) {
+    final left = utf8.encode(a), right = utf8.encode(b);
+    for (var i = 0; i < left.length && i < right.length; i++) {
+      if (left[i] != right[i]) {
+        return left[i].compareTo(right[i]);
+      }
+    }
+    return left.length.compareTo(right.length);
+  }
+
+  factory MobileNestedRemoteTagCatalog.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitHistoryPage anchor,
+    String remote,
+  ) {
+    final local = raw['local'];
+    final remoteItems = raw['remoteItems'];
+    if (!_same(raw, request(anchor, remote)) ||
+        !_token(raw['remoteTagToken']) ||
+        local is! Map ||
+        local['items'] is! List ||
+        local['truncated'] is! bool ||
+        local['omitted'] is! int ||
+        (local['omitted'] as int) < 0 ||
+        (local['omitted'] as int) > 4096 ||
+        local['canMutate'] is! bool ||
+        (local['canMutate'] == true &&
+            (local['truncated'] == true || local['omitted'] != 0)) ||
+        remoteItems is! List ||
+        remoteItems.length > maxNestedGitTags ||
+        (local['items'] as List).length > maxNestedGitTags) {
+      throw const FormatException('Remote tag catalog differs.');
+    }
+    final locals = <String, MobileNestedGitTag>{};
+    for (final rawTag in local['items'] as List) {
+      final tag = MobileNestedGitTag.parse(rawTag);
+      if (locals.containsKey(tag.name)) {
+        throw const FormatException('Duplicate local tag.');
+      }
+      locals[tag.name] = tag;
+    }
+    final remotes = <String, MobileNestedRemoteTag>{};
+    for (final row in remoteItems) {
+      if (row is! Map ||
+          row['name'] is! String ||
+          !validNestedGitTagName(row['name'] as String) ||
+          !_oid(row['oid']) ||
+          remotes.containsKey(row['name'])) {
+        throw const FormatException('Invalid remote tag.');
+      }
+      remotes[row['name'] as String] = MobileNestedRemoteTag(
+        row['name'] as String,
+        row['oid'] as String,
+      );
+    }
+    if (!_compatible(remotes.keys) ||
+        (local['canMutate'] == true && !_compatible(locals.keys))) {
+      throw const FormatException('Ambiguous tag names.');
+    }
+    final names = {...locals.keys, ...remotes.keys}.toList()..sort(_refOrder);
+    return MobileNestedRemoteTagCatalog._(
+      anchor,
+      remote,
+      raw['remoteTagToken'] as String,
+      List.unmodifiable(
+        names.map(
+          (name) => MobileNestedRemoteTagRow(name, locals[name], remotes[name]),
+        ),
+      ),
+      local['canMutate'] as bool,
+    );
+  }
+
+  bool canFetch(MobileNestedRemoteTagRow row) =>
+      canMutate &&
+      rows.contains(row) &&
+      row.local == null &&
+      row.remote != null &&
+      rows.where((r) => r.local != null).length < maxNestedGitTags &&
+      _compatible([
+        ...rows.where((r) => r.local != null).map((r) => r.name),
+        row.name,
+      ]);
+  bool canPush(MobileNestedRemoteTagRow row) =>
+      canMutate &&
+      rows.contains(row) &&
+      row.local != null &&
+      row.remote == null &&
+      rows.where((r) => r.remote != null).length < maxNestedGitTags &&
+      _compatible([
+        ...rows.where((r) => r.remote != null).map((r) => r.name),
+        row.name,
+      ]);
+  bool canDelete(MobileNestedRemoteTagRow row) =>
+      canMutate && rows.contains(row) && row.remote != null;
+  List<MobileNestedRemoteTagRow> get fetchable {
+    final missing = rows.where(canFetch).toList();
+    if (rows.where((r) => r.local != null).length + missing.length >
+        maxNestedGitTags) {
+      return const [];
+    }
+    return List.unmodifiable(missing);
+  }
+}
+
+enum MobileNestedRemoteTagAction {
+  fetchTags,
+  fetchTag,
+  pushTag,
+  deleteRemoteTag,
+}
+
+class MobileNestedRemoteTagSelection {
+  const MobileNestedRemoteTagSelection._(this.catalog, this.action, this.row);
+  final MobileNestedRemoteTagCatalog catalog;
+  final MobileNestedRemoteTagAction action;
+  final MobileNestedRemoteTagRow? row;
+  static MobileNestedRemoteTagSelection? select(
+    MobileNestedRemoteTagCatalog catalog,
+    MobileNestedRemoteTagAction action, [
+    MobileNestedRemoteTagRow? row,
+  ]) {
+    final allowed = switch (action) {
+      MobileNestedRemoteTagAction.fetchTags =>
+        row == null && catalog.fetchable.isNotEmpty,
+      MobileNestedRemoteTagAction.fetchTag =>
+        row != null && catalog.canFetch(row),
+      MobileNestedRemoteTagAction.pushTag =>
+        row != null && catalog.canPush(row),
+      MobileNestedRemoteTagAction.deleteRemoteTag =>
+        row != null && catalog.canDelete(row),
+    };
+    return allowed
+        ? MobileNestedRemoteTagSelection._(catalog, action, row)
+        : null;
+  }
+
+  Map<String, Object?> get request => {
+    ...MobileNestedRemoteTagCatalog.request(catalog.anchor, catalog.remote),
+    'remoteTagToken': catalog.token,
+    'action': action.name,
+    'name': row?.name,
+    'localOid': row?.local?.oid,
+    'remoteOid': row?.remote?.oid,
+  };
+  List<Map<String, Object?>> get changes => [
+    for (final item in row == null ? catalog.fetchable : [row!])
+      {
+        'name': item.name,
+        'oldOid': action == MobileNestedRemoteTagAction.deleteRemoteTag
+            ? item.remote!.oid
+            : null,
+        'newOid': switch (action) {
+          MobileNestedRemoteTagAction.fetchTags ||
+          MobileNestedRemoteTagAction.fetchTag => item.remote!.oid,
+          MobileNestedRemoteTagAction.pushTag => item.local!.oid,
+          MobileNestedRemoteTagAction.deleteRemoteTag => null,
+        },
+      },
+  ];
+  Map<String, Object?> get plan => {'action': action.name, 'changes': changes};
+}
+
+class MobileNestedRemoteTagReview {
+  const MobileNestedRemoteTagReview._(this.selection, this.token);
+  final MobileNestedRemoteTagSelection selection;
+  final String token;
+  static bool _planMatches(
+    Object? raw,
+    MobileNestedRemoteTagSelection selection,
+  ) {
+    if (raw is! Map ||
+        raw['action'] != selection.action.name ||
+        raw['changes'] is! List) {
+      return false;
+    }
+    final changes = raw['changes'] as List;
+    final expected = selection.changes;
+    if (changes.length != expected.length) return false;
+    for (var i = 0; i < changes.length; i++) {
+      final row = changes[i];
+      if (row is! Map ||
+          row.length != 3 ||
+          !expected[i].entries.every(
+            (entry) =>
+                row.containsKey(entry.key) && row[entry.key] == entry.value,
+          )) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  factory MobileNestedRemoteTagReview.parse(
+    Map<String, Object?> raw,
+    MobileNestedRemoteTagSelection selection,
+  ) {
+    if (!_same(raw, selection.request) ||
+        !_token(raw['reviewToken']) ||
+        raw['applied'] != false ||
+        !_planMatches(raw['plan'], selection)) {
+      throw const FormatException('Remote tag review differs.');
+    }
+    return MobileNestedRemoteTagReview._(
+      selection,
+      raw['reviewToken'] as String,
+    );
+  }
+  Map<String, Object?> get applyRequest => {
+    ...selection.request,
+    'expectedToken': token,
+    'confirmed': true,
+  };
+  void verifyReceipt(Map<String, Object?> raw) {
+    if (!_same(raw, selection.request) ||
+        raw['reviewToken'] != token ||
+        raw['applied'] != true ||
+        !_planMatches(raw['plan'], selection)) {
+      throw const FormatException('Remote tag receipt differs.');
+    }
+  }
+}
+
 class MobileNestedGitRevisionSelection {
   const MobileNestedGitRevisionSelection._(
     this.page,

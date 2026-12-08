@@ -62,11 +62,15 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitIntegration => false;
   @override
+  bool get supportsNestedGitRemoteIntegration => false;
+  @override
   bool get supportsNestedGitRewrite => false;
   @override
   bool get supportsNestedGitRecovery => false;
   @override
   bool get supportsNestedGitTags => false;
+  @override
+  bool get supportsNestedGitRemoteTags => false;
   @override
   bool get supportsNestedGitRemote => false;
   @override
@@ -843,6 +847,135 @@ class _TagClient extends _HistoryClient {
   }
 }
 
+class _RemoteTagClient extends _TagClient {
+  bool remoteTagsEnabled = true;
+  final remoteTags = <String, String>{
+    'release/v2': 'f' * 40,
+    'release/v3': '3' * 40,
+    'release/v4': '4' * 40,
+  };
+  final remoteReviews = <MobileNestedRemoteTagSelection>[];
+  final remoteApplies = <MobileNestedRemoteTagReview>[];
+  @override
+  bool get supportsNestedGitRemote => true;
+  @override
+  bool get supportsNestedGitRemoteTags => remoteTagsEnabled;
+  @override
+  Future<MobileNestedGitRemoteCatalog> loadNestedGitRemoteStatus(
+    MobileNestedGitHistoryPage anchor,
+  ) async => MobileNestedGitRemoteCatalog.parse({
+    ...MobileNestedGitRemoteCatalog.request(anchor),
+    'remotes': ['origin'],
+    'items': [],
+    'upstreamState': 'noUpstream',
+    'upstreamName': null,
+    'upstreamOid': null,
+    'ahead': null,
+    'behind': null,
+    'truncated': false,
+    'omitted': 0,
+  }, anchor);
+  Map<String, Object?> remoteTagJson(
+    MobileNestedGitHistoryPage anchor,
+    String remote,
+  ) => {
+    ...MobileNestedRemoteTagCatalog.request(anchor, remote),
+    'remoteTagToken': _token,
+    'local': {
+      'items': tags.map((row) => Map<String, Object?>.of(row)).toList(),
+      'canMutate': true,
+      'truncated': false,
+      'omitted': 0,
+    },
+    'remoteItems': [
+      for (final entry in remoteTags.entries)
+        {'name': entry.key, 'oid': entry.value},
+    ],
+  };
+  @override
+  Future<MobileNestedRemoteTagCatalog> loadNestedGitRemoteTags(
+    MobileNestedGitHistoryPage anchor,
+    String remote,
+  ) async => MobileNestedRemoteTagCatalog.parse(
+    remoteTagJson(anchor, remote),
+    anchor,
+    remote,
+  );
+  Map<String, Object?> remoteReviewJson(
+    MobileNestedRemoteTagSelection selection,
+  ) => {
+    ...selection.request,
+    'reviewToken': _token,
+    'applied': false,
+    'plan': selection.plan,
+  };
+  @override
+  Future<MobileNestedRemoteTagReview> reviewNestedGitRemoteTag(
+    MobileNestedRemoteTagSelection selection,
+  ) async {
+    remoteReviews.add(selection);
+    return MobileNestedRemoteTagReview.parse(
+      remoteReviewJson(selection),
+      selection,
+    );
+  }
+
+  @override
+  Future<void> applyNestedGitRemoteTag(
+    MobileNestedRemoteTagReview review,
+  ) async {
+    remoteApplies.add(review);
+    if (failApply) throw StateError('unknown remote tag result');
+    final selection = review.selection;
+    review.verifyReceipt({...remoteReviewJson(selection), 'applied': true});
+    for (final change in selection.changes) {
+      final name = change['name'] as String;
+      switch (selection.action) {
+        case MobileNestedRemoteTagAction.fetchTags:
+        case MobileNestedRemoteTagAction.fetchTag:
+          final oid = change['newOid'] as String;
+          tags.add({
+            'name': name,
+            'oid': oid,
+            'commitOid': oid,
+            'annotated': false,
+            'summary': 'Fetched',
+          });
+        case MobileNestedRemoteTagAction.pushTag:
+          remoteTags[name] = change['newOid'] as String;
+        case MobileNestedRemoteTagAction.deleteRemoteTag:
+          remoteTags.remove(name);
+      }
+    }
+  }
+}
+
+class _RemoteIntegrationClient extends _RewriteClient {
+  bool remoteIntegrationEnabled = true;
+  bool remoteComplete = true;
+  @override
+  bool get supportsNestedGitRemoteIntegration => remoteIntegrationEnabled;
+  @override
+  Map<String, Object?> catalogJson(MobileNestedGitHistoryPage anchor) => {
+    ...super.catalogJson(anchor),
+    'remoteComplete': remoteComplete,
+    'remoteItems': [
+      {
+        'name': 'origin/topic/feature',
+        'oid': '7' * 40,
+        'parentCount': 1,
+        'summary': 'Remote tip',
+      },
+      {
+        'name': 'topic/feature',
+        'oid': '8' * 40,
+        'parentCount': 1,
+        'summary': 'Remote with same display name',
+      },
+    ],
+  };
+}
+
 class _RemoteClient extends _HistoryClient {
   final anchors = <MobileNestedGitHistoryPage>[];
   Completer<MobileNestedGitRemoteCatalog>? pendingRemote;
@@ -1321,6 +1454,277 @@ Future<void> _mount(
 }
 
 void main() {
+  test(
+    'remote tag review pins objects and never overwrites mismatched tags',
+    () async {
+      final client = _RemoteTagClient();
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      final anchor = await client.loadNestedGitHistory(scope);
+      final catalog = await client.loadNestedGitRemoteTags(anchor, 'origin');
+      final mismatch = catalog.rows.firstWhere(
+        (row) => row.name == 'release/v2',
+      );
+      expect(mismatch.matches, isFalse);
+      expect(catalog.canFetch(mismatch), isFalse);
+      expect(catalog.canPush(mismatch), isFalse);
+      expect(catalog.canDelete(mismatch), isTrue);
+      final fetch = MobileNestedRemoteTagSelection.select(
+        catalog,
+        MobileNestedRemoteTagAction.fetchTags,
+      )!;
+      expect(fetch.changes.map((row) => row['name']), [
+        'release/v3',
+        'release/v4',
+      ]);
+      final review = await client.reviewNestedGitRemoteTag(fetch);
+      final raw = client.remoteReviewJson(fetch);
+      expect(
+        () =>
+            review.verifyReceipt({...raw, 'applied': true, 'remote': 'other'}),
+        throwsFormatException,
+      );
+      expect(
+        () => MobileNestedRemoteTagReview.parse({
+          ...raw,
+          'plan': {
+            'action': 'fetchTags',
+            'changes': [
+              {'name': 'release/v2', 'oldOid': null, 'newOid': 'f' * 40},
+            ],
+          },
+        }, fetch),
+        throwsFormatException,
+      );
+      await client.applyNestedGitRemoteTag(review);
+      expect(
+        client.tags.firstWhere((row) => row['name'] == 'release/v2')['oid'],
+        'e' * 40,
+      );
+      final refreshed = await client.loadNestedGitRemoteTags(anchor, 'origin');
+      expect(refreshed.fetchable, isEmpty);
+      final local = refreshed.rows.firstWhere(
+        (row) => row.name == 'release/v1',
+      );
+      final push = MobileNestedRemoteTagSelection.select(
+        refreshed,
+        MobileNestedRemoteTagAction.pushTag,
+        local,
+      )!;
+      await client.applyNestedGitRemoteTag(
+        await client.reviewNestedGitRemoteTag(push),
+      );
+      final pushed = await client.loadNestedGitRemoteTags(anchor, 'origin');
+      final same = pushed.rows.firstWhere((row) => row.name == 'release/v1');
+      expect(same.matches, isTrue);
+      final delete = MobileNestedRemoteTagSelection.select(
+        pushed,
+        MobileNestedRemoteTagAction.deleteRemoteTag,
+        same,
+      )!;
+      expect(delete.request['remoteOid'], same.local!.oid);
+      await client.applyNestedGitRemoteTag(
+        await client.reviewNestedGitRemoteTag(delete),
+      );
+      expect(client.remoteTags.containsKey('release/v1'), isFalse);
+      expect(client.tags.any((row) => row['name'] == 'release/v1'), isTrue);
+    },
+  );
+
+  testWidgets(
+    'remote tag screen fetches missing tags only and blocks unconfirmed push retry',
+    (tester) async {
+      final client = _RemoteTagClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-tags')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-tag-remote')));
+      await tester.pumpAndSettle();
+      final fetch = find.byKey(const ValueKey('nested-remote-tag-fetch-all'));
+      await tester.ensureVisible(fetch);
+      await tester.tap(fetch);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm Fetch missing tags?'), findsOneWidget);
+      expect(client.remoteApplies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-remote-tag-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.remoteApplies.single.selection.changes.length, 2);
+      final push = find.byKey(
+        const ValueKey('nested-remote-tag-push-release/v1'),
+      );
+      await tester.scrollUntilVisible(
+        push,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(push);
+      await tester.pumpAndSettle();
+      client.failApply = true;
+      await tester.tap(find.byKey(const ValueKey('nested-remote-tag-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.remoteApplies.length, 2);
+      expect(
+        find.textContaining('Remote tag result unconfirmed'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('nested-remote-tag-push-release/v1')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'remote tag delete confirmation is retired with Host and old Host hides entry',
+    (tester) async {
+      final client = _RemoteTagClient()..remoteTagsEnabled = false;
+      var current = true;
+      await _mount(tester, client, () => current);
+      await tester.tap(find.byKey(const ValueKey('nested-git-tags')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('nested-tag-remote')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      client.remoteTagsEnabled = true;
+      await _mount(tester, client, () => current);
+      await tester.tap(find.byKey(const ValueKey('nested-git-tags')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-tag-remote')));
+      await tester.pumpAndSettle();
+      final delete = find.byKey(
+        const ValueKey('nested-remote-tag-delete-release/v2'),
+      );
+      await tester.scrollUntilVisible(
+        delete,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm Delete remote tag?'), findsOneWidget);
+      current = false;
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const ValueKey('nested-remote-tag-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.remoteApplies, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('remote integration targets preserve explicit namespace and support only merge and rebase', () async {
+    final client = _RemoteIntegrationClient()..conflict = false;
+    final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+    final anchor = await client.loadNestedGitHistory(scope);
+    final catalog = await client.loadNestedGitIntegration(anchor);
+    final remote = catalog.targets.firstWhere(
+      (t) => t.isRemote && t.branch == 'topic/feature',
+    );
+    final local = catalog.targets.firstWhere(
+      (t) => !t.isRemote && t.branch == 'topic/feature',
+    );
+    expect(remote.oid, isNot(local.oid));
+    final merge = MobileNestedIntegrationSelection.select(
+      catalog,
+      MobileNestedIntegrationAction.merge,
+      remote,
+    )!;
+    expect(merge.request['sourceRemote'], true);
+    expect(merge.request['sourceBranch'], 'topic/feature');
+    expect(
+      MobileNestedIntegrationSelection.select(
+        catalog,
+        MobileNestedIntegrationAction.resetHard,
+        remote,
+      ),
+      isNull,
+    );
+    expect(
+      MobileNestedIntegrationSelection.select(
+        catalog,
+        MobileNestedIntegrationAction.cherryPick,
+        remote,
+      ),
+      isNull,
+    );
+    final rebase = MobileNestedIntegrationSelection.select(
+      catalog,
+      MobileNestedIntegrationAction.rebase,
+      remote,
+    )!;
+    final review = await client.reviewNestedGitIntegration(rebase);
+    expect(review.rewrite!.baseOid, remote.oid);
+    expect(
+      () => review.verifyReceipt({
+        ...client.reviewJson(rebase),
+        'applied': true,
+        'resultHeadOid': review.rewrite!.newHeadOid,
+        'sourceRemote': false,
+      }),
+      throwsFormatException,
+    );
+    client.remoteComplete = false;
+    final incomplete = await client.loadNestedGitIntegration(anchor);
+    expect(incomplete.targets.where((t) => t.isRemote), isEmpty);
+  });
+
+  testWidgets(
+    'remote tracking merge is separately selected and explicitly confirmed',
+    (tester) async {
+      final client = _RemoteIntegrationClient()
+        ..conflict = false
+        ..remoteIntegrationEnabled = false;
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('nested-integrate-target-remote-origin/topic/feature'),
+        ),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      client.remoteIntegrationEnabled = true;
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+      await tester.pumpAndSettle();
+      final target = find.byKey(
+        const ValueKey('nested-integrate-target-remote-origin/topic/feature'),
+      );
+      await tester.scrollUntilVisible(
+        target,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      final review = find.byKey(const ValueKey('nested-integrate-review'));
+      await tester.scrollUntilVisible(
+        review,
+        -120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      final apply = find.byKey(const ValueKey('nested-integrate-apply'));
+      await tester.ensureVisible(apply);
+      await tester.tap(apply);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Remote tracking: origin/topic/feature'),
+        findsOneWidget,
+      );
+      expect(client.applies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.single.selection.target.isRemote, isTrue);
+      expect(client.head, '7' * 40);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('nested reset models distinguish index and working preservation and pin exact HEAD', () async {
     final client = _RewriteClient()..dirty = true;
     final scope = await client.loadNestedGitScope('ws', 'packages/inner');

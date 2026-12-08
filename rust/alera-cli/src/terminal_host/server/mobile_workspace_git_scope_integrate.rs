@@ -100,11 +100,89 @@ fn catalog(root: &WorkspaceNestedGitRoot, repo: &Repository) -> HostResult<Value
     }
     let can_reset = repo.state() == RepositoryState::Clean && index_fingerprint(repo).is_ok();
     let clean = can_reset && branches::clean_checkout(repo).is_ok();
+    let mut remote_items = Vec::new();
+    let mut remote_complete = false;
+    if let Ok(remote) = history::remote::catalog(root, repo, Some(&branch), head) {
+        remote_complete = remote["truncated"] == false && remote["omitted"] == 0;
+        if let Some(rows) = remote["items"].as_array() {
+            for row in rows {
+                let name = row["name"].as_str().ok_or_else(unavailable)?;
+                let oid = history::remote::tracking_oid(root, repo, name)?;
+                if row["oid"] != oid.to_string() {
+                    return Err(unavailable());
+                }
+                let commit = repo.find_commit(oid).map_err(git_error)?;
+                remote_items.push(json!({"name":name,"oid":oid.to_string(),"parentCount":commit.parent_count(),
+                    "summary":commit.summary().ok().flatten().unwrap_or("").chars().take(300).collect::<String>()}));
+            }
+        }
+    }
     Ok(
         json!({"branch":branch,"headOid":head.to_string(),"items":items,"clean":clean,
-        "truncated":raw["truncated"],"omitted":omitted,"canReset":can_reset}),
+        "truncated":raw["truncated"],"omitted":omitted,"canReset":can_reset,
+        "remoteItems":remote_items,"remoteComplete":remote_complete}),
     )
 }
+fn source_ref(payload: &Value) -> HostResult<Option<String>> {
+    if payload.get("sourceRemote").is_some() {
+        if payload["sourceRemote"] != true
+            || !matches!(payload["action"].as_str(), Some("merge" | "rebase"))
+        {
+            return Err(unavailable());
+        }
+        let name = require_string_key(payload, "sourceBranch")?;
+        branches::branch_name(&name)?;
+        return Ok(Some(format!("refs/remotes/{name}")));
+    }
+    match &payload["sourceBranch"] {
+        Value::Null => Ok(None),
+        Value::String(name) => {
+            branches::branch_name(name)?;
+            Ok(Some(format!("refs/heads/{name}")))
+        }
+        _ => Err(unavailable()),
+    }
+}
+
+fn validate_source(
+    root: &WorkspaceNestedGitRoot,
+    repo: &Repository,
+    state: &Value,
+    payload: &Value,
+    head: Oid,
+    target: Oid,
+) -> HostResult<()> {
+    let reference = source_ref(payload)?;
+    if let Some(reference) = reference {
+        let name = payload["sourceBranch"].as_str().ok_or_else(unavailable)?;
+        let remote = payload["sourceRemote"] == true;
+        let items = if remote {
+            if state["remoteComplete"] != true
+                || history::remote::tracking_oid(root, repo, name)? != target
+            {
+                return Err(unavailable());
+            }
+            "remoteItems"
+        } else {
+            branches::metadata_branch(&root.canonical_path().join(".git"), name)?;
+            "items"
+        };
+        let actual = repo.find_reference(&reference).map_err(git_error)?;
+        if actual.symbolic_target().map_err(git_error)?.is_some()
+            || actual.target() != Some(target)
+            || !state[items].as_array().is_some_and(|rows| {
+                rows.iter()
+                    .any(|row| row["name"] == name && row["oid"] == target.to_string())
+            })
+        {
+            return Err(unavailable());
+        }
+    } else if target != head && !repo.graph_descendant_of(head, target).map_err(git_error)? {
+        return Err(unavailable());
+    }
+    Ok(())
+}
+
 fn checked_path(
     root: &WorkspaceNestedGitRoot,
     path: &str,
@@ -442,26 +520,7 @@ fn prepare(
     let current = repo.find_commit(head).map_err(git_error)?;
     let target = history::oid(&require_string_key(payload, "targetOid")?)?;
     let target_commit = repo.find_commit(target).map_err(git_error)?;
-    if let Some(name) = payload["sourceBranch"].as_str() {
-        branches::metadata_branch(&root.canonical_path().join(".git"), name)?;
-        if !state["items"].as_array().is_some_and(|items| {
-            items
-                .iter()
-                .any(|row| row["name"] == name && row["oid"] == target.to_string())
-        }) || repo
-            .find_branch(name, BranchType::Local)
-            .map_err(git_error)?
-            .get()
-            .target()
-            != Some(target)
-        {
-            return Err(unavailable());
-        }
-    } else if !payload["sourceBranch"].is_null()
-        || (target != head && !repo.graph_descendant_of(head, target).map_err(git_error)?)
-    {
-        return Err(unavailable());
-    }
+    validate_source(root, repo, state, payload, head, target)?;
     let mainline = if action == "merge" || target_commit.parent_count() < 2 {
         if !payload["mainline"].is_null() {
             return Err(unavailable());
@@ -639,8 +698,8 @@ fn apply(
     let target = history::oid(&require_string_key(payload, "targetOid")?)?;
     let reference = format!("refs/heads/{branch}");
     let mut refs = vec![reference.clone()];
-    if let Some(source) = payload["sourceBranch"].as_str() {
-        refs.push(format!("refs/heads/{source}"));
+    if let Some(source) = source_ref(payload)? {
+        refs.push(source);
     }
     refs.sort();
     refs.dedup();
@@ -761,6 +820,9 @@ pub(in super::super) async fn handle(
             "mainline",
             "resolutions",
         ]);
+        if payload.get("sourceRemote").is_some() {
+            keys.push("sourceRemote");
+        }
         if operation == WorkspaceGitScopeIntegrateApply {
             keys.extend(["expectedToken", "confirmed"]);
         }

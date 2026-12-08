@@ -230,7 +230,13 @@ class _WorkspaceNestedGitIntegrationScreenState
                 selection.catalog.anchor.scope.localBranches!.headOid!,
               ),
               if (selection.target.branch != null)
-                Text('Source: ${selection.target.branch}'),
+                Text(
+                  '${selection.target.isRemote ? 'Remote tracking' : 'Local source'}: ${selection.target.branch}',
+                ),
+              if (selection.target.isRemote)
+                const Text(
+                  'Uses the last fetched remote-tracking commit. No automatic fetch, push or upstream changes.',
+                ),
               const Text('Target commit'),
               SelectableText(selection.target.oid),
               if (selection.mainline != null)
@@ -436,6 +442,8 @@ class _WorkspaceNestedGitIntegrationScreenState
         .where(
           (target) =>
               _action.supportsTarget(target) &&
+              (!target.isRemote ||
+                  widget.client.supportsNestedGitRemoteIntegration) &&
               (target.summary.toLowerCase().contains(query) ||
                   target.oid.contains(query) ||
                   (target.branch?.toLowerCase().contains(query) ?? false)),
@@ -565,15 +573,28 @@ class _WorkspaceNestedGitIntegrationScreenState
           onChanged: (value) => setState(() => _query = value),
         ),
         const SizedBox(height: 8),
-        const Text('Local branch tips and recent commits'),
+        Text(
+          widget.client.supportsNestedGitRemoteIntegration &&
+                  (_action == MobileNestedIntegrationAction.merge ||
+                      _action == MobileNestedIntegrationAction.rebase)
+              ? 'Local branches, remote-tracking tips and recent commits'
+              : 'Local branch tips and recent commits',
+        ),
+        if (widget.client.supportsNestedGitRemoteIntegration &&
+            !catalog.remoteComplete)
+          const Text(
+            'Remote-tracking catalog is incomplete. Fetch or inspect remotes on desktop.',
+          ),
         for (final target in targets)
           ListTile(
             key: ValueKey(
-              'nested-integrate-target-${target.branch ?? target.oid}',
+              'nested-integrate-target-${target.isRemote ? 'remote-' : ''}${target.branch ?? target.oid}',
             ),
             dense: true,
             leading: Icon(
-              target.branch == null
+              target.isRemote
+                  ? Icons.cloud_outlined
+                  : target.branch == null
                   ? Icons.commit
                   : Icons.account_tree_outlined,
             ),
@@ -583,7 +604,7 @@ class _WorkspaceNestedGitIntegrationScreenState
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              '${target.oid.substring(0, 12)} · ${target.branch == null ? 'Commit' : target.summary}',
+              '${target.oid.substring(0, 12)} · ${target.isRemote ? 'Remote tracking · ' : ''}${target.branch == null ? 'Commit' : target.summary}',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),

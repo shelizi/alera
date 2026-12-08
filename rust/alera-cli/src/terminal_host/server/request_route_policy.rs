@@ -239,6 +239,9 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitScopeTagList,
     WorkspaceGitScopeTagReview,
     WorkspaceGitScopeTagApply,
+    WorkspaceGitScopeRemoteTagList,
+    WorkspaceGitScopeRemoteTagReview,
+    WorkspaceGitScopeRemoteTagApply,
     WorkspaceGitScopeIntegrateTargets,
     WorkspaceGitScopeIntegrateReview,
     WorkspaceGitScopeIntegrateApply,
@@ -656,6 +659,15 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.scopeTagApply" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeTagApply),
+        ),
+        "mobile.workspaceGit.scopeRemoteTagList" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteTagList),
+        ),
+        "mobile.workspaceGit.scopeRemoteTagReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteTagReview),
+        ),
+        "mobile.workspaceGit.scopeRemoteTagApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteTagApply),
         ),
         "mobile.workspaceGit.scopeIntegrateTargets" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateTargets),

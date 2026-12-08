@@ -23,6 +23,11 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitIntegration &&
       runtimeCapabilities.contains(mobileGitScopeRewriteCapability);
 
+  bool get supportsNestedGitRemoteIntegration =>
+      supportsNestedGitIntegration &&
+      supportsNestedGitRemote &&
+      runtimeCapabilities.contains(mobileGitScopeRemoteIntegrateCapability);
+
   bool get supportsNestedGitRecovery =>
       supportsNestedGitIntegration &&
       runtimeCapabilities.contains(mobileGitScopeRecoveryCapability);
@@ -94,6 +99,7 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedIntegrationSelection selection,
   ) async {
     if (!supportsNestedGitIntegration ||
+        (selection.target.isRemote && !supportsNestedGitRemoteIntegration) ||
         (selection.action.isRewrite && !supportsNestedGitRewrite) ||
         (selection.manualContents.isNotEmpty && !supportsNestedGitRecovery)) {
       throw UnsupportedError('Update Host to review nested integration.');
@@ -112,6 +118,8 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedIntegrationReview review,
   ) async {
     if (!supportsNestedGitIntegration ||
+        (review.selection.target.isRemote &&
+            !supportsNestedGitRemoteIntegration) ||
         (review.selection.action.isRewrite && !supportsNestedGitRewrite) ||
         (review.selection.manualContents.isNotEmpty &&
             !supportsNestedGitRecovery)) {
@@ -137,6 +145,60 @@ mixin MobileRuntimeNestedGitRequests {
   bool get supportsNestedGitTags =>
       supportsNestedGitHistory &&
       runtimeCapabilities.contains(mobileGitScopeTagCapability);
+
+  bool get supportsNestedGitRemoteTags =>
+      supportsNestedGitTags &&
+      supportsNestedGitRemote &&
+      runtimeCapabilities.contains(mobileGitScopeRemoteTagCapability);
+
+  Future<MobileNestedRemoteTagCatalog> loadNestedGitRemoteTags(
+    MobileNestedGitHistoryPage anchor,
+    String remote,
+  ) async {
+    if (!supportsNestedGitRemoteTags) {
+      throw UnsupportedError('Update Host to inspect remote tags.');
+    }
+    return MobileNestedRemoteTagCatalog.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeRemoteTagList',
+        MobileNestedRemoteTagCatalog.request(anchor, remote),
+        const Duration(seconds: 110),
+      ),
+      anchor,
+      remote,
+    );
+  }
+
+  Future<MobileNestedRemoteTagReview> reviewNestedGitRemoteTag(
+    MobileNestedRemoteTagSelection selection,
+  ) async {
+    if (!supportsNestedGitRemoteTags) {
+      throw UnsupportedError('Update Host to review remote tags.');
+    }
+    return MobileNestedRemoteTagReview.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeRemoteTagReview',
+        selection.request,
+        const Duration(seconds: 300),
+      ),
+      selection,
+    );
+  }
+
+  Future<void> applyNestedGitRemoteTag(
+    MobileNestedRemoteTagReview review,
+  ) async {
+    if (!supportsNestedGitRemoteTags) {
+      throw UnsupportedError('Update Host to manage remote tags.');
+    }
+    review.verifyReceipt(
+      await requestMap(
+        'mobile.workspaceGit.scopeRemoteTagApply',
+        review.applyRequest,
+        const Duration(seconds: 480),
+      ),
+    );
+  }
 
   Future<MobileNestedGitTagCatalog> loadNestedGitTags(
     MobileNestedGitHistoryPage anchor,
