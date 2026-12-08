@@ -9,10 +9,12 @@ class WorkspaceDirectoryPlacesSheet extends StatefulWidget {
     required this.initialPlaces,
     required this.directory,
     required this.onChange,
+    this.onOpenNestedGit,
   });
 
   final WorkspaceDirectoryPlaces initialPlaces;
   final String directory;
+  final VoidCallback? onOpenNestedGit;
   final Future<WorkspaceDirectoryPlaces?> Function(
     WorkspaceDirectoryPlaces Function(WorkspaceDirectoryPlaces),
   ) onChange;
@@ -99,6 +101,24 @@ class _WorkspaceDirectoryPlacesSheetState extends State<WorkspaceDirectoryPlaces
                   onTap: _saving ? null : () => Navigator.of(context).pop(''),
                 ),
                 const Divider(),
+                if (_places.lastNestedGitRoot != null && widget.onOpenNestedGit != null) ...[
+                  ListTile(
+                    key: const ValueKey('directory-place-nested-git'),
+                    leading: const Icon(Icons.account_tree_outlined),
+                    title: const Text('Last nested repository'),
+                    subtitle: Text('/${_places.lastNestedGitRoot}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                    onTap: _saving ? null : () {
+                      widget.onOpenNestedGit!();
+                      Navigator.of(context).pop();
+                    },
+                    trailing: IconButton(
+                      tooltip: 'Forget last nested repository',
+                      icon: const Icon(Icons.close),
+                      onPressed: _saving ? null : () => _change((places) => places.selectNestedGitRoot(null)),
+                    ),
+                  ),
+                  const Divider(),
+                ],
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                   child: Text('Favorites (${_places.favorites.length}/${WorkspaceDirectoryPlaces.favoriteLimit})',

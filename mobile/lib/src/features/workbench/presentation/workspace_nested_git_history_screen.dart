@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_file_screen.dart';
 import 'package:flutter/material.dart';
 
 const _retiredMessage = 'Repository scope changed. Return to Source Control.';
@@ -113,6 +114,64 @@ class _WorkspaceNestedGitHistoryScreenState
     );
   }
 
+  Future<void> _openFileHistory() async {
+    if (!_current ||
+        _busy ||
+        _pages.isEmpty ||
+        !widget.client.supportsNestedGitFileHistory) {
+      return;
+    }
+    final anchor = _pages.first;
+    var path = '';
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('File history / blame'),
+        content: TextField(
+          key: const ValueKey('nested-file-history-path'),
+          decoration: const InputDecoration(
+            labelText: 'Repository-relative file path',
+            hintText: 'src/file.dart',
+          ),
+          autocorrect: false,
+          enableSuggestions: false,
+          onChanged: (value) => path = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, path),
+            child: const Text('Open file'),
+          ),
+        ],
+      ),
+    );
+    if (!_current || chosen == null || !_pages.contains(anchor)) return;
+    if (!validNestedGitPath(chosen)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a safe repository-relative file path.'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitFileScreen(
+          anchor: anchor,
+          path: chosen,
+          client: widget.client,
+          isCurrent: () => _current && _pages.contains(anchor),
+        ),
+      ),
+    );
+  }
+
   Future<void> _compare() async {
     if (!_current || _busy || _pages.isEmpty) return;
     final page = _pages.first;
@@ -147,7 +206,18 @@ class _WorkspaceNestedGitHistoryScreenState
             (page, commit),
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('Git history')),
+      appBar: AppBar(
+        title: const Text('Git history'),
+        actions: [
+          if (_pages.isNotEmpty && widget.client.supportsNestedGitFileHistory)
+            IconButton(
+              key: const ValueKey('nested-file-history-open'),
+              tooltip: 'File history / blame',
+              onPressed: _busy ? null : _openFileHistory,
+              icon: const Icon(Icons.manage_search),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: !_current
             ? const Center(child: Text(_retiredMessage))
@@ -507,7 +577,40 @@ class _NestedRevisionScreenState extends State<_NestedRevisionScreen> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: Text(file.status),
-                                trailing: const Icon(Icons.chevron_right),
+                                trailing:
+                                    widget.client.supportsNestedGitFileHistory
+                                    ? IconButton(
+                                        key: ValueKey(
+                                          'nested-revision-file-history-${file.path}',
+                                        ),
+                                        tooltip: 'File history / blame',
+                                        icon: const Icon(Icons.history),
+                                        onPressed: () {
+                                          if (!_current ||
+                                              !identical(_files, files)) {
+                                            return;
+                                          }
+                                          unawaited(
+                                            Navigator.of(context).push<void>(
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    WorkspaceNestedGitFileScreen(
+                                                      anchor: sel.page,
+                                                      path: file.path,
+                                                      client: widget.client,
+                                                      isCurrent: () =>
+                                                          _current &&
+                                                          identical(
+                                                            _files,
+                                                            files,
+                                                          ),
+                                                    ),
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      )
+                                    : const Icon(Icons.chevron_right),
                                 onTap: () => _openPatch(files!, file.path),
                               );
                             },

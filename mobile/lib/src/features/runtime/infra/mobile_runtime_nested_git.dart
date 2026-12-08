@@ -15,6 +15,42 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitScope &&
       runtimeCapabilities.contains(mobileGitScopeHistoryCapability);
 
+  bool get supportsNestedGitFileHistory =>
+      supportsNestedGitHistory &&
+      runtimeCapabilities.contains(mobileGitScopeFileHistoryCapability);
+
+  Future<MobileNestedGitFileHistoryPage> loadNestedGitFileHistory(
+    MobileNestedGitHistoryPage anchor,
+    String path, {
+    int offset = 0,
+  }) async {
+    if (!supportsNestedGitFileHistory) {
+      throw UnsupportedError('Update Host to inspect nested file history.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeFileHistory',
+      nestedFileInspectionRequest(anchor, path, offset, blame: false),
+      const Duration(seconds: 30),
+    );
+    return MobileNestedGitFileHistoryPage.parse(raw, anchor, path, offset);
+  }
+
+  Future<MobileNestedGitBlamePage> loadNestedGitBlame(
+    MobileNestedGitHistoryPage anchor,
+    String path, {
+    int offset = 0,
+  }) async {
+    if (!supportsNestedGitFileHistory) {
+      throw UnsupportedError('Update Host to inspect nested blame.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeBlame',
+      nestedFileInspectionRequest(anchor, path, offset, blame: true),
+      const Duration(seconds: 30),
+    );
+    return MobileNestedGitBlamePage.parse(raw, anchor, path, offset);
+  }
+
   Future<MobileNestedGitHistoryPage> loadNestedGitHistory(
     MobileNestedGitScope scope, {
     int offset = 0,

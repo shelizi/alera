@@ -422,6 +422,7 @@ class _WorkspaceDirectoryBrowserScreenState
         identical(client, _currentSource());
     _pasteDialogOpen = true;
     String? selected;
+    String? selectedNestedGit;
     try {
       final latest = await _placesRepository.load();
       if (!current() || !mounted) return;
@@ -433,6 +434,8 @@ class _WorkspaceDirectoryBrowserScreenState
           initialPlaces: latest,
           directory: _directory,
           onChange: (change) async => current() ? _updatePlaces(change) : null,
+          onOpenNestedGit: client?.supportsNestedGitScope == true
+              ? () => selectedNestedGit = _places.lastNestedGitRoot : null,
         ),
       );
     } on Object {
@@ -440,6 +443,10 @@ class _WorkspaceDirectoryBrowserScreenState
     } finally {
       _pasteDialogOpen = false;
       if (mounted) setState(() {});
+    }
+    if (current() && selectedNestedGit != null && client != null) {
+      await _openSavedNestedGitScope(selectedNestedGit!, client, generation);
+      return;
     }
     if (!current() || selected == null || !validWorkspaceDirectoryPlace(selected)) return;
     _navigate(selected, fallbackToRoot: true);
@@ -2964,6 +2971,40 @@ class _WorkspaceDirectoryBrowserScreenState
       await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => WorkspaceNestedGitScopeScreen(
         hostId: widget.hostId, workspaceId: widget.workspaceId, workspaceName: widget.workspaceName,
         gitRoot: entry.relativePath, client: client, isCurrent: current,
+        onVerified: (scope) {
+          if (current()) unawaited(_rememberNestedGit(scope.gitRoot));
+        },
+      )));
+    } finally {
+      if (mounted) setState(() => _pasteDialogOpen = false);
+    }
+  }
+
+  Future<void> _rememberNestedGit(String path) async {
+    if (!validNestedGitPath(path) || !_placesAvailable ||
+        _places.lastNestedGitRoot == path) {
+      return;
+    }
+    await _updatePlaces((places) => places.selectNestedGitRoot(path));
+  }
+
+  Future<void> _openSavedNestedGitScope(
+    String path, MobileRuntimeClient client, int generation,
+  ) async {
+    bool current() => mounted && _generation == generation && _verified &&
+        identical(client, _source) && identical(client, _currentSource());
+    if (!current() || _copyBusy || _pasteDialogOpen || _selecting ||
+        !client.supportsNestedGitScope || !validNestedGitPath(path)) {
+      return;
+    }
+    setState(() => _pasteDialogOpen = true);
+    try {
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => WorkspaceNestedGitScopeScreen(
+        hostId: widget.hostId, workspaceId: widget.workspaceId, workspaceName: widget.workspaceName,
+        gitRoot: path, client: client, isCurrent: current,
+        onVerified: (scope) {
+          if (current()) unawaited(_rememberNestedGit(scope.gitRoot));
+        },
       )));
     } finally {
       if (mounted) setState(() => _pasteDialogOpen = false);

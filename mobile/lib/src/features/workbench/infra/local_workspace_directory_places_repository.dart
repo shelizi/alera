@@ -17,9 +17,14 @@ class WorkspaceDirectoryPlaces {
     String lastDirectory = '',
     Iterable<String> favorites = const [],
     Iterable<String> recent = const [],
+    String? lastNestedGitRoot,
   }) : lastDirectory = validWorkspaceDirectoryPlace(lastDirectory) ? lastDirectory : '',
        favorites = _bounded(favorites, favoriteLimit),
-       recent = _bounded(recent, recentLimit);
+       recent = _bounded(recent, recentLimit),
+       lastNestedGitRoot = lastNestedGitRoot != null &&
+           lastNestedGitRoot.isNotEmpty &&
+           validWorkspaceDirectoryPlace(lastNestedGitRoot)
+           ? lastNestedGitRoot : null;
 
   static const favoriteLimit = 20;
   static const recentLimit = 15;
@@ -27,6 +32,7 @@ class WorkspaceDirectoryPlaces {
   final String lastDirectory;
   final List<String> favorites;
   final List<String> recent;
+  final String? lastNestedGitRoot;
 
   static List<String> _bounded(Iterable<String> items, int limit) {
     final unique = <String>{};
@@ -43,6 +49,7 @@ class WorkspaceDirectoryPlaces {
     return WorkspaceDirectoryPlaces(
       lastDirectory: path, favorites: favorites,
       recent: [if (path.isNotEmpty) path, ...recent],
+      lastNestedGitRoot: lastNestedGitRoot,
     );
   }
 
@@ -50,24 +57,37 @@ class WorkspaceDirectoryPlaces {
     if (path.isEmpty || !validWorkspaceDirectoryPlace(path)) return this;
     if (favorites.contains(path)) {
       return WorkspaceDirectoryPlaces(lastDirectory: lastDirectory,
-          favorites: favorites.where((entry) => entry != path), recent: recent);
+          favorites: favorites.where((entry) => entry != path), recent: recent,
+          lastNestedGitRoot: lastNestedGitRoot);
     }
     if (favorites.length >= favoriteLimit) return this;
     return WorkspaceDirectoryPlaces(lastDirectory: lastDirectory,
-        favorites: [...favorites, path], recent: recent);
+        favorites: [...favorites, path], recent: recent,
+        lastNestedGitRoot: lastNestedGitRoot);
   }
 
   WorkspaceDirectoryPlaces removeRecent(String path) => WorkspaceDirectoryPlaces(
     lastDirectory: lastDirectory, favorites: favorites,
     recent: recent.where((entry) => entry != path),
+    lastNestedGitRoot: lastNestedGitRoot,
   );
 
   WorkspaceDirectoryPlaces clearRecent() =>
-      WorkspaceDirectoryPlaces(lastDirectory: lastDirectory, favorites: favorites);
+      WorkspaceDirectoryPlaces(lastDirectory: lastDirectory, favorites: favorites,
+          lastNestedGitRoot: lastNestedGitRoot);
+
+  WorkspaceDirectoryPlaces selectNestedGitRoot(String? path) {
+    if (path != null && (path.isEmpty || !validWorkspaceDirectoryPlace(path))) {
+      return this;
+    }
+    return WorkspaceDirectoryPlaces(lastDirectory: lastDirectory, favorites: favorites,
+        recent: recent, lastNestedGitRoot: path);
+  }
 
   Map<String, Object?> toJson() => {
     'version': 1, 'lastDirectory': lastDirectory,
     'favorites': favorites, 'recent': recent,
+    if (lastNestedGitRoot != null) 'lastNestedGitRoot': lastNestedGitRoot,
   };
 
   static WorkspaceDirectoryPlaces fromJson(Object? raw) {
@@ -76,6 +96,7 @@ class WorkspaceDirectoryPlaces {
       lastDirectory: raw['lastDirectory'] is String ? raw['lastDirectory'] as String : '',
       favorites: raw['favorites'] is List ? (raw['favorites'] as List).whereType<String>() : const [],
       recent: raw['recent'] is List ? (raw['recent'] as List).whereType<String>() : const [],
+      lastNestedGitRoot: raw['lastNestedGitRoot'] is String ? raw['lastNestedGitRoot'] as String : null,
     );
   }
 }

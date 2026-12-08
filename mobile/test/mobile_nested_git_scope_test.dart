@@ -60,6 +60,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitHistory => false;
   @override
+  bool get supportsNestedGitFileHistory => false;
+  @override
   Future<MobileNestedGitScope> loadNestedGitScope(
     String workspaceId,
     String gitRoot,
@@ -382,6 +384,83 @@ class _HistoryClient extends _Client {
   }
 }
 
+class _FileHistoryClient extends _HistoryClient {
+  final fileOffsets = <int>[];
+  final blameOffsets = <int>[];
+  Completer<MobileNestedGitBlamePage>? pendingBlame;
+  @override
+  bool get supportsNestedGitFileHistory => true;
+
+  @override
+  Future<MobileNestedGitFileHistoryPage> loadNestedGitFileHistory(
+    MobileNestedGitHistoryPage anchor,
+    String path, {
+    int offset = 0,
+  }) async {
+    fileOffsets.add(offset);
+    return MobileNestedGitFileHistoryPage.parse(
+      {
+        ...nestedFileInspectionRequest(anchor, path, offset, blame: false),
+        'scanned': offset == 0 ? 40 : 1,
+        'nextOffset': offset == 0 ? 40 : null,
+        'truncated': false,
+        'items': [
+          if (offset == 40)
+            {
+              'oid': _HistoryClient.oidFor(40),
+              'summary': 'Old file commit',
+              'author': 'Nested Author',
+              'time': 0,
+              'parentCount': 0,
+              'firstParent': null,
+              'status': 'added',
+            },
+        ],
+      },
+      anchor,
+      path,
+      offset,
+    );
+  }
+
+  MobileNestedGitBlamePage blamePage(
+    MobileNestedGitHistoryPage anchor,
+    String path,
+    int offset,
+  ) => MobileNestedGitBlamePage.parse(
+    {
+      ...nestedFileInspectionRequest(anchor, path, offset, blame: true),
+      'version': 'head',
+      'totalLines': 61,
+      'nextOffset': offset == 0 ? 60 : null,
+      'lines': [
+        for (int i = offset; i < (offset == 0 ? 60 : 61); i++)
+          {
+            'line': i + 1,
+            'text': 'committed line ${i + 1}',
+            'textTruncated': false,
+            'commitId': _head,
+            'author': 'Nested Author',
+            'summary': 'Pinned commit',
+          },
+      ],
+    },
+    anchor,
+    path,
+    offset,
+  );
+
+  @override
+  Future<MobileNestedGitBlamePage> loadNestedGitBlame(
+    MobileNestedGitHistoryPage anchor,
+    String path, {
+    int offset = 0,
+  }) async {
+    blameOffsets.add(offset);
+    return pendingBlame?.future ?? blamePage(anchor, path, offset);
+  }
+}
+
 class _Connection extends HostConnectionController {
   _Connection(this.client);
   final MobileRuntimeClient client;
@@ -426,6 +505,145 @@ Future<void> _mount(
 }
 
 void main() {
+  test(
+    'file inspection binds path and rejects invalid offset or attribution',
+    () async {
+      final client = _FileHistoryClient();
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      final anchor = await client.loadNestedGitHistory(scope);
+      expect(
+        () => nestedFileInspectionRequest(anchor, '../outer', 0, blame: false),
+        throwsArgumentError,
+      );
+      expect(
+        () => nestedFileInspectionRequest(anchor, 'note.txt', 1, blame: true),
+        throwsArgumentError,
+      );
+      final page = await client.loadNestedGitFileHistory(
+        anchor,
+        'note.txt',
+        offset: 40,
+      );
+      expect(page.items.single.status, 'added');
+      expect(
+        MobileNestedGitRevisionSelection.fileCommit(
+          page,
+          page.items.single,
+        ).baseCommit,
+        isNull,
+      );
+      final raw = <String, Object?>{
+        ...nestedFileInspectionRequest(anchor, 'note.txt', 60, blame: true),
+        'version': 'head',
+        'totalLines': 61,
+        'nextOffset': null,
+        'lines': [
+          {
+            'line': 61,
+            'text': 'committed',
+            'textTruncated': false,
+            'commitId': _head,
+            'author': 'A',
+            'summary': 'C',
+          },
+        ],
+      };
+      expect(
+        MobileNestedGitBlamePage.parse(
+          raw,
+          anchor,
+          'note.txt',
+          60,
+        ).lines.single.line,
+        61,
+      );
+      expect(
+        () => MobileNestedGitBlamePage.parse(
+          {...raw, 'gitRoot': 'outer'},
+          anchor,
+          'note.txt',
+          60,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => MobileNestedGitBlamePage.parse(
+          {...raw, 'relativePath': 'other'},
+          anchor,
+          'note.txt',
+          60,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => MobileNestedGitBlamePage.parse(
+          {...raw, 'version': 'saved'},
+          anchor,
+          'note.txt',
+          60,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => MobileNestedGitBlamePage.parse(
+          {
+            ...raw,
+            'lines': [
+              {'line': 62},
+            ],
+          },
+          anchor,
+          'note.txt',
+          60,
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets(
+    'nested file history scans empty pages, opens exact patch and pages HEAD blame',
+    (tester) async {
+      final client = _FileHistoryClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-history')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-file-history-open')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-file-history-path')),
+        'note.txt',
+      );
+      await tester.tap(find.text('Open file'));
+      await tester.pumpAndSettle();
+      expect(client.fileOffsets, [0]);
+      expect(
+        find.text('No changes in this page. Load more commits.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('nested-file-load-more')));
+      await tester.pumpAndSettle();
+      expect(client.fileOffsets, [0, 40]);
+      await tester.tap(
+        find.byKey(ValueKey('nested-file-commit-${_HistoryClient.oidFor(40)}')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(client.revisionPaths, ['note.txt']);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-file-blame-mode')));
+      await tester.pumpAndSettle();
+      expect(client.blameOffsets, [0]);
+      expect(find.text('Committed text only · 60/61 lines'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('nested-file-load-more')));
+      await tester.pumpAndSettle();
+      expect(client.blameOffsets, [0, 60]);
+      expect(find.text('Committed text only · 61/61 lines'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('nested revision models reject stale scope, wrong branch and unrelated paths', () async {
     final client = _HistoryClient();
     final scope = await client.loadNestedGitScope('ws', 'packages/inner');

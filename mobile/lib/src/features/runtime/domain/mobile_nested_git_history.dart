@@ -3,6 +3,10 @@ import 'dart:convert';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 
 const mobileGitScopeHistoryCapability = 'mobileWorkspaceGitScopeHistoryV1';
+const mobileGitScopeFileHistoryCapability =
+    'mobileWorkspaceGitScopeFileHistoryV1';
+const nestedBlamePageSize = 60;
+const nestedBlameLineLimit = 10000;
 const nestedHistoryPageSize = 40;
 const nestedHistoryLimit = 2000;
 const nestedRevisionFileLimit = 200;
@@ -199,6 +203,22 @@ class MobileNestedGitRevisionSelection {
     );
   }
 
+  factory MobileNestedGitRevisionSelection.fileCommit(
+    MobileNestedGitFileHistoryPage page,
+    MobileNestedGitFileCommit item,
+  ) {
+    if (!page.items.contains(item)) {
+      throw ArgumentError('Select a loaded file commit.');
+    }
+    return MobileNestedGitRevisionSelection._(
+      page.anchor,
+      'commit',
+      item.commit.firstParent,
+      item.commit.oid,
+      null,
+    );
+  }
+
   Map<String, Object?> get request => {
     ...nestedHistoryAnchor(page.scope, page.scopeToken),
     'kind': kind,
@@ -304,4 +324,202 @@ class MobileNestedGitRevisionPatch {
   const MobileNestedGitRevisionPatch(this.patch, this.truncated);
   final String patch;
   final bool truncated;
+}
+
+Map<String, Object?> nestedFileInspectionRequest(
+  MobileNestedGitHistoryPage anchor,
+  String path,
+  int offset, {
+  required bool blame,
+}) {
+  final pageSize = blame ? nestedBlamePageSize : nestedHistoryPageSize;
+  final limit = blame ? nestedBlameLineLimit : nestedHistoryLimit;
+  if (!validNestedGitPath(path) ||
+      offset < 0 ||
+      offset >= limit ||
+      offset % pageSize != 0) {
+    throw ArgumentError('Invalid scoped file inspection.');
+  }
+  return {
+    ...nestedHistoryAnchor(anchor.scope, anchor.scopeToken),
+    'relativePath': path,
+    'offset': offset,
+  };
+}
+
+class MobileNestedGitFileCommit {
+  const MobileNestedGitFileCommit._(this.commit, this.status);
+  final MobileNestedGitCommit commit;
+  final String status;
+}
+
+class MobileNestedGitFileHistoryPage {
+  const MobileNestedGitFileHistoryPage._(
+    this.anchor,
+    this.path,
+    this.offset,
+    this.scanned,
+    this.items,
+    this.nextOffset,
+    this.truncated,
+  );
+  final MobileNestedGitHistoryPage anchor;
+  final String path;
+  final int offset;
+  final int scanned;
+  final List<MobileNestedGitFileCommit> items;
+  final int? nextOffset;
+  final bool truncated;
+
+  factory MobileNestedGitFileHistoryPage.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitHistoryPage anchor,
+    String path,
+    int offset,
+  ) {
+    final expected = nestedFileInspectionRequest(
+      anchor,
+      path,
+      offset,
+      blame: false,
+    );
+    final rows = raw['items'];
+    final scanned = raw['scanned'];
+    final next = raw['nextOffset'];
+    if (!_same(raw, expected) ||
+        raw['truncated'] is! bool ||
+        scanned is! int ||
+        scanned < 0 ||
+        scanned > nestedHistoryPageSize ||
+        (scanned == 0 && offset != 0) ||
+        rows is! List ||
+        rows.length > scanned ||
+        (next != null &&
+            (next is! int ||
+                scanned != nestedHistoryPageSize ||
+                next != offset + scanned ||
+                next >= nestedHistoryLimit ||
+                raw['truncated'] == true)) ||
+        (raw['truncated'] == true && offset + scanned != nestedHistoryLimit)) {
+      throw const FormatException('Nested file history response differs.');
+    }
+    final seen = <String>{};
+    final items = <MobileNestedGitFileCommit>[];
+    for (final row in rows) {
+      final commit = MobileNestedGitCommit.parse(row);
+      if (row is! Map ||
+          !const {'added', 'deleted', 'modified'}.contains(row['status']) ||
+          !seen.add(commit.oid)) {
+        throw const FormatException('Invalid nested file revision.');
+      }
+      items.add(MobileNestedGitFileCommit._(commit, row['status'] as String));
+    }
+    return MobileNestedGitFileHistoryPage._(
+      anchor,
+      path,
+      offset,
+      scanned,
+      List.unmodifiable(items),
+      next as int?,
+      raw['truncated'] as bool,
+    );
+  }
+}
+
+class MobileNestedGitBlameLine {
+  const MobileNestedGitBlameLine._(
+    this.line,
+    this.text,
+    this.textTruncated,
+    this.commitId,
+    this.author,
+    this.summary,
+  );
+  final int line;
+  final String text;
+  final bool textTruncated;
+  final String commitId;
+  final String author;
+  final String summary;
+}
+
+class MobileNestedGitBlamePage {
+  const MobileNestedGitBlamePage._(
+    this.anchor,
+    this.path,
+    this.offset,
+    this.totalLines,
+    this.lines,
+    this.nextOffset,
+  );
+  final MobileNestedGitHistoryPage anchor;
+  final String path;
+  final int offset;
+  final int totalLines;
+  final List<MobileNestedGitBlameLine> lines;
+  final int? nextOffset;
+
+  factory MobileNestedGitBlamePage.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitHistoryPage anchor,
+    String path,
+    int offset,
+  ) {
+    final expected = nestedFileInspectionRequest(
+      anchor,
+      path,
+      offset,
+      blame: true,
+    );
+    final rows = raw['lines'];
+    final total = raw['totalLines'];
+    final next = raw['nextOffset'];
+    if (!_same(raw, expected) ||
+        raw['version'] != 'head' ||
+        total is! int ||
+        total < 0 ||
+        total > nestedBlameLineLimit ||
+        (offset != 0 && offset >= total) ||
+        rows is! List ||
+        rows.length !=
+            ((total - offset) < nestedBlamePageSize
+                ? total - offset
+                : nestedBlamePageSize) ||
+        next != (offset + rows.length < total ? offset + rows.length : null)) {
+      throw const FormatException('Nested blame page differs.');
+    }
+    final lines = <MobileNestedGitBlameLine>[];
+    for (final row in rows) {
+      if (row is! Map ||
+          row['line'] != offset + lines.length + 1 ||
+          row['text'] is! String ||
+          utf8.encode(row['text'] as String).length > 1600 ||
+          row['textTruncated'] is! bool ||
+          !_oid(row['commitId']) ||
+          row['author'] is! String ||
+          utf8.encode(row['author'] as String).length > 400 ||
+          row['summary'] is! String ||
+          utf8.encode(row['summary'] as String).length > 640) {
+        throw const FormatException('Invalid nested blame line.');
+      }
+      lines.add(
+        MobileNestedGitBlameLine._(
+          row['line'] as int,
+          row['text'] as String,
+          row['textTruncated'] as bool,
+          row['commitId'] as String,
+          row['author'] as String,
+          row['summary'] as String,
+        ),
+      );
+    }
+    return MobileNestedGitBlamePage._(
+      anchor,
+      path,
+      offset,
+      total,
+      List.unmodifiable(lines),
+      next as int?,
+    );
+  }
 }

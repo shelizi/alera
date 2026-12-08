@@ -81,4 +81,23 @@ void main() {
     await repository.update((places) => places.visit('safe'));
     expect((await repository.load()).lastDirectory, 'safe');
   });
+
+  test('last verified nested Git root persists independently and can be forgotten', () async {
+    final repository = LocalWorkspaceDirectoryPlacesRepository(hostId: 'host', workspaceId: 'ws');
+    final other = LocalWorkspaceDirectoryPlacesRepository(hostId: 'other', workspaceId: 'ws');
+    final otherWorkspace = LocalWorkspaceDirectoryPlacesRepository(hostId: 'host', workspaceId: 'other');
+    await repository.update((places) => places.selectNestedGitRoot('packages/inner'));
+    await repository.update((places) => places.visit('src').toggleFavorite('src').clearRecent());
+    final reopened = await LocalWorkspaceDirectoryPlacesRepository(hostId: 'host', workspaceId: 'ws').load();
+    expect(reopened.lastNestedGitRoot, 'packages/inner');
+    expect(reopened.lastDirectory, 'src');
+    expect(reopened.favorites, ['src']);
+    expect((await other.load()).lastNestedGitRoot, isNull);
+    expect((await otherWorkspace.load()).lastNestedGitRoot, isNull);
+    expect(reopened.selectNestedGitRoot('../bad'), same(reopened));
+    expect(WorkspaceDirectoryPlaces.fromJson({'version': 1, 'lastNestedGitRoot': '/absolute'}).lastNestedGitRoot, isNull);
+    expect(WorkspaceDirectoryPlaces.fromJson({'version': 1}).lastNestedGitRoot, isNull);
+    await repository.update((places) => places.selectNestedGitRoot(null));
+    expect((await repository.load()).lastNestedGitRoot, isNull);
+  });
 }

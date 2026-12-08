@@ -21,6 +21,7 @@ class WorkspaceNestedGitScopeScreen extends ConsumerStatefulWidget {
     required this.gitRoot,
     required this.client,
     required this.isCurrent,
+    this.onVerified,
   });
   final String hostId;
   final String workspaceId;
@@ -28,6 +29,7 @@ class WorkspaceNestedGitScopeScreen extends ConsumerStatefulWidget {
   final String gitRoot;
   final MobileRuntimeClient client;
   final bool Function() isCurrent;
+  final ValueChanged<MobileNestedGitScope>? onVerified;
 
   @override
   ConsumerState<WorkspaceNestedGitScopeScreen> createState() =>
@@ -107,6 +109,7 @@ class _WorkspaceNestedGitScopeScreenState
         throw const FormatException('Unexpected repository scope');
       }
       setState(() => _scope = scope);
+      widget.onVerified?.call(scope);
     } on Object {
       if (_current && epoch == _epoch) {
         setState(

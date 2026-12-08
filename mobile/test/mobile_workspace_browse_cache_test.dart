@@ -335,6 +335,7 @@ class _DesktopClient extends _DetailsClient {
 class _NestedGitClient extends _DetailsClient {
   final scopes = <String>[];
   final patches = <(String, String, MobileGitDiffArea)>[];
+  bool unavailable = false;
   @override
   bool get supportsNestedGitScope => true;
   @override
@@ -343,6 +344,7 @@ class _NestedGitClient extends _DetailsClient {
   Future<MobileNestedGitScope> loadNestedGitScope(String workspaceId, String gitRoot) async {
     expect(workspaceId, 'workspace');
     scopes.add(gitRoot);
+    if (unavailable) throw StateError('Repository no longer available');
     return MobileNestedGitScope.parse({
       'workspaceId': workspaceId, 'gitRoot': gitRoot, 'branch': 'inner-main',
       'detachedHead': false, 'checkoutSupported': false, 'truncated': false,
@@ -400,6 +402,32 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
+    expect(client.fileReads, isEmpty);
+    expect(client.folderReads, [('', 0, false)]);
+    await tester.tap(find.byTooltip('Folder places'));
+    await tester.pumpAndSettle();
+    expect(find.text('Last nested repository'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('directory-place-nested-git')));
+    await tester.pumpAndSettle();
+    expect(client.scopes, ['src', 'src']);
+    expect(find.text('inner-main'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    client.unavailable = true;
+    await tester.tap(find.byTooltip('Folder places'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('directory-place-nested-git')));
+    await tester.pumpAndSettle();
+    expect(client.scopes, ['src', 'src', 'src']);
+    expect(find.textContaining('Cannot inspect this folder as an independent Git repository'), findsOneWidget);
+    expect(find.text('inner-main'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Folder places'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Forget last nested repository'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('directory-place-nested-git')), findsNothing);
     expect(client.fileReads, isEmpty);
     expect(client.folderReads, [('', 0, false)]);
     expect(tester.takeException(), isNull);

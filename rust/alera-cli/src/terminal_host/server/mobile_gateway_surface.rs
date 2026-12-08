@@ -110,6 +110,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_WRITE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_BRANCH_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_HISTORY_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_FILE_HISTORY_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY,
@@ -222,6 +223,9 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.workspaceGit.scopeHistory"));
         assert!(mobile_request_allowed("mobile.workspaceGit.scopeRevisionFiles"));
         assert!(mobile_request_allowed("mobile.workspaceGit.scopeRevisionPatch"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_FILE_HISTORY_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeFileHistory"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeBlame"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.stage"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY));

@@ -1,6 +1,8 @@
 //! Read-only history and immutable tree comparisons inside a validated nested root.
 use super::*;
 use git2::{BranchType, FileMode, Sort};
+#[path = "mobile_workspace_git_scope_file_history.rs"]
+mod file_history;
 
 const PAGE: usize = 40;
 const HISTORY_LIMIT: usize = 2000;
@@ -275,6 +277,9 @@ pub(in super::super) async fn handle(
     ];
     match operation {
         WorkspaceGitScopeHistory => keys.push("offset"),
+        WorkspaceGitScopeFileHistory | WorkspaceGitScopeBlame => {
+            keys.extend(["relativePath", "offset"])
+        }
         WorkspaceGitScopeRevisionFiles => keys.extend(["kind", "targetCommit", "targetBranch"]),
         WorkspaceGitScopeRevisionPatch => keys.extend([
             "kind",
@@ -344,6 +349,31 @@ pub(in super::super) async fn handle(
                 return Err(unavailable());
             }
             history_page(&repo, head, offset)?
+        } else if matches!(
+            operation,
+            WorkspaceGitScopeFileHistory | WorkspaceGitScopeBlame
+        ) {
+            if payload["scopeToken"] != scope_token {
+                return Err(unavailable());
+            }
+            let path = require_string_key(&payload, "relativePath")?;
+            if !portable_path(&path) {
+                return Err(unavailable());
+            }
+            boundary(&path)?;
+            root.validate_regular_path(&path)
+                .map_err(workspace_file_error)?;
+            let offset = payload["offset"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(unavailable)?;
+            let mut response = if operation == WorkspaceGitScopeFileHistory {
+                file_history::page(&repo, head, &path, offset)?
+            } else {
+                file_history::blame(&repo, head, &path, offset)?
+            };
+            response["relativePath"] = json!(path);
+            response
         } else {
             if payload["scopeToken"] != scope_token {
                 return Err(unavailable());

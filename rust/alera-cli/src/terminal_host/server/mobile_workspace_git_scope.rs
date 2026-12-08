@@ -564,6 +564,57 @@ mod tests {
             })
         };
         let commit_selection = selection("commit", tip, None);
+        let mut file_request = history_request.clone();
+        file_request["scopeToken"] = page["scopeToken"].clone();
+        file_request["relativePath"] = json!("note.txt");
+        let file_history = history::handle(10, &store, WorkspaceGitScopeFileHistory, &file_request)
+            .await
+            .unwrap();
+        assert_eq!(file_history["items"].as_array().unwrap().len(), 2);
+        assert_eq!(file_history["items"][0]["oid"], tip.to_string());
+        assert_eq!(file_history["items"][0]["status"], "modified");
+        assert_eq!(file_history["items"][1]["oid"], inner_oid.to_string());
+        assert_eq!(file_history["items"][1]["status"], "added");
+        let blame = history::handle(10, &store, WorkspaceGitScopeBlame, &file_request)
+            .await
+            .unwrap();
+        assert_eq!(blame["version"], "head");
+        assert_eq!(blame["totalLines"], 1);
+        assert_eq!(blame["lines"][0]["line"], 1);
+        assert_eq!(blame["lines"][0]["text"], "inner-working");
+        assert_eq!(blame["lines"][0]["commitId"], tip.to_string());
+        assert_eq!(blame["lines"][0]["author"], "Nested Test");
+        assert!(
+            history::handle(11, &store, WorkspaceGitScopeBlame, &file_request)
+                .await
+                .is_err()
+        );
+        let mut invalid_file = file_request.clone();
+        invalid_file["relativePath"] = json!("../../note.txt");
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeFileHistory, &invalid_file)
+                .await
+                .is_err()
+        );
+        invalid_file["relativePath"] = json!("new.txt");
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeBlame, &invalid_file)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            history::handle(10, &store, WorkspaceGitScopeFileHistory, &invalid_file)
+                .await
+                .unwrap()["items"],
+            json!([])
+        );
+        invalid_file = file_request.clone();
+        invalid_file["expectedHeadOid"] = json!(inner_oid.to_string());
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeBlame, &invalid_file)
+                .await
+                .is_err()
+        );
         let files = history::handle(
             10,
             &store,
