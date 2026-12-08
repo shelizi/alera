@@ -280,6 +280,21 @@ def latest_tsf_profile(lines):
     return "TSF profile unavailable (no fresh diagnostic)"
 
 
+def ime_shape_counts(lines):
+    """Bounded callback classes only, never copy arbitrary log text."""
+    pattern = re.compile(
+        r"Alera GPUI TSF: terminal shape event=(preedit|commit) "
+        r"class=(empty|ascii|bopomofo|han|other)"
+    )
+    result = {}
+    for line in lines:
+        match = pattern.fullmatch(line.strip())
+        if match:
+            key = "_".join(match.groups())
+            result[key] = result.get(key, 0) + 1
+    return result
+
+
 def query_fixture_ime_mode(process, workspace, hwnd):
     """Best-effort, read-only IMM compatibility query of the owned window.
 
@@ -343,7 +358,8 @@ def wait_native_ime_event(process, workspace, hwnd, diagnostic_path, start_line,
         encoding="utf-8", errors="replace").splitlines()[start_line:]
     counts = ime_callback_counts(fresh)
     detail = " ".join(f"{key}={value}" for key, value in counts.items())
-    raise RuntimeError(f"No actual focused Terminal IME {event} callback; input test stopped; {detail}; {latest_tsf_profile(fresh)}")
+    shapes = " ".join(f"{key}={value}" for key, value in sorted(ime_shape_counts(fresh).items())) or "unavailable"
+    raise RuntimeError(f"No actual focused Terminal IME {event} callback; input test stopped; {detail}; shapes: {shapes}; {latest_tsf_profile(fresh)}")
 
 
 # Set-1 hardware positions for the standard Bopomofo layout. Unlike

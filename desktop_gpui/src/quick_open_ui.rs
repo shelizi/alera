@@ -729,6 +729,8 @@ impl EntityInputHandler for QuickOpenInput {
             // Never print user input, only focus/length metadata.
             if self.terminal_mode && focused {
                 crate::win_ime::trace_focused_profile("commit");
+                eprintln!("Alera GPUI TSF: terminal shape event=commit class={}",
+                    crate::win_ime::terminal_ime_text_shape(text));
             }
             eprintln!(
                 "Alera GPUI TSF: input event=commit terminal={} focused={} chars={}",
@@ -772,6 +774,8 @@ impl EntityInputHandler for QuickOpenInput {
         if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some() {
             if self.terminal_mode && focused {
                 crate::win_ime::trace_focused_profile("preedit");
+                eprintln!("Alera GPUI TSF: terminal shape event=preedit class={}",
+                    crate::win_ime::terminal_ime_text_shape(text));
             }
             eprintln!(
                 "Alera GPUI TSF: input event=preedit terminal={} focused={} chars={}",

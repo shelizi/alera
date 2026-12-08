@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from native_terminal_visible_activity_probe import changed_pixels, pane_content_crops
 from native_terminal_visual_latency_probe import percentile, is_native_fixture_executable
-from native_ghostty_input_probe import exact_fixture_ack, wait_native_ime_event, ime_callback_counts, send_zhuyin_scan, marker_band_point, latest_tsf_profile
+from native_ghostty_input_probe import exact_fixture_ack, wait_native_ime_event, ime_callback_counts, send_zhuyin_scan, marker_band_point, latest_tsf_profile, ime_shape_counts
 from terminal_stream_isolated_smoke import (
     SmokeError,
     native_visible_cursors_from_diagnostic,
@@ -160,6 +160,20 @@ class IsolatedTerminalLoadProbeTests(unittest.TestCase):
         self.assertEqual(latest_tsf_profile([microsoft, asus]), asus)
         self.assertEqual(latest_tsf_profile([microsoft + " arbitrary input"]), "TSF profile unavailable (no fresh diagnostic)")
         self.assertEqual(latest_tsf_profile([microsoft, "Alera GPUI TSF: profile phase=preedit unavailable=focus-changed"]), "Alera GPUI TSF: profile phase=preedit unavailable=focus-changed")
+
+    def test_ime_shapes_count_only_bounded_metadata(self):
+        lines = [
+            "Alera GPUI TSF: terminal shape event=commit class=ascii",
+            "Alera GPUI TSF: terminal shape event=commit class=ascii",
+            "Alera GPUI TSF: terminal shape event=preedit class=bopomofo",
+            "Alera GPUI TSF: terminal shape event=commit class=han",
+            "Alera GPUI TSF: terminal shape event=commit class=secret",
+            "Alera GPUI TSF: terminal shape event=commit class=han extra",
+            "unrelated input text",
+        ]
+        self.assertEqual(ime_shape_counts(lines), {
+            "commit_ascii": 2, "preedit_bopomofo": 1, "commit_han": 1,
+        })
 
     def test_zhuyin_uses_physical_scan_codes_not_virtual_key_or_unicode(self):
         process = Mock()

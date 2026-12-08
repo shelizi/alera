@@ -67,6 +67,31 @@ fn imm_native_text_mode(open: bool, conversion: Option<u32>) -> bool {
         .is_some_and(|mode| mode & IME_CMODE_NATIVE != 0 && mode & IME_CMODE_NOCONVERSION == 0)
 }
 
+/// Classify only the shape of an opt-in diagnostic callback. This is not
+/// a dispatch rule: direct commits and marked text are still handled by
+/// the native input contract, regardless of language or installed TIP.
+pub(crate) fn terminal_ime_text_shape(text: &str) -> &'static str {
+    if text.is_empty() {
+        return "empty";
+    }
+    if text.is_ascii() {
+        return "ascii";
+    }
+    let is_bopomofo = |ch: char| matches!(ch,
+        '\u{3100}'..='\u{312f}' | '\u{31a0}'..='\u{31bf}'
+        | '\u{02c7}' | '\u{02ca}' | '\u{02cb}' | '\u{02d9}');
+    if text.chars().all(is_bopomofo) {
+        return "bopomofo";
+    }
+    if text.chars().all(|ch| matches!(ch,
+        '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
+        | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}'))
+    {
+        return "han";
+    }
+    "other"
+}
+
 #[cfg(windows)]
 pub(crate) fn focused_native_text_mode() -> bool {
     use std::ffi::c_void;
@@ -229,6 +254,16 @@ mod tests {
         assert!(!imm_native_text_mode(false, Some(0x0001)));
         assert!(!imm_native_text_mode(true, None));
         assert!(!imm_native_text_mode(true, Some(0x0101)));
+    }
+
+    #[test]
+    fn ime_diagnostic_shape_contains_no_raw_text() {
+        assert_eq!(terminal_ime_text_shape(""), "empty");
+        assert_eq!(terminal_ime_text_shape("su3"), "ascii");
+        assert_eq!(terminal_ime_text_shape("\u{310b}\u{3127}\u{02c7}"), "bopomofo");
+        assert_eq!(terminal_ime_text_shape("\u{4f60}\u{597d}\u{20000}"), "han");
+        assert_eq!(terminal_ime_text_shape("a\u{4f60}"), "other");
+        assert_eq!(terminal_ime_text_shape("\u{1f642}"), "other");
     }
 
     #[test]
