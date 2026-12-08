@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -192,11 +193,13 @@ class WorkspaceDirectoryBrowserScreen extends ConsumerStatefulWidget {
     required this.hostId,
     required this.workspaceId,
     required this.workspaceName,
+    this.refreshRevision = 0,
   });
 
   final String hostId;
   final String workspaceId;
   final String workspaceName;
+  final int refreshRevision;
 
   @override
   ConsumerState<WorkspaceDirectoryBrowserScreen> createState() =>
@@ -245,6 +248,16 @@ class _WorkspaceDirectoryBrowserScreenState
   bool _showingActions = false;
   String? _error;
   bool _requiresFullRefresh = false;
+  bool _pendingPanelRefresh = false;
+  bool _panelRefreshScheduled = false;
+
+  @override
+  void didUpdateWidget(covariant WorkspaceDirectoryBrowserScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshRevision != widget.refreshRevision) {
+      _pendingPanelRefresh = true;
+    }
+  }
 
   @override
   void initState() {
@@ -303,7 +316,7 @@ class _WorkspaceDirectoryBrowserScreenState
           _error != null ||
           !_scroll.hasClients ||
           _scroll.position.extentAfter > AleraTokens.minTapTarget * 6 ||
-          ModalRoute.of(context)?.isCurrent != true ||
+          !WorkspacePanelScope.routeIsCurrent(context) ||
           !identical(_currentSource(), _source)) {
         return;
       }
@@ -1058,7 +1071,7 @@ class _WorkspaceDirectoryBrowserScreenState
   bool _batchScopeCurrent(MobileRuntimeClient client, int generation, String directory) =>
       mounted && _generation == generation && _directory == directory &&
       _verified && !_loading && identical(_source, client) &&
-      identical(_currentSource(), client) && ModalRoute.of(context)?.isCurrent == true;
+      identical(_currentSource(), client) && WorkspacePanelScope.routeIsCurrent(context);
 
   bool _isDirectBatchSelection(List<MobileWorkspaceDirectoryEntry> entries) {
     final prefix = _directory.isEmpty ? '' : '$_directory/';
@@ -1312,7 +1325,7 @@ class _WorkspaceDirectoryBrowserScreenState
         if (mounted) setState(() => _copyBusy = false);
       }
     }
-    if (!approved || !mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (!approved || !mounted || !WorkspacePanelScope.routeIsCurrent(context)) return;
     final notAttempted = prepared.length - confirmed - (uncertain == null ? 0 : 1);
     await showDialog<void>(
       context: context,
@@ -1423,7 +1436,7 @@ class _WorkspaceDirectoryBrowserScreenState
         _directory == directory && _verified && !_loading &&
         _items.contains(entry) && identical(_source, client) &&
         identical(_currentSource(), client) && client.supportsWorkspaceNativeTrash &&
-        ModalRoute.of(context)?.isCurrent == true;
+        WorkspacePanelScope.routeIsCurrent(context);
     if (!current()) return;
     var attempted = false;
     _pasteDialogOpen = true;
@@ -1513,7 +1526,7 @@ class _WorkspaceDirectoryBrowserScreenState
         identical(client, _source) &&
         identical(client, _currentSource()) &&
         client.supportsWorkspaceRegularRename &&
-        ModalRoute.of(context)?.isCurrent == true;
+        WorkspacePanelScope.routeIsCurrent(context);
     if (!current() || entry.isDirectory) return;
     var entered = entry.name;
     final newName = await showDialog<String>(
@@ -1639,7 +1652,7 @@ class _WorkspaceDirectoryBrowserScreenState
       (cut
           ? client.supportsWorkspaceTextMove
           : client.supportsWorkspaceTextCreate) &&
-      ModalRoute.of(context)?.isCurrent == true;
+      WorkspacePanelScope.routeIsCurrent(context);
 
   Future<MobileWorkspaceTextPreview> _readCopySource(
     MobileRuntimeClient client,
@@ -1719,7 +1732,7 @@ class _WorkspaceDirectoryBrowserScreenState
       mounted && _generation == generation && _directory == directory &&
       _verified && !_loading && identical(client, _source) &&
       identical(client, _currentSource()) && client.supportsWorkspaceRegularMove &&
-      ModalRoute.of(context)?.isCurrent == true;
+      WorkspacePanelScope.routeIsCurrent(context);
 
   Future<void> _cutRegularFile(MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client) async {
     if (_copyBusy || _pasteDialogOpen || entry.isDirectory ||
@@ -1842,7 +1855,7 @@ class _WorkspaceDirectoryBrowserScreenState
       mounted && _generation == generation && _directory == directory &&
       _verified && !_loading && identical(client, _source) &&
       identical(client, _currentSource()) && client.supportsWorkspaceRegularCopy &&
-      ModalRoute.of(context)?.isCurrent == true;
+      WorkspacePanelScope.routeIsCurrent(context);
 
   Future<void> _selectRegularCopy(
     MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, {bool duplicate = false}
@@ -2010,7 +2023,7 @@ class _WorkspaceDirectoryBrowserScreenState
       _verified && !_loading && identical(client, _source) &&
       identical(client, _currentSource()) &&
       (copy ? client.supportsWorkspaceDirectoryCopy : client.supportsWorkspaceDirectoryRelocate) &&
-      ModalRoute.of(context)?.isCurrent == true;
+      WorkspacePanelScope.routeIsCurrent(context);
 
   Future<void> _selectFolderRelocation(
     MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client,
@@ -2626,7 +2639,12 @@ class _WorkspaceDirectoryBrowserScreenState
     if (_copyBusy || !_placesReady || _pasteDialogOpen) return;
     switch (action) {
       case _DirectoryAction.close:
-        if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+        final panel = WorkspacePanelScope.maybeOf(context);
+        if (panel != null) {
+          panel.onClose();
+        } else if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
       case _DirectoryAction.createText:
         await _createTextFile();
       case _DirectoryAction.upload:
@@ -3213,6 +3231,20 @@ class _WorkspaceDirectoryBrowserScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (_pendingPanelRefresh && !_panelRefreshScheduled &&
+        _placesReady && !_loading && !_copyBusy && !_pasteDialogOpen &&
+        WorkspacePanelScope.routeIsCurrent(context)) {
+      _panelRefreshScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _panelRefreshScheduled = false;
+        if (!mounted || !_pendingPanelRefresh || _loading || _copyBusy ||
+            _pasteDialogOpen || !WorkspacePanelScope.routeIsCurrent(context)) {
+          return;
+        }
+        _pendingPanelRefresh = false;
+        unawaited(_load(reset: true));
+      });
+    }
     final connectionProvider = hostConnectionControllerProvider(widget.hostId);
     final connection = ref.watch(connectionProvider);
     final client = connection is AsyncData && !connection.isLoading
@@ -3255,10 +3287,12 @@ class _WorkspaceDirectoryBrowserScreenState
     final copied = _copied;
     final columns = _display == MobileExplorerDisplayMode.grid && !_selecting ? 2 : 1;
     final itemRows = (items.length + columns - 1) ~/ columns;
+    final embedded = WorkspacePanelScope.maybeOf(context) != null;
     return PopScope(
-      canPop: !_copyBusy && !_pasteDialogOpen && !_selecting && _directory.isEmpty,
+      canPop: !_copyBusy && !_pasteDialogOpen &&
+          (embedded || (!_selecting && _directory.isEmpty)),
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop || _copyBusy || _pasteDialogOpen) return;
+        if (embedded || didPop || _copyBusy || _pasteDialogOpen) return;
         if (_selecting) {
           _exitSelection();
         } else if (_directory.isNotEmpty) {
@@ -3267,6 +3301,7 @@ class _WorkspaceDirectoryBrowserScreenState
       },
       child: Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: !embedded,
           title: Text(
             _selecting
                 ? '${_selectedPaths.length} selected'

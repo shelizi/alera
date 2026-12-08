@@ -3,6 +3,17 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+// Workspace routes own their right edge for the side panel. Weak route
+// identity keeps this policy local; normal pages and modal sheets retain Back.
+final _rightEdgeReservations = Expando<bool>();
+
+void reserveMobileRightEdge(Route<dynamic>? route, bool reserved) {
+  if (route != null) _rightEdgeReservations[route] = reserved;
+}
+
+bool mobileRightEdgeReserved(Route<dynamic>? route) =>
+    route != null && _rightEdgeReservations[route] == true;
+
 /// Reserve an application-owned strip just inside the system Back area too.
 /// Some Android devices report nonzero system gesture insets even when a
 /// horizontal touch is delivered to Flutter instead of handled by Android.

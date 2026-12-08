@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -27,6 +28,7 @@ class const WorkspaceGitStatusScreen({
   required final String hostId,
   required final String workspaceId,
   required final String workspaceName,
+  final int refreshRevision = 0,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceGitStatusScreen> createState() =>
@@ -41,6 +43,16 @@ class _WorkspaceGitStatusScreenState
   bool _refreshing = false;
   bool _confirmingBatch = false;
   bool _confirmingIgnore = false;
+  bool _pendingPanelRefresh = false;
+  bool _panelRefreshScheduled = false;
+
+  @override
+  void didUpdateWidget(covariant WorkspaceGitStatusScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshRevision != widget.refreshRevision) {
+      _pendingPanelRefresh = true;
+    }
+  }
   bool? _selectionStage;
   final _selected = <String, MobileWorkspaceGitStatusEntry>{};
   final _filter = TextEditingController();
@@ -802,6 +814,21 @@ class _WorkspaceGitStatusScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (_pendingPanelRefresh && !_panelRefreshScheduled &&
+        !_busy && !_confirmingBatch && !_confirmingIgnore &&
+        WorkspacePanelScope.routeIsCurrent(context)) {
+      _panelRefreshScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _panelRefreshScheduled = false;
+        if (!mounted || !_pendingPanelRefresh || _busy ||
+            _confirmingBatch || _confirmingIgnore ||
+            !WorkspacePanelScope.routeIsCurrent(context)) {
+          return;
+        }
+        _pendingPanelRefresh = false;
+        _refresh();
+      });
+    }
     final canDiffArea =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -886,13 +913,15 @@ class _WorkspaceGitStatusScreenState
               project.id == workspace.projectId &&
               project.supportsLinkedWorkspaces,
         );
+    final embedded = WorkspacePanelScope.maybeOf(context) != null;
     return PopScope(
-      canPop: !_mutating && !_selecting,
+      canPop: !_mutating && (embedded || !_selecting),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _selecting) _exitSelection();
+        if (!embedded && !didPop && _selecting) _exitSelection();
       },
       child: Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: !embedded,
           leading: _selecting
               ? IconButton(
                   tooltip: 'Exit selection',

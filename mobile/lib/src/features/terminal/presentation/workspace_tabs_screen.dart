@@ -7,6 +7,10 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/app/horizontal_navigation_edges.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_side_panel.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_panel_search.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_browser_screen.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
 import 'package:alera_mobile/src/design_system/layout/directional_tab_transition.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
@@ -97,6 +101,31 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   bool _closingTabs = false;
   bool _showingTabActions = false;
   bool _browsingTabs = false;
+  bool _panelOpen = false;
+  WorkspacePanelPage _panelPage = WorkspacePanelPage.files;
+  int _panelFileRevision = 0;
+  ModalRoute<dynamic>? _edgeRoute;
+
+  void _openPanel([WorkspacePanelPage? page]) {
+    if (!mounted ||
+        _closingTabs ||
+        _savingEditors.isNotEmpty ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _panelOpen = true;
+      if (page != null) _panelPage = page;
+    });
+  }
+
+  void _closePanel() {
+    if (!mounted || !_panelOpen) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _panelOpen = false);
+  }
+
   final _drafts = <String, TerminalComposeDraft>{};
   final _editorDrafts = <_EditorDraftKey, MobileWorkspaceEditorDraft>{};
   final _savingEditors = <_EditorDraftKey>{};
@@ -283,6 +312,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
 
   @override
   void dispose() {
+    reserveMobileRightEdge(_edgeRoute, false);
     WidgetsBinding.instance.removeObserver(this);
     _cancelPendingSwipeAttach();
     super.dispose();
@@ -366,6 +396,17 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     _restoreSelection();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (!identical(route, _edgeRoute)) {
+      reserveMobileRightEdge(_edgeRoute, false);
+      _edgeRoute = route;
+      reserveMobileRightEdge(route, true);
+    }
+  }
+
   void _restoreSelection() {
     _selectedTabId = widget.initialTabId;
     _rememberedSelection =
@@ -392,6 +433,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       _closingTabs = false;
       _showingTabActions = false;
       _browsingTabs = false;
+      _panelOpen = false;
+      _panelPage = WorkspacePanelPage.files;
+      _panelFileRevision = 0;
       _drafts.clear();
     }
   }
@@ -683,7 +727,12 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   }
 
   Future<void> _browseWorkspaceTabs() async {
+    _openPanel(WorkspacePanelPage.tabs);
+  }
+
+  Future<void> _choosePanelTab(MobileTabNavigatorSelection selection) async {
     if (_browsingTabs ||
+        !_panelOpen ||
         _showingTabActions ||
         _closingTabs ||
         _savingEditors.isNotEmpty ||
@@ -693,27 +742,10 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     final scope = _scope;
     final epoch = _scopeEpoch;
     final provider = tabsControllerProvider(scope.$1, scope.$2);
-    final tabs = ref.read(provider).value;
-    if (tabs == null) return;
     _browsingTabs = true;
-    FocusManager.instance.primaryFocus?.unfocus();
     try {
-      final selection = await Navigator.of(context)
-          .push<MobileTabNavigatorSelection>(
-            MaterialPageRoute(
-              builder: (_) => WorkspaceTabNavigatorScreen(
-                hostId: scope.$1,
-                workspaceId: scope.$2,
-                workspaceName: widget.workspace.name,
-                selectedTabId: _selectedTab(tabs)?.id,
-                canOpen: (tab) => _sameScope(scope, epoch) && _canOpenTab(tab),
-                protectedIds: _protectedTabIds(),
-              ),
-            ),
-          );
       if (!mounted ||
           !_sameScope(scope, epoch) ||
-          selection == null ||
           ModalRoute.of(context)?.isCurrent != true) {
         return;
       }
@@ -730,6 +762,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         return;
       }
       final tab = matches.single;
+      _closePanel();
       if (selection.actions) {
         final client = ref.read(workspaceClientProvider(scope.$1)).value;
         await _showTabActions(
@@ -1308,18 +1341,27 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       _warmTabs.remove(oldest);
     }
     return PopScope(
-      canPop: !_closingTabs && _editorDrafts.isEmpty && _savingEditors.isEmpty,
+      canPop:
+          !_panelOpen &&
+          !_closingTabs &&
+          _editorDrafts.isEmpty &&
+          _savingEditors.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && mounted && !_closingTabs) {
-          unawaited(_showEditorDrafts(leaving: true));
+          if (_panelOpen) {
+            _closePanel();
+          } else if (_editorDrafts.isNotEmpty || _savingEditors.isNotEmpty) {
+            unawaited(_showEditorDrafts(leaving: true));
+          }
         }
       },
       child: Stack(
         fit: StackFit.expand,
         children: [
           AbsorbPointer(
-            absorbing: _closingTabs,
+            absorbing: _closingTabs || _panelOpen,
             child: Scaffold(
+              resizeToAvoidBottomInset: !_panelOpen,
               appBar: AppBar(
                 centerTitle: true,
                 // This screen stacks a title row and a tab strip. The default 56dp
@@ -1410,42 +1452,13 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                           ? () => unawaited(_showEditorDrafts())
                           : null,
                     ),
-                  if (titleClient is MobileCodexWorkspaceClient &&
-                      (titleClient as MobileCodexWorkspaceClient)
-                          .supportsCodexWorkspaceFiles)
-                    IconButton(
-                      tooltip: 'Browse Files',
-                      icon: const Icon(Icons.folder_outlined),
-                      onPressed: () => _openWorkspaceFiles(
-                        titleClient as MobileCodexWorkspaceClient,
-                      ),
-                    ),
-                  if (titleClient is MobileCodexWorkspaceClient &&
-                      (titleClient as MobileCodexWorkspaceClient)
-                          .supportsWorkspaceGitStatus)
-                    IconButton(
-                      tooltip: 'Source Control',
-                      icon: const Icon(Icons.account_tree_outlined),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => WorkspaceGitStatusScreen(
-                            hostId: widget.hostId,
-                            workspaceId: widget.workspace.id,
-                            workspaceName: widget.workspace.name,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (selectedTab?.isTerminal != false)
-                    IconButton(
-                      tooltip: 'Terminal Quick Keys',
-                      icon: const Icon(Icons.keyboard_outlined),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const TerminalKeysSettingsScreen(),
-                        ),
-                      ),
-                    ),
+                  IconButton(
+                    tooltip: 'Open workspace panel',
+                    icon: const Icon(Icons.view_sidebar_outlined),
+                    onPressed: _closingTabs || _savingEditors.isNotEmpty
+                        ? null
+                        : () => _openPanel(),
+                  ),
                 ],
                 bottom: displayedTabs?.isNotEmpty == true
                     ? PreferredSize(
@@ -1617,6 +1630,86 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                   ),
                 ),
               ),
+            ),
+          ),
+          Positioned.fill(
+            child: WorkspaceSidePanel(
+              key: ValueKey(scope),
+              open: _panelOpen,
+              enabled: !_closingTabs && _savingEditors.isEmpty,
+              page: _panelPage,
+              onOpen: () => _openPanel(),
+              onClose: _closePanel,
+              onPageChanged: (page) {
+                if (mounted && _panelOpen && _panelPage != page) {
+                  setState(() => _panelPage = page);
+                }
+              },
+              onQuickKeys: selectedTab?.isTerminal != false
+                  ? () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const TerminalKeysSettingsScreen(),
+                      ),
+                    )
+                  : null,
+              pageBuilder: (page) {
+                final fileClient = titleClient is MobileCodexWorkspaceClient
+                    ? titleClient as MobileCodexWorkspaceClient
+                    : null;
+                return switch (page) {
+                  WorkspacePanelPage.files =>
+                    fileClient?.supportsWorkspaceDirectoryBrowse == true
+                        ? WorkspaceDirectoryBrowserScreen(
+                            hostId: widget.hostId,
+                            workspaceId: widget.workspace.id,
+                            workspaceName: widget.workspace.name,
+                            refreshRevision: _panelFileRevision,
+                          )
+                        : Center(
+                            child:
+                                fileClient?.supportsCodexWorkspaceFiles == true
+                                ? FilledButton.icon(
+                                    onPressed: () =>
+                                        _openWorkspaceFiles(fileClient!),
+                                    icon: const Icon(Icons.folder_open),
+                                    label: const Text('Browse Files'),
+                                  )
+                                : const Text('Workspace files unavailable'),
+                          ),
+                  WorkspacePanelPage.git =>
+                    fileClient?.supportsWorkspaceGitStatus == true
+                        ? WorkspaceGitStatusScreen(
+                            key: ObjectKey(fileClient),
+                            hostId: widget.hostId,
+                            workspaceId: widget.workspace.id,
+                            workspaceName: widget.workspace.name,
+                            refreshRevision: _panelFileRevision,
+                          )
+                        : const Center(
+                            child: Text('Source control unavailable'),
+                          ),
+                  WorkspacePanelPage.search => WorkspacePanelSearch(
+                    hostId: widget.hostId,
+                    workspaceId: widget.workspace.id,
+                    onFilesChanged: () {
+                      if (_sameScope(scope, epoch)) {
+                        setState(() => _panelFileRevision++);
+                      }
+                    },
+                  ),
+                  WorkspacePanelPage.tabs => WorkspaceTabNavigatorScreen(
+                    hostId: widget.hostId,
+                    workspaceId: widget.workspace.id,
+                    workspaceName: widget.workspace.name,
+                    selectedTabId: (selectedTab ?? cachedSelected)?.id,
+                    canOpen: (tab) =>
+                        _sameScope(scope, epoch) && _canOpenTab(tab),
+                    protectedIds: _protectedTabIds(),
+                    onChoose: (selection) =>
+                        unawaited(_choosePanelTab(selection)),
+                  ),
+                };
+              },
             ),
           ),
           if (_closingTabs)

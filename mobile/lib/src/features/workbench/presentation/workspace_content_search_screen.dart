@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
+
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_groups.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_search_history.dart';
@@ -155,7 +157,9 @@ class _WorkspaceContentSearchScreenState
         exclude: _exclude.text,
       );
 
-  bool get _routeCurrent => ModalRoute.of(context)?.isCurrent ?? true;
+  bool get _routeCurrent =>
+      (WorkspacePanelScope.maybeOf(context)?.isActive() ?? true) &&
+      (ModalRoute.of(context)?.isCurrent ?? true);
 
   bool get _canPrefetch {
     if (!mounted ||
@@ -675,6 +679,7 @@ class _WorkspaceContentSearchScreenState
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: WorkspacePanelScope.maybeOf(context) == null,
         title: const Text('Search in workspace'),
         actions: [
           if (widget.historyRepository != null)

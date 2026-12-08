@@ -63,7 +63,10 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation>
         route?.isCurrent != true) {
       return 0;
     }
-    return mobileBackEdgeDirection(MediaQuery.of(context), position).toDouble();
+    final direction = mobileBackEdgeDirection(MediaQuery.of(context), position);
+    return direction < 0 && mobileRightEdgeReserved(route)
+        ? 0
+        : direction.toDouble();
   }
 
   void _start(DragDownDetails details) {

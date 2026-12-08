@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/app_navigation.dart';
+import 'package:alera_mobile/src/app/edge_back_navigation.dart';
+
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
@@ -122,6 +125,115 @@ class _GraphConnection extends HostConnectionController {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets(
+    'workspace owns right edge and retains panel pages and terminal',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = FakeTerminalClient()
+        ..tabs = [
+          fakeTab(id: 'a', title: 'Alpha'),
+          fakeTab(id: 'b', title: 'Beta'),
+        ];
+      addTearDown(client.dispose);
+      final navigator = GlobalKey<NavigatorState>();
+      final observer = AleraRouteObserver();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            workspaceClientProvider('host-1')
+                .overrideWith((ref) async => client),
+          ],
+          child: MaterialApp(
+            navigatorKey: navigator,
+            navigatorObservers: [observer],
+            theme: buildAleraMobileDarkTheme().copyWith(
+              platform: TargetPlatform.android,
+            ),
+            builder: (context, child) => AleraEdgeBackNavigation(
+              navigatorKey: navigator,
+              routeObserver: observer,
+              child: child!,
+            ),
+            home: const Scaffold(body: Center(child: Text('Workspace list'))),
+          ),
+        ),
+      );
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const WorkspaceTabsScreen(
+            hostId: 'host-1',
+            initialTabId: 'a',
+            workspace: WorkspaceSummary(
+              id: 'workspace-1',
+              projectId: 'project-1',
+              name: 'Workspace',
+              path: '/repo',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final original = tester
+          .widget<TerminalView>(find.byType(TerminalView))
+          .terminal;
+      final count = client.attachments.length;
+      final panel = find.byKey(const ValueKey('workspace-side-panel'));
+      final pages = find.byKey(const ValueKey('workspace-panel-pages'));
+      NavigationBar navigation() => tester.widget<NavigationBar>(
+        find.byKey(const ValueKey('workspace-panel-navigation')),
+      );
+      Future<void> edge({required bool right}) async {
+        await tester.timedDragFrom(
+          Offset(right ? 356 : 4, 310),
+          Offset(right ? -170 : 170, 0),
+          const Duration(milliseconds: 400),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await edge(right: true);
+      expect(panel, findsOneWidget);
+      expect(navigation().selectedIndex, 0);
+      expect(find.text('Workspace list'), findsNothing);
+      await tester.drag(pages, const Offset(-240, 0));
+      await tester.pumpAndSettle();
+      expect(navigation().selectedIndex, 1);
+      await tester.tap(find.byKey(const ValueKey('workspace-panel-tabs')));
+      await tester.pumpAndSettle();
+      expect(navigation().selectedIndex, 3);
+      final filter = find.widgetWithText(TextField, 'Find a tab');
+      await tester.enterText(filter, 'Beta');
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 2 tabs'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('workspace-panel-git')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('workspace-panel-tabs')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 2 tabs'), findsOneWidget);
+      await edge(right: false);
+      expect(panel, findsNothing);
+      expect(
+        tester.widget<TerminalView>(find.byType(TerminalView)).terminal,
+        same(original),
+      );
+      expect(client.attachments, hasLength(count));
+      await edge(right: true);
+      expect(navigation().selectedIndex, 3);
+      expect(find.text('1 of 2 tabs'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close workspace panel'));
+      await tester.pumpAndSettle();
+      expect(client.attachments, hasLength(count));
+      await edge(right: false);
+      expect(find.text('Workspace list'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('active tab has an explicit outline, fill and title emphasis', (
     tester,
   ) async {
@@ -506,7 +618,9 @@ void main() {
       'created-1',
     );
 
-    await tester.tap(find.byTooltip('Browse Files'));
+    await tester.tap(find.byTooltip('Open workspace panel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Browse Files'));
     await tester.pumpAndSettle();
     expect(find.byType(WorkspaceFilePickerSheet), findsOneWidget);
     expect(find.text('src/main.dart'), findsOneWidget);
@@ -514,6 +628,8 @@ void main() {
     Navigator.of(tester.element(find.byType(WorkspaceFilePickerSheet))).pop();
     await tester.pumpAndSettle();
     expect(client.stoppedQuickOpenSessions, hasLength(1));
+    await tester.tap(find.byTooltip('Close workspace panel'));
+    await tester.pumpAndSettle();
     expect(
       tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
       'created-1',
@@ -615,16 +731,20 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(AppBar),
-        matching: find.byTooltip('Terminal Quick Keys'),
+        matching: find.byTooltip('Open workspace panel'),
       ),
       findsOneWidget,
     );
 
     expect(find.byTooltip('More Actions'), findsNothing);
+    await tester.tap(find.byTooltip('Open workspace panel'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Terminal Quick Keys'));
     await tester.pumpAndSettle();
     expect(find.byType(TerminalKeysSettingsScreen), findsOneWidget);
     await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close workspace panel'));
     await tester.pumpAndSettle();
 
     client.emitTerminalTitle(
