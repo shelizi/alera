@@ -9,5 +9,4 @@
 /// grouping meaningless.
 library;
 
-const String kAleraDesktopSentryDsn =
-    'https://78d67dfb2e865b558f8ab133546d4ec4@o4511816353644544.ingest.us.sentry.io/4511816381497344';
+const String kAleraDesktopSentryDsn = '';

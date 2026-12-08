@@ -17,7 +17,8 @@ TerminalHostConfig terminalHostConfigFor(
     scrollbackBytes: settings.hostScrollbackBytes,
     restoreSnapshotBytes: restoreSnapshotBytesFor(settings),
     loginShell: settings.resolvedLoginShell,
-    crashReporting: crashReporting,
+    // Legacy preferences cannot enable an older running Host's transport.
+    crashReporting: false,
   );
 }
 
