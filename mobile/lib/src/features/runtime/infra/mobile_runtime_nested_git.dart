@@ -35,7 +35,7 @@ mixin MobileRuntimeNestedGitRequests {
   Future<MobileNestedRecoveryState> loadNestedGitRecovery(
     MobileNestedGitHistoryPage anchor,
   ) async {
-    if (!supportsNestedGitRecovery) {
+    if (!supportsNestedGitRecovery || anchor.scope.readOnly) {
       throw UnsupportedError('Update Host to recover nested Git operations.');
     }
     return MobileNestedRecoveryState.parse(
@@ -82,7 +82,7 @@ mixin MobileRuntimeNestedGitRequests {
   Future<MobileNestedIntegrationCatalog> loadNestedGitIntegration(
     MobileNestedGitHistoryPage anchor,
   ) async {
-    if (!supportsNestedGitIntegration) {
+    if (!supportsNestedGitIntegration || anchor.scope.readOnly) {
       throw UnsupportedError('Update Host to inspect nested integration.');
     }
     return MobileNestedIntegrationCatalog.parse(
@@ -99,6 +99,7 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedIntegrationSelection selection,
   ) async {
     if (!supportsNestedGitIntegration ||
+        selection.catalog.anchor.scope.readOnly ||
         (selection.target.isRemote && !supportsNestedGitRemoteIntegration) ||
         (selection.action.isRewrite && !supportsNestedGitRewrite) ||
         (selection.manualContents.isNotEmpty && !supportsNestedGitRecovery)) {
@@ -118,6 +119,7 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedIntegrationReview review,
   ) async {
     if (!supportsNestedGitIntegration ||
+        review.selection.catalog.anchor.scope.readOnly ||
         (review.selection.target.isRemote &&
             !supportsNestedGitRemoteIntegration) ||
         (review.selection.action.isRewrite && !supportsNestedGitRewrite) ||
@@ -155,7 +157,7 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedGitHistoryPage anchor,
     String remote,
   ) async {
-    if (!supportsNestedGitRemoteTags) {
+    if (!supportsNestedGitRemoteTags || anchor.scope.readOnly) {
       throw UnsupportedError('Update Host to inspect remote tags.');
     }
     return MobileNestedRemoteTagCatalog.parse(
@@ -203,7 +205,7 @@ mixin MobileRuntimeNestedGitRequests {
   Future<MobileNestedGitTagCatalog> loadNestedGitTags(
     MobileNestedGitHistoryPage anchor,
   ) async {
-    if (!supportsNestedGitTags) {
+    if (!supportsNestedGitTags || anchor.scope.readOnly) {
       throw UnsupportedError('Update Host to inspect nested tags.');
     }
     return MobileNestedGitTagCatalog.parse(
@@ -266,7 +268,7 @@ mixin MobileRuntimeNestedGitRequests {
   Future<MobileNestedGitStashCatalog> loadNestedGitStashes(
     MobileNestedGitScope scope,
   ) async {
-    if (!supportsNestedGitStash) {
+    if (!supportsNestedGitStash || scope.readOnly) {
       throw UnsupportedError('Update Host for nested stashes.');
     }
     return MobileNestedGitStashCatalog.parse(
@@ -378,7 +380,7 @@ mixin MobileRuntimeNestedGitRequests {
   Future<MobileNestedGitRemoteCatalog> loadNestedGitRemoteStatus(
     MobileNestedGitHistoryPage anchor,
   ) async {
-    if (!supportsNestedGitRemote) {
+    if (!supportsNestedGitRemote || anchor.scope.readOnly) {
       throw UnsupportedError('Update Host to inspect nested remotes.');
     }
     final raw = await requestMap(
@@ -394,7 +396,8 @@ mixin MobileRuntimeNestedGitRequests {
     String path, {
     int offset = 0,
   }) async {
-    if (!supportsNestedGitFileHistory) {
+    if (!supportsNestedGitFileHistory ||
+        (anchor.scope.readOnly && !supportsNestedGitLinkedRead)) {
       throw UnsupportedError('Update Host to inspect nested file history.');
     }
     final raw = await requestMap(
@@ -410,7 +413,8 @@ mixin MobileRuntimeNestedGitRequests {
     String path, {
     int offset = 0,
   }) async {
-    if (!supportsNestedGitFileHistory) {
+    if (!supportsNestedGitFileHistory ||
+        (anchor.scope.readOnly && !supportsNestedGitLinkedRead)) {
       throw UnsupportedError('Update Host to inspect nested blame.');
     }
     final raw = await requestMap(
@@ -426,7 +430,8 @@ mixin MobileRuntimeNestedGitRequests {
     int offset = 0,
     String? scopeToken,
   }) async {
-    if (!supportsNestedGitHistory) {
+    if (!supportsNestedGitHistory ||
+        (scope.readOnly && !supportsNestedGitLinkedRead)) {
       throw UnsupportedError('Update Host to inspect nested history.');
     }
     final raw = await requestMap(
@@ -441,6 +446,8 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedGitRevisionSelection selection,
   ) async {
     if (!supportsNestedGitHistory ||
+        (selection.page.scope.readOnly &&
+            (!supportsNestedGitLinkedRead || selection.kind != 'commit')) ||
         (selection.kind == 'remote' && !supportsNestedGitRemote) ||
         (selection.kind == 'tag' && !supportsNestedGitTags)) {
       throw UnsupportedError('Update Host to inspect nested revisions.');
@@ -458,6 +465,9 @@ mixin MobileRuntimeNestedGitRequests {
     String path,
   ) async {
     if (!supportsNestedGitHistory ||
+        (files.selection.page.scope.readOnly &&
+            (!supportsNestedGitLinkedRead ||
+                files.selection.kind != 'commit')) ||
         (files.selection.kind == 'remote' && !supportsNestedGitRemote) ||
         (files.selection.kind == 'tag' && !supportsNestedGitTags)) {
       throw UnsupportedError('Update Host to inspect nested patches.');
@@ -470,6 +480,10 @@ mixin MobileRuntimeNestedGitRequests {
     return files.parsePatch(raw, path);
   }
 
+  bool get supportsNestedGitLinkedRead =>
+      supportsNestedGitScope &&
+      runtimeCapabilities.contains(mobileGitScopeLinkedReadCapability);
+
   Future<MobileNestedGitScope> loadNestedGitScope(
     String workspaceId,
     String gitRoot,
@@ -480,8 +494,13 @@ mixin MobileRuntimeNestedGitRequests {
     final response = await requestMap('mobile.workspaceGit.scopeStatus', {
       'workspaceId': workspaceId,
       'gitRoot': gitRoot,
+      if (supportsNestedGitLinkedRead) 'inspectLinked': true,
     }, const Duration(seconds: 30));
-    return MobileNestedGitScope.parse(response, workspaceId, gitRoot);
+    final scope = MobileNestedGitScope.parse(response, workspaceId, gitRoot);
+    if (scope.readOnly && !supportsNestedGitLinkedRead) {
+      throw UnsupportedError('Update Host to inspect linked Git roots.');
+    }
+    return scope;
   }
 
   Future<MobileWorkspaceFileDiff> loadNestedGitPatch(
@@ -489,6 +508,9 @@ mixin MobileRuntimeNestedGitRequests {
     String path,
     MobileGitDiffArea area,
   ) async {
+    if (scope.readOnly && !supportsNestedGitLinkedRead) {
+      throw UnsupportedError('Update Host to inspect linked Git roots.');
+    }
     if (!supportsNestedGitScope ||
         !validNestedGitPath(scope.gitRoot) ||
         !validNestedGitPath(path) ||
@@ -500,6 +522,7 @@ mixin MobileRuntimeNestedGitRequests {
       'gitRoot': scope.gitRoot,
       'relativePath': path,
       'area': area.name,
+      if (scope.readOnly) 'inspectionToken': scope.inspectionToken,
     }, const Duration(seconds: 30));
     return parseNestedGitPatch(response, scope, path, area);
   }
@@ -518,7 +541,7 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedGitBranchAction action,
     String? destination,
   ) async {
-    if (!supportsNestedGitBranchWrites) {
+    if (!supportsNestedGitBranchWrites || scope.readOnly) {
       throw UnsupportedError('Update Host to manage nested branches.');
     }
     final raw = await requestMap(
@@ -590,6 +613,7 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedGitScope scope,
   ) async {
     if (!supportsNestedGitWrites ||
+        scope.readOnly ||
         scope.branch == null ||
         scope.detachedHead) {
       throw ArgumentError('Select a local branch in the nested repository.');

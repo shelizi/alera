@@ -5,6 +5,8 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_manag
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 
 const mobileGitScopeReadCapability = 'mobileWorkspaceGitScopeReadV1';
+const mobileGitScopeLinkedReadCapability =
+    'mobileWorkspaceGitScopeLinkedReadV1';
 const mobileGitScopeWriteCapability = 'mobileWorkspaceGitScopeWriteV1';
 const mobileGitScopeBranchCapability = 'mobileWorkspaceGitScopeBranchV1';
 const maxNestedGitStagePaths = 50;
@@ -22,6 +24,8 @@ bool canInspectNestedGitRoot(MobileWorkspaceDirectoryEntry entry) =>
     validNestedGitPath(entry.relativePath) &&
     entry.relativePath.split('/').last == entry.name;
 
+enum MobileNestedGitKind { independent, linkedWorktree, submodule }
+
 class MobileNestedGitScope {
   const MobileNestedGitScope._(
     this.workspaceId,
@@ -31,6 +35,10 @@ class MobileNestedGitScope {
     this.items,
     this.truncated,
     this.localBranches,
+    this.kind,
+    this.metadataOwner,
+    this.gitlinkOid,
+    this.inspectionToken,
   );
   final String workspaceId;
   final String gitRoot;
@@ -39,6 +47,9 @@ class MobileNestedGitScope {
   final List<MobileWorkspaceGitStatusEntry> items;
   final bool truncated;
   final MobileNestedGitBranchCatalog? localBranches;
+  final MobileNestedGitKind kind;
+  final String? metadataOwner, gitlinkOid, inspectionToken;
+  bool get readOnly => kind != MobileNestedGitKind.independent;
 
   factory MobileNestedGitScope.parse(
     Map<String, Object?> raw,
@@ -47,6 +58,28 @@ class MobileNestedGitScope {
   ) {
     final items = raw['items'];
     final branch = raw['branch'];
+    final kind = switch (raw['rootKind']) {
+      null || 'independent' => MobileNestedGitKind.independent,
+      'linkedWorktree' => MobileNestedGitKind.linkedWorktree,
+      'submodule' => MobileNestedGitKind.submodule,
+      _ => throw const FormatException('Unknown nested Git root kind.'),
+    };
+    final owner = raw['metadataOwner'];
+    final gitlink = raw['gitlinkOid'];
+    final inspection = raw['inspectionToken'];
+    if (kind == MobileNestedGitKind.independent
+        ? owner != null || gitlink != null || inspection != null
+        : owner is! String ||
+              (owner.isNotEmpty && !validNestedGitPath(owner)) ||
+              owner == gitRoot ||
+              (owner.isNotEmpty && owner.startsWith('$gitRoot/')) ||
+              !_nestedGitToken(inspection) ||
+              (kind == MobileNestedGitKind.submodule
+                  ? !_nestedGitOid(gitlink) ||
+                        (owner.isNotEmpty && !gitRoot.startsWith('$owner/'))
+                  : gitlink != null)) {
+      throw const FormatException('Invalid linked Git metadata.');
+    }
     if (!validNestedGitPath(gitRoot) ||
         raw['workspaceId'] != workspaceId ||
         raw['gitRoot'] != gitRoot ||
@@ -95,6 +128,16 @@ class MobileNestedGitScope {
         ),
       );
     }
+    final localBranches = raw['localBranches'] == null
+        ? null
+        : MobileNestedGitBranchCatalog.parse(raw['localBranches'], branch);
+    if (kind != MobileNestedGitKind.independent &&
+        (localBranches?.headOid == null ||
+            localBranches!.truncated ||
+            localBranches.items.any((item) => !item.current) ||
+            (raw['detachedHead'] == true) != (branch == null))) {
+      throw const FormatException('Invalid linked Git checkout identity.');
+    }
     return MobileNestedGitScope._(
       workspaceId,
       gitRoot,
@@ -102,9 +145,11 @@ class MobileNestedGitScope {
       raw['detachedHead'] as bool,
       List.unmodifiable(parsed),
       raw['truncated'] as bool,
-      raw['localBranches'] == null
-          ? null
-          : MobileNestedGitBranchCatalog.parse(raw['localBranches'], branch),
+      localBranches,
+      kind,
+      owner as String?,
+      gitlink as String?,
+      inspection as String?,
     );
   }
 
@@ -188,7 +233,8 @@ bool validNestedBranchAction(
   String? destination,
 ) {
   final catalog = scope.localBranches;
-  if (catalog == null ||
+  if (scope.readOnly ||
+      catalog == null ||
       catalog.truncated ||
       scope.detachedHead ||
       scope.branch == null ||
@@ -316,6 +362,7 @@ MobileWorkspaceFileDiff parseNestedGitPatch(
       !scope.changes(area).any((item) => item.relativePath == path) ||
       raw['workspaceId'] != scope.workspaceId ||
       raw['gitRoot'] != scope.gitRoot ||
+      (scope.readOnly && raw['inspectionToken'] != scope.inspectionToken) ||
       raw['relativePath'] != path ||
       raw['area'] != area.name ||
       raw['fullContext'] != false ||
@@ -358,6 +405,7 @@ bool validNestedGitStageSelection(
   List<String> paths,
   bool stage,
 ) =>
+    !scope.readOnly &&
     !scope.detachedHead &&
     scope.branch != null &&
     paths.isNotEmpty &&
@@ -453,6 +501,7 @@ class MobileNestedGitCommitPreview {
   ) {
     final paths = raw['paths'];
     if (!_matchesNestedScope(raw, scope) ||
+        scope.readOnly ||
         scope.detachedHead ||
         raw['branch'] != scope.branch ||
         !_nestedGitBranch(raw['branch']) ||

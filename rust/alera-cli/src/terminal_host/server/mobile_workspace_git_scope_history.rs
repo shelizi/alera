@@ -302,6 +302,24 @@ pub(in super::super) async fn handle(
         "expectedHeadOid",
         "scopeToken",
     ];
+    let linked_read = payload.get("inspectionToken").is_some();
+    if linked_read {
+        keys.push("inspectionToken");
+        if !matches!(
+            operation,
+            WorkspaceGitScopeHistory
+                | WorkspaceGitScopeFileHistory
+                | WorkspaceGitScopeBlame
+                | WorkspaceGitScopeRevisionFiles
+                | WorkspaceGitScopeRevisionPatch
+        ) || (matches!(
+            operation,
+            WorkspaceGitScopeRevisionFiles | WorkspaceGitScopeRevisionPatch
+        ) && payload["kind"] != "commit")
+        {
+            return Err(unavailable());
+        }
+    }
     match operation {
         WorkspaceGitScopeHistory => keys.push("offset"),
         WorkspaceGitScopeRemoteStatus => (),
@@ -347,10 +365,25 @@ pub(in super::super) async fn handle(
             &relative,
             "",
         )?;
-        let root = open_workspace_nested_git_root(&workspace_root, &relative)
-            .map_err(workspace_file_error)?;
-        let repo = verify_repository(&root)?;
-        let (branch, head) = observed_head(&root, &repo)?;
+        let root = if linked_read {
+            open_workspace_nested_git_inspection_root(&workspace_root, &relative)
+        } else {
+            open_workspace_nested_git_root(&workspace_root, &relative)
+        }
+        .map_err(workspace_file_error)?;
+        let opened = inspection::open(&root, &workspace_root, &roots)?;
+        let repo = &opened.repo;
+        let linked = root.kind() != WorkspaceNestedGitKind::Independent;
+        if linked != linked_read {
+            return Err(unavailable());
+        }
+        if linked
+            && payload["inspectionToken"]
+                != inspection::token(&workspace, &root, &relative, &opened)?
+        {
+            return Err(unavailable());
+        }
+        let (branch, head) = inspection::observed_head(&root, repo)?;
         if payload["expectedBranch"] != json!(branch)
             || oid(&require_string_key(&payload, "expectedHeadOid")?)? != head
         {
@@ -362,9 +395,17 @@ pub(in super::super) async fn handle(
             &root,
             &relative,
             "history",
-            &json!([branch, head.to_string()]),
+            &if linked {
+                json!([branch, head.to_string(), payload["inspectionToken"]])
+            } else {
+                json!([branch, head.to_string()])
+            },
         )?;
         let boundary = |path: &str| {
+            if linked {
+                root.validate_regular_path(path)
+                    .map_err(workspace_file_error)?;
+            }
             mobile_workspace_directory_relocate::check_registered_boundaries(
                 &workspace_root,
                 &roots,
@@ -453,8 +494,25 @@ pub(in super::super) async fn handle(
             selected = Some(rev);
             response
         };
-        let fresh = write::ensure_same_root(&workspace_root, &root, &relative)?;
-        if observed_head(&root, &fresh)? != (branch.clone(), head) {
+        let fresh_root = if linked {
+            open_workspace_nested_git_inspection_root(&workspace_root, &relative)
+        } else {
+            open_workspace_nested_git_root(&workspace_root, &relative)
+        }
+        .map_err(workspace_file_error)?;
+        if !root
+            .same_identity(&fresh_root)
+            .map_err(workspace_file_error)?
+        {
+            return Err(unavailable());
+        }
+        let fresh_opened = inspection::open(&fresh_root, &workspace_root, &roots)?;
+        let fresh = &fresh_opened.repo;
+        if inspection::observed_head(&fresh_root, fresh)? != (branch.clone(), head)
+            || (linked
+                && payload["inspectionToken"]
+                    != inspection::token(&workspace, &fresh_root, &relative, &fresh_opened)?)
+        {
             return Err(unavailable());
         }
         if operation == WorkspaceGitScopeRemoteStatus
@@ -472,6 +530,9 @@ pub(in super::super) async fn handle(
         result["expectedBranch"] = json!(branch);
         result["expectedHeadOid"] = json!(head.to_string());
         result["scopeToken"] = json!(scope_token);
+        if linked {
+            result["inspectionToken"] = payload["inspectionToken"].clone();
+        }
         Ok(result)
     })
     .await

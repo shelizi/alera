@@ -54,6 +54,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitScope => true;
   @override
+  bool get supportsNestedGitLinkedRead => false;
+  @override
   bool get supportsNestedGitWrites => false;
   @override
   bool get supportsNestedGitBranchWrites => false;
@@ -403,6 +405,75 @@ class _HistoryClient extends _Client {
       'truncated': false,
       'fullContext': false,
     }, path);
+  }
+}
+
+class _LinkedReadClient extends _HistoryClient {
+  _LinkedReadClient({this.submodule = false, this.recordedMatches = false});
+  final bool submodule, recordedMatches;
+  @override
+  bool get supportsNestedGitLinkedRead => true;
+  @override
+  bool get supportsNestedGitWrites => true;
+  @override
+  bool get supportsNestedGitBranchWrites => true;
+  @override
+  bool get supportsNestedGitTags => true;
+  @override
+  bool get supportsNestedGitIntegration => true;
+  @override
+  bool get supportsNestedGitRemote => true;
+  @override
+  bool get supportsNestedGitStash => true;
+  @override
+  bool get supportsNestedGitStashBatchIgnore => true;
+  Map<String, Object?> linkedJson(String root) => {
+    ...scopeJson(root: root),
+    'rootKind': submodule ? 'submodule' : 'linkedWorktree',
+    'metadataOwner': '',
+    'gitlinkOid': submodule ? (recordedMatches ? _head : _commit) : null,
+    'inspectionToken': '8' * 64,
+    'branch': submodule ? null : 'linked/mobile',
+    'detachedHead': submodule,
+    'localBranches': {
+      'branch': submodule ? null : 'linked/mobile',
+      'headOid': _head,
+      'truncated': false,
+      'items': [
+        if (!submodule)
+          {'name': 'linked/mobile', 'oid': _head, 'current': true},
+      ],
+    },
+  };
+  @override
+  Future<MobileNestedGitScope> loadNestedGitScope(
+    String workspaceId,
+    String gitRoot,
+  ) async {
+    statuses.add(gitRoot);
+    return MobileNestedGitScope.parse(
+      linkedJson(gitRoot),
+      workspaceId,
+      gitRoot,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceFileDiff> loadNestedGitPatch(
+    MobileNestedGitScope scope,
+    String path,
+    MobileGitDiffArea area,
+  ) async {
+    patches.add((scope.gitRoot, path, area));
+    return parseNestedGitPatch(
+      {
+        ...patchJson(root: scope.gitRoot, area: area.name),
+        'inspectionToken': scope.inspectionToken,
+      },
+      scope,
+      path,
+      area,
+    );
   }
 }
 
@@ -1454,6 +1525,182 @@ Future<void> _mount(
 }
 
 void main() {
+  test(
+    'linked metadata is pinned and cannot authorize independent Git mutations',
+    () async {
+      final client = _LinkedReadClient();
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      expect(scope.kind, MobileNestedGitKind.linkedWorktree);
+      expect(scope.readOnly, isTrue);
+      expect(scope.metadataOwner, '');
+      expect(scope.inspectionToken, '8' * 64);
+      expect(validNestedGitStageSelection(scope, ['note.txt'], true), isFalse);
+      expect(
+        validNestedBranchAction(
+          scope,
+          scope.localBranches!.items.single,
+          MobileNestedGitBranchAction.create,
+          'new-branch',
+        ),
+        isFalse,
+      );
+      expect(
+        () => MobileNestedGitCommitPreview.parse({
+          'workspaceId': 'ws',
+          'gitRoot': 'packages/inner',
+          'branch': scope.branch,
+          'headOid': _head,
+          'indexTreeOid': _tree,
+          'paths': ['note.txt'],
+          'stagedFiles': 1,
+          'reviewToken': _token,
+        }, scope),
+        throwsFormatException,
+      );
+      expect(
+        () => parseNestedGitPatch(
+          patchJson(),
+          scope,
+          'note.txt',
+          MobileGitDiffArea.staged,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => MobileNestedGitScope.parse(
+          {
+            ...client.linkedJson('packages/inner'),
+            'metadataOwner': 'packages/inner',
+          },
+          'ws',
+          'packages/inner',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => MobileNestedGitScope.parse(
+          {...client.linkedJson('packages/inner'), 'inspectionToken': null},
+          'ws',
+          'packages/inner',
+        ),
+        throwsFormatException,
+      );
+      final history = await client.loadNestedGitHistory(scope);
+      final req = MobileNestedGitHistoryPage.request(scope, 0, null);
+      expect(req['inspectionToken'], scope.inspectionToken);
+      final revision = MobileNestedGitRevisionSelection.commit(
+        history,
+        history.items.first,
+      );
+      expect(revision.request['inspectionToken'], scope.inspectionToken);
+      expect(
+        (await client.loadNestedGitRevision(revision)).items.single.path,
+        'note.txt',
+      );
+    },
+  );
+
+  test(
+    'submodule requires a valid recorded gitlink and owning ancestor',
+    () async {
+      final client = _LinkedReadClient(submodule: true);
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      expect(scope.kind, MobileNestedGitKind.submodule);
+      expect(scope.detachedHead, isTrue);
+      expect(scope.gitlinkOid, _commit);
+      expect(scope.gitlinkOid, isNot(scope.localBranches!.headOid));
+      final matching = await _LinkedReadClient(
+        submodule: true,
+        recordedMatches: true,
+      ).loadNestedGitScope('ws', 'packages/inner');
+      expect(matching.gitlinkOid, matching.localBranches!.headOid);
+      expect(
+        () => MobileNestedGitScope.parse(
+          {...client.linkedJson('packages/inner'), 'gitlinkOid': null},
+          'ws',
+          'packages/inner',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => MobileNestedGitScope.parse(
+          {...client.linkedJson('packages/inner'), 'metadataOwner': 'other'},
+          'ws',
+          'packages/inner',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => MobileNestedGitScope.parse(
+          {...client.linkedJson('packages/inner'), 'rootKind': 'independent'},
+          'ws',
+          'packages/inner',
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets(
+    'linked worktree scope has working diff and history but no write controls',
+    (tester) async {
+      final client = _LinkedReadClient();
+      await _mount(tester, client, () => true);
+      expect(find.text('Linked worktree · Read-only'), findsOneWidget);
+      expect(find.text('Metadata owner: /'), findsOneWidget);
+      for (final key in [
+        'nested-git-branches',
+        'nested-git-integration',
+        'nested-git-remotes',
+        'nested-git-tags',
+        'nested-git-stashes',
+        'nested-git-commit',
+        'nested-stage-staged-note.txt',
+        'nested-stage-unstaged-note.txt',
+        'nested-discard-note.txt',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing);
+      }
+      final staged = find.byKey(const ValueKey('nested-git-staged-note.txt'));
+      await tester.ensureVisible(staged);
+      await tester.tap(staged);
+      await tester.pumpAndSettle();
+      expect(client.patches.single, (
+        'packages/inner',
+        'note.txt',
+        MobileGitDiffArea.staged,
+      ));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      final history = find.byKey(const ValueKey('nested-git-history'));
+      await tester.ensureVisible(history);
+      await tester.tap(history);
+      await tester.pumpAndSettle();
+      expect(find.text('History of linked/mobile'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('nested-history-$_head')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-revision-note.txt')));
+      await tester.pumpAndSettle();
+      expect(client.revisions.single.request['inspectionToken'], '8' * 64);
+      expect(client.revisionPaths, ['note.txt']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('detached submodule shows recorded and actual commit mismatch', (
+    tester,
+  ) async {
+    final client = _LinkedReadClient(submodule: true);
+    await _mount(tester, client, () => true);
+    expect(find.text('Git submodule · Read-only'), findsOneWidget);
+    expect(find.text('Detached HEAD'), findsOneWidget);
+    expect(find.textContaining('Checkout differs'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nested-git-commit')), findsNothing);
+    expect(find.byKey(const ValueKey('nested-git-history')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test(
     'remote tag review pins objects and never overwrites mismatched tags',
     () async {

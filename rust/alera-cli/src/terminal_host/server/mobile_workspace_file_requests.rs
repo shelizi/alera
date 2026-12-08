@@ -1103,6 +1103,16 @@ fn workspace_git_patch_scoped(
             "Workspace Git root is not the selected workspace.",
         ));
     }
+    workspace_git_patch_in_repository(&repo, relative_path, full_context, area)
+}
+
+fn workspace_git_patch_in_repository(
+    repo: &Repository,
+    relative_path: &str,
+    full_context: bool,
+    area: Option<MobileGitDiffArea>,
+) -> HostResult<Value> {
+    let path = Path::new(relative_path);
     let mut options = mobile_git_diff_options(relative_path, full_context);
     // Preserve the original HEAD-to-worktree request for older phones.
     let tree = match area {
@@ -1201,10 +1211,15 @@ fn workspace_git_status(root: &Path) -> HostResult<Value> {
             "Workspace Git root is not the selected workspace.",
         ));
     }
+    workspace_git_status_in_repository(&repo, false)
+}
+
+fn workspace_git_status_in_repository(repo: &Repository, exclude_submodules: bool) -> HostResult<Value> {
     let mut options = StatusOptions::new();
     options
         .include_untracked(true)
         .recurse_untracked_dirs(true)
+        .exclude_submodules(exclude_submodules)
         .include_ignored(false)
         .include_unmodified(false);
     let statuses = repo

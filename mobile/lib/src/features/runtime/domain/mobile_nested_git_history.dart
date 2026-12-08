@@ -37,6 +37,7 @@ Map<String, Object?> nestedHistoryAnchor(
     'expectedBranch': scope.branch,
     'expectedHeadOid': head,
     'scopeToken': token,
+    if (scope.readOnly) 'inspectionToken': scope.inspectionToken,
   };
 }
 

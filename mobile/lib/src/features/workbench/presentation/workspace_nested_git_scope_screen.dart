@@ -53,6 +53,7 @@ class _WorkspaceNestedGitScopeScreenState
       _current &&
       !_busy &&
       !_writeUnconfirmed &&
+      !scope.readOnly &&
       widget.client.supportsNestedGitWrites &&
       scope.branch != null &&
       !scope.detachedHead;
@@ -312,6 +313,7 @@ class _WorkspaceNestedGitScopeScreenState
     if (!_current ||
         _busy ||
         !identical(scope, _scope) ||
+        scope.readOnly ||
         scope.localBranches?.headOid == null ||
         !widget.client.supportsNestedGitRemote) {
       return;
@@ -333,6 +335,7 @@ class _WorkspaceNestedGitScopeScreenState
       _current &&
       !_busy &&
       !_writeUnconfirmed &&
+      !scope.readOnly &&
       widget.client.supportsNestedGitStash &&
       scope.branch != null &&
       !scope.detachedHead &&
@@ -490,6 +493,7 @@ class _WorkspaceNestedGitScopeScreenState
     if (!_current ||
         _busy ||
         !identical(scope, _scope) ||
+        scope.readOnly ||
         !widget.client.supportsNestedGitIntegration ||
         scope.branch == null ||
         scope.detachedHead ||
@@ -513,6 +517,7 @@ class _WorkspaceNestedGitScopeScreenState
     if (!_current ||
         _busy ||
         !identical(scope, _scope) ||
+        scope.readOnly ||
         !widget.client.supportsNestedGitTags ||
         scope.localBranches?.headOid == null) {
       return;
@@ -583,11 +588,29 @@ class _WorkspaceNestedGitScopeScreenState
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    widget.client.supportsNestedGitWrites
-                        ? 'Nested repository'
-                        : 'Nested repository · Read-only',
-                  ),
+                  Text(switch (scope?.kind) {
+                    MobileNestedGitKind.linkedWorktree =>
+                      'Linked worktree · Read-only',
+                    MobileNestedGitKind.submodule =>
+                      'Git submodule · Read-only',
+                    _ =>
+                      widget.client.supportsNestedGitWrites
+                          ? 'Nested repository'
+                          : 'Nested repository · Read-only',
+                  }),
+                  if (scope?.readOnly == true) ...[
+                    Text(
+                      'Metadata owner: ${scope!.metadataOwner!.isEmpty ? '/' : '/${scope.metadataOwner}'}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (scope.gitlinkOid != null)
+                      Text(
+                        'Recorded gitlink: ${scope.gitlinkOid!.substring(0, 12)} · ${scope.gitlinkOid == scope.localBranches?.headOid ? 'Matches checkout' : 'Checkout differs'}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
                   if (scope != null)
                     Text(
                       scope.detachedHead
@@ -684,7 +707,8 @@ class _WorkspaceNestedGitScopeScreenState
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (area == MobileGitDiffArea.untracked &&
+                                    if (!scope.readOnly &&
+                                        area == MobileGitDiffArea.untracked &&
                                         widget
                                             .client
                                             .supportsNestedGitStashBatchIgnore &&
@@ -705,7 +729,8 @@ class _WorkspaceNestedGitScopeScreenState
                                           Icons.visibility_off_outlined,
                                         ),
                                       ),
-                                    if (area == MobileGitDiffArea.unstaged &&
+                                    if (!scope.readOnly &&
+                                        area == MobileGitDiffArea.unstaged &&
                                         widget.client.supportsNestedGitStash &&
                                         canDiscardNestedGitChange(entry))
                                       IconButton(
@@ -718,7 +743,8 @@ class _WorkspaceNestedGitScopeScreenState
                                             : null,
                                         icon: const Icon(Icons.restore),
                                       ),
-                                    if (widget.client.supportsNestedGitWrites &&
+                                    if (!scope.readOnly &&
+                                        widget.client.supportsNestedGitWrites &&
                                         canStageNestedGitChange(
                                           entry,
                                           area != MobileGitDiffArea.staged,
@@ -776,7 +802,8 @@ class _WorkspaceNestedGitScopeScreenState
                             label: const Text('Git history'),
                           ),
                         ),
-                        if (widget.client.supportsNestedGitTags) ...[
+                        if (scope?.readOnly == false &&
+                            widget.client.supportsNestedGitTags) ...[
                           const SizedBox(width: 8),
                           Expanded(
                             child: OutlinedButton.icon(
@@ -791,7 +818,7 @@ class _WorkspaceNestedGitScopeScreenState
                         ],
                       ],
                     ),
-                  if (scope?.localBranches != null)
+                  if (scope?.localBranches != null && scope?.readOnly == false)
                     OutlinedButton.icon(
                       key: const ValueKey('nested-git-branches'),
                       onPressed: _current && !_busy
@@ -801,6 +828,7 @@ class _WorkspaceNestedGitScopeScreenState
                       label: const Text('Local branches'),
                     ),
                   if (scope?.localBranches?.headOid != null &&
+                      scope?.readOnly == false &&
                       scope?.branch != null &&
                       widget.client.supportsNestedGitIntegration)
                     OutlinedButton.icon(
@@ -812,6 +840,7 @@ class _WorkspaceNestedGitScopeScreenState
                       label: const Text('Git integration'),
                     ),
                   if (scope?.localBranches?.headOid != null &&
+                      scope?.readOnly == false &&
                       widget.client.supportsNestedGitRemote)
                     OutlinedButton.icon(
                       key: const ValueKey('nested-git-remotes'),
@@ -822,6 +851,7 @@ class _WorkspaceNestedGitScopeScreenState
                       label: const Text('Remote branches'),
                     ),
                   if (scope?.localBranches?.headOid != null &&
+                      scope?.readOnly == false &&
                       scope?.branch != null &&
                       widget.client.supportsNestedGitStash)
                     OutlinedButton.icon(
@@ -833,6 +863,7 @@ class _WorkspaceNestedGitScopeScreenState
                       label: const Text('Stashes'),
                     ),
                   if (scope != null &&
+                      !scope.readOnly &&
                       widget.client.supportsNestedGitWrites &&
                       scope.items.any((item) => item.staged))
                     FilledButton.icon(
