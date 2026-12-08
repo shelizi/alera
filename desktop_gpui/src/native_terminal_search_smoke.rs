@@ -109,9 +109,12 @@ fn advance_terminal_search_ui(
         }
         9 => {
             let state = state.ok_or("Clear closed search overlay")?;
-            require(state.input.read(cx).query().is_empty() && state.hits == 0
-                && state.highlight.is_none() && state.input.read(cx).focus_handle(cx).is_focused(window),
-                "painted Clear must reset results and restore search focus")?;
+            let input = state.input.read(cx);
+            require(input.query().is_empty() && state.hits == 0
+                && state.highlight.is_none() && input.focus_handle(cx).is_focused(window),
+                &format!("painted Clear must reset results and restore search focus: query={:?} scanned={:?} hits={} highlight={:?} focused={} fresh={} composing={}",
+                    input.query(), state.scanned_query, state.hits, state.highlight,
+                    input.focus_handle(cx).is_focused(window), state.fresh, input.composing()))?;
             println!("TERMINAL_SEARCH_UI_PASS Clear retains overlay and restores input focus");
             require(state.input.update(cx, |input, cx| input.set_query("needle", cx)),
                 "repeat search rejected")?;

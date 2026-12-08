@@ -768,6 +768,22 @@ impl Workbench {
                                         });
                                         if cleared {
                                             view.refresh_terminal_search(ticket, 0, cx);
+                                            // Kit's painted button can acquire focus at the
+                                            // end of pointer dispatch. Restore the search
+                                            // caret after that dispatch, not just inside it.
+                                            // Never transfer focus to a replaced overlay or
+                                            // erase a newly started native composition.
+                                            cx.defer_in(window, move |view, window, cx| {
+                                                let Some(input) = view.current_terminal_tool(ticket)
+                                                    .filter(|tool| tool.kind == TerminalToolKind::Search)
+                                                    .map(|tool| tool.input.clone()) else { return; };
+                                                if input.read(cx).query().is_empty()
+                                                    && !input.read(cx).composing()
+                                                {
+                                                    input.update(cx, |input, cx|
+                                                        input.focus_native_form(window, cx));
+                                                }
+                                            });
                                         }
                                     })),
                                 ),
