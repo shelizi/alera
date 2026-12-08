@@ -2,11 +2,12 @@
 import ctypes as c
 from ctypes import wintypes as w
 from pathlib import Path
+import os
 import time
 
 target = Path(__file__).resolve().parents[1] / "target"
 root = (target / "native-preview-smoke").resolve()
-binary = target / "debug"
+binary = Path(os.environ.get("ALERA_NATIVE_PREVIEW_BINARY_DIR", str(target / "debug"))).resolve()
 dll = c.CDLL(str(binary / "alera_native_preview.dll"))
 exe = binary / "alera-native-preview-worker.exe"
 u = c.WinDLL("user32", use_last_error=True)

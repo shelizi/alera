@@ -6,6 +6,8 @@ use std::path::Path;
 
 pub mod document_search;
 #[cfg(windows)]
+pub mod document_navigation;
+#[cfg(windows)]
 mod search_job;
 #[cfg(windows)]
 pub use search_job::{SearchJob, MAX_SEARCH_REPLY};

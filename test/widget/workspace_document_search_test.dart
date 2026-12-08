@@ -15,6 +15,7 @@ void main() {
   late String? reply;
   late Completer<String?>? pendingPoll;
   late Completer<int>? pendingStart;
+  late int navigationStatus;
 
   String results({int total = 2}) => jsonEncode({
     'error': null,
@@ -42,6 +43,7 @@ void main() {
     reply = results();
     pendingPoll = null;
     pendingStart = null;
+    navigationStatus = 2;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       switch (call.method) {
@@ -56,7 +58,12 @@ void main() {
         case 'searchPoll':
           return pendingPoll == null ? reply : await pendingPoll!.future;
         case 'searchCancel':
+        case 'navigationCancel':
           return null;
+        case 'navigate':
+          return 1;
+        case 'navigationStatus':
+          return navigationStatus;
         default:
           throw StateError(call.method);
       }
@@ -156,9 +163,190 @@ void main() {
         )['case_sensitive'],
         true,
       );
+      expect(calls.where((call) => call.method == 'navigate'), isEmpty);
       await finish(tester);
     },
   );
+
+  testWidgets(
+    'Excel cell context follows matches across sheets without closing preview',
+    (tester) async {
+      final copied = <String>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final response = jsonDecode(results()) as Map<String, dynamic>;
+      final hits = response['result']['hits'] as List;
+      hits[0]['cell_context'] = {
+        'sheet': '營收',
+        'first_row': 1,
+        'first_column': 1,
+        'selected_row': 0,
+        'selected_column': 0,
+        'hidden_sheet': false,
+        'values': ['前文 搜尋測試 後文', '42', '', '', '', '', '', '', ''],
+      };
+      hits[1]['cell_context'] = {
+        'sheet': 'Summary',
+        'first_row': 7,
+        'first_column': 1,
+        'selected_row': 1,
+        'selected_column': 1,
+        'hidden_sheet': true,
+        'values': ['', '', '', 'next row', '搜尋測試', '', '', '', ''],
+      };
+      reply = jsonEncode(response);
+      await tester.pumpWidget(surface());
+      await tick(tester);
+      await begin(tester);
+      final grid = find.byKey(const ValueKey('document-cell-context-grid'));
+      final selected = find.byKey(
+        const ValueKey('document-cell-context-current'),
+      );
+      final copyReference = find.byKey(
+        const ValueKey('document-copy-cell-reference'),
+      );
+      expect(copied, isEmpty);
+      expect(copyReference, findsOneWidget);
+      await tester.tap(copyReference);
+      await tester.pump();
+      expect(copied, [r"'營收'!$A$1"]);
+      expect(grid, findsNothing);
+      final closes = calls.where((call) => call.method == 'close').length;
+      await tester.tap(find.text('View cells'));
+      await tick(tester);
+      expect(grid, findsOneWidget);
+      expect(
+        find.descendant(of: selected, matching: find.text('前文 搜尋測試 後文')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: grid, matching: find.text('42')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Next match'));
+      await tick(tester);
+      expect(find.text('Summary!B8'), findsOneWidget);
+      expect(copied, hasLength(1));
+      await tester.tap(copyReference);
+      await tester.pump();
+      expect(copied, [r"'營收'!$A$1", r"'Summary'!$B$8"]);
+      expect(find.textContaining('Hidden sheet'), findsOneWidget);
+      expect(
+        find.descendant(of: selected, matching: find.text('搜尋測試')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: grid, matching: find.text('next row')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Previous match'));
+      await tick(tester);
+      expect(
+        find.descendant(of: selected, matching: find.text('前文 搜尋測試 後文')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Hide cells'));
+      await tick(tester);
+      expect(grid, findsNothing);
+      expect(calls.where((call) => call.method == 'close'), hasLength(closes));
+      expect(calls.where((call) => call.method == 'searchStart'), hasLength(1));
+      expect(calls.where((call) => call.method == 'navigate'), isEmpty);
+      await finish(tester);
+    },
+  );
+
+  testWidgets('invalid cell context retains ordinary search result', (
+    tester,
+  ) async {
+    final response = jsonDecode(results()) as Map<String, dynamic>;
+    response['result']['hits'][0]['cell_context'] = {
+      'sheet': '營收',
+      'first_row': 1,
+      'first_column': 1,
+      'selected_row': 2,
+      'selected_column': 2,
+      'hidden_sheet': false,
+      'values': List.filled(9, 'wrong'),
+    };
+    reply = jsonEncode(response);
+    await tester.pumpWidget(surface());
+    await tick(tester);
+    await begin(tester);
+    expect(find.text('營收!A1'), findsOneWidget);
+    expect(find.text('View cells'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('document-copy-cell-reference')),
+      findsNothing,
+    );
+    await finish(tester);
+  });
+
+  testWidgets('Word first, next, previous, retry and close use preview token', (
+    tester,
+  ) async {
+    reply = jsonEncode({
+      'error': null,
+      'result': {
+        'total': 2,
+        'hits': [
+          {
+            'location': 'Document · Paragraph 110',
+            'before': 'First ',
+            'matched': '搜尋測試',
+            'after': '',
+          },
+          {
+            'location': 'Document · Paragraph 160',
+            'before': 'Second ',
+            'matched': '搜尋測試',
+            'after': '',
+          },
+        ],
+      },
+    });
+    await tester.pumpWidget(surface('report.docx'));
+    await tick(tester);
+    await begin(tester);
+    await tick(tester);
+    expect(find.text('Located in Word preview.'), findsOneWidget);
+    Map request() {
+      final call = calls.lastWhere((call) => call.method == 'navigate');
+      expect(call.arguments['id'], 41);
+      return jsonDecode(call.arguments['request']) as Map;
+    }
+
+    expect(request()['location'], 'Document · Paragraph 110');
+    navigationStatus = 4;
+    await tester.tap(find.byTooltip('Next match'));
+    await tick(tester);
+    expect(request()['location'], 'Document · Paragraph 160');
+    expect(
+      find.text('Could not uniquely verify the rendered match.'),
+      findsOneWidget,
+    );
+    navigationStatus = 2;
+    await tester.tap(find.text('Locate'));
+    await tick(tester);
+    expect(find.text('Located in Word preview.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Previous match'));
+    await tick(tester);
+    expect(request()['location'], 'Document · Paragraph 110');
+    await tester.tap(find.byTooltip('Close search'));
+    await tick(tester);
+    expect(
+      calls.where((call) => call.method == 'navigationCancel'),
+      isNotEmpty,
+    );
+    expect(find.text('Find in document (Ctrl+F)'), findsOneWidget);
+    await finish(tester);
+  });
 
   testWidgets('cancel search and reject late reply without closing preview', (
     tester,
