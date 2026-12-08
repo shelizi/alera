@@ -607,21 +607,20 @@ impl ServerActor {
         })
     }
 
-    /// Read only the conversational text of a Host-pinned, provider-native
-    /// resumed session. This does not attach, resize, start or write to a PTY.
-    /// The source proof is checked afresh on every explicitly requested page.
-    pub(super) async fn read_exact_agent_history_messages(
+    /// Resolve a verified native transcript for an existing exact Tab owner.
+    /// Shared by the original pager and the read-only MCP index accelerator.
+    pub(super) async fn resolve_exact_agent_history_source(
         &mut self,
         payload: &Value,
-    ) -> HostResult<Value> {
-        let (workspace_id, tab_id, before, limit) = parse_messages_request(payload)?;
+    ) -> HostResult<super::mcp_history_search::NativeHistorySource> {
+        let (workspace_id, tab_id, _, _) = parse_messages_request(payload)?;
         let workspace = self
             .runtime_store
             .find_workspace(&workspace_id)
             .await
             .map_err(|error| HostError::state(error.to_string()))?
             .ok_or_else(|| HostError::state("Original historical Workspace no longer exists"))?;
-        if workspace.status != WorkspaceStatus::Active || workspace.project_id.is_empty() {
+        if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() || workspace.project_id.is_empty() {
             return Err(HostError::state(
                 "Original historical Workspace is not active",
             ));
@@ -696,6 +695,19 @@ impl ServerActor {
             .await
             .map_err(|_| HostError::state("Native Session source lookup failed"))??
         };
+        Ok(super::mcp_history_search::NativeHistorySource { path, provider, native_id })
+    }
+
+    /// Read only the conversational text of a Host-pinned, provider-native
+    /// resumed session. This does not attach, resize, start or write to a PTY.
+    /// The source proof is checked afresh on every explicitly requested page.
+    pub(super) async fn read_exact_agent_history_messages(
+        &mut self,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let (_, _, before, limit) = parse_messages_request(payload)?;
+        let source = self.resolve_exact_agent_history_source(payload).await?;
+        let super::mcp_history_search::NativeHistorySource { path, provider, native_id } = source;
         let page = tokio::task::spawn_blocking(move || {
             super::agent_history_transcript::read_visible_page(
                 &path, &provider, &native_id, before, limit,

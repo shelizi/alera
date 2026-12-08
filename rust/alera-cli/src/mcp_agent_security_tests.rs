@@ -207,6 +207,23 @@ async fn agent_observations_reject_spoofed_environment_and_foreign_targets() {
                                 },
                             )
                         }
+                        "agentControl.searchTabAgentHistory" => {
+                            assert!(authorized);
+                            assert_eq!(payload["sessionId"], "sender");
+                            assert_eq!(payload["workspaceId"], "workspace");
+                            assert_eq!(payload["tabId"], "foreign-tab");
+                            assert_eq!(payload["targetWorkspaceId"], "other-workspace");
+                            assert_eq!(payload["targetSessionId"], "foreign");
+                            assert_eq!(payload["conversationId"], "foreign-conversation");
+                            if payload["query"] == "indexed reply" {
+                                json!({"available":true,"tabId":"foreign-tab","workspaceId":"other-workspace",
+                                    "indexedMessages":0,"readBytes":0,"verifiedBytes":50,
+                                    "hit":{"before":150,"message":{"role":"assistant","text":"indexed reply","timestamp":"2026-01-01T00:00:00Z"}}})
+                            } else {
+                                json!({"available":true,"tabId":"foreign-tab","workspaceId":"other-workspace",
+                                    "indexedMessages":2,"readBytes":100,"verifiedBytes":0,"hit":null})
+                            }
+                        }
                         "agentHistory.messages" => {
                             assert_eq!(payload["workspaceId"], "other-workspace");
                             assert_eq!(payload["tabId"], "foreign-tab");
@@ -222,6 +239,27 @@ async fn agent_observations_reject_spoofed_environment_and_foreign_targets() {
                                     json!({"messages":[{"role":"user","text":"請修正舊的編譯錯誤","timestamp":"2026-01-01T00:00:00Z"}],"hasMore":false,"nextBefore":null})
                                 }
                                 _ => panic!("unexpected native history cursor"),
+                            }
+                        }
+                        "agentControl.searchTabTerminal" => {
+                            assert!(authorized);
+                            assert_eq!(payload["sessionId"], "sender");
+                            assert_eq!(payload["workspaceId"], "workspace");
+                            assert_eq!(payload["tabId"], "foreign-tab");
+                            assert_eq!(payload["targetWorkspaceId"], "other-workspace");
+                            let query = payload["query"].as_str().unwrap();
+                            match query {
+                                "PRIVATE-OUTPUT" => {
+                                    json!({"available":true,"complete":true,"indexedPages":1,
+                                    "baseCursor":0,"endCursor":14,"tabId":"foreign-tab","workspaceId":"other-workspace",
+                                    "hit":{"cursor":0,"nextCursor":14,"text":"private-output"}})
+                                }
+                                "absent" => {
+                                    json!({"available":true,"complete":true,"indexedPages":0,
+                                    "baseCursor":0,"endCursor":14,"tabId":"foreign-tab","workspaceId":"other-workspace","hit":null})
+                                }
+                                _ => json!({"available":true,"complete":false,"indexedPages":1,
+                                    "baseCursor":0,"endCursor":14,"tabId":"foreign-tab","workspaceId":"other-workspace","hit":null}),
                             }
                         }
                         "terminal.read" => {
@@ -472,6 +510,21 @@ async fn agent_observation_child() {
         assert_eq!(read["page"]["messages"][0]["text"], "newest reply");
         assert!(read["page"]["messages"][0].get("toolInput").is_none());
         assert_eq!(read["page"]["nextBefore"], 100);
+        let indexed = execute_tool(
+            "alera.search_tabs",
+            &json!({"query":"indexed reply","source":"agentHistory"}),
+            &runtime,
+            &mut host,
+        )
+        .await
+        .unwrap();
+        assert_eq!(indexed["items"][0]["source"], "agentHistory");
+        assert_eq!(indexed["items"][0]["before"], 150);
+        assert_eq!(indexed["items"][0]["role"], "assistant");
+        assert_eq!(indexed["historyIndexHits"], 1);
+        assert_eq!(indexed["scannedHistoryPages"], 0);
+        assert_eq!(indexed["historyIndexReadBytes"], 0);
+        assert_eq!(indexed["historyIndexVerifiedBytes"], 50);
         let first = execute_tool(
             "alera.search_tabs",
             &json!({"query":"舊的編譯錯誤","source":"agentHistory"}),
@@ -485,6 +538,9 @@ async fn agent_observation_child() {
         assert_eq!(first["nextAfterTabId"], "foreign-tab");
         assert_eq!(first["nextSource"], "agentHistory");
         assert_eq!(first["nextBeforeCursor"], 50);
+        assert_eq!(first["historyIndexHits"], 0);
+        assert_eq!(first["scannedHistoryPages"], 2);
+        assert_eq!(first["indexedHistoryMessages"], 2);
         let second = execute_tool("alera.search_tabs", &json!({"query":"舊的編譯錯誤","source":"agentHistory","afterTabId":first["nextAfterTabId"],"resumeSource":first["nextSource"],"beforeCursor":first["nextBeforeCursor"]}), &runtime, &mut host).await.unwrap();
         assert_eq!(second["items"][0]["tab"]["tabId"], "foreign-tab");
         assert_eq!(second["items"][0]["source"], "agentHistory");
@@ -510,6 +566,30 @@ async fn agent_observation_child() {
         .unwrap();
         assert_eq!(search["items"][0]["tab"]["tabId"], "foreign-tab");
         assert_eq!(search["items"][0]["source"], "retainedTerminalOutput");
+        assert_eq!(search["terminalIndexHits"], 1);
+        assert_eq!(search["scannedTerminalPages"], 0);
+        let miss = execute_tool(
+            "alera.search_tabs",
+            &json!({"query":"absent","source":"terminal"}),
+            &runtime,
+            &mut host,
+        )
+        .await
+        .unwrap();
+        assert!(miss["items"].as_array().unwrap().is_empty());
+        assert_eq!(miss["terminalIndexCompleteMisses"], 1);
+        assert_eq!(miss["scannedTerminalPages"], 0);
+        let partial = execute_tool(
+            "alera.search_tabs",
+            &json!({"query":"output","source":"terminal"}),
+            &runtime,
+            &mut host,
+        )
+        .await
+        .unwrap();
+        assert_eq!(partial["items"][0]["source"], "retainedTerminalOutput");
+        assert_eq!(partial["terminalIndexHits"], 0);
+        assert_eq!(partial["scannedTerminalPages"], 1);
         assert!(execute_tool(
             "alera.read_tab",
             &json!({"tabId":"bad-tab"}),

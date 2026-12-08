@@ -31,6 +31,8 @@ const MAX_PENDING_REQUESTS: usize = 32;
 
 #[derive(Default)]
 pub(super) struct McpUiControlState {
+    pub(super) terminal_search_cache: super::mcp_terminal_search::TerminalTabSearchCache,
+    pub(super) history_search_cache: super::mcp_history_search::NativeHistorySearchCache,
     windows: HashMap<u64, String>,
     /// Ephemeral capabilities are bound to live PTYs, never database rows.
     tokens: HashMap<String, String>,
@@ -311,6 +313,8 @@ impl McpUiControlState {
     }
 
     pub(super) fn revoke(&mut self, handle: &str) {
+        self.terminal_search_cache.remove_handle(handle);
+        self.history_search_cache.remove_handle(handle);
         self.tokens.remove(handle);
         self.launch_status.remove(handle);
         self.discovered.remove(handle);

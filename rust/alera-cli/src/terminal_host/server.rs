@@ -150,6 +150,8 @@ mod mcp_cross_project_navigation_tests;
 #[cfg(test)]
 mod mcp_settings_ack_tests;
 mod mcp_ui_requests;
+mod mcp_terminal_search;
+mod mcp_history_search;
 mod mobile_device_pairing_requests;
 mod mobile_gateway_replacement;
 mod mobile_gateway_surface;

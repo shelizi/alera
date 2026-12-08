@@ -8,6 +8,8 @@ pub mod git_line_alignment;
 pub mod global_agent_search;
 pub mod managed_agent_launch;
 pub mod mcp_editor;
+#[cfg(feature = "runtime")]
+pub mod mcp_tab_index;
 pub mod native_ai_assist_contract;
 pub mod process_shell;
 pub mod reading_diff;

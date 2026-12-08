@@ -673,8 +673,8 @@ async fn execute_tool_connected(
         "alera.list_tabs" | "alera.search_tabs" | "alera.read_tab" => {
             // Global read access is intentional for a Host-authenticated Alera
             // Agent. It does not grant any foreign Agent/PTY mutation capability.
-            agent_identity(client).await?;
-            global_tab_tool(client, name, args).await
+            let identity = agent_identity(client).await?;
+            global_tab_tool(client, name, args, &identity).await
         }
         "alera.search_files" => {
             let workspace = caller_workspace(client).await?;
@@ -1588,6 +1588,64 @@ async fn read_global_agent_history_tab(
     checked_tab_history_page(&page, before, max_messages)
 }
 
+/// Native transcript cache is only a positive accelerator. The verified
+/// provider's authoritative pager still handles all misses and continuations.
+async fn search_indexed_agent_history_tab(
+    client: &mut RuntimeHostRpcClient,
+    tab: &Value,
+    query: &str,
+    identity: &(String, String, String),
+) -> Option<(Option<Value>, u64, u64, u64)> {
+    let (session, workspace, capability) = identity;
+    let result = client
+        .request_value_with_deadline(
+            "agentControl.searchTabAgentHistory",
+            &json!({
+                "sessionId":session,"workspaceId":workspace,"capability":capability,
+                "tabId":tab["id"],"targetWorkspaceId":tab["workspaceId"],
+                "targetSessionId":tab["payload"]["terminalSessionId"],
+                "conversationId":tab["payload"]["agentTitleConversationId"],"query":query
+            }),
+            30_000,
+        )
+        .await
+        .ok()?;
+    if result["available"] != true
+        || result["tabId"] != tab["id"]
+        || result["workspaceId"] != tab["workspaceId"]
+    {
+        return None;
+    }
+    let indexed = result["indexedMessages"].as_u64().filter(|n| *n <= 64)?;
+    let read_bytes = result["readBytes"].as_u64().filter(|n| *n <= 256 * 1024)?;
+    let verified_bytes = result["verifiedBytes"]
+        .as_u64()
+        .filter(|n| *n <= 128 * 1024)?;
+    if result["hit"].is_null() {
+        return Some((None, indexed, read_bytes, verified_bytes));
+    }
+    let message = &result["hit"]["message"];
+    let before = result["hit"]["before"].as_u64().filter(|n| *n > 0)?;
+    if verified_bytes == 0 || !matches!(message["role"].as_str(), Some("user" | "assistant")) {
+        return None;
+    }
+    let text = message["text"].as_str()?;
+    if text.chars().count() > 8000 {
+        return None;
+    }
+    let snippet = tab_match_snippet(text, query)?;
+    let timestamp = message["timestamp"].as_str().filter(|s| s.len() <= 64);
+    Some((
+        Some(
+            json!({"source":"agentHistory","snippet":snippet,"role":message["role"],
+        "timestamp":timestamp,"before":before}),
+        ),
+        indexed,
+        read_bytes,
+        verified_bytes,
+    ))
+}
+
 fn checked_tab_history_page(
     page: &Value,
     before: Option<u64>,
@@ -1707,10 +1765,77 @@ async fn inspect_global_editor_tab(
         .ok_or_else(|| "No registered Workbench window has the requested live Editor buffer".into())
 }
 
+/// Older Hosts and unavailable/incomplete caches preserve the original pager.
+enum IndexedTerminalSearch {
+    Hit {
+        snippet: String,
+        start: u64,
+        end: u64,
+        indexed_pages: u64,
+    },
+    Miss {
+        complete: bool,
+        indexed_pages: u64,
+    },
+}
+
+async fn search_indexed_terminal_tab(
+    client: &mut RuntimeHostRpcClient,
+    tab: &Value,
+    query: &str,
+    identity: &(String, String, String),
+) -> Option<IndexedTerminalSearch> {
+    let (session, workspace, capability) = identity;
+    let result = client
+        .request_value(
+            "agentControl.searchTabTerminal",
+            &json!({
+                "sessionId":session,"workspaceId":workspace,"capability":capability,
+                "tabId":tab["id"],"targetWorkspaceId":tab["workspaceId"],"query":query
+            }),
+        )
+        .await
+        .ok()?;
+    if result["available"] != true
+        || result["tabId"] != tab["id"]
+        || result["workspaceId"] != tab["workspaceId"]
+    {
+        return None;
+    }
+    let indexed_pages = result["indexedPages"].as_u64().filter(|n| *n <= 4)?;
+    let base = result["baseCursor"].as_u64()?;
+    let end = result["endCursor"].as_u64()?;
+    if base > end {
+        return None;
+    }
+    let complete = result["complete"].as_bool()?;
+    if result["hit"].is_null() {
+        return Some(IndexedTerminalSearch::Miss {
+            complete,
+            indexed_pages,
+        });
+    }
+    let hit = &result["hit"];
+    let start = hit["cursor"].as_u64()?;
+    let next = hit["nextCursor"].as_u64()?;
+    let text = hit["text"].as_str()?;
+    if start < base || next > end || start >= next || text.len() > 64 * 1024 {
+        return None;
+    }
+    let snippet = tab_match_snippet(text, query)?;
+    Some(IndexedTerminalSearch::Hit {
+        snippet,
+        start,
+        end: next,
+        indexed_pages,
+    })
+}
+
 async fn global_tab_tool(
     client: &mut RuntimeHostRpcClient,
     name: &str,
     args: &Value,
+    identity: &(String, String, String),
 ) -> Result<Value, String> {
     if name == "alera.read_tab" {
         let id = required_str(args, "tabId")?;
@@ -1849,7 +1974,16 @@ async fn global_tab_tool(
     let mut history_unavailable = 0;
     let mut scanned = 0;
     let mut terminal_pages = 0;
+    let mut index_attempts = 0;
+    let mut indexed_pages = 0;
+    let mut index_hits = 0;
+    let mut index_complete_misses = 0;
     let mut history_pages = 0;
+    let mut history_index_attempts = 0;
+    let mut history_index_hits = 0;
+    let mut indexed_history_messages = 0;
+    let mut history_index_read_bytes = 0;
+    let mut history_index_verified_bytes = 0;
     let mut editor_inspections = 0;
     let mut editor_unavailable = 0;
     let editor_window = optional_str(args, "windowId")?;
@@ -1925,6 +2059,23 @@ async fn global_tab_tool(
             {
                 history_attempted = true;
                 let mut before = if resume_this_tab { resume_before } else { None };
+                if !resume_this_tab && history_index_attempts < MAX_TAB_HISTORY_PAGES_PER_SEARCH {
+                    history_index_attempts += 1;
+                    if let Some((hit, indexed, read_bytes, verified_bytes)) =
+                        search_indexed_agent_history_tab(client, tab, query, identity).await
+                    {
+                        indexed_history_messages += indexed;
+                        history_index_read_bytes += read_bytes;
+                        history_index_verified_bytes += verified_bytes;
+                        if let Some(mut hit) = hit {
+                            history_index_hits += 1;
+                            hit["tab"] = meta.clone();
+                            items.push(hit);
+                            last_completed = Some(id.to_owned());
+                            continue 'tabs;
+                        }
+                    }
+                }
                 loop {
                     if history_pages >= MAX_TAB_HISTORY_PAGES_PER_SEARCH {
                         continuation = Some((id.to_owned(), Some("agentHistory"), before));
@@ -1967,6 +2118,39 @@ async fn global_tab_tool(
                 } else {
                     None
                 };
+                // Try the shared Host cache only on a fresh tab search. A
+                // partial miss must continue through the existing raw pager;
+                // a resumed cursor keeps its original backward-page semantics.
+                if before.is_none() && index_attempts < 4 {
+                    index_attempts += 1;
+                    match search_indexed_terminal_tab(client, tab, query, identity).await {
+                        Some(IndexedTerminalSearch::Hit {
+                            snippet,
+                            start,
+                            end,
+                            indexed_pages: added,
+                        }) => {
+                            indexed_pages += added;
+                            index_hits += 1;
+                            items.push(json!({"tab":meta,"source":"retainedTerminalOutput",
+                                "snippet":snippet,"cursor":start,"nextCursor":end}));
+                            last_completed = Some(id.to_owned());
+                            continue 'tabs;
+                        }
+                        Some(IndexedTerminalSearch::Miss {
+                            complete,
+                            indexed_pages: added,
+                        }) => {
+                            indexed_pages += added;
+                            if complete {
+                                index_complete_misses += 1;
+                                last_completed = Some(id.to_owned());
+                                continue 'tabs;
+                            }
+                        }
+                        None => {}
+                    }
+                }
                 // Overlap retained pages so a match spanning a page boundary
                 // is not lost. Cursors must move strictly backward.
                 loop {
@@ -2034,7 +2218,12 @@ async fn global_tab_tool(
             "coverage":"titlesVerifiedAgentHistoryRetainedTerminalLiveEditorsAndLoadedGitDiff","source":source,
             "unavailableNativeWindows":unavailable_native_windows,"nativeWindowDiscoveryAvailable":native_discovery_available,
             "items":items,"totalTabs":total,"scannedTabs":scanned,"scannedTerminalPages":terminal_pages,
+            "terminalIndexAttempts":index_attempts,"indexedTerminalPages":indexed_pages,
+            "terminalIndexHits":index_hits,"terminalIndexCompleteMisses":index_complete_misses,
             "scannedHistoryPages":history_pages,"unavailableHistoryTabs":history_unavailable,
+            "historyIndexAttempts":history_index_attempts,"historyIndexHits":history_index_hits,
+            "indexedHistoryMessages":indexed_history_messages,"historyIndexReadBytes":history_index_read_bytes,
+            "historyIndexVerifiedBytes":history_index_verified_bytes,
             "scannedEditorTabs":editor_inspections,"unavailableEditorTabs":editor_unavailable,
             "unavailableContentTabs":unavailable,"truncated":truncated,
             "nextAfterTabId":next,"nextSource":next_source,"nextBeforeCursor":next_before}))

@@ -120,11 +120,70 @@ unloaded previews, conflict tabs, temporary Diff overlays and uncaptured Git
 Graph detail views are not new content sources in this phase. The MCP does
 not change the Git index, working tree, or HEAD.
 
+### Incremental Terminal search
+
+The shared runtime-feature-gated `rust/alera-core/src/mcp_tab_index.rs`
+implements a private, rebuildable in-memory SQLx/SQLite FTS5 trigram index.
+The connected Host now owns the Terminal search cache, shared across its
+authenticated local MCP callers. A fresh Terminal Tab search first verifies
+the caller's live PTY proof and resolves the exact registered Tab, active
+workspace and retained session. The cache is keyed by the live PTY instance
+and reconciled with its absolute retained output window on each request.
+
+The cache keeps at most eight recently searched sources and at most the
+newest 512 KiB of retained raw output per source (4 MiB total raw source
+coverage, not a measurement of SQLite's total memory use). Pages are aligned
+to absolute 8 KiB boundaries with 2 KiB overlap; changed or newly appended
+pages are refreshed, evicted pages are removed, and a replaced PTY gets a
+new cache. A single Host request adds at most four pages. PTY capability
+revocation drops that handle's Terminal and native dialogue caches immediately;
+subsequent authorized Terminal searches also prune absent/replaced sessions.
+No extra terminal or conversation file is created.
+
+`alera.search_tabs` tries at most four fresh Terminal index requests per
+invocation. An indexed hit is returned only if the response matches the
+requested Tab/workspace and the original literal query. A complete indexed
+miss avoids the existing raw-page scan. Partial coverage, an incomplete UTF-8
+tail, oversized retained history, unavailable FTS or an older Host falls back
+to the original bounded backward pager; resumed cursors retain that behavior.
+The positive hit need not be the globally newest occurrence. The result
+includes `terminalIndexAttempts`, `indexedTerminalPages`, `terminalIndexHits`
+and `terminalIndexCompleteMisses` separately from `scannedTerminalPages`.
+
+### Incremental native Agent dialogue search
+
 The existing Agent session search index ranks bounded titles, goals, progress
-and milestones; it is not a full native-message index. This MCP phase therefore
-uses the exact Host transcript pager, not that summary index. Persistent
-incremental full-text indexing of verified conversation messages and Terminal
-output is not implemented yet.
+and milestones; it is not a full native-message index. The new native dialogue
+accelerator shares the original exact transcript source resolver, preserving
+active workspace, registered Tab, Terminal/conversation identity, provider
+UUID, configured account and canonical source verification.
+
+The Host keeps at most four recently used dialogue caches, each covering the
+newest 512 KiB of source-file byte offsets. A request reads at most 256 KiB
+of JSONL and indexes at most 64 visible user/assistant records via the existing
+Claude/Codex parser. Hidden reasoning, tool inputs/results, sidechains and
+non-conversational events are excluded. Unfinished JSONL records are retried
+after file growth; the scanner never indexes partial records. A warm cache
+resumes at its previous scan cursor. A newly verified conversation owner for the
+same workspace/Tab retires that Tab's previous cache. A shrink, changed source identity or
+same-size metadata revision rebuilds the cache; a growing source may reuse
+earlier candidates, but every candidate is independently re-read at its
+exact record boundary and parsed again against the verified source. Only
+the current visible message is returned. If the file changes during reading
+or a cached candidate differs, the accelerator is discarded and the original
+pager is used. The accelerator is not an authoritative negative index:
+all misses, incomplete coverage and resumed cursors keep the original
+bounded backward pager. Neither source paths nor account roots are exposed.
+
+A fresh global search attempts at most two native index requests. Response
+diagnostics include `historyIndexAttempts`, `historyIndexHits`,
+`indexedHistoryMessages`, `historyIndexReadBytes` and
+`historyIndexVerifiedBytes` alongside the existing `scannedHistoryPages`.
+The byte counters measure indexing/candidate reads, not the separate
+source-resolution proof or the fallback reader. An indexed hit need not be
+the globally newest occurrence. No extra persistent transcript database is
+created. Persistent disk indexing, broader historical coverage, performance
+profiling and complete desktop live end-to-end verification remain pending.
 
 Existing Agent-control tools and their same-workspace restrictions are unchanged.
 No implicit focus, message send, PTY write, shell execution, or file modification

@@ -415,7 +415,7 @@ impl ServerActor {
                 self.handle_mcp_ui_request(client_id, request_type, payload)
                     .await
             }
-            "agentControl.scope" | "agentControl.send" | "agentControl.messageStatus" => {
+            "agentControl.scope" | "agentControl.send" | "agentControl.messageStatus" | "agentControl.searchTabTerminal" | "agentControl.searchTabAgentHistory" => {
                 self.handle_mcp_agent_request(client_id, request_type, payload)
                     .await
             }
@@ -1849,7 +1849,7 @@ fn terminal_read_window(
 /// cursor that lands inside a UTF-8 scalar. The trailing suffix may need more
 /// bytes (including malformed sequences); extend only as needed and never
 /// revalidate an already settled prefix.
-fn read_terminal_text_page(
+pub(super) fn read_terminal_text_page(
     buffer: &crate::terminal_host::buffer::ScrollbackBuffer,
     base_cursor: u64,
     start_cursor: u64,

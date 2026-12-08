@@ -43,6 +43,8 @@ impl ServerActor {
         let workspace = session.workspace_id.clone();
 
         match request_type {
+            "agentControl.searchTabTerminal" => self.search_mcp_tab_terminal(payload).await,
+            "agentControl.searchTabAgentHistory" => self.search_mcp_tab_agent_history(payload).await,
             "agentControl.scope" => {
                 if payload.get("mcpDiscovery").and_then(Value::as_bool) == Some(true)
                     && self.mcp_ui.record_discovery(client_id, &from)

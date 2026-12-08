@@ -699,3 +699,173 @@ async fn native_editor_global_inspection_requires_bound_window_and_exact_receipt
         "read-only inspection must not create a PTY"
     );
 }
+
+#[tokio::test]
+async fn mcp_terminal_index_requires_exact_live_tab_and_caller_capability() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut actor, _, token) = navigation_actor(&dir).await;
+    let mut target = Session::driver_test_stub("foreign-terminal", 80, 24);
+    target.workspace_id = "workspace-b".into();
+    target.tab_id = "tab-b".into();
+    target.append_output("跨專案編譯錯誤".as_bytes());
+    actor.sessions.insert("foreign-terminal".into(), target);
+    let mut request = json!({"sessionId":"source-agent","workspaceId":"workspace","capability":token,
+        "tabId":"tab-b","targetWorkspaceId":"workspace-b","query":"編譯錯誤"});
+    assert!(actor
+        .handle_mcp_agent_request(1, "agentControl.searchTabTerminal", &request)
+        .await
+        .is_err());
+    let hit = actor
+        .handle_mcp_agent_request(2, "agentControl.searchTabTerminal", &request)
+        .await
+        .unwrap();
+    assert_eq!(hit["available"], true);
+    assert_eq!(hit["tabId"], "tab-b");
+    assert!(hit["hit"]["text"].as_str().unwrap().contains("編譯錯誤"));
+    assert_eq!(
+        actor
+            .handle_mcp_agent_request(2, "agentControl.searchTabTerminal", &request)
+            .await
+            .unwrap()["indexedPages"],
+        0
+    );
+    let valid = request.clone();
+    request["capability"] = json!("forged");
+    assert!(actor
+        .handle_mcp_agent_request(2, "agentControl.searchTabTerminal", &request)
+        .await
+        .is_err());
+    request = valid.clone();
+    request["targetWorkspaceId"] = json!("workspace");
+    assert!(actor
+        .handle_mcp_agent_request(2, "agentControl.searchTabTerminal", &request)
+        .await
+        .is_err());
+    actor.sessions.get_mut("foreign-terminal").unwrap().tab_id = "replacement".into();
+    assert!(actor
+        .handle_mcp_agent_request(2, "agentControl.searchTabTerminal", &valid)
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn mcp_history_index_uses_verified_native_account_and_exact_conversation() {
+    use super::agent_history_resume::{source_directory_fingerprint, RESUME_ORIGIN_KEY};
+    use super::agent_title_state::AgentTitleState;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut actor, _, token) = navigation_actor(&dir).await;
+    let config = dir.path().join("isolated-native-account");
+    let project_history = config.join("projects").join("fixture");
+    std::fs::create_dir_all(&project_history).unwrap();
+    let native = "550e8400-e29b-41d4-a716-446655440099";
+    let file = project_history.join(format!("{native}.jsonl"));
+    let event = json!({"type":"user","sessionId":native,"cwd":dir.path(),
+        "message":{"role":"user","content":"verified native dialogue needle"}});
+    std::fs::write(&file, format!("{event}\n")).unwrap();
+    let mut settings = actor.runtime_store.agent_quota_settings().await.unwrap();
+    settings.claude_profiles.push(
+        serde_json::from_value(json!({
+            "alias":"isolated-test","profile":config.to_string_lossy(),"showInUsage":false
+        }))
+        .unwrap(),
+    );
+    actor
+        .runtime_store
+        .set_agent_quota_settings(settings)
+        .await
+        .unwrap();
+    let mut tab = actor
+        .runtime_store
+        .find_workspace_tab("tab-b")
+        .await
+        .unwrap()
+        .unwrap();
+    tab.payload["agentType"] = json!("claude");
+    tab.payload["spawnOnCreate"] = json!(true);
+    let mut state = AgentTitleState::new(true);
+    state.observe("claude", Some(native), "", 0);
+    state.write(&mut tab);
+    tab.payload[RESUME_ORIGIN_KEY] = json!({"provider":"claude",
+        "accountId":config.to_string_lossy(),
+        "sourceDirectoryFingerprint":source_directory_fingerprint(&config.canonicalize().unwrap().to_string_lossy())});
+    actor
+        .runtime_store
+        .upsert_workspace_tab(tab.clone())
+        .await
+        .unwrap();
+    let request = json!({"sessionId":"source-agent","workspaceId":"workspace","capability":token,
+        "tabId":"tab-b","targetWorkspaceId":"workspace-b","targetSessionId":"foreign-terminal",
+        "conversationId":state.conversation_id,"query":"verified native dialogue"});
+    assert!(actor
+        .handle_mcp_agent_request(1, "agentControl.searchTabAgentHistory", &request)
+        .await
+        .is_err());
+    let hit = actor
+        .handle_mcp_agent_request(2, "agentControl.searchTabAgentHistory", &request)
+        .await
+        .unwrap();
+    assert_eq!(hit["available"], true);
+    assert_eq!(
+        hit["hit"]["message"]["text"],
+        "verified native dialogue needle"
+    );
+    assert_eq!(hit["indexedMessages"], 1);
+    let original = actor
+        .read_exact_agent_history_messages(&json!({
+            "workspaceId":"workspace-b","tabId":"tab-b","sessionId":"foreign-terminal",
+            "conversationId":request["conversationId"],"consentToReadMessages":true
+        }))
+        .await
+        .unwrap();
+    assert_eq!(
+        original["messages"][0], hit["hit"]["message"],
+        "indexed result must match the existing exact native reader"
+    );
+    let warm = actor
+        .handle_mcp_agent_request(2, "agentControl.searchTabAgentHistory", &request)
+        .await
+        .unwrap();
+    assert_eq!(warm["readBytes"], 0);
+    assert!(warm["hit"].is_object());
+    let mut invalid = request.clone();
+    invalid["conversationId"] = json!("retired");
+    assert!(actor
+        .handle_mcp_agent_request(2, "agentControl.searchTabAgentHistory", &invalid)
+        .await
+        .is_err());
+    invalid = request.clone();
+    invalid["targetSessionId"] = json!("wrong-terminal");
+    assert!(actor
+        .handle_mcp_agent_request(2, "agentControl.searchTabAgentHistory", &invalid)
+        .await
+        .is_err());
+    let mut workspace = actor
+        .runtime_store
+        .find_workspace("workspace-b")
+        .await
+        .unwrap()
+        .unwrap();
+    workspace.archived_at = Some(Utc::now());
+    actor
+        .runtime_store
+        .upsert_workspace(workspace.clone())
+        .await
+        .unwrap();
+    assert!(actor
+        .handle_mcp_agent_request(2, "agentControl.searchTabAgentHistory", &request)
+        .await
+        .is_err());
+    workspace.archived_at = None;
+    actor
+        .runtime_store
+        .upsert_workspace(workspace)
+        .await
+        .unwrap();
+    tab.payload[RESUME_ORIGIN_KEY]["sourceDirectoryFingerprint"] = json!("wrong-root");
+    actor.runtime_store.upsert_workspace_tab(tab).await.unwrap();
+    assert!(actor
+        .handle_mcp_agent_request(2, "agentControl.searchTabAgentHistory", &request)
+        .await
+        .is_err());
+}
