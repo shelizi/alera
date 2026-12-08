@@ -13,14 +13,15 @@ class const AleraCloudConfiguration({
   required final Uri baseUri,
   final Duration requestTimeout = const Duration(seconds: 20),
 }) {
-  static const String defaultBaseUrl = 'https://api.alera.build/';
+  // An explicit distributor-configured self-hosted endpoint is required.
+  static const String defaultBaseUrl = '';
 
   factory fromEnvironment() {
     const configured = String.fromEnvironment(
       'ALERA_CLOUD_BASE_URL',
       defaultValue: defaultBaseUrl,
     );
-    final normalized = configured.endsWith('/') ? configured : '$configured/';
+    final normalized = configured.isEmpty || configured.endsWith('/') ? configured : '$configured/';
     return AleraCloudConfiguration(baseUri: Uri.parse(normalized));
   }
 }
@@ -131,7 +132,7 @@ class HttpAleraCloudApi({
     return _sendJson(
       action == 'publish' ? 'POST' : 'GET',
       path,
-      accessToken: session.accessToken,
+      accessToken: _boundSession(session).accessToken,
       body: action == 'publish' ? payload : null,
     );
   }
@@ -151,7 +152,13 @@ class HttpAleraCloudApi({
         'deviceName': deviceName,
       },
     );
-    return CloudEnrollmentResult.fromJson(payload);
+    final result = CloudEnrollmentResult.fromJson(payload);
+    // Only our authenticated transport, never a response-supplied field,
+    // establishes the deployment identity for a newly enrolled session.
+    return CloudEnrollmentResult(
+      session: result.session.copyWith(cloudBaseUrl: _canonicalSelfHostedBase(configuration.baseUri)),
+      runtimeId: result.runtimeId,
+    );
   }
 
   @override
@@ -159,7 +166,7 @@ class HttpAleraCloudApi({
     final payload = await _sendJson(
       'GET',
       'v1/account',
-      accessToken: session.accessToken,
+      accessToken: _boundSession(session).accessToken,
     );
     final account = _map(payload['account']);
     return CloudAccountProfile.fromJson(account.isEmpty ? payload : account);
@@ -172,7 +179,7 @@ class HttpAleraCloudApi({
     final payload = await _sendJson(
       'POST',
       'v1/auth/refresh',
-      body: <String, Object?>{'refreshToken': session.refreshToken},
+      body: <String, Object?>{'refreshToken': _boundSession(session).refreshToken},
     );
     final tokenPayload = _map(payload['session']);
     final source = tokenPayload.isEmpty ? payload : tokenPayload;
@@ -191,7 +198,7 @@ class HttpAleraCloudApi({
     await _sendJson(
       'POST',
       'v1/auth/revoke',
-      body: <String, Object?>{'refreshToken': session.refreshToken},
+      body: <String, Object?>{'refreshToken': _boundSession(session).refreshToken},
     );
   }
 
@@ -204,7 +211,7 @@ class HttpAleraCloudApi({
     await _sendJson(
       'PUT',
       'v1/mobile/push-token',
-      accessToken: session.accessToken,
+      accessToken: _boundSession(session).accessToken,
       body: <String, Object?>{'token': token, 'platform': platform},
     );
   }
@@ -214,7 +221,7 @@ class HttpAleraCloudApi({
     await _sendJson(
       'DELETE',
       'v1/mobile/push-token',
-      accessToken: session.accessToken,
+      accessToken: _boundSession(session).accessToken,
     );
   }
 
@@ -227,7 +234,7 @@ class HttpAleraCloudApi({
     await _sendJson(
       'PUT',
       'v1/mobile/subscriptions/${Uri.encodeComponent(runtimeId)}',
-      accessToken: session.accessToken,
+      accessToken: _boundSession(session).accessToken,
       body: <String, Object?>{
         'categories': <String, bool>{
           'attention': preferences.attention,
@@ -246,7 +253,7 @@ class HttpAleraCloudApi({
     await _sendJson(
       'DELETE',
       'v1/mobile/subscriptions/${Uri.encodeComponent(runtimeId)}',
-      accessToken: session.accessToken,
+      accessToken: _boundSession(session).accessToken,
     );
   }
 
@@ -257,7 +264,7 @@ class HttpAleraCloudApi({
     final payload = await _sendJson(
       'GET',
       'v1/mobile/runtimes',
-      accessToken: session.accessToken,
+      accessToken: _boundSession(session).accessToken,
     );
     final runtimes = payload['runtimes'];
     if (runtimes is! List) return const <CloudRuntimeProfile>[];
@@ -275,7 +282,7 @@ class HttpAleraCloudApi({
     final payload = await _sendJson(
       'POST',
       'v1/relay/identity',
-      accessToken: session.accessToken,
+      accessToken: _boundSession(session).accessToken,
       body: <String, Object?>{'publicKey': publicKey, 'keyVersion': keyVersion},
     );
     return CloudRelayIdentityRegistration.fromJson(payload);
@@ -289,10 +296,22 @@ class HttpAleraCloudApi({
     final payload = await _sendJson(
       'POST',
       'v1/relay/grants',
-      accessToken: session.accessToken,
+      accessToken: _boundSession(session).accessToken,
       body: <String, Object?>{'runtimeId': runtimeId},
     );
-    return CloudRelayGrant.fromJson(payload);
+    final grant = CloudRelayGrant.fromJson(payload);
+    final base = configuration.baseUri;
+    final relay = grant.relayUrl;
+    int port(Uri uri) => uri.hasPort ? uri.port
+        : (uri.scheme == 'https' || uri.scheme == 'wss' ? 443 : 80);
+    if (relay.scheme != (base.scheme == 'https' ? 'wss' : 'ws') ||
+        relay.host.toLowerCase() != base.host.toLowerCase() ||
+        port(relay) != port(base) || relay.userInfo.isNotEmpty ||
+        relay.hasQuery || relay.hasFragment) {
+      throw const AleraCloudException('Relay must use the configured self-hosted Cloud origin.',
+          code: 'relay_origin_mismatch');
+    }
+    return grant;
   }
 
   @override
@@ -303,19 +322,10 @@ class HttpAleraCloudApi({
     required String clientId,
     required String deviceName,
   }) async {
-    final payload = await _sendJson(
-      'POST',
-      'v1/auth/transactions',
-      body: <String, Object?>{
-        'provider': provider,
-        'redirectUri': redirectUri,
-        'codeChallenge': codeChallenge,
-        'clientId': clientId,
-        'clientKind': 'mobile',
-        'deviceName': deviceName,
-      },
+    throw const AleraCloudException(
+      'Third-party OAuth is disabled. Enroll from your self-hosted Runtime.',
+      code: 'third_party_auth_disabled',
     );
-    return CloudAuthTransaction.fromJson(payload);
   }
 
   @override
@@ -325,17 +335,42 @@ class HttpAleraCloudApi({
     required String code,
     required String codeVerifier,
   }) async {
-    final payload = await _sendJson(
-      'POST',
-      'v1/auth/exchange',
-      body: <String, Object?>{
-        'transactionId': transactionId,
-        'state': state,
-        'code': code,
-        'codeVerifier': codeVerifier,
-      },
+    throw const AleraCloudException(
+      'Third-party OAuth is disabled. Enroll from your self-hosted Runtime.',
+      code: 'third_party_auth_disabled',
     );
-    return CloudAccountSession.fromJson(payload);
+  }
+
+  static String _canonicalSelfHostedBase(Uri base) {
+    final host = base.host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
+    final loopback = host == 'localhost' || host == '127.0.0.1' || host == '::1';
+    if (host.isEmpty || host == 'alera.build' || host.endsWith('.alera.build') ||
+        base.userInfo.isNotEmpty || base.hasQuery || base.hasFragment ||
+        (base.scheme != 'https' && !(base.scheme == 'http' && loopback))) {
+      throw const AleraCloudException(
+        'Cloud is disabled until an explicit self-hosted HTTPS endpoint is configured.',
+        code: 'self_hosted_cloud_required',
+      );
+    }
+    return base.toString().replaceFirst(RegExp(r'/+$'), '');
+  }
+
+  CloudAccountSession _boundSession(CloudAccountSession session) {
+    final configured = _canonicalSelfHostedBase(configuration.baseUri);
+    String? saved;
+    try {
+      final origin = session.cloudBaseUrl;
+      if (origin != null) saved = _canonicalSelfHostedBase(Uri.parse(origin));
+    } on Object {
+      // A legacy or rejected endpoint is never a trusted credential origin.
+    }
+    if (saved != configured) {
+      throw const AleraCloudException(
+        'Saved account is not bound to this self-hosted Cloud. Re-enroll from your Runtime.',
+        code: 'cloud_account_origin_mismatch',
+      );
+    }
+    return session;
   }
 
   Future<Map<String, Object?>> _sendJson(
@@ -344,6 +379,7 @@ class HttpAleraCloudApi({
     String? accessToken,
     Map<String, Object?>? body,
   }) async {
+    _canonicalSelfHostedBase(configuration.baseUri);
     final abort = Completer<void>();
     final scope = ConnectionAttempt.current;
     scope?.check();
@@ -354,6 +390,8 @@ class HttpAleraCloudApi({
           ? abort.future
           : Future.any([abort.future, scope.cancelled]),
     );
+    // Do not forward tokens or configuration through a redirect to a third party.
+    request.followRedirects = false;
     request.headers['accept'] = 'application/json';
     if (body != null) {
       request.headers['content-type'] = 'application/json';

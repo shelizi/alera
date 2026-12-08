@@ -26,6 +26,8 @@ class const CloudAccountSession({
   required final String accessToken,
   required final String refreshToken,
   required final DateTime accessTokenExpiresAt,
+  // Null identifies a legacy session whose Cloud origin was never recorded.
+  final String? cloudBaseUrl,
   final Map<String, RuntimePushPreferences> subscriptions =
       const <String, RuntimePushPreferences>{},
 }) {
@@ -38,6 +40,7 @@ class const CloudAccountSession({
     String? accessToken,
     String? refreshToken,
     DateTime? accessTokenExpiresAt,
+    String? cloudBaseUrl,
     Map<String, RuntimePushPreferences>? subscriptions,
   }) {
     return CloudAccountSession(
@@ -45,6 +48,7 @@ class const CloudAccountSession({
       accessToken: accessToken ?? this.accessToken,
       refreshToken: refreshToken ?? this.refreshToken,
       accessTokenExpiresAt: accessTokenExpiresAt ?? this.accessTokenExpiresAt,
+      cloudBaseUrl: cloudBaseUrl ?? this.cloudBaseUrl,
       subscriptions: subscriptions ?? this.subscriptions,
     );
   }
@@ -76,6 +80,7 @@ class const CloudAccountSession({
         'refreshToken',
       ),
       accessTokenExpiresAt: _expiresAt(tokenJson.isEmpty ? json : tokenJson),
+      cloudBaseUrl: _optionalString(json, 'cloudBaseUrl'),
       subscriptions: <String, RuntimePushPreferences>{
         for (final entry in subscriptionsJson.entries)
           if (entry.value is Map)
@@ -90,6 +95,7 @@ class const CloudAccountSession({
       'accessToken': accessToken,
       'refreshToken': refreshToken,
       'accessTokenExpiresAt': accessTokenExpiresAt.toUtc().toIso8601String(),
+      if (cloudBaseUrl != null) 'cloudBaseUrl': cloudBaseUrl,
       'subscriptions': <String, Object?>{
         for (final entry in subscriptions.entries)
           entry.key: entry.value.toJson(),
