@@ -66,6 +66,8 @@ class TerminalSessionController extends _$TerminalSessionController {
   bool _recovering = false;
   bool _initialAttaching = true;
   bool _desktopReclaimed = false;
+  bool _viewActive = true;
+  int _viewActivityEpoch = 0;
   int _lifecycleEpoch = 0;
   // A phone tab owns its own Host view, not one shared socket. Retain across
   // transport reconnect; a stale alternate client must not claim its token.
@@ -83,9 +85,38 @@ class TerminalSessionController extends _$TerminalSessionController {
 
   bool get supportsRestart => _client?.supportsTerminalRestart ?? false;
 
+  /// Hidden warm views consume output but cannot send user input, resize a
+  /// PTY, or claim a replacement connection.
+  void setViewActive(bool active) {
+    if (_disposed || _viewActive == active) return;
+    _viewActive = active;
+    _viewActivityEpoch++;
+    if (!active) return;
+    // Normally the workspace evicts hidden views when the client changes.
+    // A selection in the same frame may make the view visible instead.
+    scheduleMicrotask(() {
+      if (_disposed ||
+          !_viewActive ||
+          _desktopReclaimed ||
+          _initialAttaching ||
+          _recovering) {
+        return;
+      }
+      final current = ref.read(terminalClientProvider(hostId));
+      if (current is AsyncData<MobileTerminalClient> &&
+          (!identical(current.value, _client) || state is AsyncLoading)) {
+        unawaited(_recoverWithClient(current.value));
+      }
+    });
+  }
+
   /// Local proof for a one-shot shortcut chosen while a sheet is open.
   int? get inputAttachmentRevision {
-    if (_disposed || _recovering || _initialAttaching || _desktopReclaimed) {
+    if (_disposed ||
+        !_viewActive ||
+        _recovering ||
+        _initialAttaching ||
+        _desktopReclaimed) {
       return null;
     }
     final session = state.value;
@@ -102,7 +133,7 @@ class TerminalSessionController extends _$TerminalSessionController {
         (bound is MobileRuntimeClient && !bound.isConnectionUsable)) {
       return null;
     }
-    return _attachmentRevision;
+    return _attachmentRevision + _viewActivityEpoch;
   }
 
   /// Only an already bound, ready UI attachment may authorize moved Tab
@@ -217,6 +248,7 @@ class TerminalSessionController extends _$TerminalSessionController {
   ) {
     _lifecycleEpoch += 1;
     if (_disposed ||
+        !_viewActive ||
         next != AppLifecycleState.resumed ||
         previous == AppLifecycleState.resumed ||
         _desktopReclaimed) {
@@ -248,6 +280,7 @@ class TerminalSessionController extends _$TerminalSessionController {
       return;
     } on Object catch (error, stackTrace) {
       if (_disposed ||
+          !_viewActive ||
           !identical(_client, client) ||
           epoch != _lifecycleEpoch ||
           revision != _attachmentRevision ||
@@ -263,7 +296,10 @@ class TerminalSessionController extends _$TerminalSessionController {
         stackTrace,
       );
     }
-    if (_disposed || _desktopReclaimed || !identical(_client, client)) {
+    if (_disposed ||
+        !_viewActive ||
+        _desktopReclaimed ||
+        !identical(_client, client)) {
       return;
     }
     await _recoverWithClient(client, showStartingState: true);
@@ -499,6 +535,7 @@ class TerminalSessionController extends _$TerminalSessionController {
     MobileTerminalClient client, {
     bool showStartingState = false,
   }) async {
+    if (!_viewActive) return;
     if (_disposed) {
       _logger.warning('ignoring terminal recovery after controller disposal');
       return;
@@ -512,7 +549,7 @@ class TerminalSessionController extends _$TerminalSessionController {
     _recoveryCompletion = completion;
     var nextClient = client;
     try {
-      while (!_desktopReclaimed && !_disposed) {
+      while (!_desktopReclaimed && !_disposed && _viewActive) {
         _pendingRecoveryClient = null;
         state = showStartingState
             ? const AsyncLoading<TerminalTabSession>()
@@ -560,6 +597,7 @@ class TerminalSessionController extends _$TerminalSessionController {
   }
 
   Future<void> reconnect() {
+    if (!_viewActive) return Future<void>.value();
     final pending = _explicitReconnect;
     if (pending != null) return pending;
     final run = _reconnectOnce();
@@ -700,6 +738,11 @@ class TerminalSessionController extends _$TerminalSessionController {
     operation, {
     bool input = false,
   }) async {
+    if (!_viewActive) {
+      if (input) throw StateError('Terminal view is not active.');
+      return;
+    }
+    final activityEpoch = _viewActivityEpoch;
     final observedClient = _client;
     final observedRevision = input ? inputAttachmentRevision : null;
     if (input && observedRevision == null) {
@@ -707,6 +750,10 @@ class TerminalSessionController extends _$TerminalSessionController {
     }
     final session = await future;
     if (_disposed) {
+      return;
+    }
+    if (!_viewActive || activityEpoch != _viewActivityEpoch) {
+      if (input) throw StateError('Terminal view changed.');
       return;
     }
     final client = _client;
@@ -727,6 +774,10 @@ class TerminalSessionController extends _$TerminalSessionController {
         rethrow;
       }
       if (_disposed || _desktopReclaimed) return;
+      if (!_viewActive || activityEpoch != _viewActivityEpoch) {
+        if (input) throw StateError('Terminal view changed.');
+        return;
+      }
       final current = ref.read(terminalClientProvider(hostId));
       if (current is! AsyncData<MobileTerminalClient> ||
           !identical(current.value, client) ||
@@ -746,6 +797,10 @@ class TerminalSessionController extends _$TerminalSessionController {
       // after a recovery succeeded. Reuse that recovery instead of attaching
       // again and resetting the output handoff for the visible view.
       if (_disposed || _desktopReclaimed) {
+        return;
+      }
+      if (!_viewActive || activityEpoch != _viewActivityEpoch) {
+        if (input) throw StateError('Terminal view changed.');
         return;
       }
       if (state case AsyncError(:final error, :final stackTrace)) {

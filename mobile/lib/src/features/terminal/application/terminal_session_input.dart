@@ -58,7 +58,7 @@ extension TerminalSessionInput on TerminalSessionController {
   }
 
   Future<void> resize(int cols, int rows) async {
-    if (cols <= 0 || rows <= 0) {
+    if (!_viewActive || cols <= 0 || rows <= 0) {
       return;
     }
     _cols = cols;
