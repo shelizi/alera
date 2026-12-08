@@ -16,6 +16,12 @@ Future<ConfigurationSyncService> configurationSyncService(Ref ref) async {
   }
   await ref.watch(settingsRepositoryProvider).load();
   final status = jsonMap(await client.runtimeRequest('account.status'));
+  if (status['selfHostedCloudConfigured'] != true) {
+    throw StateError('Configure your self-hosted Cloud endpoint on the Runtime Host first. Third-party Cloud is disabled.');
+  }
+  if (status['selfHostedAccountBound'] != true) {
+    throw StateError('The saved account is not bound to this self-hosted Cloud. Authenticate for the configured server first.');
+  }
   final accountId = jsonMap(status['account'])['accountId'] as String?;
   if (accountId == null) {
     throw StateError('Sign in from Settings > Alera Account first.');
