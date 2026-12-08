@@ -206,8 +206,7 @@ void main() {
     }
     await pumpEventQueue();
 
-    CrashReporting.setEnabled(true);
-    final crash = CrashReporting.filterEvent(SentryEvent());
+    final crash = CrashReporting.previewEventForTesting(SentryEvent());
     expect(crash!.tags, containsPair('runtime_version', '1.7.0'));
     expect(crash.tags, containsPair('runtime_build', 'abc1234'));
     expect(crash.tags, containsPair('runtime_protocol', '4'));

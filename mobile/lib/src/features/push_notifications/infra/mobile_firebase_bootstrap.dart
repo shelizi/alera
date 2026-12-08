@@ -1,34 +1,15 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
 abstract final class MobileFirebaseBootstrap {
   static bool ready = false;
 
   static Future<bool> initialize() async {
-    try {
-      if (Firebase.apps.isEmpty) {
-        final options = MobileFirebaseOptions.current;
-        if (options == null) {
-          await Firebase.initializeApp();
-        } else {
-          await Firebase.initializeApp(options: options);
-        }
-      }
-      ready = true;
-      FirebaseMessaging.onBackgroundMessage(
-        aleraFirebaseMessagingBackgroundHandler,
-      );
-      return true;
-    } on FirebaseException {
-      ready = false;
-      return false;
-    } on PlatformException {
-      // Missing native Firebase resources must not prevent offline startup.
-      ready = false;
-      return false;
-    }
+    // Firebase Push contacts Google even without a Host. Never initialize
+    // the SDK, even when an earlier release provided native resources.
+    ready = false;
+    return false;
   }
 }
 
@@ -69,19 +50,6 @@ abstract final class MobileFirebaseOptions {
 Future<void> aleraFirebaseMessagingBackgroundHandler(
   RemoteMessage message,
 ) async {
-  if (Firebase.apps.isNotEmpty) {
-    return;
-  }
-  try {
-    final options = MobileFirebaseOptions.current;
-    if (options == null) {
-      await Firebase.initializeApp();
-    } else {
-      await Firebase.initializeApp(options: options);
-    }
-  } on FirebaseException {
-    // A notification payload is still displayed by the operating system.
-  } on PlatformException {
-    // Native Firebase resources may be absent in builds without push setup.
-  }
+  // Legacy OS deliveries must not initialize a third-party SDK.
+  return;
 }

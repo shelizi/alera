@@ -15,16 +15,26 @@ void main() {
     expect(CrashReporting.filterEvent(event), isNull);
   });
 
-  test('enables Android tombstone collection for native crashes', () {
+  test('disables the DSN and Android tombstone collection', () {
     final options = SentryFlutterOptions();
 
     CrashReporting.applyOptionsForTesting(options, 'alera-mobile@0.30.2+119');
 
-    expect(options.enableTombstone, isTrue);
+    expect(options.enableTombstone, isFalse);
+    expect(options.dsn, isEmpty);
+  });
+
+  test('legacy mobile consent cannot enable telemetry', () async {
+    CrashReporting.setEnabled(true);
+    expect(CrashReporting.isEnabled, isFalse);
+    expect(CrashReporting.filterEvent(SentryEvent()), isNull);
+    var ran = false;
+    await CrashReporting.run(enabled: true, release: 'test', appRunner: () { ran = true; });
+    expect(ran, isTrue);
+    expect(CrashReporting.isEnabled, isFalse);
   });
 
   test('redacts text-bearing event fields before sending', () {
-    CrashReporting.setEnabled(true);
     final event = SentryEvent(
       message: SentryMessage('token=abcdef123456'),
       exceptions: <SentryException>[
@@ -33,7 +43,7 @@ void main() {
       breadcrumbs: <Breadcrumb>[Breadcrumb(message: 'token=abcdef123456')],
     );
 
-    final filtered = CrashReporting.filterEvent(event);
+    final filtered = CrashReporting.previewEventForTesting(event);
 
     expect(filtered, same(event));
     expect(filtered!.message!.formatted, isNot(contains('abcdef123456')));
@@ -52,9 +62,8 @@ void main() {
       'runtimeHostCommit': 'abc1234',
       'protocolVersion': 4,
     });
-    CrashReporting.setEnabled(true);
 
-    final event = CrashReporting.filterEvent(SentryEvent());
+    final event = CrashReporting.previewEventForTesting(SentryEvent());
 
     expect(event!.tags, containsPair('surface', 'mobile'));
     expect(event.tags, containsPair('app_version', '0.29.0'));
@@ -80,9 +89,8 @@ void main() {
       'runtimeHostCommit': 'bbb',
       'protocolVersion': 4,
     });
-    CrashReporting.setEnabled(true);
 
-    final event = CrashReporting.filterEvent(SentryEvent());
+    final event = CrashReporting.previewEventForTesting(SentryEvent());
 
     expect(event!.tags, containsPair('runtime_state', 'multiple'));
     expect(event.tags, isNot(contains('runtime_version')));
@@ -94,7 +102,6 @@ void main() {
   });
 
   test('drops typed host reachability events', () {
-    CrashReporting.setEnabled(true);
     final failure = HostUnreachableException(
       SocketException(
         'No route to host',
@@ -102,9 +109,9 @@ void main() {
       ),
     );
 
-    expect(CrashReporting.filterEvent(SentryEvent(throwable: failure)), isNull);
+    expect(CrashReporting.previewEventForTesting(SentryEvent(throwable: failure)), isNull);
     expect(
-      CrashReporting.filterEvent(
+      CrashReporting.previewEventForTesting(
         SentryEvent(
           exceptions: <SentryException>[
             SentryException(
@@ -120,7 +127,6 @@ void main() {
   });
 
   test('keeps unclassified transport and programming errors reportable', () {
-    CrashReporting.setEnabled(true);
     final rawTransport = WebSocketChannelException(
       'SocketException: No route to host (errno = 113)',
     );
@@ -131,7 +137,7 @@ void main() {
 
     for (final error in <Object>[rawTransport, tlsError, programmingError]) {
       final event = SentryEvent(throwable: error);
-      expect(CrashReporting.filterEvent(event), same(event));
+      expect(CrashReporting.previewEventForTesting(event), same(event));
     }
   });
 }

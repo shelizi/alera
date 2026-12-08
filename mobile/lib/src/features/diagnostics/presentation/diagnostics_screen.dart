@@ -1,7 +1,5 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/core/logging/mobile_logger.dart';
-import 'package:alera_mobile/src/features/diagnostics/application/diagnostics_settings.dart';
-import 'package:alera_mobile/src/features/diagnostics/infra/crash_reporting.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -16,7 +14,6 @@ class const DiagnosticsScreen({super.key}) extends StatefulWidget {
 }
 
 class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
-  bool _crashReporting = CrashReporting.isEnabled;
   bool _exporting = false;
 
   Future<void> _exportLogs() async {
@@ -54,11 +51,6 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     }
   }
 
-  Future<void> _setCrashReporting(bool value) async {
-    setState(() => _crashReporting = value);
-    await writeCrashReportingEnabled(value);
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -91,14 +83,13 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
             const SizedBox(height: AleraTokens.spaceXl),
             Text('Crash Reports', style: theme.textTheme.titleMedium),
             const SizedBox(height: AleraTokens.spaceSm),
-            Card(
+            const Card(
               child: SwitchListTile(
-                value: _crashReporting,
-                onChanged: _setCrashReporting,
-                title: const Text('Send Crash Reports'),
-                subtitle: const Text(
-                  'Send crashes to Sentry, an external service. Off by '
-                  'default; local logs work either way.',
+                value: false,
+                onChanged: null,
+                title: Text('Send Crash Reports'),
+                subtitle: Text(
+                  'Disabled by local-only privacy policy. Logs stay on this phone.',
                 ),
               ),
             ),

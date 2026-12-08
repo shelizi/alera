@@ -9,5 +9,4 @@
 /// tracking and issue grouping meaningless.
 library;
 
-const String kAleraMobileSentryDsn =
-    'https://3b38d7020608969d0672709f47731dbf@o4511816353644544.ingest.us.sentry.io/4511816385626112';
+const String kAleraMobileSentryDsn = '';

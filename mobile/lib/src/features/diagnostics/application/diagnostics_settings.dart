@@ -11,10 +11,11 @@ const String kCrashReportingPreferenceKey = 'alera.mobile.crashReporting';
 
 Future<bool> readCrashReportingEnabled() async {
   try {
-    return await SharedPreferencesAsync().getBool(
-          kCrashReportingPreferenceKey,
-        ) ??
-        false;
+    // Clear the old opt-in on upgrade without initializing any SDK.
+    if (await SharedPreferencesAsync().getBool(kCrashReportingPreferenceKey) == true) {
+      await SharedPreferencesAsync().setBool(kCrashReportingPreferenceKey, false);
+    }
+    return false;
   } on Object {
     // A preferences failure must not stop the app from starting; staying off
     // is the safe answer when the stored choice cannot be read.
@@ -23,11 +24,11 @@ Future<bool> readCrashReportingEnabled() async {
 }
 
 Future<void> writeCrashReportingEnabled(bool enabled) async {
-  CrashReporting.setEnabled(enabled);
+  CrashReporting.setEnabled(false);
   try {
     await SharedPreferencesAsync().setBool(
       kCrashReportingPreferenceKey,
-      enabled,
+      false,
     );
   } on Object catch (error) {
     debugPrint('failed to persist the crash reporting preference: $error');
