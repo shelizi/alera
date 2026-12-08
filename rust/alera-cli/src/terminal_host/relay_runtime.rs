@@ -98,7 +98,11 @@ async fn run(
     mut stop: oneshot::Receiver<()>,
     generation: u64,
 ) {
-    let Ok(verifier) = GrantVerifier::new() else {
+    let Some(cloud_url) = service.cloud_base_url() else {
+        report(&inbox, generation, "blocked", Some("configuration_invalid"), None);
+        return;
+    };
+    let Ok(verifier) = GrantVerifier::new(cloud_url) else {
         report(
             &inbox,
             generation,

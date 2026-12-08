@@ -5,8 +5,6 @@ use tokio::sync::oneshot;
 use crate::terminal_host::client::ClientHandle;
 
 use crate::terminal_host::protocol::event;
-// Kept for re-enabling the Internet relay; the portable privacy build does not start it.
-#[allow(unused_imports)]
 use crate::terminal_host::relay_runtime;
 
 use super::{client_delivery, ClientKind, ClientState, ServerActor, ServerCommand};
@@ -89,8 +87,26 @@ impl ServerActor {
     }
 
     pub(super) async fn restart_remote_relay(&mut self) {
-        // Privacy portable build: never connect to the Alera Internet relay.
         self.stop_remote_relay().await;
+        // Configuration alone does not turn on background connectivity.
+        // A private Relay must be explicitly enabled, the mobile gateway
+        // enabled, and the saved account bound to this exact deployment.
+        let opted_in = std::env::var("ALERA_SELF_HOSTED_RELAY")
+            .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+        if !opted_in || self.mobile_gateway.is_none()
+            || !self.account_push.service.self_hosted_account_bound().await.unwrap_or(false) {
+            return;
+        }
+        let service = self.account_push.service.clone();
+        let runtime_id = service.runtime_id().to_owned();
+        let generation = self.account_push.relay_generation;
+        let (task, stop) = relay_runtime::spawn(
+            service, runtime_id, self.inbox.clone(), self.next_client_id.clone(), generation,
+        );
+        self.account_push.relay_task = Some(task);
+        self.account_push.relay_stop = Some(stop);
+        self.account_push.relay_status = json!({ "state": "connecting", "enabled": true });
+        self.broadcast_authenticated(event("mobileRelayChanged", self.account_push.relay_status.clone()));
     }
 
     pub(super) async fn stop_remote_relay(&mut self) {

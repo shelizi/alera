@@ -96,9 +96,15 @@ impl ServerActor {
         payload: &Value,
     ) -> HostResult<bool> {
         if early_deferred_route(request_type) == Some(EarlyDeferredRoute::AccountCloud) {
-            return Err(HostError::state(
-                "Alera Cloud is disabled in this privacy portable build.",
-            ));
+            // No upstream OAuth, deletion, transfer or push-registration calls.
+            // An existing origin-bound private account may enroll a phone.
+            let enrollment = request_type == "mobile.cloudEnrollment.create"
+                && self.account_push.service.self_hosted_cloud_configured();
+            if !enrollment {
+                return Err(HostError::state(
+                    "Third-party account operations and Cloud push are disabled.",
+                ));
+            }
         }
         match request_type {
             "account.signIn.start" | "account.link.start" => {
@@ -191,6 +197,8 @@ impl ServerActor {
             .map_err(account_error)?;
         Ok(json!({
             "connected": account.is_some(),
+            "selfHostedCloudConfigured": self.account_push.service.self_hosted_cloud_configured(),
+            "selfHostedAccountBound": self.account_push.service.self_hosted_account_bound().await.map_err(account_error)?,
             "account": account,
             "signInPending": self.account_push.sign_in_cancel.is_some(),
         }))

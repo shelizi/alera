@@ -13,8 +13,9 @@ use crate::mobile_access::runtime_id;
 
 use super::cloud_client::{
     AuthEnvelope, AuthProvider, AuthTransaction, CloudAccountClient, CloudRequestError,
-    MobileEnrollment, PushEventRequest, DEFAULT_CLOUD_BASE_URL,
+    MobileEnrollment, PushEventRequest,
 };
+use super::cloud_base_url::configured_cloud_base_url;
 use super::credential_store::{AccountCredentialStore, StoredAccountCredential};
 use crate::terminal_host::relay_crypto::IdentityKeyPair;
 
@@ -46,9 +47,11 @@ pub(crate) struct AleraAccountService {
 
 impl AleraAccountService {
     pub(crate) async fn new(runtime_dir: PathBuf, store: RuntimeStore) -> Result<Self> {
+        Self::with_base_url(runtime_dir, store, configured_cloud_base_url().unwrap_or_default()).await
+    }
+
+    async fn with_base_url(runtime_dir: PathBuf, store: RuntimeStore, base_url: String) -> Result<Self> {
         let runtime_id = runtime_id(&store).await?;
-        let base_url =
-            std::env::var("ALERA_CLOUD_URL").unwrap_or_else(|_| DEFAULT_CLOUD_BASE_URL.to_string());
         Ok(Self {
             credentials: AccountCredentialStore::new(runtime_dir, runtime_id.clone()),
             runtime_id,
@@ -57,6 +60,27 @@ impl AleraAccountService {
             session: Arc::new(Mutex::new(None)),
             relay_identity_registration: Arc::new(Mutex::new(None)),
         })
+    }
+
+    pub(crate) fn self_hosted_cloud_configured(&self) -> bool {
+        self.cloud.base_url().is_some()
+    }
+
+    pub(crate) fn cloud_base_url(&self) -> Option<&str> {
+        self.cloud.base_url()
+    }
+
+    pub(crate) async fn self_hosted_account_bound(&self) -> Result<bool> {
+        Ok(self.store.alera_account().await?.is_some_and(|account|
+            account.runtime_id == self.runtime_id && self.cloud.matches_account_url(&account.cloud_base_url)
+        ))
+    }
+
+    async fn require_bound_cloud_account(&self) -> Result<()> {
+        anyhow::ensure!(self.self_hosted_cloud_configured(), "Cloud disabled: configure a self-hosted endpoint");
+        anyhow::ensure!(self.self_hosted_account_bound().await?,
+            "Saved account belongs to another Cloud endpoint or is signed out; authenticate for the configured self-hosted server");
+        Ok(())
     }
 
     pub(crate) fn runtime_id(&self) -> &str {
@@ -120,14 +144,23 @@ impl AleraAccountService {
                 "cloud returned a credential for a different runtime"
             ));
         }
+        let base_url = self.cloud.base_url().ok_or_else(|| anyhow!("Cloud disabled"))?.to_owned();
         let now = Utc::now();
         let expires_at = now + Duration::seconds(envelope.expires_in);
         let existing = self
             .store
             .alera_account()
             .await?
-            .filter(|account| account.account_id == envelope.account.id);
-        let previous_credential = self.credentials.load().await?;
+            .filter(|account| account.account_id == envelope.account.id && self.cloud.matches_account_url(&account.cloud_base_url));
+        // Never reuse the old origin's relay key or leave its metadata pointing
+        // at a newly replaced credential if a write is interrupted.
+        let previous_credential = if existing.is_some() {
+            self.credentials.load().await?
+        } else {
+            self.store.clear_alera_account().await?;
+            *self.session.lock().await = None;
+            None
+        };
         self.credentials
             .save(&StoredAccountCredential {
                 refresh_token: envelope.refresh_token,
@@ -154,8 +187,7 @@ impl AleraAccountService {
                 .map(|identity| identity.provider)
                 .collect(),
             runtime_id: self.runtime_id.clone(),
-            cloud_base_url: std::env::var("ALERA_CLOUD_URL")
-                .unwrap_or_else(|_| DEFAULT_CLOUD_BASE_URL.to_string()),
+            cloud_base_url: base_url,
             signed_in_at: existing
                 .as_ref()
                 .map(|account| account.signed_in_at)
@@ -170,6 +202,7 @@ impl AleraAccountService {
     }
 
     pub(crate) async fn access_token(&self) -> Result<String> {
+        self.require_bound_cloud_account().await?;
         let mut session = self.session.lock().await;
         if let Some(current) = session.as_ref() {
             if current.expires_at > Utc::now() + Duration::minutes(2) {
@@ -205,8 +238,7 @@ impl AleraAccountService {
                 .map(|identity| identity.provider)
                 .collect(),
             runtime_id: self.runtime_id.clone(),
-            cloud_base_url: std::env::var("ALERA_CLOUD_URL")
-                .unwrap_or_else(|_| DEFAULT_CLOUD_BASE_URL.to_string()),
+            cloud_base_url: self.cloud.base_url().expect("validated bound account").to_owned(),
             signed_in_at: self
                 .store
                 .alera_account()
@@ -255,6 +287,7 @@ impl AleraAccountService {
     }
 
     pub(crate) async fn relay_identity(&self) -> Result<IdentityKeyPair> {
+        self.require_bound_cloud_account().await?;
         let mut registration = self.relay_identity_registration.lock().await;
         let account_id = self
             .store
@@ -412,8 +445,8 @@ impl AleraAccountService {
         *self.relay_identity_registration.lock().await = None;
         let credential = self.credentials.load().await?;
         let revoke_result = match credential {
-            Some(credential) => self.cloud.revoke(&credential.refresh_token).await,
-            None => Ok(()),
+            Some(credential) if self.self_hosted_account_bound().await? => self.cloud.revoke(&credential.refresh_token).await,
+            _ => Ok(()),
         };
         self.credentials.delete().await?;
         *self.session.lock().await = None;
@@ -451,6 +484,96 @@ fn next_relay_key_version(current: i32) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::{next_relay_key_version, MAX_RELAY_KEY_VERSION};
+
+    #[tokio::test]
+    async fn self_hosted_cloud_rejects_old_account_before_reading_or_sending_credentials() {
+        use super::AleraAccountService;
+        use alera_core::runtime::{LocalAleraAccount, RuntimeStore};
+        use chrono::Utc;
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let service = AleraAccountService::with_base_url(dir.path().to_path_buf(), store.clone(), "https://self.example".into()).await.unwrap();
+        assert!(service.self_hosted_cloud_configured());
+        assert!(!service.self_hosted_account_bound().await.unwrap());
+        let mut account = LocalAleraAccount {
+            account_id: "old".into(), email: "local@example.test".into(), providers: vec![],
+            runtime_id: service.runtime_id().into(), cloud_base_url: "https://api.alera.build".into(),
+            signed_in_at: Utc::now(), access_token_expires_at: Utc::now(), push_subscription_count: 0,
+        };
+        store.set_alera_account(&account).await.unwrap();
+        assert!(!service.self_hosted_account_bound().await.unwrap());
+        let error = service.access_token().await.unwrap_err().to_string();
+        assert!(error.contains("another Cloud endpoint"));
+        account.cloud_base_url = "https://self.example:443/".into();
+        store.set_alera_account(&account).await.unwrap();
+        assert!(service.self_hosted_account_bound().await.unwrap());
+        let disabled = AleraAccountService::with_base_url(dir.path().to_path_buf(), store, String::new()).await.unwrap();
+        assert!(!disabled.self_hosted_account_bound().await.unwrap());
+        assert!(disabled.access_token().await.unwrap_err().to_string().contains("Cloud disabled"));
+    }
+
+    #[tokio::test]
+    async fn self_hosted_configuration_round_trip_uses_only_bound_loopback_account() {
+        use super::{AccessSession, AleraAccountService};
+        use alera_core::runtime::{LocalAleraAccount, RuntimeStore};
+        use chrono::{Duration, Utc};
+        use serde_json::json;
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for method in ["GET", "POST"] {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut socket = BufReader::new(socket);
+                let mut first = String::new();
+                socket.read_line(&mut first).await.unwrap();
+                assert!(first.starts_with(&format!("{method} /v1/configuration ")));
+                let mut length = 0;
+                let mut authorized = false;
+                loop {
+                    let mut header = String::new();
+                    assert!(socket.read_line(&mut header).await.unwrap() > 0);
+                    if header == "\r\n" { break; }
+                    if let Some((name, value)) = header.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            length = value.trim().parse::<usize>().unwrap();
+                        }
+                        if name.eq_ignore_ascii_case("authorization") {
+                            authorized = value.trim() == "Bearer test-local-token";
+                        }
+                    }
+                }
+                assert!(authorized);
+                let mut body = vec![0; length];
+                socket.read_exact(&mut body).await.unwrap();
+                if method == "POST" {
+                    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(), json!({"reviewed": true}));
+                }
+                let body = b"{\"revision\":1}";
+                let headers = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                socket.get_mut().write_all(headers.as_bytes()).await.unwrap();
+                socket.get_mut().write_all(body).await.unwrap();
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let service = AleraAccountService::with_base_url(dir.path().to_path_buf(), store.clone(), base.clone()).await.unwrap();
+        store.set_alera_account(&LocalAleraAccount {
+            account_id: "private".into(), email: "private@example.test".into(), providers: vec![],
+            runtime_id: service.runtime_id().into(), cloud_base_url: base,
+            signed_in_at: Utc::now(), access_token_expires_at: Utc::now() + Duration::hours(1),
+            push_subscription_count: 0,
+        }).await.unwrap();
+        // Only an in-memory synthetic session; no real OS keyring or Cloud.
+        *service.session.lock().await = Some(AccessSession {
+            token: "test-local-token".into(), expires_at: Utc::now() + Duration::hours(1),
+        });
+        assert!(service.configuration_request("wrong-account", "head", json!({})).await.is_err());
+        assert_eq!(service.configuration_request("private", "head", json!({})).await.unwrap()["revision"], 1);
+        assert_eq!(service.configuration_request("private", "publish", json!({"reviewed": true})).await.unwrap()["revision"], 1);
+        server.await.unwrap();
+    }
 
     #[test]
     fn relay_key_versions_advance_monotonically() {
