@@ -37,23 +37,6 @@ extension TerminalSessionInput on TerminalSessionController {
         );
       });
 
-  /// Local proof for a one-shot shortcut chosen while a sheet is open.
-  int? get inputAttachmentRevision {
-    if (_disposed || _recovering || _initialAttaching || _desktopReclaimed)
-      return null;
-    final session = state.value;
-    if (state is! AsyncData<TerminalTabSession> ||
-        session == null ||
-        !session.running ||
-        session.sessionId != _sessionId)
-      return null;
-    final current = ref.read(terminalClientProvider(hostId));
-    if (current is! AsyncData<MobileTerminalClient> ||
-        !identical(current.value, _client))
-      return null;
-    return _attachmentRevision;
-  }
-
   Future<void> writeShortcut(List<int> bytes, {required int revision}) =>
       _writeToObservedAttachment(
         revision,

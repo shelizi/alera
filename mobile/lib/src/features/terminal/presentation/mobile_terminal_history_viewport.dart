@@ -106,17 +106,19 @@ class _MobileTerminalHistoryViewportState
           itemBuilder: (context, offset) {
             final index = widget.window.totalRows - 1 - offset;
             final row = widget.window.rowAt(index);
-            if (row != null)
+            if (row != null) {
               return KeyedSubtree(
                 key: ValueKey(index),
                 child: widget.rowBuilder(context, row),
               );
-            if (widget.window.failedAt(index))
+            }
+            if (widget.window.failedAt(index)) {
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => widget.window.retryAt(index),
                 child: const Text('Tap to retry history', maxLines: 1),
               );
+            }
             return const SizedBox.shrink();
           },
         ),

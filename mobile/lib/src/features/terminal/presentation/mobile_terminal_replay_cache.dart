@@ -118,8 +118,9 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     if (bytes.length <= maxSnapshotBytes ||
         bytes.length > maxLargeSnapshotBytes ||
         terminal is! MobileLazyTerminal ||
-        !terminal.takeVerifiedReplayPrefix(bytes.length))
+        !terminal.takeVerifiedReplayPrefix(bytes.length)) {
       return null;
+    }
     return MobileTerminalReplayHistory._capture(bytes);
   }
 
@@ -196,8 +197,9 @@ class MobileTerminalReplayCache extends ChangeNotifier {
       maxCells: large ? maxLargeCellUnits : maxCellsPerEntry,
     );
     if (cellUnits == null ||
-        cellUnits > (large ? maxLargeCellUnits : maxTotalCellUnits))
+        cellUnits > (large ? maxLargeCellUnits : maxTotalCellUnits)) {
       return false;
+    }
     final old = _remove(tabId);
     old?.terminal.dispose();
     entry.terminal.onOutput = null;

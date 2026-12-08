@@ -16,10 +16,9 @@ typedef MobileHistoryPageLoader = Future<MobileTerminalHistoryPage> Function({
 final class MobileTerminalHistoryWindow extends ChangeNotifier {
   MobileTerminalHistoryWindow({
     required this.initial,
-    required MobileHistoryPageLoader loadPage,
+    required this._loadPage,
     this.maxCachedPages = 5,
-  }) : assert(maxCachedPages >= 2),
-       _loadPage = loadPage;
+  }) : assert(maxCachedPages >= 2);
 
   factory MobileTerminalHistoryWindow.fromProjection(
     MobileTerminalHistoryProjection projection,
@@ -99,8 +98,9 @@ final class MobileTerminalHistoryWindow extends ChangeNotifier {
         _pages.containsKey(end) ||
         _pending.containsKey(end) ||
         _failed.contains(end) ||
-        _pending.length >= 2)
+        _pending.length >= 2) {
       return;
+    }
     // A microtask establishes the in-flight entry before even an immediate
     // fake or cache-backed loader can finish.
     final future = Future<void>.microtask(() async {

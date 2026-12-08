@@ -231,8 +231,9 @@ class TerminalReplaySafetyScanner {
         // batcher suppresses their obsolete PTY replies.
         if (byte == 0x6e &&
             _digits &&
-            (_value == 6 || (!_private && _value == 5)))
+            (_value == 6 || (!_private && _value == 5))) {
           return true;
+        }
         if (byte == 0x63 && !_private && _value == 0) return true;
         if (byte == 0x75 && _private && !_digits) return true;
       }

@@ -97,8 +97,9 @@ final class MobileLazyTerminal extends Terminal {
     if (!identical(page.source, _remoteHistory) ||
         page.endCursor != _remoteBefore ||
         isUsingAltBuffer ||
-        synchronizedUpdateMode)
+        synchronizedUpdateMode) {
       return 0;
+    }
     final capacity = mainBuffer.lines.maxLength - mainBuffer.lines.length;
     if (capacity <= 0) {
       _discardRemoteHistory();
@@ -202,8 +203,9 @@ final class MobileLazyTerminal extends Terminal {
   /// Do not detach lines with external anchors or hyperlink dictionary IDs:
   /// xterm may prune those while they are outside its buffers.
   void deferHistory() {
-    if (_deferred.isNotEmpty || isUsingAltBuffer || synchronizedUpdateMode)
+    if (_deferred.isNotEmpty || isUsingAltBuffer || synchronizedUpdateMode) {
       return;
+    }
     final lines = mainBuffer.lines;
     var cut = lines.length - math.max(initialRows, viewHeight + 16).toInt();
     if (cut <= 0) return;
@@ -232,8 +234,9 @@ final class MobileLazyTerminal extends Terminal {
     if (limit <= 0 ||
         isUsingAltBuffer ||
         synchronizedUpdateMode ||
-        _deferred.isEmpty)
+        _deferred.isEmpty) {
       return 0;
+    }
     final capacity = mainBuffer.lines.maxLength - mainBuffer.lines.length;
     if (capacity <= 0) {
       _deferred.clear();

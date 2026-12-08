@@ -150,8 +150,9 @@ void main() {
               'mobile.hello',
               'mobile.workspaceGit.fileHistory',
               'mobile.workspaceGit.revisionPatch',
-            }.contains(type))
+            }.contains(type)) {
               return;
+            }
             requests.add(message);
             final input = message['payload'] as Map;
             final payload = switch (type) {

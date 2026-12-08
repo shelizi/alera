@@ -106,8 +106,9 @@ class _DesktopEditorTabState extends ConsumerState<_DesktopEditorTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.path != null)
+    if (widget.path != null) {
       ref.watch(hostConnectionControllerProvider(widget.hostId));
+    }
     if (widget.path == null) {
       return const Center(
         child: Padding(

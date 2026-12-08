@@ -1449,8 +1449,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                           if (current is! AsyncData ||
                               current.isLoading ||
                               confirmed is! AsyncData ||
-                              confirmed.isLoading)
+                              confirmed.isLoading) {
                             return;
+                          }
                           final source = current.value;
                           if (source == null ||
                               !confirmed.requireValue.any(
@@ -1460,8 +1461,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                                     item.id == tab.id &&
                                     item.terminalSessionId ==
                                         tab.terminalSessionId,
-                              ))
+                              )) {
                             return;
+                          }
                           _visits.rememberDraft(scope, tab, source, draft);
                         },
                       ),

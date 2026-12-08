@@ -130,8 +130,9 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
 
   void _draftChanged(TextEditingValue value) {
     if (widget.expectedSessionId == null ||
-        widget.expectedSessionId == _draftSessionId)
+        widget.expectedSessionId == _draftSessionId) {
       widget.onDraftChanged?.call(value);
+    }
   }
 
   @override
@@ -609,8 +610,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         _searchOpen ||
         _terminal is! MobileLazyTerminal ||
         !(_terminal as MobileLazyTerminal).hasDeferredHistory ||
-        _scrollController.positions.length != 1)
+        _scrollController.positions.length != 1) {
       return;
+    }
     final position = _scrollController.position;
     final owner = _terminal as MobileLazyTerminal;
     final render = _terminalViewKey.currentState?.renderTerminal;
@@ -624,8 +626,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         _controller.selection != null ||
         render == null ||
         render.lineHeight <= 0 ||
-        position.pixels > render.lineHeight * 80)
+        position.pixels > render.lineHeight * 80) {
       return;
+    }
     _historyLoadScheduled = true;
     final generation = ++_historyLoadEpoch;
     void finish() {
@@ -715,8 +718,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
             !identical(owner, _terminal) ||
             !_scrollController.positions.contains(position) ||
             !position.hasContentDimensions ||
-            position.isScrollingNotifier.value)
+            position.isScrollingNotifier.value) {
           return;
+        }
         final target = anchor?.resolve(
           owner,
           position.maxScrollExtent,
@@ -825,7 +829,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     final lineHistory = session.lineHistory;
     final portableHistory = session.portableHistory;
     final source = lineHistory == null && portableHistory == null
-        ? session.replaySource : null;
+        ? session.replaySource
+        : null;
     final cols = session.snapshotCols;
     final rows = session.snapshotRows;
     final prepared = cache?.prepare(
@@ -838,14 +843,16 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       allowReuse: !session.created,
     );
     final reused = prepared?.retained;
-    final initial = portableHistory == null ? null :
-        (MobileLazyTerminal()
-          ..restorePortableCheckpoint(portableHistory.takeInitialState())
-          ..attachRemoteHistory(portableHistory));
+    final initial = portableHistory == null
+        ? null
+        : (MobileLazyTerminal()
+            ..restorePortableCheckpoint(portableHistory.takeInitialState())
+            ..attachRemoteHistory(portableHistory));
     _replaceEmulator(
       notify: notify,
       retained:
-          initial ?? reused?.terminal ??
+          initial ??
+          reused?.terminal ??
           (lineHistory == null
               ? null
               : (MobileLazyTerminal()..attachLineHistory(lineHistory))),
