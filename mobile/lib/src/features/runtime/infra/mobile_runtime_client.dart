@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_
 import 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
@@ -58,6 +59,7 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload
 export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
 
 part 'mobile_runtime_client_host_tools.dart';
 part 'mobile_runtime_client_lifecycle.dart';

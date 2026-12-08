@@ -155,6 +155,80 @@ void main() {
   };
 
   test(
+    'history pages send exact cursor and reject cross-connection pages',
+    () async {
+      final gateway = await _FakeGateway.start(
+        reply: (request) {
+          if (request['type'] == 'mobile.hello') {
+            return {
+              'runtimeCapabilities': [mobileTerminalHistoryPageCapability],
+            };
+          }
+          final fields = request['payload'] as Map<String, Object?>;
+          final end = fields['beforeCursor'] as int? ?? 16;
+          final start = end - 4;
+          return {
+            'workspaceId': 'workspace',
+            'tabId': 'tab-1',
+            'sessionId': 'session-1',
+            'window': {
+              'instanceId': 3,
+              'startCursor': 0,
+              'endCursor': 16,
+              'cols': 80,
+              'rows': 24,
+            },
+            'startCursor': start,
+            'endCursor': end,
+            'hasEarlier': start > 0,
+            'encoding': 'rawPtyBytes',
+            'dataBase64': base64Encode(List.generate(4, (i) => start + i)),
+          };
+        },
+      );
+      addTearDown(gateway.dispose);
+      final client = await MobileRuntimeClient.connect(gateway.endpoint);
+      addTearDown(client.dispose);
+      await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+      expect(client.supportsTerminalHistoryPages, isTrue);
+      final newest = await client.readTerminalHistoryPage(
+        workspaceId: 'workspace',
+        tabId: 'tab-1',
+        sessionId: 'session-1',
+        limitBytes: 4,
+      );
+      expect(newest.data, [12, 13, 14, 15]);
+      final older = await client.readTerminalHistoryPage(
+        workspaceId: 'workspace',
+        tabId: 'tab-1',
+        sessionId: 'session-1',
+        previous: newest,
+        limitBytes: 4,
+      );
+      expect(older.data, [8, 9, 10, 11]);
+      final requests = gateway.requestsOfType('terminal.historyPage');
+      expect(requests, hasLength(2));
+      final fields = gateway.payloadOf(requests.last);
+      expect(fields['beforeCursor'], 12);
+      expect(fields['window'], newest.window.toJson());
+      final other = await MobileRuntimeClient.connect(gateway.endpoint);
+      addTearDown(other.dispose);
+      await other.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+      await expectLater(
+        other.readTerminalHistoryPage(
+          workspaceId: 'workspace',
+          tabId: 'tab-1',
+          sessionId: 'session-1',
+          previous: newest,
+          limitBytes: 4,
+        ),
+        throwsArgumentError,
+      );
+      expect(gateway.requestsOfType('terminal.historyPage'), hasLength(2));
+    },
+  );
+
+  test(
     'ordered attachment retains post-reply frames before UI subscription',
     () async {
       final gateway = await _FakeGateway.start(
@@ -570,6 +644,63 @@ void main() {
       },
     );
   }
+
+  test('negotiated six MiB snapshot reuses verified bytes with only a small suffix', () async {
+    final history = 'a' * (6 * 1024 * 1024);
+    final proofs = <Map?>[];
+    final gateway = await _FakeGateway.start(
+      reply: (request) {
+        if (request['type'] == 'mobile.hello') {
+          return {
+            'runtimeCapabilities': [
+              mobileTerminalSnapshotPrefixCapability,
+              mobileTerminalLargeSnapshotPrefixCapability,
+              mobileTerminalOrderedAttachCapability,
+            ],
+          };
+        }
+        if (request['type'] != 'terminal.attach') return {};
+        final proof = (request['payload'] as Map)['snapshotPrefix'] as Map?;
+        proofs.add(proof);
+        final response = attachment(
+          'tab-1',
+          snapshot: proof == null ? history : 'tail',
+        );
+        if (proof != null) {
+          expect(proof['largeSnapshotV1'], true);
+          expect(proof['bytes'], history.length);
+          expect(
+            proof['sha256'],
+            sha256.convert(utf8.encode(history)).toString(),
+          );
+          (response['attachment'] as Map)['snapshotReusedBytes'] =
+              history.length;
+        }
+        return response;
+      },
+    );
+    addTearDown(gateway.dispose);
+    final client = await MobileRuntimeClient.connect(gateway.endpoint);
+    addTearDown(client.dispose);
+    await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+    final first = await client.attachTerminal('tab-1');
+    expect(first.attachment.snapshot.length, history.length);
+    first.outputHandoff?.discard();
+    final second = await client.attachTerminal('tab-1');
+    expect(second.attachment.snapshot.length, history.length + 4);
+    expect(
+      second.attachment.snapshot.sublist(history.length),
+      utf8.encode('tail'),
+    );
+    expect(proofs, hasLength(2));
+    expect(proofs.first, isNull);
+    final shared = (second.attachment.snapshot as TerminalSnapshotBytes)
+        .debugSharedPrefixBytes(
+          first.attachment.snapshot as TerminalSnapshotBytes,
+        );
+    expect(shared, history.length);
+    second.outputHandoff?.discard();
+  });
 
   test('memory pressure clears retention but does not break in-flight prefix reconstruction', () async {
     final history = 'a' * (TerminalSnapshotBytes.workerThreshold + 1);

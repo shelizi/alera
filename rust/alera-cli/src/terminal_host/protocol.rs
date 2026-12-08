@@ -38,6 +38,10 @@ pub const RUNTIME_HOST_MOBILE_TERMINAL_TITLES_CAPABILITY: &str = "mobileTerminal
 pub const RUNTIME_HOST_TERMINAL_NAMED_VIEW_LEASE_CAPABILITY: &str = "terminalNamedViewLeaseV1";
 /// Verified raw snapshot-prefix reuse for mobile terminal.attach.
 pub const RUNTIME_HOST_MOBILE_TERMINAL_SNAPSHOT_PREFIX_CAPABILITY: &str = "mobileTerminalSnapshotPrefixV1";
+/// Opt-in larger byte-exact prefix proof; legacy proofs retain their 4 MiB cap.
+pub const RUNTIME_HOST_MOBILE_TERMINAL_LARGE_SNAPSHOT_PREFIX_CAPABILITY: &str = "mobileTerminalLargeSnapshotPrefixV1";
+/// Exact bounded ranges of retained raw PTY bytes; not standalone VT state.
+pub const RUNTIME_HOST_MOBILE_TERMINAL_HISTORY_PAGE_CAPABILITY: &str = "mobileTerminalHistoryPageV1";
 /// Attach/restart replies are ordered after covered output and before later PTY output.
 /// Phones can use receipt of the response itself as the snapshot/live boundary.
 pub const RUNTIME_HOST_MOBILE_TERMINAL_ORDERED_ATTACH_CAPABILITY: &str = "mobileTerminalOrderedAttachV1";

@@ -7,6 +7,9 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_provider
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_decoder.dart';
+import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_restore_worker.dart';
+import 'package:alera_mobile/src/features/terminal/domain/mobile_lazy_terminal.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +25,133 @@ part 'terminal_tab_view_clipboard_cases.dart';
 
 void main() {
   _registerTerminalClipboardSecurityTests();
+  testWidgets(
+    'two large tabs reuse the same parser on second and third visits',
+    (tester) async {
+      tester.view.physicalSize = const Size(480, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = FakeTerminalClient()
+        ..tabs = [fakeTab(id: 'a', title: 'A'), fakeTab(id: 'b', title: 'B')];
+      final cache = MobileTerminalReplayCache();
+      final selected = ValueNotifier<String?>('a');
+      addTearDown(client.dispose);
+      addTearDown(cache.dispose);
+      addTearDown(selected.dispose);
+      var coldParses = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            workspaceClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            terminalSnapshotDecoderProvider.overrideWithValue(
+              (bytes, end) async => decodeTerminalSnapshotPrefix(bytes, end),
+            ),
+            mobileTerminalRestoreWorkerProvider.overrideWithValue((
+              prefix,
+              cols,
+              rows,
+            ) async {
+              coldParses++;
+              final terminal = MobileLazyTerminal()
+                ..resize(cols, rows)
+                ..write(utf8.decode(prefix, allowMalformed: true))
+                ..verifyReplayPrefix(prefix)
+                ..deferHistory();
+              return terminal;
+            }),
+            accessoryLayoutRepositoryProvider.overrideWithValue(
+              MemoryAccessoryLayoutRepository(),
+            ),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              ref.watch(terminalClientProvider('host-1'));
+              return MaterialApp(
+                home: Scaffold(
+                  body: ValueListenableBuilder<String?>(
+                    valueListenable: selected,
+                    builder: (context, id, _) => id == null
+                        ? const SizedBox.shrink()
+                        : TerminalTabView(
+                            key: ValueKey(id),
+                            hostId: 'host-1',
+                            workspaceId: 'workspace-1',
+                            tabId: id,
+                            replayCache: cache,
+                            replayCacheKey: id,
+                          ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      client.attachmentSnapshotCols = _terminalOf(tester).viewWidth;
+      client.attachmentSnapshotRows = _terminalOf(tester).viewHeight;
+      selected.value = null;
+      await tester.pumpAndSettle();
+      final histories = {
+        for (final id in ['a', 'b'])
+          id:
+              '\x1b]0;terminal $id\x07\x1b[6n\x1b[?2026h'
+              '${List.generate(10000, (i) => '$id-$i ${'x' * 54}\r\n').join()}'
+              '\x1b[?2026l',
+      };
+      Future<Terminal> open(String id, String suffix) async {
+        client.attachmentSnapshot = utf8.encode(histories[id]! + suffix);
+        selected.value = id;
+        await tester.pump();
+        await _drainRestore(tester);
+        await tester.pumpAndSettle();
+        return _terminalOf(tester);
+      }
+
+      Future<void> leave() async {
+        selected.value = null;
+        await tester.pumpAndSettle();
+      }
+
+      final firstA = await open('a', '');
+      expect(firstA, isA<MobileLazyTerminal>());
+      expect((firstA as MobileLazyTerminal).deferredRows, greaterThan(5000));
+      const live = '\x1b]2;running\x07\x1b[?2026hLIVE\x1b[?2026l\r\n';
+      histories['a'] = histories['a']! + live;
+      client.emitOutput('session-a', utf8.encode(live));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+      expect(firstA.buffer.getText(), contains('LIVE'));
+      await leave();
+      expect(cache.length, 1);
+      // Archived rows must contribute to the detached memory budget.
+      expect(cache.retainedCellUnits, greaterThan(200000));
+      final firstB = await open('b', '');
+      await leave();
+      expect(cache.length, 2);
+      expect(coldParses, 2);
+      for (var visit = 1; visit <= 2; visit++) {
+        final suffix = '\x1b[6nnew output\r\n' * visit;
+        expect(await open('a', suffix), same(firstA));
+        expect(firstA.buffer.getText(), contains('new output'));
+        await leave();
+        expect(await open('b', suffix), same(firstB));
+        await leave();
+      }
+      expect(coldParses, 2);
+      cache.clear();
+      expect(client.writes, isEmpty);
+      expect(cache.retainedCellUnits, 0);
+      expect(await open('a', '\x1b[6nnew output\r\n' * 2), isNot(same(firstA)));
+      expect(coldParses, 3);
+      await leave();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   testWidgets(
     'Refresh control remounts the view and preserves terminal state',
     (tester) async {
@@ -410,6 +540,106 @@ void main() {
     expect(client.writes, hasLength(1));
   });
 
+  testWidgets(
+    'large restore adopts worker parser and preserves live UTF-8 order',
+    (tester) async {
+      final parsed = Completer<Terminal>();
+      final scalar = utf8.encode('😀');
+      final client = FakeTerminalClient()
+        ..tabs = <WorkspaceTabSummary>[
+          fakeTab(id: 'tab-1', title: 'Terminal 1'),
+        ]
+        ..attachmentSnapshotCols = 80
+        ..attachmentSnapshotRows = 24
+        ..attachmentSnapshot = [
+          ...utf8.encode('${'a' * (520 * 1024)}\r\nOLD\x1b[6n'),
+          ...scalar.take(2),
+        ];
+      Terminal? result;
+      var calls = 0;
+      await _pumpTab(
+        tester,
+        client,
+        settle: false,
+        decodeSnapshot: (_, _) =>
+            throw StateError('must not replay worker prefix'),
+        restoreWorker: (prefix, cols, rows) {
+          calls++;
+          result =
+              Terminal(
+                  maxLines: 40000,
+                  preserveOrphanCombiningMarks: true,
+                  reflowWithHiddenCursor: true,
+                )
+                ..resize(cols, rows)
+                ..write(utf8.decode(prefix, allowMalformed: true));
+          return parsed.future;
+        },
+      );
+      expect(calls, 1);
+      expect(find.text('Restoring terminal'), findsOneWidget);
+      client.emitOutput(
+        'session-tab-1',
+        Uint8List.fromList([...scalar.skip(2), ...utf8.encode('LIVE\x1b[6n')]),
+      );
+      await tester.pump();
+      expect(client.writes, isEmpty);
+      parsed.complete(result!);
+      await _drainRestore(tester);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+      expect(_terminalOf(tester), same(result));
+      final text = _terminalOf(tester).buffer.getText();
+      expect(text, contains('OLD😀LIVE'));
+      expect(text, isNot(contains('�')));
+      expect(client.writes, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'large live terminal loads previous history at top without losing anchor',
+    (tester) async {
+      final text = List.generate(9500, (i) => 'row-$i ${'x' * 54}\r\n').join();
+      final client = FakeTerminalClient()
+        ..tabs = <WorkspaceTabSummary>[
+          fakeTab(id: 'tab-1', title: 'Terminal 1'),
+        ]
+        ..attachmentSnapshotCols = 80
+        ..attachmentSnapshotRows = 24
+        ..attachmentSnapshot = utf8.encode(text);
+      await _pumpTab(
+        tester,
+        client,
+        settle: false,
+        restoreWorker: (prefix, cols, rows) async => MobileLazyTerminal()
+          ..resize(cols, rows)
+          ..write(utf8.decode(prefix, allowMalformed: true))
+          ..deferHistory(),
+      );
+      await _drainRestore(tester);
+      final terminal = _terminalOf(tester) as MobileLazyTerminal;
+      final view = tester.widget<TerminalView>(find.byType(TerminalView));
+      final scroll = view.scrollController!;
+      final render = tester
+          .state<TerminalViewState>(find.byType(TerminalView))
+          .renderTerminal;
+      final previousDeferred = terminal.deferredRows;
+      expect(previousDeferred, greaterThan(5000));
+      final anchor = terminal.buffer.lines[10];
+      scroll.jumpTo(render.lineHeight * 10);
+      await tester.pumpAndSettle();
+      expect(terminal.deferredRows, lessThan(previousDeferred));
+      expect(anchor.attached, isTrue);
+      expect(anchor.index, greaterThan(10));
+      expect(scroll.offset / render.lineHeight, closeTo(anchor.index, 0.2));
+      client.emitOutput('session-tab-1', utf8.encode('LIVE'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+      expect(_terminalOf(tester), same(terminal));
+      expect(terminal.buffer.getText(), contains('LIVE'));
+    },
+  );
+
   testWidgets('replacement ignores an obsolete large decode', (tester) async {
     final decoded = Completer<String>();
     final client = FakeTerminalClient()
@@ -588,6 +818,7 @@ Future<void> _pumpTab(
   FakeTerminalClient client, {
   bool settle = true,
   TerminalSnapshotDecoder? decodeSnapshot,
+  MobileTerminalRestoreWorker? restoreWorker,
   ValueChanged<int>? onSwipeTab,
 }) async {
   await tester.pumpWidget(
@@ -599,6 +830,8 @@ Future<void> _pumpTab(
           decodeSnapshot ??
               (bytes, end) async => decodeTerminalSnapshotPrefix(bytes, end),
         ),
+        if (restoreWorker != null)
+          mobileTerminalRestoreWorkerProvider.overrideWithValue(restoreWorker),
         accessoryLayoutRepositoryProvider.overrideWithValue(
           MemoryAccessoryLayoutRepository(),
         ),

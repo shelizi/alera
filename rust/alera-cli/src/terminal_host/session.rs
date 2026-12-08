@@ -28,6 +28,7 @@ mod instance_state;
 mod io_threads;
 mod output_backpressure;
 mod output_batching;
+mod history_page;
 mod pty_spawn;
 #[cfg(any(windows, unix))]
 pub(crate) mod pty_worker;
@@ -701,8 +702,14 @@ impl Session {
     }
 
     pub fn attachment_payload(&self, created: bool, restore_bytes: usize) -> Value {
+        let mut payload = self.attachment_metadata(created);
+        payload["snapshotBase64"] = Value::String(self.encode_snapshot_tail(restore_bytes));
+        payload
+    }
+
+    fn attachment_metadata(&self, created: bool) -> Value {
         let (cols, rows) = self.current_dims;
-        let mut payload = json!({
+        json!({
             "sessionId": self.id,
             "created": created,
             "running": self.running,
@@ -718,9 +725,7 @@ impl Session {
             // behaves exactly as it does today.
             "snapshotCols": cols,
             "snapshotRows": rows,
-        });
-        payload["snapshotBase64"] = Value::String(self.encode_snapshot_tail(restore_bytes));
-        payload
+        })
     }
 
     /// Mobile can retain an exact raw snapshot in a bounded, connection-local
@@ -734,15 +739,21 @@ impl Session {
     ) -> Value {
         use sha2::{Digest, Sha256};
         const MAX_PREFIX_BYTES: usize = 4 * 1024 * 1024;
+        const MAX_LARGE_PREFIX_BYTES: usize = 10 * 1024 * 1024;
         let (first, second) = self.buffer.tail_slices(restore_bytes);
         let total = first.len() + second.len();
         let reused = prefix.and_then(|proof| {
             let count = usize::try_from(proof.get("bytes")?.as_u64()?).ok()?;
             let digest = proof.get("sha256")?.as_str()?;
+            let limit = match proof.get("largeSnapshotV1") {
+                None | Some(Value::Bool(false)) => MAX_PREFIX_BYTES,
+                Some(Value::Bool(true)) => MAX_LARGE_PREFIX_BYTES,
+                _ => return None,
+            };
             let (cols, rows) = self.current_dims;
             if count == 0
                 || count > total
-                || total > MAX_PREFIX_BYTES
+                || total > limit
                 || digest.len() != 64
                 || proof.get("sessionId")?.as_str()? != self.id
                 || proof.get("cols")?.as_u64()? != u64::from(cols)

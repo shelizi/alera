@@ -18,6 +18,8 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_session_
 import 'package:alera_mobile/src/features/terminal/application/terminal_tab_session.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_accessory_key.dart';
 import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_scrollback.dart';
+import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_restore_worker.dart';
+import 'package:alera_mobile/src/features/terminal/domain/mobile_lazy_terminal.dart';
 import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_output_search.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_output_search_screen.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.dart';
@@ -36,6 +38,7 @@ import 'package:alera_mobile/src/features/workbench/application/workbench_provid
 import 'package:alera_mobile/src/features/workbench/infra/prompt_image_picker.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/prompt_attachment_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -178,6 +181,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         onReconnect: notifier.reconnect,
         onSwipeTab: widget.onSwipeTab,
         decodeSnapshot: ref.watch(terminalSnapshotDecoderProvider),
+        restoreWorker: ref.watch(mobileTerminalRestoreWorkerProvider),
       ),
       AsyncError(:final error) => _SessionError(
         error: error,
@@ -525,6 +529,7 @@ class const _TerminalSurface({
   required final void Function(int cols, int rows) onViewportResize,
   required final Future<void> Function() onReconnect,
   required final TerminalSnapshotDecoder decodeSnapshot,
+  required final MobileTerminalRestoreWorker restoreWorker,
   final ValueChanged<int>? onSwipeTab,
 }) extends StatefulWidget {
   @override
@@ -546,10 +551,13 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   Terminal? _scrollOwner;
   MobileTerminalScrollAnchor? _detachedScrollAnchor;
   MobileTerminalScrollAnchor? _pendingScrollAnchor;
+  bool _historyLoadScheduled = false;
 
   void _onScrollAttach(ScrollPosition position) {
     final owner = _terminal;
     _scrollOwner = owner;
+    position.addListener(_scheduleEarlierHistory);
+    position.isScrollingNotifier.addListener(_scheduleEarlierHistory);
     final anchor = _pendingScrollAnchor;
     _pendingScrollAnchor = null;
     if (anchor == null || widget.inputMode == TerminalInputMode.direct) return;
@@ -585,10 +593,84 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _onScrollDetach(ScrollPosition position) {
+    position.removeListener(_scheduleEarlierHistory);
+    position.isScrollingNotifier.removeListener(_scheduleEarlierHistory);
     if (identical(_scrollOwner, _terminal)) {
       _detachedScrollAnchor = _captureScroll(position);
       _scrollOwner = null;
     }
+  }
+
+  void _scheduleEarlierHistory() {
+    if (!mounted ||
+        _historyLoadScheduled ||
+        _terminal is! MobileLazyTerminal ||
+        !(_terminal as MobileLazyTerminal).hasDeferredHistory ||
+        _scrollController.positions.length != 1)
+      return;
+    final position = _scrollController.position;
+    final owner = _terminal as MobileLazyTerminal;
+    final render = _terminalViewKey.currentState?.renderTerminal;
+    // Avoid interrupting a drag/fling or selection. Prefetch when a reader
+    // settles near the upper edge, not while following the live tail.
+    if (!position.hasContentDimensions ||
+        position.isScrollingNotifier.value ||
+        position.extentAfter <= 8 ||
+        owner.isUsingAltBuffer ||
+        owner.synchronizedUpdateMode ||
+        _controller.selection != null ||
+        render == null ||
+        render.lineHeight <= 0 ||
+        position.pixels > render.lineHeight * 80)
+      return;
+    _historyLoadScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !identical(owner, _terminal) ||
+          !_scrollController.positions.contains(position) ||
+          !position.hasContentDimensions ||
+          position.isScrollingNotifier.value ||
+          owner.isUsingAltBuffer ||
+          _controller.selection != null ||
+          position.extentAfter <= 8) {
+        _historyLoadScheduled = false;
+        return;
+      }
+      final anchor = _captureScroll(position);
+      // Moving already parsed cells does not change the recorded byte proof.
+      // Preserve the candidate just as we do for verified PTY writes.
+      int added;
+      _writingVerifiedOutput = true;
+      try {
+        added = owner.loadEarlier();
+      } finally {
+        _writingVerifiedOutput = false;
+      }
+      if (added == 0) {
+        _historyLoadScheduled = false;
+        return;
+      }
+      // Wait for the extent to grow, then resolve the same physical line,
+      // not an estimated character or byte offset.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _historyLoadScheduled = false;
+        if (!mounted ||
+            !identical(owner, _terminal) ||
+            !_scrollController.positions.contains(position) ||
+            !position.hasContentDimensions ||
+            position.isScrollingNotifier.value)
+          return;
+        final target = anchor?.resolve(
+          owner,
+          position.maxScrollExtent,
+          position.viewportDimension,
+        );
+        if (target != null) position.jumpTo(target);
+        _scheduleEarlierHistory();
+      });
+    });
+    // Scroll-end notifications need not otherwise schedule another frame.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   final FocusNode _focusNode = FocusNode(debugLabel: 'MobileTerminal');
@@ -603,6 +685,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   int _viewGeneration = 0;
   (int, int)? _suppressedViewportSize;
   MobileTerminalReplayEntry? _replayCandidate;
+  // Bytes owned by the in-flight large worker. Retain only while the
+  // complete prefix and the queued live suffix remain independently safe.
+  TerminalSnapshotBytes? _pendingLargeReplay;
   TerminalReplaySafetyScanner? _replayScanner;
   final BytesBuilder _liveReplayBytes = BytesBuilder();
   int? _replayCacheGeneration;
@@ -764,22 +849,14 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
           // false of everything scrolled above it.
           reflowWithHiddenCursor: true,
         );
-    // A restored scrollback is a recording, not a live PTY request.
-    // A cached emulator has no old widget callbacks; rebind to this view.
-    next.onOutput = (data) {
-      if (_batcher?.debugRestoring == true) return;
-      _invalidateReplayCandidate();
-      widget.onInput(data);
-    };
-    next.onResize = (width, height, _, _) =>
-        _handleViewportResize(width, height);
-    // One write per frame. Writing every chunk straight through made a noisy
-    // build parse and repaint many times inside a single frame.
+    _bindEmulatorCallbacks(next);
+    // One write per frame. The batcher follows the active emulator when a
+    // background worker hands over the actual parsed terminal state.
     _batcher = TerminalOutputBatcher(
       write: (text) {
         _writingVerifiedOutput = true;
         try {
-          next.write(text);
+          _terminal.write(text);
         } finally {
           _writingVerifiedOutput = false;
         }
@@ -787,21 +864,33 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       onRestoreProgress: _handleRestoreProgress,
     );
     _resetUtf8Decoder();
-    next.addListener(() {
-      // A local clear/write or another out-of-band emulator mutation is not
-      // part of the confirmed Host snapshot.
-      if (!_writingVerifiedOutput) _invalidateReplayCandidate();
-      final located = _locatedHit;
-      if (mounted && located != null && located.resolve(next) == null) {
-        _clearLocatedHit();
-      }
-    });
     if (!identical(previous, next)) previous?.dispose();
     if (notify) {
       setState(() => _terminal = next);
     } else {
       _terminal = next;
     }
+  }
+
+  void _bindEmulatorCallbacks(Terminal next) {
+    // A restored scrollback is a recording, not a live PTY request.
+    // A cached or transferred emulator has no old widget callbacks.
+    next.onClipboardStore = denyMobileTerminalClipboard;
+    next.onClipboardQuery = denyMobileTerminalClipboardQuery;
+    next.onOutput = (data) {
+      if (_batcher?.debugRestoring == true) return;
+      _invalidateReplayCandidate();
+      widget.onInput(data);
+    };
+    next.onResize = (width, height, _, _) =>
+        _handleViewportResize(width, height);
+    next.addListener(() {
+      if (!_writingVerifiedOutput) _invalidateReplayCandidate();
+      final located = _locatedHit;
+      if (mounted && located != null && located.resolve(next) == null) {
+        _clearLocatedHit();
+      }
+    });
   }
 
   void _resetUtf8Decoder({bool afterWorkerPrefix = false}) {
@@ -842,7 +931,10 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       return;
     }
     _replayCacheGeneration = cache.generation;
-    _replayScanner = TerminalReplaySafetyScanner();
+    _replayScanner = TerminalReplaySafetyScanner(
+      allowLiveTuiDisplayEffects:
+          captured.length > MobileTerminalReplayCache.maxSnapshotBytes,
+    );
     _replayCandidate = MobileTerminalReplayEntry(
       source: source,
       sessionId: session.sessionId,
@@ -855,6 +947,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   void _invalidateReplayCandidate() {
     _replayCandidate = null;
+    _pendingLargeReplay = null;
     _replayScanner = null;
     _liveReplayBytes.clear();
   }
@@ -901,15 +994,14 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     // PTY frames do not align to Unicode code points. Keep at most the
     // decoder's incomplete suffix between frames, including snapshot/live.
     final candidate = _replayCandidate;
-    if (candidate != null && event.data.isNotEmpty) {
+    final prefixLength =
+        candidate?.snapshot.length ?? _pendingLargeReplay?.length;
+    if (prefixLength != null && event.data.isNotEmpty) {
       // A frame can end inside a scalar or escape. Track the scanner across
       // frames, requiring a complete boundary and fully drained queue only
       // when transferring ownership. The Host still confirms the raw prefix.
-      final bytes =
-          candidate.snapshot.length +
-          _liveReplayBytes.length +
-          event.data.length;
-      if (bytes > MobileTerminalReplayCache.maxSnapshotBytes ||
+      final bytes = prefixLength + _liveReplayBytes.length + event.data.length;
+      if (bytes > MobileTerminalReplayCache.maxLargeSnapshotBytes ||
           !_replayScanner!.add(event.data)) {
         _invalidateReplayCandidate();
       } else {
@@ -949,7 +1041,31 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     final data = bytes is TerminalSnapshotBytes
         ? bytes.contiguousBytes()
         : bytes;
-    final boundary = terminalSnapshotWorkerBoundary(data);
+    var boundary = terminalSnapshotWorkerBoundary(data);
+    final useLargeWorker =
+        !kIsWeb &&
+        !preserveInitialBom &&
+        _replayCandidate == null &&
+        data.length >= mobileTerminalRestoreWorkerThreshold &&
+        data.length <= mobileTerminalRestoreWorkerMaxBytes &&
+        cols != null &&
+        rows != null &&
+        cols > 0 &&
+        cols <= 240 &&
+        rows > 0 &&
+        rows <= 120;
+    // The usual streaming decoder keeps the last scalar locally even
+    // when complete. A large authoritative worker can consume the whole
+    // snapshot when that scalar is valid, establishing an exact proof.
+    // Preserve an incomplete or malformed suffix for the streaming path.
+    if (useLargeWorker && boundary > 0) {
+      try {
+        const Utf8Decoder().convert(data, boundary);
+        boundary = data.length;
+      } on FormatException {
+        // A split scalar may still be completed by the next PTY frame.
+      }
+    }
     if (boundary > 0) {
       final batcher = _batcher!;
       batcher.beginSnapshotDecode(data.length);
@@ -959,6 +1075,25 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         _utf8Input!.add(data.sublist(boundary));
       } finally {
         _decodingSnapshot = false;
+      }
+      if (useLargeWorker) {
+        final cache = widget.replayCache;
+        // Do not offer a split UTF-8 or partial escape as a complete prefix.
+        // A worker can still restore it correctly, without retention.
+        if (cache != null &&
+            widget.session.replaySource != null &&
+            boundary == data.length &&
+            data.length <= MobileTerminalReplayCache.maxLargeSnapshotBytes) {
+          _pendingLargeReplay = TerminalSnapshotBytes.copyOf(bytes);
+          _replayCacheGeneration = cache.generation;
+          _replayScanner = TerminalReplaySafetyScanner(
+            allowLiveTuiDisplayEffects: true,
+          );
+        }
+        unawaited(
+          _restoreParserInWorker(batcher, data, boundary, cols, rows),
+        );
+        return;
       }
       unawaited(
         _decodeSnapshotPrefix(
@@ -976,6 +1111,71 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     } finally {
       _decodingSnapshot = false;
     }
+  }
+
+  Future<void> _restoreParserInWorker(
+    TerminalOutputBatcher batcher,
+    List<int> data,
+    int boundary,
+    int cols,
+    int rows,
+  ) async {
+    Terminal parsed;
+    try {
+      final prefix =
+          _pendingLargeReplay?.contiguousBytes() ??
+          (data is Uint8List
+              ? Uint8List.sublistView(data, 0, boundary)
+              : Uint8List.fromList(data.sublist(0, boundary)));
+      parsed = await widget.restoreWorker(prefix, cols, rows);
+    } on Object {
+      if (!mounted || !identical(_batcher, batcher)) return;
+      _invalidateReplayCandidate();
+      // Preserve queued UTF-8 boundary bytes and live output on fallback.
+      await _decodeSnapshotPrefix(
+        batcher,
+        data,
+        boundary,
+        preserveInitialBom: false,
+      );
+      return;
+    }
+    if (!mounted || !identical(_batcher, batcher)) {
+      parsed.dispose();
+      return;
+    }
+    final previous = _terminal;
+    _bindEmulatorCallbacks(parsed);
+    _terminal = parsed;
+    previous.dispose();
+    final pending = _pendingLargeReplay;
+    final cache = widget.replayCache;
+    final source = widget.session.replaySource;
+    final history = pending == null
+        ? null
+        : MobileTerminalReplayCache.captureWorkerProof(pending, parsed);
+    if (history != null &&
+        cache != null &&
+        source != null &&
+        _replayCacheGeneration == cache.generation &&
+        parsed.viewWidth == cols &&
+        parsed.viewHeight == rows) {
+      _pendingLargeReplay = null;
+      // Live output may already be queued. Its incremental safety scanner
+      // and proof bytes must survive the worker handoff unchanged.
+      _replayCandidate = MobileTerminalReplayEntry(
+        source: source,
+        sessionId: widget.session.sessionId,
+        cols: cols,
+        rows: rows,
+        snapshot: history,
+        terminal: parsed,
+      );
+    } else {
+      _invalidateReplayCandidate();
+    }
+    // Resume the existing ordered queue; never replay the parsed prefix.
+    batcher.finishSnapshotDecode('');
   }
 
   Future<void> _decodeSnapshotPrefix(
@@ -1077,6 +1277,10 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       return;
     }
     _searchOpen = true;
+    // Search remains complete, including deferred history. An explicit
+    // full-history search intentionally hydrates the remaining prefix.
+    final terminal = _terminal;
+    if (terminal is MobileLazyTerminal) terminal.hydrateHistory();
     FocusManager.instance.primaryFocus?.unfocus();
     try {
       final hit = await Navigator.of(context).push<MobileTerminalOutputHit>(

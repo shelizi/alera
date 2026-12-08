@@ -207,7 +207,7 @@ impl ServerActor {
             ));
         }
         self.note_terminal_human_takeover(client_id, &tab_id).await;
-        self.attach_running_terminal(client_id, &session_id, Some(lease), resume_cursor, None)
+        self.attach_running_terminal(client_id, &session_id, Some(lease), resume_cursor, None, false)
     }
 
     /// Classic Flutter and Native GPUI share one durable automation takeover
@@ -266,6 +266,7 @@ impl ServerActor {
         view_lease_id: Option<&str>,
         resume_cursor: Option<u64>,
         snapshot_prefix: Option<&Value>,
+        paged_raw: bool,
     ) -> HostResult<Value> {
         self.flush_all_output(session_id);
         if let Some(cursor) = resume_cursor {
@@ -314,6 +315,9 @@ impl ServerActor {
             session.mark_unscoped_attachment(client_id);
         }
         let restore_bytes = self.config.restore_snapshot_bytes as usize;
+        if paged_raw {
+            return session.mobile_paged_attachment_payload(client_id, restore_bytes);
+        }
         Ok(if snapshot_prefix.is_some() {
             session.attachment_payload_with_snapshot_prefix(restore_bytes, snapshot_prefix)
         } else {
@@ -405,6 +409,10 @@ impl ServerActor {
         let tab_id = require_string(payload, "tabId")?;
         let working_directory = require_string(payload, "workingDirectory")?;
         let resume_cursor = payload.get("resumeCursor").and_then(Value::as_u64);
+        let paged_raw = self.is_mobile_client(client_id)
+            && payload.get("snapshotMode").and_then(Value::as_str) == Some("pagedRawV1")
+            && resume_cursor.is_none()
+            && payload.get("snapshotPrefix").is_none();
         let view_lease_id = payload.get("viewLeaseId").and_then(Value::as_str);
         if payload.get("viewLeaseId").is_some()
             && !view_lease_id.is_some_and(|id| !id.trim().is_empty() && id.len() <= 128)
@@ -448,6 +456,7 @@ impl ServerActor {
                     view_lease_id,
                     resume_cursor,
                     payload.get("snapshotPrefix"),
+                    paged_raw,
                 );
             }
         }
@@ -472,6 +481,7 @@ impl ServerActor {
                 view_lease_id,
                 resume_cursor,
                 payload.get("snapshotPrefix"),
+                paged_raw,
             );
         }
         let mut launch = TerminalHostLaunch::from_json(&Value::Object(
