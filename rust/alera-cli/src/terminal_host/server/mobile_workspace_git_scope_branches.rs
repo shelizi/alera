@@ -71,13 +71,13 @@ fn metadata_path(git: &Path, relative: &str) -> HostResult<()> {
     Ok(())
 }
 
-fn metadata_branch(git: &Path, name: &str) -> HostResult<()> {
+pub(super) fn metadata_branch(git: &Path, name: &str) -> HostResult<()> {
     branch_name(name)?;
     metadata_path(git, &format!("refs/heads/{name}"))?;
     metadata_path(git, &format!("logs/refs/heads/{name}"))
 }
 
-fn independent(root: &WorkspaceNestedGitRoot, repo: &Repository) -> HostResult<()> {
+pub(super) fn independent(root: &WorkspaceNestedGitRoot, repo: &Repository) -> HostResult<()> {
     let git = root.canonical_path().join(".git");
     if repo
         .workdir()

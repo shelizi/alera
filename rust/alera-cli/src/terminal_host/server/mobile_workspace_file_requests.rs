@@ -359,6 +359,11 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitScopeBranchReview | MobileWorkspaceFileOperation::WorkspaceGitScopeBranchApply => {
             mobile_workspace_git_scope::branches::handle(client_id, &runtime_store, operation, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceGitScopeHistory |
+        MobileWorkspaceFileOperation::WorkspaceGitScopeRevisionFiles |
+        MobileWorkspaceFileOperation::WorkspaceGitScopeRevisionPatch => {
+            mobile_workspace_git_scope::history::handle(client_id, &runtime_store, operation, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceGitStage => {
             update_mobile_workspace_git_stage(&runtime_store, payload).await
         }

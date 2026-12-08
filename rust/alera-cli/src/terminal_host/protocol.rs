@@ -70,6 +70,7 @@ pub const RUNTIME_HOST_MOBILE_WORKSPACE_GIT_STATUS_CAPABILITY: &str = "mobileWor
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_READ_CAPABILITY: &str = "mobileWorkspaceGitScopeReadV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_WRITE_CAPABILITY: &str = "mobileWorkspaceGitScopeWriteV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_BRANCH_CAPABILITY: &str = "mobileWorkspaceGitScopeBranchV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitScopeHistoryV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY: &str =
     "mobileWorkspaceDirectoryBrowseV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_VIEW_CAPABILITY: &str = "mobileWorkspaceDirectoryViewV1";

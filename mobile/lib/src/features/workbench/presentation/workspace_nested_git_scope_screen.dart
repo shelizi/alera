@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_commit_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_history_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -280,6 +281,26 @@ class _WorkspaceNestedGitScopeScreenState
     if (_current) await _refresh();
   }
 
+  Future<void> _openHistory(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        scope.localBranches?.headOid == null ||
+        !widget.client.supportsNestedGitHistory) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitHistoryScreen(
+          scope: scope,
+          client: widget.client,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
   Future<void> _openBranches(MobileNestedGitScope scope) async {
     if (!_current ||
         _busy ||
@@ -473,6 +494,16 @@ class _WorkspaceNestedGitScopeScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (scope?.localBranches?.headOid != null &&
+                      widget.client.supportsNestedGitHistory)
+                    OutlinedButton.icon(
+                      key: const ValueKey('nested-git-history'),
+                      onPressed: _current && !_busy
+                          ? () => _openHistory(scope!)
+                          : null,
+                      icon: const Icon(Icons.history),
+                      label: const Text('Git history'),
+                    ),
                   if (scope?.localBranches != null)
                     OutlinedButton.icon(
                       key: const ValueKey('nested-git-branches'),

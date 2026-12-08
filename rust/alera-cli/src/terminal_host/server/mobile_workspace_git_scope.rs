@@ -6,6 +6,8 @@ use alera_core::workspace_files::{WorkspaceNestedGitRoot, open_workspace_nested_
 
 #[path = "mobile_workspace_git_scope_branches.rs"]
 pub(super) mod branches;
+#[path = "mobile_workspace_git_scope_history.rs"]
+pub(super) mod history;
 #[path = "mobile_workspace_git_scope_write.rs"]
 pub(super) mod write;
 
@@ -532,6 +534,145 @@ mod tests {
         // refs. Reference-only operations must preserve dirty working files.
         let active = inner.head().unwrap().shorthand().unwrap().to_owned();
         let tip = head.id();
+        // History and tree comparisons must remain read-only even with a
+        // dirty working tree and must never fall back to the outer repo.
+        let before_history_index = std::fs::read(inner.path().join("index")).unwrap();
+        let history_request = json!({"workspaceId":"ws","gitRoot":"packages/inner",
+            "expectedBranch":active,"expectedHeadOid":tip.to_string(),
+            "scopeToken":null,"offset":0});
+        let page = history::handle(10, &store, WorkspaceGitScopeHistory, &history_request)
+            .await
+            .unwrap();
+        assert_eq!(page["items"].as_array().unwrap().len(), 2);
+        assert_eq!(page["items"][0]["oid"], tip.to_string());
+        assert_eq!(page["items"][0]["firstParent"], inner_oid.to_string());
+        assert_eq!(page["items"][1]["oid"], inner_oid.to_string());
+        assert_eq!(page["items"][1]["firstParent"], Value::Null);
+        assert_eq!(page["nextOffset"], Value::Null);
+        assert!(
+            !page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["oid"] == outer_oid.to_string())
+        );
+        let selection = |kind: &str, target: Oid, branch: Option<&str>| {
+            json!({
+                "workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":active,
+                "expectedHeadOid":tip.to_string(),"scopeToken":page["scopeToken"],
+                "kind":kind,"targetCommit":target.to_string(),"targetBranch":branch
+            })
+        };
+        let commit_selection = selection("commit", tip, None);
+        let files = history::handle(
+            10,
+            &store,
+            WorkspaceGitScopeRevisionFiles,
+            &commit_selection,
+        )
+        .await
+        .unwrap();
+        assert_eq!(files["baseCommit"], inner_oid.to_string());
+        assert_eq!(
+            files["items"],
+            json!([{"relativePath":"note.txt","status":"modified"}])
+        );
+        let mut patch = commit_selection.clone();
+        patch["revisionToken"] = files["revisionToken"].clone();
+        patch["relativePath"] = json!("note.txt");
+        let result = history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &patch)
+            .await
+            .unwrap();
+        assert!(result["patch"].as_str().unwrap().contains("+inner-working"));
+        assert!(!result["patch"].as_str().unwrap().contains("later unstaged"));
+        assert!(!result["patch"].as_str().unwrap().contains("outer"));
+        assert!(
+            history::handle(11, &store, WorkspaceGitScopeRevisionPatch, &patch)
+                .await
+                .is_err()
+        );
+        patch["relativePath"] = json!("../../note.txt");
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &patch)
+                .await
+                .is_err()
+        );
+        let root_selection = selection("commit", inner_oid, None);
+        let root_files =
+            history::handle(10, &store, WorkspaceGitScopeRevisionFiles, &root_selection)
+                .await
+                .unwrap();
+        assert_eq!(root_files["baseCommit"], Value::Null);
+        assert_eq!(
+            root_files["items"],
+            json!([{"relativePath":"note.txt","status":"added"}])
+        );
+        let mut root_patch = root_selection;
+        root_patch["revisionToken"] = root_files["revisionToken"].clone();
+        root_patch["relativePath"] = json!("note.txt");
+        let result = history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &root_patch)
+            .await
+            .unwrap();
+        assert!(
+            result["patch"]
+                .as_str()
+                .unwrap()
+                .contains("+inner-original")
+        );
+        let branch_selection = selection("branch", inner_oid, Some("topic/inner"));
+        let compared = history::handle(
+            10,
+            &store,
+            WorkspaceGitScopeRevisionFiles,
+            &branch_selection,
+        )
+        .await
+        .unwrap();
+        assert_eq!(compared["baseCommit"], tip.to_string());
+        assert_eq!(compared["targetCommit"], inner_oid.to_string());
+        let mut branch_patch = branch_selection.clone();
+        branch_patch["revisionToken"] = compared["revisionToken"].clone();
+        branch_patch["relativePath"] = json!("note.txt");
+        let result = history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &branch_patch)
+            .await
+            .unwrap();
+        let text = result["patch"].as_str().unwrap();
+        assert!(text.contains("-inner-working") && text.contains("+inner-original"));
+        assert!(
+            history::handle(
+                10,
+                &store,
+                WorkspaceGitScopeRevisionFiles,
+                &selection("commit", outer_oid, None)
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            history::handle(
+                10,
+                &store,
+                WorkspaceGitScopeRevisionFiles,
+                &selection("branch", tip, Some("topic/inner"))
+            )
+            .await
+            .is_err()
+        );
+        let mut stale = history_request.clone();
+        stale["expectedHeadOid"] = json!(inner_oid.to_string());
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeHistory, &stale)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            before_history_index
+        );
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"later unstaged\n"
+        );
         let branch_request = |action: &str,
                               current: &str,
                               current_oid: Oid,

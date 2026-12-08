@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.da
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
 
@@ -60,6 +61,7 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.da
 export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
 
 part 'mobile_runtime_client_host_tools.dart';
 part 'mobile_runtime_client_lifecycle.dart';

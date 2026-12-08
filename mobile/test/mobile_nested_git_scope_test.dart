@@ -58,6 +58,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitBranchWrites => false;
   @override
+  bool get supportsNestedGitHistory => false;
+  @override
   Future<MobileNestedGitScope> loadNestedGitScope(
     String workspaceId,
     String gitRoot,
@@ -296,6 +298,90 @@ class _BranchClient extends _WriteClient {
   }
 }
 
+class _HistoryClient extends _Client {
+  _HistoryClient() {
+    includeBranches = true;
+  }
+  final historyOffsets = <int>[];
+  final revisions = <MobileNestedGitRevisionSelection>[];
+  final revisionPaths = <String>[];
+  Completer<MobileNestedGitRevisionPatch>? pendingRevisionPatch;
+
+  @override
+  bool get supportsNestedGitHistory => true;
+
+  static String oidFor(int index) =>
+      index == 0 ? _head : index.toRadixString(16).padLeft(40, '0');
+
+  @override
+  Future<MobileNestedGitHistoryPage> loadNestedGitHistory(
+    MobileNestedGitScope scope, {
+    int offset = 0,
+    String? scopeToken,
+  }) async {
+    historyOffsets.add(offset);
+    if (offset > 0) expect(scopeToken, _token);
+    return MobileNestedGitHistoryPage.parse(
+      {
+        ...MobileNestedGitHistoryPage.request(scope, offset, scopeToken),
+        'scopeToken': _token,
+        'nextOffset': offset == 0 ? 40 : null,
+        'truncated': false,
+        'items': [
+          for (int i = offset; i < (offset == 0 ? 40 : 41); i++)
+            {
+              'oid': oidFor(i),
+              'summary': i == 40 ? 'Old initial commit' : 'Commit $i',
+              'author': 'Nested Author',
+              'time': 0,
+              'parentCount': i == 40 ? 0 : 1,
+              'firstParent': i == 40 ? null : oidFor(i + 1),
+            },
+        ],
+      },
+      scope,
+      offset,
+      scopeToken,
+    );
+  }
+
+  @override
+  Future<MobileNestedGitRevisionFiles> loadNestedGitRevision(
+    MobileNestedGitRevisionSelection selection,
+  ) async {
+    revisions.add(selection);
+    return MobileNestedGitRevisionFiles.parse({
+      ...selection.request,
+      'baseCommit': selection.baseCommit,
+      'revisionToken': 'f' * 64,
+      'truncated': false,
+      'omitted': 0,
+      'items': [
+        {
+          'relativePath': 'note.txt',
+          'status': selection.baseCommit == null ? 'added' : 'modified',
+        },
+      ],
+    }, selection);
+  }
+
+  @override
+  Future<MobileNestedGitRevisionPatch> loadNestedGitRevisionPatch(
+    MobileNestedGitRevisionFiles files,
+    String path,
+  ) async {
+    revisionPaths.add(path);
+    if (pendingRevisionPatch != null) return pendingRevisionPatch!.future;
+    return files.parsePatch({
+      ...files.patchRequest(path),
+      'baseCommit': files.selection.baseCommit,
+      'patch': '@@ -1 +1 @@\n-old\n+inner\n',
+      'truncated': false,
+      'fullContext': false,
+    }, path);
+  }
+}
+
 class _Connection extends HostConnectionController {
   _Connection(this.client);
   final MobileRuntimeClient client;
@@ -340,6 +426,142 @@ Future<void> _mount(
 }
 
 void main() {
+  test('nested revision models reject stale scope, wrong branch and unrelated paths', () async {
+    final client = _HistoryClient();
+    final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+    final page = await client.loadNestedGitHistory(scope);
+    expect(page.nextOffset, 40);
+    final commit = page.items.first;
+    final selection = MobileNestedGitRevisionSelection.commit(page, commit);
+    final raw = <String, Object?>{
+      ...selection.request,
+      'baseCommit': selection.baseCommit,
+      'revisionToken': 'f' * 64,
+      'truncated': false,
+      'omitted': 0,
+      'items': [
+        {'relativePath': 'note.txt', 'status': 'modified'},
+      ],
+    };
+    for (final bad in [
+      {...raw, 'gitRoot': 'outer'},
+      {...raw, 'scopeToken': 'a' * 64 + '0'},
+      {...raw, 'baseCommit': _commit},
+      {...raw, 'targetCommit': _commit},
+      {...raw, 'targetBranch': 'other'},
+      {
+        ...raw,
+        'items': [
+          {'relativePath': '../outer', 'status': 'modified'},
+        ],
+      },
+    ]) {
+      expect(
+        () => MobileNestedGitRevisionFiles.parse(bad, selection),
+        throwsFormatException,
+      );
+    }
+    final files = MobileNestedGitRevisionFiles.parse(raw, selection);
+    expect(() => files.patchRequest('other.txt'), throwsArgumentError);
+    final patch = <String, Object?>{
+      ...files.patchRequest('note.txt'),
+      'baseCommit': selection.baseCommit,
+      'patch': '+inner',
+      'truncated': false,
+      'fullContext': false,
+    };
+    expect(files.parsePatch(patch, 'note.txt').patch, '+inner');
+    expect(
+      () => files.parsePatch({...patch, 'revisionToken': 'c' * 64}, 'note.txt'),
+      throwsFormatException,
+    );
+    expect(
+      () => MobileNestedGitHistoryPage.request(scope, 40, null),
+      throwsArgumentError,
+    );
+  });
+
+  testWidgets(
+    'nested history pages and search open exact commit diff and branch comparison',
+    (tester) async {
+      final client = _HistoryClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-history')));
+      await tester.pumpAndSettle();
+      expect(client.historyOffsets, [0]);
+      expect(find.text('40 commits loaded'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('nested-history-more')));
+      await tester.pumpAndSettle();
+      expect(client.historyOffsets, [0, 40]);
+      expect(find.text('41 commits loaded'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-history-search')),
+        'Old initial',
+      );
+      await tester.pumpAndSettle();
+      final root = find.byKey(
+        ValueKey('nested-history-${_HistoryClient.oidFor(40)}'),
+      );
+      expect(root, findsOneWidget);
+      await tester.tap(root);
+      await tester.pumpAndSettle();
+      expect(client.revisions.single.baseCommit, isNull);
+      expect(find.text('Base: Empty tree'), findsOneWidget);
+      final path = find.byKey(const ValueKey('nested-revision-note.txt'));
+      await tester.tap(path);
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(client.revisionPaths, ['note.txt']);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-history-compare')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-compare-branch-topic/feature')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('HEAD → selected branch'), findsOneWidget);
+      expect(client.revisions.last.targetBranch, 'topic/feature');
+      expect(client.revisions.last.baseCommit, _head);
+      expect(client.revisions.last.targetCommit, _commit);
+      expect(
+        client.revisions.every((r) => r.page.scope.gitRoot == 'packages/inner'),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'nested revision late patch is discarded after Host replacement',
+    (tester) async {
+      final client = _HistoryClient()
+        ..pendingRevisionPatch = Completer<MobileNestedGitRevisionPatch>();
+      var current = true;
+      await _mount(tester, client, () => current);
+      await tester.tap(find.byKey(const ValueKey('nested-git-history')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('nested-history-$_head')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-revision-note.txt')));
+      await tester.pump();
+      current = false;
+      await tester.pump(const Duration(milliseconds: 500));
+      client.pendingRevisionPatch!.complete(
+        const MobileNestedGitRevisionPatch('+late', false),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileGitPatchView), findsNothing);
+      expect(
+        find.text('Repository scope changed. Return to Source Control.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('branch review and receipt reject foreign scope, stale OID and protected selection', () {
     final scope = MobileNestedGitScope.parse(
       scopeJson()..['localBranches'] = _branchJson(),

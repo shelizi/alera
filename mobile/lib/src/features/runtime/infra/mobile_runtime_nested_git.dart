@@ -11,6 +11,55 @@ mixin MobileRuntimeNestedGitRequests {
   bool get supportsNestedGitScope =>
       runtimeCapabilities.contains(mobileGitScopeReadCapability);
 
+  bool get supportsNestedGitHistory =>
+      supportsNestedGitScope &&
+      runtimeCapabilities.contains(mobileGitScopeHistoryCapability);
+
+  Future<MobileNestedGitHistoryPage> loadNestedGitHistory(
+    MobileNestedGitScope scope, {
+    int offset = 0,
+    String? scopeToken,
+  }) async {
+    if (!supportsNestedGitHistory) {
+      throw UnsupportedError('Update Host to inspect nested history.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeHistory',
+      MobileNestedGitHistoryPage.request(scope, offset, scopeToken),
+      const Duration(seconds: 30),
+    );
+    return MobileNestedGitHistoryPage.parse(raw, scope, offset, scopeToken);
+  }
+
+  Future<MobileNestedGitRevisionFiles> loadNestedGitRevision(
+    MobileNestedGitRevisionSelection selection,
+  ) async {
+    if (!supportsNestedGitHistory) {
+      throw UnsupportedError('Update Host to inspect nested revisions.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeRevisionFiles',
+      selection.request,
+      const Duration(seconds: 30),
+    );
+    return MobileNestedGitRevisionFiles.parse(raw, selection);
+  }
+
+  Future<MobileNestedGitRevisionPatch> loadNestedGitRevisionPatch(
+    MobileNestedGitRevisionFiles files,
+    String path,
+  ) async {
+    if (!supportsNestedGitHistory) {
+      throw UnsupportedError('Update Host to inspect nested patches.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeRevisionPatch',
+      files.patchRequest(path),
+      const Duration(seconds: 30),
+    );
+    return files.parsePatch(raw, path);
+  }
+
   Future<MobileNestedGitScope> loadNestedGitScope(
     String workspaceId,
     String gitRoot,
