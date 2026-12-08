@@ -144,6 +144,9 @@ class _WorkspaceNestedGitRemoteScreenState
     MobileNestedGitSyncAction.pull => 'Pull (fast-forward)',
     MobileNestedGitSyncAction.push => 'Push',
     MobileNestedGitSyncAction.setUpstream => 'Set upstream',
+    MobileNestedGitSyncAction.checkoutRemote => 'Checkout remote branch',
+    MobileNestedGitSyncAction.publish => 'Publish new branch',
+    MobileNestedGitSyncAction.deleteRemote => 'Delete merged remote branch',
   };
 
   String _description(MobileNestedGitSyncAction action) => switch (action) {
@@ -151,6 +154,9 @@ class _WorkspaceNestedGitRemoteScreenState
     MobileNestedGitSyncAction.pull => 'Fetch, then fast-forward only to the reviewed commit. If the upstream changes, review again.',
     MobileNestedGitSyncAction.push =>
       'Push the reviewed local HEAD to the configured upstream. No force push.',
+    MobileNestedGitSyncAction.checkoutRemote => 'Create a new local branch at the reviewed commit, checkout and set its upstream. Existing branches and local changes are protected. No network operation.',
+    MobileNestedGitSyncAction.publish => 'Publish this exact local commit only if the remote branch does not exist, then set its upstream. Never overwrite an existing branch.',
+    MobileNestedGitSyncAction.deleteRemote => 'Permanently delete the reviewed remote branch only if it is unchanged, fully merged into the verified remote default branch, and not tracked by any local branch. Local branches are preserved.',
     MobileNestedGitSyncAction.setUpstream => 'Change only the local branch’s tracking configuration. No network operation.',
   };
 
@@ -159,7 +165,8 @@ class _WorkspaceNestedGitRemoteScreenState
     MobileNestedGitSyncAction action,
   ) {
     final choices = <MobileNestedGitSyncSelection>[];
-    if (action == MobileNestedGitSyncAction.fetch) {
+    if (action == MobileNestedGitSyncAction.fetch ||
+        action == MobileNestedGitSyncAction.publish) {
       for (final remote in catalog.remotes) {
         final selection = MobileNestedGitSyncSelection.select(
           catalog,
@@ -194,7 +201,7 @@ class _WorkspaceNestedGitRemoteScreenState
         builder: (context, setDialogState) {
           final filtered = choices
               .where(
-                (item) => (item.target?.name ?? item.remote)
+                (item) => (item.remoteTarget ?? item.remote)
                     .toLowerCase()
                     .contains(query),
               )
@@ -220,7 +227,7 @@ class _WorkspaceNestedGitRemoteScreenState
                       itemCount: filtered.length,
                       itemBuilder: (_, index) {
                         final item = filtered[index];
-                        final name = item.target?.name ?? item.remote;
+                        final name = item.remoteTarget ?? item.remote;
                         return ListTile(
                           key: ValueKey('nested-sync-target-$name'),
                           title: Text(
@@ -294,8 +301,10 @@ class _WorkspaceNestedGitRemoteScreenState
               Text('Branch: ${catalog.anchor.scope.branch}'),
               const SizedBox(height: 8),
               Text('Remote: ${selection.remote}'),
-              if (selection.target != null)
-                Text('Target: ${selection.target!.name}'),
+              if (selection.remoteTarget != null)
+                Text('Target: ${selection.remoteTarget}'),
+              if (action == MobileNestedGitSyncAction.checkoutRemote)
+                Text('New local branch: ${selection.resultBranch}'),
               const SizedBox(height: 8),
               const Text('Local HEAD'),
               SelectableText(selection.head),
@@ -315,7 +324,17 @@ class _WorkspaceNestedGitRemoteScreenState
             FilledButton(
               key: const ValueKey('nested-sync-confirm'),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm'),
+              style: action == MobileNestedGitSyncAction.deleteRemote
+                  ? FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                      foregroundColor: Theme.of(context).colorScheme.onError,
+                    )
+                  : null,
+              child: Text(
+                action == MobileNestedGitSyncAction.deleteRemote
+                    ? 'Delete'
+                    : 'Confirm',
+              ),
             ),
           ],
         ),
@@ -339,7 +358,7 @@ class _WorkspaceNestedGitRemoteScreenState
         if (_applying) {
           setState(() {
             _catalog = null;
-            _error = 'Synchronization result not confirmed. Fetch may have updated tracking refs. Refresh before retrying.';
+            _error = 'Synchronization result not confirmed. Git state may have changed. Refresh before retrying.';
           });
         } else {
           setState(
@@ -389,12 +408,14 @@ class _WorkspaceNestedGitRemoteScreenState
                 onSelected: (action) => _runSync(catalog, action),
                 itemBuilder: (_) => [
                   for (final action in MobileNestedGitSyncAction.values)
-                    PopupMenuItem(
-                      key: ValueKey('nested-sync-${action.name}'),
-                      value: action,
-                      enabled: _choices(catalog, action).isNotEmpty,
-                      child: Text(_label(action)),
-                    ),
+                    if (!action.remoteBranchAction ||
+                        widget.client.supportsNestedGitRemoteBranchActions)
+                      PopupMenuItem(
+                        key: ValueKey('nested-sync-${action.name}'),
+                        value: action,
+                        enabled: _choices(catalog, action).isNotEmpty,
+                        child: Text(_label(action)),
+                      ),
                 ],
               ),
             IconButton(

@@ -8,6 +8,8 @@ const mobileGitScopeFileHistoryCapability =
     'mobileWorkspaceGitScopeFileHistoryV1';
 const mobileGitScopeRemoteCapability = 'mobileWorkspaceGitScopeRemoteV1';
 const mobileGitScopeSyncCapability = 'mobileWorkspaceGitScopeSyncV1';
+const mobileGitScopeRemoteBranchCapability =
+    'mobileWorkspaceGitScopeRemoteBranchV1';
 const nestedBlamePageSize = 60;
 const nestedBlameLineLimit = 10000;
 const nestedHistoryPageSize = 40;
@@ -693,7 +695,26 @@ class MobileNestedGitRemoteCatalog {
   }
 }
 
-enum MobileNestedGitSyncAction { fetch, pull, push, setUpstream }
+enum MobileNestedGitSyncAction {
+  fetch,
+  pull,
+  push,
+  setUpstream,
+  checkoutRemote,
+  publish,
+  deleteRemote;
+
+  bool get remoteBranchAction =>
+      this == checkoutRemote || this == publish || this == deleteRemote;
+}
+
+bool _conflictingRefName(String a, String b) {
+  final left = a.toLowerCase();
+  final right = b.toLowerCase();
+  return left == right ||
+      left.startsWith('$right/') ||
+      right.startsWith('$left/');
+}
 
 class MobileNestedGitSyncSelection {
   const MobileNestedGitSyncSelection._(
@@ -732,12 +753,47 @@ class MobileNestedGitSyncSelection {
           ? MobileNestedGitSyncSelection._(catalog, action, remote, null)
           : null;
     }
+    if (action == MobileNestedGitSyncAction.publish) {
+      final branch = scope.branch!;
+      if (target != null ||
+          catalog.upstreamState != 'noUpstream' ||
+          !_remoteName(branch) ||
+          branch.toLowerCase() == 'head' ||
+          catalog.items.any(
+            (item) =>
+                item.remote == remote &&
+                _conflictingRefName(item.branch, branch),
+          )) {
+        return null;
+      }
+      return MobileNestedGitSyncSelection._(catalog, action, remote, null);
+    }
     if (target == null ||
         !catalog.items.contains(target) ||
         target.remote != remote) {
       return null;
     }
-    if (action == MobileNestedGitSyncAction.setUpstream) {
+    if (action == MobileNestedGitSyncAction.checkoutRemote) {
+      if (scope.truncated ||
+          scope.items.isNotEmpty ||
+          scope.localBranches == null ||
+          scope.localBranches!.truncated ||
+          target.branch.toLowerCase() == 'head' ||
+          scope.localBranches!.items.any(
+            (item) => _conflictingRefName(item.name, target.branch),
+          )) {
+        return null;
+      }
+    } else if (action == MobileNestedGitSyncAction.deleteRemote) {
+      if (const {
+            'head',
+            'main',
+            'master',
+          }.contains(target.branch.toLowerCase()) ||
+          target.name == catalog.upstreamName) {
+        return null;
+      }
+    } else if (action == MobileNestedGitSyncAction.setUpstream) {
       if (!const {
             'tracking',
             'missing',
@@ -771,7 +827,7 @@ class MobileNestedGitSyncSelection {
     ...MobileNestedGitRemoteCatalog.request(catalog.anchor),
     'action': action.name,
     'remote': remote,
-    'remoteBranch': target?.branch,
+    'remoteBranch': remoteBranch,
     'expectedTargetOid': target?.oid,
     'expectedUpstreamState': catalog.upstreamState,
     'expectedUpstreamName': catalog.upstreamName,
@@ -779,8 +835,19 @@ class MobileNestedGitSyncSelection {
   };
 
   String get head => catalog.anchor.scope.localBranches!.headOid!;
+  String? get remoteBranch => action == MobileNestedGitSyncAction.publish
+      ? catalog.anchor.scope.branch
+      : target?.branch;
+  String? get remoteTarget =>
+      remoteBranch == null ? null : '$remote/$remoteBranch';
+  String get resultBranch => action == MobileNestedGitSyncAction.checkoutRemote
+      ? target!.branch
+      : catalog.anchor.scope.branch!;
   String get resultHead =>
-      action == MobileNestedGitSyncAction.pull ? target!.oid : head;
+      action == MobileNestedGitSyncAction.pull ||
+          action == MobileNestedGitSyncAction.checkoutRemote
+      ? target!.oid
+      : head;
 }
 
 class MobileNestedGitSyncReview {
@@ -795,6 +862,8 @@ class MobileNestedGitSyncReview {
     if (!_same(raw, selection.request) ||
         raw['applied'] != false ||
         raw['resultHeadOid'] != selection.head ||
+        (selection.action.remoteBranchAction &&
+            raw['resultBranch'] != selection.catalog.anchor.scope.branch) ||
         !_token(raw['reviewToken'])) {
       throw const FormatException('Nested sync review differs.');
     }
@@ -811,6 +880,8 @@ class MobileNestedGitSyncReview {
     if (!_same(raw, selection.request) ||
         raw['applied'] != true ||
         raw['reviewToken'] != token ||
+        (selection.action.remoteBranchAction &&
+            raw['resultBranch'] != selection.resultBranch) ||
         raw['resultHeadOid'] != selection.resultHead) {
       throw const FormatException('Nested synchronization result differs.');
     }

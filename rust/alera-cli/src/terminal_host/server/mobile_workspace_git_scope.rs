@@ -616,6 +616,263 @@ mod tests {
             std::fs::read(nested.join("dirty.txt")).unwrap(),
             b"preserve me"
         );
+        // Continue with actual remote branch mutations in the isolated remote.
+        std::fs::remove_file(nested.join("dirty.txt")).unwrap();
+        bare.set_head("refs/heads/main").unwrap();
+        bare.reference("refs/heads/topic/remote", remote_next, true, "fixture")
+            .unwrap();
+        bare.reference("refs/heads/topic/merged", latest, true, "fixture")
+            .unwrap();
+        bare.reference("refs/heads/topic/lease", latest, true, "fixture")
+            .unwrap();
+        let parent = bare.find_commit(latest).unwrap();
+        let signature = git2::Signature::now("Remote Test", "remote@example.invalid").unwrap();
+        let unmerged = bare
+            .commit(
+                Some("refs/heads/topic/unmerged"),
+                &signature,
+                &signature,
+                "Unmerged",
+                &parent.tree().unwrap(),
+                &[&parent],
+            )
+            .unwrap();
+        let fetch = review(
+            &store,
+            request(&store, &local_branch, local_next, "fetch", None).await,
+        )
+        .await;
+        sync::handle(10, &store, WorkspaceGitScopeSyncApply, &fetch)
+            .await
+            .unwrap();
+        assert_eq!(
+            inner
+                .find_reference("refs/remotes/origin/topic/unmerged")
+                .unwrap()
+                .target(),
+            Some(unmerged)
+        );
+        let mut checkout = request(
+            &store,
+            &local_branch,
+            local_next,
+            "checkoutRemote",
+            Some(remote_next),
+        )
+        .await;
+        checkout["remoteBranch"] = json!("topic/remote");
+        std::fs::write(nested.join("dirty.txt"), "keep").unwrap();
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncReview, &checkout)
+                .await
+                .is_err()
+        );
+        std::fs::remove_file(nested.join("dirty.txt")).unwrap();
+        let mut conflict = inner
+            .branch(
+                "topic/remote",
+                &inner.find_commit(local_next).unwrap(),
+                false,
+            )
+            .unwrap();
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncReview, &checkout)
+                .await
+                .is_err()
+        );
+        conflict.delete().unwrap();
+        let stale = review(&store, checkout.clone()).await;
+        inner
+            .reference(
+                "refs/remotes/origin/topic/remote",
+                latest,
+                true,
+                "fixture move",
+            )
+            .unwrap();
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncApply, &stale)
+                .await
+                .is_err()
+        );
+        assert_eq!(inner.head().unwrap().target(), Some(local_next));
+        inner
+            .reference(
+                "refs/remotes/origin/topic/remote",
+                remote_next,
+                true,
+                "fixture restore",
+            )
+            .unwrap();
+        let checkout = review(&store, checkout).await;
+        let checked = sync::handle(10, &store, WorkspaceGitScopeSyncApply, &checkout)
+            .await
+            .unwrap();
+        assert_eq!(checked["resultBranch"], "topic/remote");
+        assert_eq!(checked["resultHeadOid"], remote_next.to_string());
+        assert_eq!(inner.head().unwrap().shorthand().unwrap(), "topic/remote");
+        assert_eq!(inner.head().unwrap().target(), Some(remote_next));
+        assert_eq!(
+            inner
+                .find_branch("topic/remote", git2::BranchType::Local)
+                .unwrap()
+                .upstream()
+                .unwrap()
+                .name()
+                .unwrap(),
+            Some("origin/topic/remote")
+        );
+        assert_eq!(
+            inner
+                .find_branch(&local_branch, git2::BranchType::Local)
+                .unwrap()
+                .get()
+                .target(),
+            Some(local_next)
+        );
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"independent remote update\n"
+        );
+
+        // Publication must not update an unseen existing remote branch.
+        inner
+            .branch(
+                "topic/publish",
+                &inner.find_commit(remote_next).unwrap(),
+                false,
+            )
+            .unwrap();
+        inner.set_head("refs/heads/topic/publish").unwrap();
+        let mut publish = request(&store, "topic/publish", remote_next, "publish", None).await;
+        publish["remoteBranch"] = json!("topic/publish");
+        let stale_publish = review(&store, publish.clone()).await;
+        bare.reference(
+            "refs/heads/topic/publish",
+            latest,
+            true,
+            "fixture collision",
+        )
+        .unwrap();
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncApply, &stale_publish)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            bare.find_reference("refs/heads/topic/publish")
+                .unwrap()
+                .target(),
+            Some(latest)
+        );
+        bare.find_reference("refs/heads/topic/publish")
+            .unwrap()
+            .delete()
+            .unwrap();
+        let publish = review(&store, publish).await;
+        let published = sync::handle(10, &store, WorkspaceGitScopeSyncApply, &publish)
+            .await
+            .unwrap();
+        assert_eq!(published["resultBranch"], "topic/publish");
+        assert_eq!(published["resultHeadOid"], remote_next.to_string());
+        assert_eq!(
+            bare.find_reference("refs/heads/topic/publish")
+                .unwrap()
+                .target(),
+            Some(remote_next)
+        );
+        assert_eq!(
+            inner
+                .find_branch("topic/publish", git2::BranchType::Local)
+                .unwrap()
+                .upstream()
+                .unwrap()
+                .name()
+                .unwrap(),
+            Some("origin/topic/publish")
+        );
+
+        let mut delete = request(
+            &store,
+            "topic/publish",
+            remote_next,
+            "deleteRemote",
+            Some(latest),
+        )
+        .await;
+        delete["remoteBranch"] = json!("topic/merged");
+        let mut protected = delete.clone();
+        protected["remoteBranch"] = json!("main");
+        protected["expectedTargetOid"] = json!(remote_next.to_string());
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncReview, &protected)
+                .await
+                .is_err()
+        );
+        let mut tracked = protected.clone();
+        tracked["remoteBranch"] = json!("topic/remote");
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncReview, &tracked)
+                .await
+                .is_err()
+        );
+        let mut unmerged_request = delete.clone();
+        unmerged_request["remoteBranch"] = json!("topic/unmerged");
+        unmerged_request["expectedTargetOid"] = json!(unmerged.to_string());
+        let unmerged_review = review(&store, unmerged_request).await;
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncApply, &unmerged_review)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            bare.find_reference("refs/heads/topic/unmerged")
+                .unwrap()
+                .target(),
+            Some(unmerged)
+        );
+        let default_review = review(&store, delete.clone()).await;
+        bare.set_head("refs/heads/topic/merged").unwrap();
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncApply, &default_review)
+                .await
+                .is_err()
+        );
+        bare.set_head("refs/heads/main").unwrap();
+        let mut lease = delete.clone();
+        lease["remoteBranch"] = json!("topic/lease");
+        let lease = review(&store, lease).await;
+        bare.reference(
+            "refs/heads/topic/lease",
+            remote_next,
+            true,
+            "fixture advance",
+        )
+        .unwrap();
+        assert!(
+            sync::handle(10, &store, WorkspaceGitScopeSyncApply, &lease)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            bare.find_reference("refs/heads/topic/lease")
+                .unwrap()
+                .target(),
+            Some(remote_next)
+        );
+        let delete = review(&store, delete).await;
+        let removed = sync::handle(10, &store, WorkspaceGitScopeSyncApply, &delete)
+            .await
+            .unwrap();
+        assert_eq!(removed["resultBranch"], "topic/publish");
+        assert_eq!(removed["resultHeadOid"], remote_next.to_string());
+        assert!(bare.find_reference("refs/heads/topic/merged").is_err());
+        assert!(
+            inner
+                .find_reference("refs/remotes/origin/topic/merged")
+                .is_err()
+        );
+        assert_eq!(inner.head().unwrap().target(), Some(remote_next));
         assert_eq!(outer.head().unwrap().target(), Some(outer_head));
         assert_eq!(
             std::fs::read(outer.path().join("index")).unwrap(),

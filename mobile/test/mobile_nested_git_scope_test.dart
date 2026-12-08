@@ -64,6 +64,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitSync => false;
   @override
+  bool get supportsNestedGitRemoteBranchActions => false;
+  @override
   bool get supportsNestedGitFileHistory => false;
   @override
   Future<MobileNestedGitScope> loadNestedGitScope(
@@ -434,13 +436,19 @@ class _SyncClient extends _RemoteClient {
   final reviews = <MobileNestedGitSyncSelection>[];
   final applies = <MobileNestedGitSyncReview>[];
   String head = _head;
-  String upstream = 'origin/main';
+  String branch = 'main';
+  String? upstream = 'origin/main';
+  bool remoteBranchActions = false;
+  final removedTargets = <String>{};
+  final publishedTargets = <String, String>{};
   int ahead = 0;
   int behind = 1;
   bool dirty = false;
   bool failApply = false;
   @override
   bool get supportsNestedGitSync => true;
+  @override
+  bool get supportsNestedGitRemoteBranchActions => remoteBranchActions;
 
   @override
   Future<MobileNestedGitScope> loadNestedGitScope(
@@ -451,13 +459,14 @@ class _SyncClient extends _RemoteClient {
     return MobileNestedGitScope.parse(
       {
         ...scopeJson(root: gitRoot),
+        'branch': branch,
         if (!dirty) 'items': [],
         'localBranches': {
-          'branch': 'main',
+          'branch': branch,
           'headOid': head,
           'truncated': false,
           'items': [
-            {'name': 'main', 'oid': head, 'current': true},
+            {'name': branch, 'oid': head, 'current': true},
           ],
         },
       },
@@ -494,13 +503,33 @@ class _SyncClient extends _RemoteClient {
   );
 
   @override
-  Map<String, Object?> remoteJson(MobileNestedGitHistoryPage anchor) => {
-    ...super.remoteJson(anchor),
-    'ahead': ahead,
-    'behind': behind,
-    'upstreamName': upstream,
-    'upstreamOid': upstream == 'origin/main' ? _commit : _head,
-  };
+  Map<String, Object?> remoteJson(MobileNestedGitHistoryPage anchor) {
+    final raw = super.remoteJson(anchor);
+    final rows = (raw['items'] as List).cast<Map<String, Object?>>();
+    final items = <Map<String, Object?>>[
+      for (final row in rows)
+        if (!removedTargets.contains(row['name'])) row,
+      for (final entry in publishedTargets.entries)
+        {
+          'name': entry.key,
+          'remote': entry.key.split('/').first,
+          'branch': entry.key.substring(entry.key.indexOf('/') + 1),
+          'oid': entry.value,
+        },
+    ];
+    final selected = items
+        .where((item) => item['name'] == upstream)
+        .firstOrNull;
+    return {
+      ...raw,
+      'items': items,
+      'ahead': upstream == null ? null : ahead,
+      'behind': upstream == null ? null : behind,
+      'upstreamState': upstream == null ? 'noUpstream' : 'tracking',
+      'upstreamName': upstream,
+      'upstreamOid': selected?['oid'],
+    };
+  }
 
   @override
   Future<MobileNestedGitSyncReview> reviewNestedGitSync(
@@ -511,6 +540,7 @@ class _SyncClient extends _RemoteClient {
       ...selection.request,
       'reviewToken': _token,
       'applied': false,
+      'resultBranch': selection.catalog.anchor.scope.branch,
       'resultHeadOid': selection.head,
     }, selection);
   }
@@ -529,11 +559,23 @@ class _SyncClient extends _RemoteClient {
       upstream = selection.target!.name;
       ahead = 0;
       behind = 0;
+    } else if (selection.action == MobileNestedGitSyncAction.checkoutRemote) {
+      branch = selection.resultBranch;
+      head = selection.resultHead;
+      upstream = selection.remoteTarget;
+      ahead = behind = 0;
+    } else if (selection.action == MobileNestedGitSyncAction.publish) {
+      upstream = selection.remoteTarget;
+      publishedTargets[upstream!] = head;
+      ahead = behind = 0;
+    } else if (selection.action == MobileNestedGitSyncAction.deleteRemote) {
+      removedTargets.add(selection.remoteTarget!);
     }
     return review.verifyReceipt({
       ...selection.request,
       'reviewToken': review.token,
       'applied': true,
+      'resultBranch': selection.resultBranch,
       'resultHeadOid': selection.resultHead,
     });
   }
@@ -862,6 +904,90 @@ void main() {
       await tester.pumpAndSettle();
       expect(client.applies.last.selection.target!.name, 'upstream/topic');
       expect(find.text('Upstream: upstream/topic'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('remote branch capability gates new actions on older Hosts', (
+    tester,
+  ) async {
+    final client = _SyncClient();
+    await _mount(tester, client, () => true);
+    await tester.tap(find.byKey(const ValueKey('nested-git-remotes')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nested-remote-sync-menu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nested-sync-fetch')), findsOneWidget);
+    for (final action in ['checkoutRemote', 'publish', 'deleteRemote']) {
+      expect(find.byKey(ValueKey('nested-sync-$action')), findsNothing);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('nested remote checkout uses reviewed branch and commit', (
+    tester,
+  ) async {
+    final client = _SyncClient()..remoteBranchActions = true;
+    await _mount(tester, client, () => true);
+    await tester.tap(find.byKey(const ValueKey('nested-git-remotes')));
+    await tester.pumpAndSettle();
+    await syncMenu(tester, 'checkoutRemote');
+    expect(find.text('New local branch: topic'), findsOneWidget);
+    expect(client.applies, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('nested-sync-confirm')));
+    await tester.pumpAndSettle();
+    expect(client.applies.single.selection.resultBranch, 'topic');
+    expect(client.applies.single.selection.target!.oid, _head);
+    expect(client.branch, 'topic');
+    expect(client.upstream, 'upstream/topic');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('nested publish creates only current branch and sets upstream', (
+    tester,
+  ) async {
+    final client = _SyncClient()
+      ..remoteBranchActions = true
+      ..branch = 'feature/publish'
+      ..upstream = null;
+    await _mount(tester, client, () => true);
+    await tester.tap(find.byKey(const ValueKey('nested-git-remotes')));
+    await tester.pumpAndSettle();
+    await syncMenu(tester, 'publish');
+    await tester.tap(
+      find.byKey(const ValueKey('nested-sync-target-origin/feature/publish')),
+    );
+    await tester.pumpAndSettle();
+    expect(client.applies, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('nested-sync-confirm')));
+    await tester.pumpAndSettle();
+    expect(
+      client.applies.single.selection.request['expectedTargetOid'],
+      isNull,
+    );
+    expect(
+      client.applies.single.selection.request['remoteBranch'],
+      'feature/publish',
+    );
+    expect(client.upstream, 'origin/feature/publish');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'nested remote deletion confirms exact target and preserves HEAD',
+    (tester) async {
+      final client = _SyncClient()..remoteBranchActions = true;
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-remotes')));
+      await tester.pumpAndSettle();
+      await syncMenu(tester, 'deleteRemote');
+      expect(client.reviews.single.target!.name, 'upstream/topic');
+      expect(client.applies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-sync-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.removedTargets, {'upstream/topic'});
+      expect(client.branch, 'main');
+      expect(client.head, _head);
       expect(tester.takeException(), isNull);
     },
   );

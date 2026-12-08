@@ -27,10 +27,16 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitRemote &&
       runtimeCapabilities.contains(mobileGitScopeSyncCapability);
 
+  bool get supportsNestedGitRemoteBranchActions =>
+      supportsNestedGitSync &&
+      runtimeCapabilities.contains(mobileGitScopeRemoteBranchCapability);
+
   Future<MobileNestedGitSyncReview> reviewNestedGitSync(
     MobileNestedGitSyncSelection selection,
   ) async {
-    if (!supportsNestedGitSync) {
+    if (!supportsNestedGitSync ||
+        (selection.action.remoteBranchAction &&
+            !supportsNestedGitRemoteBranchActions)) {
       throw UnsupportedError('Update Host to synchronize nested repositories.');
     }
     final raw = await requestMap(
@@ -42,13 +48,15 @@ mixin MobileRuntimeNestedGitRequests {
   }
 
   Future<String> applyNestedGitSync(MobileNestedGitSyncReview review) async {
-    if (!supportsNestedGitSync) {
+    if (!supportsNestedGitSync ||
+        (review.selection.action.remoteBranchAction &&
+            !supportsNestedGitRemoteBranchActions)) {
       throw UnsupportedError('Update Host to synchronize nested repositories.');
     }
     final raw = await requestMap(
       'mobile.workspaceGit.scopeSyncApply',
       review.applyRequest,
-      const Duration(seconds: 210),
+      Duration(seconds: review.selection.action.remoteBranchAction ? 480 : 210),
     );
     return review.verifyReceipt(raw);
   }

@@ -3,6 +3,8 @@
 use super::history::{self, remote};
 use super::*;
 use std::{process::Stdio, time::Duration};
+#[path = "mobile_workspace_git_scope_remote_actions.rs"]
+mod remote_actions;
 
 fn unavailable() -> HostError {
     HostError::state("Nested synchronization changed or is unsupported. Refresh and review again.")
@@ -237,6 +239,20 @@ fn prepare(
         .transpose()?;
     match action.as_str() {
         "fetch" if remote_branch.is_none() && target.is_none() => (),
+        "checkoutRemote" | "publish" | "deleteRemote" => {
+            remote_actions::preflight(
+                root,
+                repo,
+                &catalog,
+                &branch,
+                head,
+                &action,
+                &remote_name,
+                remote_branch.as_deref(),
+                target,
+                boundary,
+            )?;
+        }
         "pull" | "push" | "setUpstream" => {
             let remote_branch = remote_branch.as_deref().ok_or_else(unavailable)?;
             branches::branch_name(remote_branch)?;
@@ -325,7 +341,7 @@ fn fetch_args(remote: &str) -> Vec<String> {
     ]
 }
 
-async fn run(root: &Path, args: Vec<String>, label: &'static str) -> HostResult<()> {
+fn command(root: &Path, args: Vec<String>) -> tokio::process::Command {
     let mut command = alera_core::child_process::windowless_async_command("git");
     command
         .arg("--git-dir")
@@ -350,6 +366,8 @@ async fn run(root: &Path, args: Vec<String>, label: &'static str) -> HostResult<
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
         .kill_on_drop(true);
     for key in [
         "GIT_DIR",
@@ -372,6 +390,11 @@ async fn run(root: &Path, args: Vec<String>, label: &'static str) -> HostResult<
     }
     #[cfg(unix)]
     command.process_group(0);
+    command
+}
+
+async fn run(root: &Path, args: Vec<String>, label: &'static str) -> HostResult<()> {
+    let mut command = command(root, args);
     let mut child = command
         .spawn()
         .map_err(|_| HostError::state("Could not start Host Git."))?;
@@ -469,6 +492,7 @@ pub(in super::super) async fn handle(
         let fresh = revalidate()?;
         if prepare(&root,&fresh,&payload,&boundary)? != plan { return Err(unavailable()); }
         let mut result_head = plan.head;
+        let mut result_branch = plan.branch.clone();
         if applying {
             write::check_token(&payload,&token)?;
             if matches!(plan.action.as_str(),"fetch"|"pull") {
@@ -495,18 +519,28 @@ pub(in super::super) async fn handle(
                 let branch = plan.remote_branch.as_deref().ok_or_else(unavailable)?;
                 runtime.block_on(run(root.canonical_path(),vec!["branch".into(),
                     format!("--set-upstream-to=refs/remotes/{}/{branch}",plan.remote),"--".into(),plan.branch.clone()],"Set upstream"))?;
+            } else if matches!(plan.action.as_str(),"checkoutRemote"|"publish"|"deleteRemote") {
+                let verify_plan = || -> HostResult<Repository> {
+                    let checked = revalidate()?;
+                    if prepare(&root,&checked,&payload,&boundary)? != plan { return Err(unavailable()); }
+                    Ok(checked)
+                };
+                (result_branch,result_head) = remote_actions::execute(
+                    &runtime,&root,&plan,&verify_plan,&revalidate)?;
             }
             let observed = revalidate()?;
-            if history::observed_head(&root,&observed)? != (Some(plan.branch.clone()),result_head) { return Err(unavailable()); }
-            if plan.action == "setUpstream" {
-                let status = remote::catalog(&root,&observed,Some(&plan.branch),result_head)?;
+            if history::observed_head(&root,&observed)? != (Some(result_branch.clone()),result_head) { return Err(unavailable()); }
+            if matches!(plan.action.as_str(),"setUpstream"|"checkoutRemote"|"publish") {
+                let status = remote::catalog(&root,&observed,Some(&result_branch),result_head)?;
+                let expected_target = if plan.action == "publish" { plan.head } else { plan.target.ok_or_else(unavailable)? };
                 if status["upstreamState"] != "tracking" || status["upstreamName"] != format!("{}/{}",plan.remote,plan.remote_branch.as_deref().ok_or_else(unavailable)?) ||
-                    status["upstreamOid"] != plan.target.ok_or_else(unavailable)?.to_string() { return Err(unavailable()); }
+                    status["upstreamOid"] != expected_target.to_string() { return Err(unavailable()); }
             } else if configuration(&observed,&plan.remote)? != plan.config { return Err(unavailable()); }
         }
         receipt["reviewToken"] = json!(token);
         receipt["applied"] = json!(applying);
         receipt["resultHeadOid"] = json!(result_head.to_string());
+        receipt["resultBranch"] = json!(result_branch);
         Ok(receipt)
     }).await
 }
