@@ -28,6 +28,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/terminal_shortcu
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_decoder.dart';
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
@@ -552,6 +553,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   MobileTerminalScrollAnchor? _detachedScrollAnchor;
   MobileTerminalScrollAnchor? _pendingScrollAnchor;
   bool _historyLoadScheduled = false;
+  int _historyLoadEpoch = 0;
 
   void _onScrollAttach(ScrollPosition position) {
     final owner = _terminal;
@@ -604,6 +606,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   void _scheduleEarlierHistory() {
     if (!mounted ||
         _historyLoadScheduled ||
+        _searchOpen ||
         _terminal is! MobileLazyTerminal ||
         !(_terminal as MobileLazyTerminal).hasDeferredHistory ||
         _scrollController.positions.length != 1)
@@ -624,8 +627,15 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         position.pixels > render.lineHeight * 80)
       return;
     _historyLoadScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    final generation = ++_historyLoadEpoch;
+    void finish() {
+      if (generation == _historyLoadEpoch) _historyLoadScheduled = false;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted ||
+          _searchOpen ||
+          generation != _historyLoadEpoch ||
           !identical(owner, _terminal) ||
           !_scrollController.positions.contains(position) ||
           !position.hasContentDimensions ||
@@ -633,8 +643,42 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
           owner.isUsingAltBuffer ||
           _controller.selection != null ||
           position.extentAfter <= 8) {
-        _historyLoadScheduled = false;
+        finish();
         return;
+      }
+      MobileRemoteTerminalPage? remotePage;
+      if (owner.hasRemoteHistory) {
+        try {
+          remotePage = await owner.fetchRemoteEarlier();
+        } on Object {
+          finish();
+          if (mounted && identical(owner, _terminal)) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Could not load earlier terminal history. Scroll to retry.',
+                ),
+              ),
+            );
+          }
+          return;
+        }
+        if (!mounted ||
+            _searchOpen ||
+            generation != _historyLoadEpoch ||
+            !identical(owner, _terminal) ||
+            !_scrollController.positions.contains(position) ||
+            !position.hasContentDimensions ||
+            position.isScrollingNotifier.value ||
+            owner.isUsingAltBuffer ||
+            owner.synchronizedUpdateMode ||
+            _controller.selection != null ||
+            position.extentAfter <= 8 ||
+            position.pixels > render.lineHeight * 80 ||
+            remotePage == null) {
+          finish();
+          return;
+        }
       }
       final anchor = _captureScroll(position);
       // Moving already parsed cells does not change the recorded byte proof.
@@ -642,19 +686,32 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       int added;
       _writingVerifiedOutput = true;
       try {
-        added = owner.loadEarlier();
+        added = remotePage == null
+            ? owner.loadEarlier()
+            : owner.applyRemoteEarlier(remotePage);
+      } on Object {
+        finish();
+        if (mounted && identical(owner, _terminal)) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Earlier terminal history could not be restored.'),
+            ),
+          );
+        }
+        return;
       } finally {
         _writingVerifiedOutput = false;
       }
       if (added == 0) {
-        _historyLoadScheduled = false;
+        finish();
         return;
       }
       // Wait for the extent to grow, then resolve the same physical line,
       // not an estimated character or byte offset.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _historyLoadScheduled = false;
+        finish();
         if (!mounted ||
+            generation != _historyLoadEpoch ||
             !identical(owner, _terminal) ||
             !_scrollController.positions.contains(position) ||
             !position.hasContentDimensions ||
@@ -668,6 +725,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         if (target != null) position.jumpTo(target);
         _scheduleEarlierHistory();
       });
+      WidgetsBinding.instance.ensureVisualUpdate();
     });
     // Scroll-end notifications need not otherwise schedule another frame.
     WidgetsBinding.instance.ensureVisualUpdate();
@@ -764,7 +822,10 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     _outputEnded = false;
     final snapshot = session.takeSnapshot();
     final cache = widget.replayCache;
-    final source = session.replaySource;
+    final lineHistory = session.lineHistory;
+    final portableHistory = session.portableHistory;
+    final source = lineHistory == null && portableHistory == null
+        ? session.replaySource : null;
     final cols = session.snapshotCols;
     final rows = session.snapshotRows;
     final prepared = cache?.prepare(
@@ -777,12 +838,27 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       allowReuse: !session.created,
     );
     final reused = prepared?.retained;
-    _replaceEmulator(notify: notify, retained: reused?.terminal);
+    final initial = portableHistory == null ? null :
+        (MobileLazyTerminal()
+          ..restorePortableCheckpoint(portableHistory.takeInitialState())
+          ..attachRemoteHistory(portableHistory));
+    _replaceEmulator(
+      notify: notify,
+      retained:
+          initial ?? reused?.terminal ??
+          (lineHistory == null
+              ? null
+              : (MobileLazyTerminal()..attachLineHistory(lineHistory))),
+    );
     _pendingScrollAnchor = reused?.scrollAnchor;
     _setReplayCandidate(prepared?.history, cols, rows, session);
-    if (reused != null) {
+    if (reused != null || initial != null) {
       // A reused emulator has already consumed the start of the UTF-8 stream.
       _resetUtf8Decoder(afterWorkerPrefix: true);
+    }
+    if (initial != null) {
+      _suppressedViewportSize = (initial.viewWidth, initial.viewHeight);
+      _restoreProgress.value = null;
     }
     final prefixBytes = reused?.snapshot.length ?? 0;
     _restoreSnapshot(
@@ -795,9 +871,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
           : snapshot.sublist(prefixBytes),
       // The reused parser is already at precisely this geometry. Avoid
       // resetting margins or reflowing it before applying the suffix.
-      cols: reused == null ? cols : null,
-      rows: reused == null ? rows : null,
-      preserveInitialBom: reused != null,
+      cols: reused == null && initial == null ? cols : null,
+      rows: reused == null && initial == null ? rows : null,
+      preserveInitialBom: reused != null || initial != null,
     );
     _outputSub = session.output.listen(
       (event) {
@@ -816,6 +892,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   /// Builds a fresh emulator rather than writing clear sequences into the old
   /// one, so alt-buffer, mouse reporting, and cursor modes reset too.
   void _replaceEmulator({required bool notify, Terminal? retained}) {
+    _historyLoadEpoch++;
+    _historyLoadScheduled = false;
     final previous = _batcher == null ? null : _terminal;
     _pendingScrollAnchor = null;
     _detachedScrollAnchor = null;
@@ -1090,9 +1168,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
             allowLiveTuiDisplayEffects: true,
           );
         }
-        unawaited(
-          _restoreParserInWorker(batcher, data, boundary, cols, rows),
-        );
+        unawaited(_restoreParserInWorker(batcher, data, boundary, cols, rows));
         return;
       }
       unawaited(
@@ -1280,7 +1356,30 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     // Search remains complete, including deferred history. An explicit
     // full-history search intentionally hydrates the remaining prefix.
     final terminal = _terminal;
-    if (terminal is MobileLazyTerminal) terminal.hydrateHistory();
+    if (terminal is MobileLazyTerminal) {
+      terminal.hydrateHistory();
+      if (terminal.hasRemoteHistory) {
+        try {
+          await terminal.hydrateRemoteHistory();
+        } on Object {
+          _searchOpen = false;
+          if (mounted && identical(terminal, _terminal)) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Could not load complete terminal history for search.',
+                ),
+              ),
+            );
+          }
+          return;
+        }
+        if (!mounted || !identical(terminal, _terminal)) {
+          _searchOpen = false;
+          return;
+        }
+      }
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     try {
       final hit = await Navigator.of(context).push<MobileTerminalOutputHit>(

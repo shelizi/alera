@@ -295,6 +295,8 @@ class TerminalSessionController extends _$TerminalSessionController {
         running: session.attachment.running,
         snapshotCols: session.attachment.snapshotCols,
         snapshotRows: session.attachment.snapshotRows,
+        lineHistory: session.attachment.lineHistory,
+        portableHistory: session.attachment.portableHistory,
         output: client.terminalOutput.where(
           (event) => event.sessionId == sessionId,
         ),
@@ -370,6 +372,8 @@ class TerminalSessionController extends _$TerminalSessionController {
       running: session.attachment.running,
       snapshotCols: session.attachment.snapshotCols,
       snapshotRows: session.attachment.snapshotRows,
+      lineHistory: session.attachment.lineHistory,
+      portableHistory: session.attachment.portableHistory,
       output:
           session.outputHandoff?.stream ??
           client.terminalOutput.where((event) => event.sessionId == sessionId),

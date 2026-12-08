@@ -9,6 +9,8 @@ import 'package:crypto/crypto.dart';
 
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xterm2/core.dart';
+import 'support/portable_terminal_checkpoint_fixture.dart';
 
 /// A loopback gateway that records every request and answers each one with a
 /// payload chosen by [reply].
@@ -153,6 +155,143 @@ void main() {
       'snapshotBase64': base64Encode(utf8.encode(snapshot)),
     },
   };
+
+  test('portable attach restores modes, fetches older rows on demand, and retries invalid state', () async {
+    final fixture = PortableCheckpointFixture();
+    addTearDown(fixture.dispose);
+    var corrupt = false;
+    final gateway = await _FakeGateway.start(reply: (request) {
+      final fields = request['payload'] as Map<String, Object?>? ?? {};
+      switch (request['type']) {
+        case 'mobile.hello':
+          return {'runtimeCapabilities': [mobileTerminalPortableCheckpointCapability, mobileTerminalOrderedAttachCapability]};
+        case 'terminal.attach':
+          final portable = fields['snapshotMode'] == 'portablePagedV1';
+          final result = attachment('tab-1', snapshot: portable ? 'new' : fixture.recording);
+          if (portable) {
+            (result['attachment'] as Map<String, Object>).addAll({
+              'snapshotMode': 'portablePagedV1',
+              'outputCursor': fixture.outputCursor + 3,
+              'portableCheckpoint': {...fixture.envelope, if (corrupt) 'frame': '!'},
+            });
+          }
+          return result;
+        case 'terminal.historyPage':
+          return {'sessionId': 'session-1', 'workspaceId': 'workspace', 'tabId': 'tab-1', ...fixture.page(fields['beforeRow'] as int)};
+      }
+      return {};
+    });
+    addTearDown(gateway.dispose);
+    final client = await MobileRuntimeClient.connect(gateway.endpoint);
+    addTearDown(client.dispose);
+    await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+    final first = await client.attachTerminal('tab-1');
+    final history = first.attachment.portableHistory!;
+    expect(utf8.decode(first.attachment.snapshot), 'new');
+    expect(gateway.requestsOfType('terminal.historyPage'), isEmpty);
+    final terminal = checkpointTerminal();
+    addTearDown(terminal.dispose);
+    terminal.restorePortableCheckpoint(history.takeInitialState());
+    expect(terminal.isUsingAltBuffer, isTrue);
+    final page = await history.previous(history.beforeCursor);
+    expect(page.endCursor, fixture.before);
+    expect(page.lines, isNotEmpty);
+    first.outputHandoff?.discard();
+    corrupt = true;
+    final recovered = await client.attachTerminal('tab-1');
+    expect(recovered.attachment.portableHistory, isNull);
+    expect(utf8.decode(recovered.attachment.snapshot), fixture.recording);
+    final attempts = gateway.requestsOfType('terminal.attach');
+    expect(attempts, hasLength(3));
+    expect(gateway.payloadOf(attempts.last)['snapshotMode'], isNull);
+    recovered.outputHandoff?.discard();
+  });
+
+  test(
+    'line checkpoint is negotiated and older bytes are fetched only on demand',
+    () async {
+      final old = 'older\r\n' * 500;
+      final latest = 'latest\r\n' * 300;
+      final window = <String, Object?>{
+        'instanceId': 3,
+        'startCursor': 0,
+        'beforeCursor': old.length,
+        'endCursor': old.length + latest.length,
+        'cols': 80,
+        'rows': 24,
+      };
+      var fallback = false;
+      final gateway = await _FakeGateway.start(
+        reply: (request) {
+          if (request['type'] == 'mobile.hello') {
+            return {
+              'runtimeCapabilities': [
+                mobileTerminalLineCheckpointCapability,
+                mobileTerminalOrderedAttachCapability,
+                mobileTerminalSnapshotPrefixCapability,
+              ],
+            };
+          }
+          if (request['type'] == 'terminal.attach') {
+            final response = attachment(
+              'tab-1',
+              snapshot: fallback ? old + latest : latest,
+            );
+            if (!fallback) {
+              (response['attachment'] as Map<String, Object>).addAll(
+                <String, Object>{
+                  'snapshotMode': 'linePagedV1',
+                  'lineHistory': window,
+                },
+              );
+            }
+            return response;
+          }
+          if (request['type'] == 'terminal.historyPage') {
+            return {
+              'sessionId': 'session-1',
+              'workspaceId': 'workspace',
+              'tabId': 'tab-1',
+              'encoding': 'isolatedLinesV1',
+              'window': window,
+              'startCursor': 0,
+              'endCursor': old.length,
+              'rowCount': 500,
+              'hasEarlier': false,
+              'dataBase64': base64.encode(ascii.encode(old)),
+            };
+          }
+          return {};
+        },
+      );
+      addTearDown(gateway.dispose);
+      final client = await MobileRuntimeClient.connect(gateway.endpoint);
+      addTearDown(client.dispose);
+      await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+      final first = await client.attachTerminal('tab-1');
+      expect(ascii.decode(first.attachment.snapshot), latest);
+      expect(gateway.requestsOfType('terminal.historyPage'), isEmpty);
+      final history = first.attachment.lineHistory!;
+      final page = await history.previous(history.beforeCursor);
+      expect(ascii.decode(page.bytes), old);
+      final request = gateway.payloadOf(
+        gateway.requestsOfType('terminal.historyPage').single,
+      );
+      expect(request['beforeCursor'], old.length);
+      expect(request['window'], window);
+      first.outputHandoff?.discard();
+      fallback = true;
+      final second = await client.attachTerminal('tab-1');
+      expect(second.attachment.lineHistory, isNull);
+      expect(ascii.decode(second.attachment.snapshot), old + latest);
+      final attach = gateway.payloadOf(
+        gateway.requestsOfType('terminal.attach').last,
+      );
+      expect(attach['snapshotPrefix'], isNull);
+      expect(attach['snapshotMode'], 'linePagedV1');
+      second.outputHandoff?.discard();
+    },
+  );
 
   test(
     'history pages send exact cursor and reject cross-connection pages',

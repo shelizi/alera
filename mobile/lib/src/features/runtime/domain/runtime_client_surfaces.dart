@@ -198,6 +198,10 @@ const String mobileTerminalOrderedAttachCapability =
     'mobileTerminalOrderedAttachV1';
 const String mobileTerminalHistoryPageCapability =
     'mobileTerminalHistoryPageV1';
+const String mobileTerminalLineCheckpointCapability =
+    'mobileTerminalLineCheckpointV1';
+const String mobileTerminalPortableCheckpointCapability =
+    'mobileTerminalPortableCheckpointV1';
 
 /// Optional bounded history transport. A raw page is not a screen snapshot.
 abstract interface class MobileTerminalHistoryPageClient {

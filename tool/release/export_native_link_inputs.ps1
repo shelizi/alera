@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Version,
     [Parameter(Mandatory=$true)][string]$SourceCommit,
     [string]$CliExe,
+    [string]$CheckpointWorkerExe,
     [string]$ShortcutScript,
     [string]$GhosttySdkArchive,
     [ValidateSet('opt-in','default-preview')][string]$GhosttySelection='opt-in'
@@ -100,10 +101,16 @@ foreach($arg in $argv[1..($argv.Count-1)]){
 if($outCount -ne 1 -or $script:copied.Count -lt 1){throw 'No unique executable output or compiled inputs'}
 [IO.File]::WriteAllLines((Join-Path $kit 'link.rsp'),[string[]]@($rsp | ForEach-Object {'"'+$_+'"'}),[Text.Encoding]::ASCII)
 if($CliExe){Copy-Item -LiteralPath $CliExe -Destination (Join-Path $kit 'alera.exe')}
+if($CheckpointWorkerExe){
+    $worker=Get-Item -LiteralPath $CheckpointWorkerExe -ErrorAction Stop
+    if($worker.PSIsContainer -or $worker.Length -le 0){throw 'Invalid checkpoint worker executable'}
+    Copy-Item -LiteralPath $worker.FullName -Destination (Join-Path $kit 'alera-terminal-checkpoint.exe')
+}
 if($ShortcutScript){Copy-Item -LiteralPath $ShortcutScript -Destination $kit}
 $linkInfo=(Get-Item -LiteralPath $linker).VersionInfo
 $linkVersion=[version]::new($linkInfo.FileMajorPart,$linkInfo.FileMinorPart,$linkInfo.FileBuildPart,$linkInfo.FilePrivatePart)
 $m=@{schemaVersion=1;product='Alera Native';appId='dev.leynier.alera.native';architecture='x64';version=$Version;sourceCommit=$SourceCommit;channel='native-final-link-preview';executable='AleraNative.exe';requiresFinalLink=$true;rustToolchain='1.98.0';msvcLinkerVersion=$linkVersion.ToString();updateMode='manual-preview-only';sharedRuntimeHost=$true}
+if($CheckpointWorkerExe){$m.terminalCheckpointWorker='alera-terminal-checkpoint.exe'}
 if ($requiresGhostty) {
     $importMember=$script:GhosttyVtMembers | Where-Object {$_.name -eq 'ghostty-vt.lib'}
     $imports=@(Get-ChildItem -LiteralPath (Join-Path $kit 'inputs') -Recurse -File -Filter 'ghostty-vt.lib')

@@ -103,6 +103,9 @@ function Assert-Archive([string]$Zip){
         $reader=[IO.StreamReader]::new($archive.GetEntry('kit-manifest.json').Open())
         try{$m=$reader.ReadToEnd() | ConvertFrom-Json}finally{$reader.Dispose()}
         if($m.product -ne 'Alera Native' -or $m.sourceCommit -ne $SourceCommit -or $m.version -ne $version -or $m.architecture -ne 'x64' -or $m.requiresFinalLink -ne $true){throw 'Native manifest identity mismatch'}
+        if($null -ne $m.PSObject.Properties['terminalCheckpointWorker']){
+            if($m.terminalCheckpointWorker -ne 'alera-terminal-checkpoint.exe' -or $null -eq $archive.GetEntry('alera-terminal-checkpoint.exe')){throw 'Missing declared terminal checkpoint worker'}
+        }
         $previewBase="gpui-"+$SourceCommit.Substring(0,12)+"-ghostty-1.0.2"
         $previewExpected=$version -in @($previewBase,($previewBase+'-default'))
         $expectedSelection=if($version -eq ($previewBase+'-default')){'default-preview'}else{'opt-in'}
@@ -149,9 +152,9 @@ if($ghosttyPreview){
 $shared=$null
 if($SharedClassicArchive -or $SharedClassicSha256 -or $DesktopVersion){
     if(-not $NoPublish -or -not $SharedClassicArchive -or -not $SharedClassicSha256 -or $DesktopVersion -notmatch '^\d+\.\d+\.\d+\+\d+$'){throw 'Shared CLI requires verified Classic archive, exact desktop version, SHA-256 and build-only mode.'}
-    $shared=Get-DesktopArchiveInfo $SharedClassicArchive $SourceCommit 'Classic' $DesktopVersion $SharedClassicSha256
+    $shared=Get-DesktopArchiveInfo $SharedClassicArchive $SourceCommit 'Classic' $DesktopVersion $SharedClassicSha256 -RequireCheckpointWorker
 }
-$cacheKey=if($shared){$short+'-dual-'+$shared.cliSha256.Substring(0,16)}else{$short}
+$cacheKey=if($shared){Get-DesktopSharedRuntimeKey $short $shared}else{$short}
 if($ghosttyPreview){$cacheKey+=$ghosttyPreview.cacheSuffix}
 $releaseRoot=Join-Path $repo ".worktrees\gpui-final-link-releases\$cacheKey"
 $receiptPath=Join-Path $releaseRoot 'validated.json'
@@ -217,6 +220,8 @@ try{
                 Write-Host '==> Reuse validated Classic Runtime CLI; skip duplicate Cargo build'
                 $cli=Join-Path $run 'shared-alera.exe'
                 Copy-DesktopSharedCli $shared $cli
+                $checkpointWorker=Join-Path $run 'shared-alera-terminal-checkpoint.exe'
+                Copy-DesktopSharedCheckpointWorker $shared $checkpointWorker
             }else{
                 Write-Host '==> Compile matching Runtime CLI sidecar from the same source'
                 # Native voice input requires the CPU baseline. Reuse the
@@ -241,6 +246,16 @@ try{
                 }finally{$env:PATH=$oldPath;$env:CMAKE_GENERATOR=$oldGenerator}
                 $cli=Join-Path $cliTarget 'x86_64-pc-windows-msvc\release\alera.exe'
                 if(-not (Test-Path -LiteralPath $cli -PathType Leaf)){throw 'Missing CLI sidecar'}
+                # Compile the same xterm core as Classic/mobile from the
+                # pinned submodule, without building a Flutter frontend.
+                Run-Native git.exe @('-C',$tree,'submodule','update','--init','--','third_party/xterm')
+                $dart=(Get-Command dart -ErrorAction Stop).Source
+                $package=Join-Path $tree 'tool\terminal_checkpoint_worker_package'
+                Push-Location $package
+                try{Run-Native $dart @('pub','get','--enforce-lockfile')}finally{Pop-Location}
+                $checkpointWorker=Join-Path $run 'alera-terminal-checkpoint.exe'
+                Run-Native $dart @('compile','exe',"--packages=$(Join-Path $package '.dart_tool\package_config.json')",(Join-Path $tree 'tool\terminal_checkpoint_worker.dart'),'-o',$checkpointWorker)
+                if(-not (Test-Path -LiteralPath $checkpointWorker -PathType Leaf)){throw 'Missing terminal checkpoint worker'}
             }
             # A reused Classic executable must expose the same local-only
             # capability; do not publish an apparently enabled but inert UI.
@@ -253,7 +268,7 @@ try{
         $kit=Join-Path $run 'kit'
         $ghosttyExport=@{}
         if($ghosttyPreview){$ghosttyExport.GhosttySdkArchive=$GhosttySdkArchive;$ghosttyExport.GhosttySelection=$ghosttyPreview.selection}
-        & (Join-Path $PSScriptRoot 'export_native_link_inputs.ps1') @ghosttyExport -LinkLog $nativeLog -OriginalDirectory (Join-Path $tree 'desktop_gpui') -KitDirectory $kit -Version $version -SourceCommit $SourceCommit -CliExe $cli -ShortcutScript (Join-Path $tree 'tool\release\install_alera_native_toast_shortcut.ps1')
+        & (Join-Path $PSScriptRoot 'export_native_link_inputs.ps1') @ghosttyExport -LinkLog $nativeLog -OriginalDirectory (Join-Path $tree 'desktop_gpui') -KitDirectory $kit -Version $version -SourceCommit $SourceCommit -CliExe $cli -CheckpointWorkerExe $checkpointWorker -ShortcutScript (Join-Path $tree 'tool\release\install_alera_native_toast_shortcut.ps1')
         $zip=Join-Path $run $name
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         Write-Host '==> Archive and extract independent verification copy'
@@ -308,7 +323,7 @@ try{
         $verified=[pscustomobject]@{zip=$zip;size=$size;sha256=$sha}
     }
     if($shared){
-        $native=Get-DesktopArchiveInfo $verified.zip $SourceCommit 'GPUI' $DesktopVersion $verified.sha256 -GhosttyPreview:([bool]$ghosttyPreview) -GhosttyDefaultPreview:$GhosttyDefaultPreview
+        $native=Get-DesktopArchiveInfo $verified.zip $SourceCommit 'GPUI' $DesktopVersion $verified.sha256 -GhosttyPreview:([bool]$ghosttyPreview) -GhosttyDefaultPreview:$GhosttyDefaultPreview -RequireCheckpointWorker
         Assert-DesktopPair $shared $native
     }
     if($NoPublish){

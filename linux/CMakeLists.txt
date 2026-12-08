@@ -99,6 +99,12 @@ add_custom_target(alera_cli_sidecar ALL
 add_dependencies(${BINARY_NAME} flutter_assemble)
 add_dependencies(${BINARY_NAME} alera_cli_sidecar)
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/../tool/release/terminal_checkpoint_worker.cmake")
+alera_add_terminal_checkpoint_worker("${CMAKE_CURRENT_SOURCE_DIR}/.."
+  "${FLUTTER_MANAGED_DIR}/ephemeral/generated_config.cmake"
+  "${CMAKE_CURRENT_BINARY_DIR}/terminal-checkpoint")
+add_dependencies(${BINARY_NAME} alera_terminal_checkpoint_worker)
+
 # Only the install-generated bundle's copy of the executable will launch
 # correctly, since the resources must in the right relative locations. To avoid
 # people trying to run the unbundled copy, put it in a subdirectory instead of
@@ -140,6 +146,10 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
 install(PROGRAMS "${ALERA_CLI_OUTPUT}"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/resources/alera"
+  COMPONENT Runtime)
+
+install(PROGRAMS "${ALERA_TERMINAL_CHECKPOINT_OUTPUT}"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/resources/alera"
   COMPONENT Runtime)
 

@@ -54,7 +54,7 @@ impl Write for RecordingWriter {
     }
 }
 
-fn test_session() -> Session {
+pub(super) fn test_session() -> Session {
     Session {
         #[cfg(unix)]
         child_reaper: Arc::default(),
@@ -93,6 +93,9 @@ fn test_session() -> Session {
         checkpoint_gen: 0,
         checkpoint_armed: false,
         last_queued_checkpoint: None,
+        portable_history: None,
+        portable_prepare: None,
+        portable_geometry_revision: 0,
         output_batch: Vec::new(),
         output_batch_gen: 0,
         output_batch_armed: false,
@@ -331,6 +334,41 @@ fn mobile_history_pages_cross_wrapped_ring_without_copying_full_history() {
     let empty = session.mobile_history_page(7, 31, &req).unwrap();
     assert_eq!(empty["dataBase64"], "");
     assert_eq!(empty["startCursor"], empty["endCursor"]);
+}
+
+#[test]
+fn mobile_line_checkpoint_pages_are_exact_and_survive_live_resize() {
+    use crate::terminal_host::protocol::decode_bytes;
+    let mut session = test_session();
+    session.set_max_bytes(1024 * 1024);
+    session.attach(7);
+    let history = (0..10000).map(|i| format!("\x1b[31mrow-{i:05} {}\x1b[0m\r\n", "x".repeat(45))).collect::<String>();
+    session.append_output(history.as_bytes());
+    let attachment = session.mobile_line_checkpoint(1024 * 1024).unwrap();
+    let newest = decode_bytes(attachment.get("snapshotBase64")).unwrap();
+    assert!(newest.len() < 32 * 1024);
+    let window = attachment["lineHistory"].clone();
+    let mut cursor = window["beforeCursor"].as_u64().unwrap();
+    assert_eq!(window["endCursor"], history.len());
+    session.current_dims = (42, 32);
+    session.append_output(b"live output");
+    let mut pages = vec![newest];
+    while cursor > window["startCursor"].as_u64().unwrap() {
+        let payload = json!({
+            "sessionId": "session-1", "workspaceId": "workspace-1", "tabId": "tab-1",
+            "window": window, "beforeCursor": cursor
+        });
+        assert!(session.mobile_line_history_page(8, 1024 * 1024, &payload).is_err());
+        assert!(session.mobile_line_history_page(7, 128, &payload).is_err());
+        let page = session.mobile_line_history_page(7, 1024 * 1024, &payload).unwrap();
+        assert_eq!(page["endCursor"], cursor);
+        assert!(page["rowCount"].as_u64().unwrap() <= 500);
+        cursor = page["startCursor"].as_u64().unwrap();
+        pages.push(decode_bytes(page.get("dataBase64")).unwrap());
+    }
+    assert_eq!(pages.into_iter().rev().flatten().collect::<Vec<u8>>(), history.as_bytes());
+    session.append_output(b"\x1b[?1049h");
+    assert!(session.mobile_line_checkpoint(1024 * 1024).is_none());
 }
 
 #[test]

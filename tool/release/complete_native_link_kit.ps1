@@ -11,6 +11,9 @@ foreach($required in @('kit-manifest.json','link.rsp','alera.exe')){
 if(@(Get-ChildItem -LiteralPath $kit -Recurse -File | Where-Object {$_.Name -ieq 'AleraNative.exe' -or $_.Name -ieq 'alera-gpui-desktop.exe'}).Count){throw 'Refuse to package a completed Native UI executable'}
 $m=Get-Content -LiteralPath (Join-Path $kit 'kit-manifest.json') -Raw | ConvertFrom-Json
 if($m.product -ne 'Alera Native' -or $m.architecture -ne 'x64' -or $m.requiresFinalLink -ne $true){throw 'Not a Native final-link kit'}
+if($null -ne $m.PSObject.Properties['terminalCheckpointWorker']){
+    if($m.terminalCheckpointWorker -ne 'alera-terminal-checkpoint.exe' -or -not (Test-Path -LiteralPath (Join-Path $kit 'alera-terminal-checkpoint.exe') -PathType Leaf)){throw 'Missing declared terminal checkpoint worker'}
+}
 $ghostty=Get-Content -LiteralPath (Join-Path $kit 'link.rsp') -Raw
 $needsGhostty=$ghostty -match '(?im)^(?:[^\r\n]*[\\/])?"?ghostty-vt\.lib"\s*$'
 $hasMetadata=$null -ne $m.PSObject.Properties['ghosttyVt']

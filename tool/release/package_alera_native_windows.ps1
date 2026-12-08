@@ -9,7 +9,8 @@ param(
     [Parameter(Mandatory = $true)][string]$CliExe,
     [Parameter(Mandatory = $true)][string]$OutputDir,
     [Parameter(Mandatory = $true)][string]$Version,
-    [string]$GhosttySdkArchive
+    [string]$GhosttySdkArchive,
+    [string]$CheckpointWorkerExe
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,6 +53,15 @@ try {
     New-Item -ItemType Directory -Force -Path $package | Out-Null
     Copy-Item -LiteralPath $nativePath -Destination (Join-Path $package 'AleraNative.exe') -ErrorAction Stop
     Copy-Item -LiteralPath $cliPath -Destination (Join-Path $package 'alera.exe') -ErrorAction Stop
+    if(-not $CheckpointWorkerExe){
+        $candidate=Join-Path (Split-Path -Parent $cliPath) 'alera-terminal-checkpoint.exe'
+        if(Test-Path -LiteralPath $candidate -PathType Leaf){$CheckpointWorkerExe=$candidate}
+    }
+    if($CheckpointWorkerExe){
+        $worker=Get-Item -LiteralPath $CheckpointWorkerExe -ErrorAction Stop
+        if($worker.PSIsContainer -or $worker.Length -le 0){throw 'Invalid terminal checkpoint worker'}
+        Copy-Item -LiteralPath $worker.FullName -Destination (Join-Path $package 'alera-terminal-checkpoint.exe') -ErrorAction Stop
+    }
     $nativeToastShortcutTool = Join-Path $PSScriptRoot 'install_alera_native_toast_shortcut.ps1'
     Copy-Item -LiteralPath $nativeToastShortcutTool -Destination (Join-Path $package 'install_alera_native_toast_shortcut.ps1') -ErrorAction Stop
     $edition = @{

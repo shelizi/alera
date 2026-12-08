@@ -29,6 +29,8 @@ mod io_threads;
 mod output_backpressure;
 mod output_batching;
 mod history_page;
+mod line_checkpoint;
+pub(super) mod portable_checkpoint;
 mod pty_spawn;
 #[cfg(any(windows, unix))]
 pub(crate) mod pty_worker;
@@ -195,6 +197,9 @@ pub struct Session {
     checkpoint_armed: bool,
     // Only small metadata is retained, never a second copy of scrollback.
     last_queued_checkpoint: Option<Box<LiveCheckpointStamp>>,
+    pub(super) portable_history: Option<portable_checkpoint::PortableHistoryWindow>,
+    pub(super) portable_prepare: Option<(u64, uuid::Uuid)>,
+    pub(super) portable_geometry_revision: u64,
     output_batch: Vec<u8>,
     output_batch_gen: u64,
     output_batch_armed: bool,
@@ -409,6 +414,9 @@ impl Session {
             checkpoint_gen: 0,
             checkpoint_armed: false,
             last_queued_checkpoint: None,
+            portable_history: None,
+            portable_prepare: None,
+            portable_geometry_revision: 0,
             output_batch: Vec::new(),
             output_batch_gen: 0,
             output_batch_armed: false,
@@ -477,10 +485,14 @@ impl Session {
     }
 
     pub fn set_max_bytes(&mut self, max_bytes: usize) {
+        if max_bytes < self.buffer.len() {
+            self.portable_history = None;
+        }
         self.buffer.set_max_bytes(max_bytes);
     }
 
     pub fn attach(&mut self, client_id: u64) {
+        self.cancel_portable_prepare(client_id);
         self.clients.insert(client_id);
         self.output_paused_clients.remove(&client_id);
         self.output_resync_pending_clients.remove(&client_id);
@@ -560,11 +572,17 @@ impl Session {
     /// Detaching one window must not drop another window sharing the Host
     /// connection. Only the final view releases connection-level output.
     pub fn release_view_lease(&mut self, client_id: u64, view_id: &str) -> bool {
+        self.cancel_portable_prepare(client_id);
         let Some(views) = self.view_leases.get_mut(&client_id) else {
             return false;
         };
         if !views.remove(view_id) {
             return false;
+        }
+        // Release access to the old immutable window, retaining only a
+        // bounded local cache for an exact later reattach.
+        if let Some(window)=&mut self.portable_history {
+            window.release(client_id,Some(view_id),false);
         }
         if views.is_empty() && !self.unscoped_clients.contains(&client_id) {
             self.detach(client_id);
@@ -579,6 +597,7 @@ impl Session {
     /// snapshot rather than splice unrelated bytes into retained emulator
     /// state.
     pub fn attach_at_output_cursor(&mut self, client_id: u64, cursor: u64) -> bool {
+        self.cancel_portable_prepare(client_id);
         let (base_cursor, end_cursor) = self.output_stream_range();
         if !(base_cursor..=end_cursor).contains(&cursor) {
             return false;
@@ -591,6 +610,7 @@ impl Session {
     }
 
     pub fn attach_for_resync(&mut self, client_id: u64) {
+        self.cancel_portable_prepare(client_id);
         self.clients.insert(client_id);
         self.unscoped_clients.insert(client_id);
         self.delivered_output_cursors.remove(&client_id);
@@ -599,6 +619,8 @@ impl Session {
     }
 
     pub fn detach(&mut self, client_id: u64) {
+        self.cancel_portable_prepare(client_id);
+        self.release_portable_history(client_id,None,true);
         self.clients.remove(&client_id);
         self.view_leases.remove(&client_id);
         self.unscoped_clients.remove(&client_id);
@@ -610,6 +632,9 @@ impl Session {
     pub fn resize(&mut self, cols: u16, rows: u16) {
         if !self.running {
             return;
+        }
+        if self.current_dims != (cols, rows) {
+            self.portable_geometry_revision = self.portable_geometry_revision.wrapping_add(1);
         }
         self.current_dims = (cols, rows);
         if let Some(master) = self.master.as_ref() {

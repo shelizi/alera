@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portable_checkpoint.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
@@ -20,6 +22,7 @@ import 'package:xterm2/xterm.dart';
 
 import 'support/fake_terminal_client.dart';
 import 'support/memory_accessory_layout_repository.dart';
+import 'support/portable_terminal_checkpoint_fixture.dart';
 
 part 'terminal_tab_view_clipboard_cases.dart';
 
@@ -639,6 +642,105 @@ void main() {
       expect(terminal.buffer.getText(), contains('LIVE'));
     },
   );
+
+  testWidgets('remote line checkpoint paints before requesting older history', (
+    tester,
+  ) async {
+    final old = List.generate(500, (i) => 'older-$i\r\n').join();
+    final latest = List.generate(300, (i) => 'newest-$i\r\n').join();
+    final gate = Completer<void>();
+    var requests = 0;
+    final window = <String, Object?>{
+      'instanceId': 3,
+      'startCursor': 0,
+      'beforeCursor': old.length,
+      'endCursor': old.length + latest.length,
+      'cols': 80,
+      'rows': 24,
+    };
+    final history = MobileTerminalLineHistory.fromReply(
+      window,
+      snapshot: ascii.encode(latest),
+      cols: 80,
+      rows: 24,
+      read: (identity, before) async {
+        requests++;
+        await gate.future;
+        return {
+          'window': window,
+          'encoding': 'isolatedLinesV1',
+          'startCursor': 0,
+          'endCursor': before,
+          'rowCount': 500,
+          'hasEarlier': false,
+          'dataBase64': base64.encode(ascii.encode(old)),
+        };
+      },
+    );
+    final client = FakeTerminalClient()
+      ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachmentSnapshot = ascii.encode(latest)
+      ..attachmentSnapshotCols = 80
+      ..attachmentSnapshotRows = 24
+      ..attachmentLineHistory = history;
+    await _pumpTab(tester, client, settle: false);
+    await _drainRestore(tester);
+    final terminal = _terminalOf(tester) as MobileLazyTerminal;
+    expect(terminal.hasRemoteHistory, isTrue);
+    expect(terminal.buffer.getText(), contains('newest-299'));
+    expect(terminal.buffer.getText(), isNot(contains('older-')));
+    expect(requests, 0);
+    final view = tester.widget<TerminalView>(find.byType(TerminalView));
+    final scroll = view.scrollController!;
+    final render = tester
+        .state<TerminalViewState>(find.byType(TerminalView))
+        .renderTerminal;
+    final anchor = terminal.buffer.lines[10];
+    scroll.jumpTo(render.lineHeight * 10);
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    expect(anchor.index, 10);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(terminal.hasRemoteHistory, isFalse);
+    expect(terminal.buffer.getText(), contains('older-0'));
+    expect(anchor.index, 510);
+    expect(scroll.offset / render.lineHeight, closeTo(anchor.index, 0.2));
+    client.emitOutput('session-tab-1', ascii.encode('LIVE'));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(_terminalOf(tester), same(terminal));
+    expect(terminal.buffer.getText(), contains('LIVE'));
+  });
+
+  testWidgets('portable checkpoint mounts live alternate screen before older pages', (tester) async {
+    final fixture = PortableCheckpointFixture();
+    addTearDown(fixture.dispose);
+    final history = (await tester.runAsync(() => MobileTerminalPortableHistory.open(
+      fixture.envelope, cols: 80, rows: 24,
+      outputCursor: fixture.outputCursor + 3, deltaBytes: 3,
+      read: (id, before) async => fixture.page(before),
+    )))!;
+    final client = FakeTerminalClient()
+      ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachmentSnapshot = ascii.encode('new')
+      ..attachmentSnapshotCols = 80
+      ..attachmentSnapshotRows = 24
+      ..attachmentPortableHistory = history;
+    await _pumpTab(tester, client, settle: false);
+    await _drainRestore(tester);
+    final terminal = _terminalOf(tester) as MobileLazyTerminal;
+    expect(terminal.isUsingAltBuffer, isTrue);
+    expect(terminal.hasRemoteHistory, isTrue);
+    expect(terminal.buffer.getText(), contains('workingnew'));
+    expect(fixture.requests, 0);
+    client.emitOutput('session-tab-1', ascii.encode('LIVE'));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(_terminalOf(tester), same(terminal));
+    expect(terminal.buffer.getText(), contains('workingnewLIVE'));
+    expect(fixture.requests, 0);
+  });
 
   testWidgets('replacement ignores an obsolete large decode', (tester) async {
     final decoded = Completer<String>();

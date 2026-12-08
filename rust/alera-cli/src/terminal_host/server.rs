@@ -94,6 +94,7 @@ mod checkpoint_timer;
 mod client_accept_loop;
 mod client_delivery;
 mod client_dispose;
+mod portable_attach;
 mod codex_app_server;
 mod codex_app_server_session_state;
 mod codex_dictation;
@@ -446,6 +447,9 @@ impl ServerActor {
                 result,
             } => {
                 self.finish_deferred_request(client_id, request_id, result);
+            }
+            ServerCommand::PortableAttachPrepared {job,window} => {
+                self.finish_portable_attach(job,window).await;
             }
             ServerCommand::DispatchContextInstalled {
                 dispatch_id,
