@@ -13529,6 +13529,35 @@ impl Workbench {
                             eprintln!("GPUI_GHOSTTY_DIAG cursor={} native={} ready={} frames={} marker={} alternate={}",tab.next_cursor.unwrap_or(0),u8::from(native),u8::from(ready),frames,u8::from(visible_marker),u8::from(tab.screen.alternate_screen()));
                         }
                     }
+                    // Explicit debug-only split fixture. Both counters come
+                    // from distinct pane-owned, themed grid projections.
+                    // Never report a hidden Tab as a second viewport or log
+                    // the actual PTY content or Host identity.
+                    #[cfg(debug_assertions)]
+                    if std::env::var_os("ALERA_GPUI_ISOLATED_DUAL_GHOSTTY").is_some()
+                        && self.center_view == CenterView::Terminal && self.mixed_panes.has_secondary()
+                    {
+                        if let (Some(a), Some(b), Some(marker)) = (
+                            self.terminal_index_in_pane(PaneSlot::Primary),
+                            self.terminal_index_in_pane(PaneSlot::Secondary),
+                            marker.as_ref(),
+                        ) {
+                            if a != b {
+                                let pane = |index: usize, own: &str, other: &str| {
+                                    let tab = &self.terminals.tabs[index];
+                                    let ready = self.terminals.context_target_at(index)
+                                        .is_some_and(|target| self.terminals.observed_screen_ready(&target));
+                                    let contents = tab.screen.contents();
+                                    (tab.next_cursor.unwrap_or(0), tab.screen.ghostty_input_epoch().is_some(),
+                                        ready, tab.screen.ghostty_projected_frames(), contents.contains(own),
+                                        contents.contains(other), tab.screen.alternate_screen())
+                                };
+                                let first = format!("{marker}_P0");
+                                let second = format!("{marker}_P1");
+                                eprintln!("GPUI_GHOSTTY_DUAL primary={:?} secondary={:?}", pane(a, first.as_str(), second.as_str()), pane(b, second.as_str(), first.as_str()));
+                            }
+                        }
+                    }
                 }
             }
         }

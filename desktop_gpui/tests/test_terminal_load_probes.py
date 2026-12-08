@@ -34,6 +34,12 @@ from terminal_stream_isolated_smoke import (
     fixture_bootstrap_timeouts,
     validate_native_focus_mode,
     validate_native_zhuyin_image,
+    prepare_native_preview_state,
+    parse_ghostty_dual_projection,
+    dual_projection_ready,
+    ghostty_dual_samples,
+    dual_shell_marker_command,
+    wait_dual_shell_marker,
 )
 
 
@@ -65,6 +71,10 @@ class IsolatedTerminalLoadProbeTests(unittest.TestCase):
             replace_isolated_engine_preference(path, "ghostty", "alacritty")
             self.assertEqual(path.read_bytes(), b"alacritty\n")
             self.assertFalse(path.with_suffix(".restart.tmp").exists())
+        with tempfile.TemporaryDirectory() as tmp:
+            path = seed_native_engine_preference(Path(tmp), "automatic")
+            replace_isolated_engine_preference(path, "automatic", "ghostty")
+            self.assertEqual(path.read_bytes(), b"ghostty\n")
         before = {"first": ((11, 12), 25), "second": ((21, 22), 50)}
         verify_engine_restart_workers(before, {"first": ((11, 12), 30), "second": ((21, 22), 50)})
         for after in (
@@ -82,6 +92,7 @@ class IsolatedTerminalLoadProbeTests(unittest.TestCase):
         self.assertIsNone(validate_native_engine_preference("ghostty", app, True, False, False))
         self.assertIsNone(validate_native_engine_preference("alacritty", app, False, False, True))
         self.assertIsNone(validate_native_engine_preference("automatic", app, True, True, False))
+        self.assertIsNone(validate_native_engine_preference("automatic", app, False, False, True))
         for args in (
             ("alacritty", app, True, False, False),
             ("ghostty", app, False, False, True),
@@ -103,6 +114,89 @@ class IsolatedTerminalLoadProbeTests(unittest.TestCase):
                 seed_native_engine_preference(root, "ghostty")
             self.assertEqual(path.read_bytes(), b"alacritty\n")
             self.assertEqual(original.read_bytes(), b"legacy fixture")
+
+    def test_dual_preview_layout_preserves_distinct_authenticated_host_identities(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "workspace"
+            root.mkdir()
+            state = Path(tmp) / "state"
+            terminal_path = prepare_native_preview_state(
+                state, root, "first-session", "workspace-id", "first-tab",
+                "second-session", "second-tab", split=True)
+            terminals = json.loads(terminal_path.read_text(encoding="utf-8"))["layout"]
+            workbench_path = state / terminal_path.name.replace("terminal-layout-", "workbench-layout-")
+            layout = json.loads(workbench_path.read_text(encoding="utf-8"))
+            self.assertEqual(layout["primary_hosts"], [terminals["tabs"][0]])
+            self.assertEqual(layout["secondary_hosts"], [terminals["tabs"][1]])
+            self.assertEqual(layout["primary_active_host"], terminals["tabs"][0])
+            self.assertEqual(layout["secondary_active_host"], terminals["tabs"][1])
+            self.assertNotEqual(layout["primary_active_host"]["handle"],
+                                layout["secondary_active_host"]["handle"])
+            self.assertTrue(layout["split_enabled"])
+
+    def test_dual_projection_requires_both_fresh_native_frames_and_exact_marker_ownership(self):
+        line = ("GPUI_GHOSTTY_DUAL primary=(100, true, true, 7, true, false, false) "
+                "secondary=(120, true, true, 9, true, false, false)")
+        sample = parse_ghostty_dual_projection(line)
+        self.assertEqual(sample, ((100, 1, 1, 7, 1, 0, 0), (120, 1, 1, 9, 1, 0, 0)))
+        self.assertTrue(dual_projection_ready(sample, min_cursors=(100, 120),
+                                              after_frames=(6, 8), own_markers=True))
+        self.assertFalse(dual_projection_ready(sample, min_cursors=(100, 121)))
+        self.assertFalse(dual_projection_ready(sample, after_frames=(6, 9)))
+        self.assertFalse(dual_projection_ready(sample, alternate=True))
+        self.assertFalse(dual_projection_ready(sample[:1]))
+        self.assertFalse(dual_projection_ready(sample, min_cursors=(100,)))
+        for bad in ((120, 0, 1, 9, 1, 0, 0), (120, 1, 0, 9, 1, 0, 0),
+                    (120, 1, 1, 0, 1, 0, 0), (120, 1, 1, 9, 0, 0, 0),
+                    (120, 1, 1, 9, 1, 1, 0)):
+            self.assertFalse(dual_projection_ready((sample[0], bad), own_markers=True))
+        with self.assertRaises(SmokeError):
+            parse_ghostty_dual_projection(line.split(" secondary=")[0])
+        log = Mock()
+        log.read_text.return_value = line + "\nGPUI_GHOSTTY_DUAL primary=("
+        self.assertEqual(ghostty_dual_samples(log), [sample])
+        log.read_text.return_value += "\n"
+        with self.assertRaises(SmokeError):
+            ghostty_dual_samples(log)
+
+    def test_dual_shell_marker_is_bounded_and_not_present_in_echoed_input(self):
+        for index in (0, 1):
+            marker, command = dual_shell_marker_command("abc123abc123ab", index)
+            self.assertIn(f"({index},1,{index})", command)
+            self.assertNotIn(marker, command)
+            self.assertTrue(marker.endswith(f"_P{index}"))
+        with self.assertRaises(ValueError):
+            dual_shell_marker_command("unsafe&marker", 0)
+
+    def test_dual_shell_marker_requires_stable_return_prompt_and_contiguous_bounded_output(self):
+        marker, command = dual_shell_marker_command("abc123abc123ab", 0)
+        data = (command + "\r\n" + marker + "\r\nC:\\workspace>").encode()
+        good = self.load_page(100, data)
+        with patch("terminal_stream_isolated_smoke.checked_cli", return_value=good):
+            self.assertEqual(wait_dual_shell_marker("cli", "profile", "handle", 100, marker),
+                             100 + len(data))
+        # ConPTY redraws may repeat a marker, but a returned prompt and
+        # stable cursor must follow the last occurrence.
+        redraw = data + marker.encode() + b"\r\nC:\\workspace>"
+        with patch("terminal_stream_isolated_smoke.checked_cli", return_value=self.load_page(100, redraw)):
+            self.assertEqual(wait_dual_shell_marker("cli", "profile", "handle", 100, marker),
+                             100 + len(redraw))
+        for state in (self.load_page(100, data, cursor=101),
+                      self.load_page(100, data, truncated=True),
+                      self.load_page(100, b"x" * 65536)):
+            with patch("terminal_stream_isolated_smoke.checked_cli", return_value=state):
+                with self.assertRaises(SmokeError):
+                    wait_dual_shell_marker("cli", "profile", "handle", 100, marker)
+        for pages in ([self.load_page(100, marker.encode())] * 2,
+                      [self.load_page(100, data + marker.encode())] * 2,
+                      [good, self.load_page(100, redraw)]):
+            with patch("terminal_stream_isolated_smoke.checked_cli", side_effect=pages):
+                with patch("terminal_stream_isolated_smoke.time.monotonic", side_effect=[0, 1, 2, 13]):
+                    with patch("terminal_stream_isolated_smoke.time.sleep"):
+                        with self.assertRaises(SmokeError):
+                            wait_dual_shell_marker("cli", "profile", "handle", 100, marker)
 
     @staticmethod
     def load_page(offset, data, **overrides):

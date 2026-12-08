@@ -1062,3 +1062,45 @@ These tests used a feature-enabled debug candidate and compatible isolated
 Host CLI, not a new shipping package. The compiled default remained the
 preview default. The ordinary non-Ghostty build and explicit opt-in
 without the preview default are separate build gates.
+
+### Phase 22: ordinary-default explicit opt-in and independent split projections
+
+The feature-enabled debug candidate was built WITHOUT
+ghostty-vt-default-preview in 4m 05s. Automatic correctly kept Alacritty
+(cursor 5995, native=0, frames=0). Restarting only that disposable Native
+process with a saved Ghostty choice selected Ghostty (cursor 8698,
+native=1, frames=14), preserved the Host and both original workers, and
+passed all 15 real Host/CLI contracts without diagnostic backend overrides
+in 19.759 seconds (ghostty-phase36-automatic-to-explicit-opt-in).
+
+The split probe seeds two existing authenticated Host triples in the
+ordinary saved workbench layout; it cannot create or clone a PTY. Opt-in
+debug diagnostics sample both distinct visible pane indices together,
+reporting only native/ready/alternate flags, cursors, projection counts
+and owned/foreign marker flags. Independent fresh themed grid projections
+and simultaneous alternate-screen state are required. This is not pixel
+readback or a two-pane keyboard/focus acceptance.
+
+The first split run exposed an error in the harness's cmd /L arguments:
+the primary marker command used a zero step and kept emitting output.
+That run is discarded; its owned temporary processes were cleaned up.
+The corrected one-iteration command is not allowed to pass on input echo.
+A raw-byte continuity and size gate initially also rejected repeated
+markers; both ConPTY streams can redraw the same completed marker. The
+final gate requires bounded contiguous raw bytes, a returned cmd prompt
+after the last marker and a stable authoritative cursor on consecutive
+reads, followed by fresh independent pane projections. All 54 Python
+probe regressions passed.
+
+The full corrected split run
+(ghostty-phase36-two-visible-native-panes-stable-shell) exited 0 after
+22.768 seconds, passing all 17 real Host/CLI contracts. Both 10-second
+ANSI generators completed (11518 and 11471 bytes, 11.9 seconds elapsed).
+Native RSS grew by 0.7 MiB, with 2.00 CPU seconds. Each Shell returned a
+bounded 570-byte delta, including two occurrences of its own marker,
+and a stable cursor. Final paired native cursors were 17739 and 347791;
+frame counts advanced from 20/10 to 57/47. Both alternate screens had
+been active simultaneously and both returned to their normal screens.
+The final stream diagnostics showed two active tabs, zero pending
+subscriptions and an empty queue with stable cursors. No official release,
+installed executable, user preference, or shipping default changed.

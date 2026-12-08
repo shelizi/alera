@@ -328,7 +328,7 @@ def wait_host_control(path, process, timeout=25):
 
 
 def prepare_native_preview_state(state_dir, root, session_id, workspace_id, tab_id,
-                                 second_session_id=None, second_tab_id=None):
+                                 second_session_id=None, second_tab_id=None, *, split=False):
     """Seed isolated Host previews without recreating Shells or Host identities."""
     state_dir.mkdir(parents=True, exist_ok=True)
     root = root.resolve()
@@ -357,6 +357,20 @@ def prepare_native_preview_state(state_dir, root, session_id, workspace_id, tab_
     }
     path = state_dir / f"terminal-layout-{hash64:016x}.json"
     path.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
+    if split:
+        if len(tabs) != 2:
+            raise SmokeError("Split fixture requires two existing Host identities")
+        layout = {
+            "version": 1, "split_enabled": True, "axis": "horizontal",
+            "focused_pane": "primary",
+            "primary_editors": [], "secondary_editors": [],
+            "primary_active_editor": None, "secondary_active_editor": None,
+            "primary_hosts": [tabs[0]], "secondary_hosts": [tabs[1]],
+            "primary_active_host": tabs[0], "secondary_active_host": tabs[1],
+        }
+        split_path = state_dir / f"workbench-layout-{hash64:016x}.json"
+        with split_path.open("x", encoding="utf-8") as output:
+            json.dump(layout, output)
     return path
 
 
@@ -1096,6 +1110,132 @@ def exercise_visible_ghostty_marker(executable, profile, native_process,
     return result
 
 
+def parse_ghostty_dual_projection(line):
+    """Two logical visible panes in one sample; no tab IDs or output text."""
+    pane = r"\((\d+), (true|false), (true|false), (\d+), (true|false), (true|false), (true|false)\)"
+    match = re.fullmatch(r"GPUI_GHOSTTY_DUAL primary=" + pane + r" secondary=" + pane, line.strip())
+    if match is None:
+        raise SmokeError("Invalid paired Ghostty projection diagnostic")
+    def decode(fields):
+        return tuple(int(value) if value.isdigit() else int(value == "true") for value in fields)
+    return (decode(match.groups()[:7]), decode(match.groups()[7:]))
+
+
+def dual_projection_ready(sample, *, min_cursors=(0, 0), after_frames=(0, 0),
+                          own_markers=False, alternate=False):
+    """Require independent fresh native frames, never a hidden background tab."""
+    if len(sample) != 2 or len(min_cursors) != 2 or len(after_frames) != 2:
+        return False
+    for pane, cursor, frames in zip(sample, min_cursors, after_frames):
+        current, native, ready, projected, own, foreign, alt = pane
+        if (not native or not ready or current < cursor or projected <= frames
+                or (own_markers and (not own or foreign))
+                or (alternate and not alt)):
+            return False
+    return True
+
+
+def ghostty_dual_samples(diagnostic_path):
+    data = diagnostic_path.read_text(encoding="utf-8", errors="replace")
+    lines = data.splitlines()
+    if data and not data.endswith("\n"):
+        lines = lines[:-1]
+    return [parse_ghostty_dual_projection(line) for line in lines
+            if line.startswith("GPUI_GHOSTTY_DUAL ")]
+
+
+def wait_ghostty_dual_projection(native_process, diagnostic_path, *, min_cursors=(0, 0),
+                                  after_frames=(0, 0), own_markers=False, timeout=45):
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        if native_process.poll() is not None:
+            raise SmokeError("Isolated Native exited before dual Ghostty projection")
+        samples = ghostty_dual_samples(diagnostic_path)
+        if samples:
+            last = samples[-1]
+            if dual_projection_ready(last, min_cursors=min_cursors,
+                                     after_frames=after_frames, own_markers=own_markers):
+                return last
+        time.sleep(0.2)
+    raise SmokeError(f"Both Ghostty panes did not produce fresh independent projections; last={last}")
+
+
+def dual_shell_marker_command(run_marker, index):
+    if re.fullmatch(r"[a-f0-9]{14}", run_marker) is None or type(index) is not int or index not in (0, 1):
+        raise ValueError("Invalid isolated dual Ghostty marker")
+    prefix = f"GHOSTTY_PROBE_{run_marker}_P"
+    # cmd /L is (start, step, end). A zero step would loop forever.
+    command = f"for /L %i in ({index},1,{index}) do @echo {prefix}%i"
+    marker = prefix + str(index)
+    assert marker not in command
+    return marker, command
+
+
+def wait_dual_shell_marker(executable, profile, handle, cursor, marker, timeout=12):
+    """Require bounded, exact fresh Host output and a returned cmd prompt."""
+    deadline = time.monotonic() + timeout
+    marker = marker.encode("ascii")
+    prompt_cursor = None
+    while time.monotonic() < deadline:
+        state = checked_cli(executable, profile, "terminal", "--no-start", "read",
+                            "--handle", handle, "--cursor", str(cursor),
+                            "--max-bytes", "65536", timeout=6)
+        base, start, end = (state.get(key) for key in ("baseCursor", "cursor", "nextCursor"))
+        if (state.get("running") is not True or state.get("truncated") is not False
+                or any(type(value) is not int for value in (base, start, end))
+                or not 0 <= base <= start == cursor <= end < cursor + 65536):
+            raise SmokeError("Dual Ghostty Shell marker emitted unbounded or discontinuous output")
+        try:
+            raw = base64.b64decode(state.get("dataBase64"), validate=True)
+        except (ValueError, TypeError) as error:
+            raise SmokeError("Invalid dual Ghostty Shell marker bytes") from error
+        if len(raw) != end - cursor:
+            raise SmokeError(f"Dual Ghostty Shell marker cursor mismatch: raw_bytes={len(raw)} cursor_bytes={end-cursor}")
+        # ConPTY may redraw the completed marker, including after geometry
+        # updates. Require the prompt AFTER its last occurrence, with a
+        # stable authoritative cursor on consecutive reads. Never allow an
+        # unbounded output loop to pass as a completed command.
+        if marker in raw and b"workspace>" in raw.rsplit(marker, 1)[1]:
+            if end == prompt_cursor:
+                print(f"ISOLATED_DUAL_SHELL_RETURN cursor={end} bytes={len(raw)} marker_occurrences={raw.count(marker)} stable=1", flush=True)
+                return end
+            prompt_cursor = end
+        else:
+            prompt_cursor = None
+        time.sleep(0.2)
+    raise SmokeError("Dual Ghostty marker did not return to the original cmd prompt")
+
+
+def verify_dual_ghostty_after_load(executable, profile, native_process, diagnostic_path,
+                                    handles, run_marker, baseline):
+    # Require one simultaneous alternate-screen sample, not unrelated observations.
+    after_frames = tuple(pane[3] for pane in baseline)
+    if not any(dual_projection_ready(sample, after_frames=after_frames, alternate=True)
+               for sample in ghostty_dual_samples(diagnostic_path)):
+        raise SmokeError("No simultaneous native alternate-screen projections in both panes")
+    minimum = []
+    for index, handle in enumerate(handles):
+        state = checked_cli(executable, profile, "terminal", "--no-start",
+                            "read", "--handle", handle, timeout=12)
+        cursor = state.get("nextCursor")
+        if state.get("running") is not True or type(cursor) is not int or cursor < 0:
+            raise SmokeError("Invalid authoritative Host cursor for dual projection")
+        marker, command = dual_shell_marker_command(run_marker, index)
+        checked_cli(executable, profile, "terminal", "--no-start", "write",
+                    "--handle", handle, "--text", command, "--enter", timeout=12)
+        minimum.append(wait_dual_shell_marker(executable, profile, handle, cursor, marker))
+    result = wait_ghostty_dual_projection(
+        native_process, diagnostic_path, min_cursors=minimum,
+        after_frames=after_frames, own_markers=True,
+    )
+    if any(pane[6] for pane in result):
+        raise SmokeError("Dual Ghostty did not return both panes from alternate screen")
+    print(f"ISOLATED_NATIVE_GHOSTTY_DUAL_PASSED cursors={[p[0] for p in result]} "
+          f"frames={[p[3] for p in result]} alternate_both=1 independent_markers=2", flush=True)
+    return result
+
+
 def validate_native_engine_preference(preference, native_app, native_ghostty,
                                       native_ghostty_default, native_ghostty_fallback):
     if preference is None:
@@ -1104,8 +1244,9 @@ def validate_native_engine_preference(preference, native_app, native_ghostty,
         (preference == "ghostty" and native_ghostty and not native_ghostty_default
          and not native_ghostty_fallback)
         or (preference == "alacritty" and native_ghostty_fallback and not native_ghostty)
-        or (preference == "automatic" and native_ghostty and native_ghostty_default
-            and not native_ghostty_fallback)
+        or (preference == "automatic" and (
+            (native_ghostty and native_ghostty_default and not native_ghostty_fallback)
+            or (native_ghostty_fallback and not native_ghostty and not native_ghostty_default)))
     )
     if not valid:
         return "Persisted engine test requires a Native app and matching Ghostty/default/fallback gate"
@@ -1125,8 +1266,8 @@ def seed_native_engine_preference(native_state, preference):
 def replace_isolated_engine_preference(path, expected, next_value):
     """Only the fixture-owned state file, after the first Native process exits."""
     allowed = ("ghostty", "alacritty")
-    if expected not in allowed or next_value not in allowed or expected == next_value:
-        raise ValueError("Engine restart requires distinct explicit choices")
+    if expected not in (*allowed, "automatic") or next_value not in allowed or expected == next_value:
+        raise ValueError("Engine restart requires distinct saved choices")
     if path.name != "native-terminal-engine-v1.txt" or path.read_bytes() != (expected + "\n").encode("ascii"):
         raise SmokeError("Unexpected engine preference before restart")
     temp = path.with_suffix(".restart.tmp")
@@ -1193,16 +1334,21 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
               native_split_gate=False, native_load_seconds=0, native_load_style="plain",
               native_load_target="both", native_real_tui_pager=None,
               native_real_tui_target="primary", native_real_tui_rounds=6,
-              unicode_shell_gate=False, native_ghostty=False, native_windows_input=False, native_keyboard_only=False, native_window_message_focus=False, native_agent_paths=(), native_ghostty_default=False, native_ghostty_fallback=False, native_zhuyin=False, host_startup_timeout=None, native_engine_preference=None, native_engine_restart_to=None):
+              unicode_shell_gate=False, native_ghostty=False, native_windows_input=False, native_keyboard_only=False, native_window_message_focus=False, native_agent_paths=(), native_ghostty_default=False, native_ghostty_fallback=False, native_zhuyin=False, host_startup_timeout=None, native_engine_preference=None, native_engine_restart_to=None, native_ghostty_dual=False):
     engine_error = validate_native_engine_preference(
         native_engine_preference, native_app, native_ghostty, native_ghostty_default, native_ghostty_fallback)
     if engine_error:
         raise ValueError(engine_error)
     if native_engine_restart_to is not None and (
-            os.name != "nt" or native_engine_preference not in ("ghostty", "alacritty")
+            os.name != "nt" or native_engine_preference not in ("automatic", "ghostty", "alacritty")
             or native_engine_restart_to not in ("ghostty", "alacritty")
             or native_engine_restart_to == native_engine_preference):
-        raise ValueError("Engine restart requires Windows and distinct explicit saved choices")
+        raise ValueError("Engine restart requires Windows and distinct saved choices")
+    if native_ghostty_dual and (
+            not native_ghostty or native_app is None or native_split_gate
+            or native_engine_restart_to is not None or native_load_seconds < 10
+            or native_load_style != "ansi" or native_load_target != "both"):
+        raise ValueError("Dual Ghostty gate requires Native, Ghostty and concurrent ANSI load without manual split or restart")
     validate_real_tui_target(native_real_tui_target, native_real_tui_pager is not None,
                              native_host_restart, native_split_gate)
     run_marker = uuid.uuid4().hex[:14]
@@ -1499,6 +1645,7 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                 prepare_native_preview_state(
                     native_state, workspace, session_id, workspace_id, tab_id,
                     second_session_id, second_identity["tabId"],
+                    split=native_ghostty_dual,
                 )
                 engine_path = None
                 if native_engine_preference is not None:
@@ -1536,6 +1683,8 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                         else:
                             native_env["ALERA_GPUI_GHOSTTY_VISIBLE"] = "1"
                         native_env["ALERA_GPUI_ISOLATED_GHOSTTY_MARKER"] = "GHOSTTY_PROBE_" + run_marker
+                        if native_ghostty_dual:
+                            native_env["ALERA_GPUI_ISOLATED_DUAL_GHOSTTY"] = "1"
                     if native_windows_input:
                         native_env["ALERA_GPUI_ISOLATED_INPUT_MARKER"] = "GHOSTTY_INPUT_READY_" + run_marker
                         # All isolated native input runs explicitly opt in to
@@ -1716,6 +1865,11 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                             flush=True,
                         )
                     if native_load_seconds:
+                        if native_ghostty_dual:
+                            dual_baseline = wait_ghostty_dual_projection(
+                                native_process, native_stderr_path, timeout=max(45, startup_timeout))
+                            print(f"ISOLATED_NATIVE_GHOSTTY_DUAL_READY cursors={[p[0] for p in dual_baseline]} "
+                                  f"frames={[p[3] for p in dual_baseline]}", flush=True)
                         exercise_native_two_pty_sustained_load(
                             executable, profile, native_process,
                             (session_id, second_session_id), run_marker,
@@ -1730,6 +1884,11 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                             checks.append(
                                 "background second-PTY TUI output completed while first terminal remained interactive"
                             )
+                        if native_ghostty_dual:
+                            verify_dual_ghostty_after_load(
+                                executable, profile, native_process, native_stderr_path,
+                                (session_id, second_session_id), run_marker, dual_baseline)
+                            checks.append("both distinct visible Ghostty panes projected concurrent alternate-screen output and fresh independent Shell markers")
                     if native_ghostty and native_load_seconds and native_load_target == "both":
                         primary = checked_cli(executable, profile, "terminal", "--no-start",
                                               "read", "--handle", session_id)
@@ -1988,6 +2147,8 @@ if __name__ == "__main__":
                         help="seed an isolated device-local engine setting and verify without environment overrides")
     parser.add_argument("--native-engine-restart-to", choices=("ghostty", "alacritty"),
                         help="restart only the owned Native process with a different saved engine on the original Host PTYs")
+    parser.add_argument("--native-ghostty-dual", action="store_true",
+                        help="restore two existing split-pane identities and require independent native projections during ANSI load")
     parser.add_argument("--native-windows-input", action="store_true",
                         help="opt-in real Win32 mouse and key input to foreground disposable Ghostty window only")
     parser.add_argument("--native-zhuyin", action="store_true",
@@ -2103,6 +2264,7 @@ if __name__ == "__main__":
             native_ghostty_fallback=args.native_ghostty_fallback,
             native_engine_preference=args.native_engine_preference,
             native_engine_restart_to=args.native_engine_restart_to,
+            native_ghostty_dual=args.native_ghostty_dual,
             native_windows_input=args.native_windows_input,
             native_zhuyin=args.native_zhuyin,
             native_keyboard_only=args.native_keyboard_only,
