@@ -60,6 +60,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitHistory => false;
   @override
+  bool get supportsNestedGitIntegration => false;
+  @override
   bool get supportsNestedGitTags => false;
   @override
   bool get supportsNestedGitRemote => false;
@@ -393,6 +395,178 @@ class _HistoryClient extends _Client {
       'truncated': false,
       'fullContext': false,
     }, path);
+  }
+}
+
+class _IntegrationClient extends _HistoryClient {
+  bool enabled = true, dirty = false, conflict = true, failApply = false;
+  String head = _head;
+  final reviews = <MobileNestedIntegrationSelection>[];
+  final applies = <MobileNestedIntegrationReview>[];
+
+  @override
+  bool get supportsNestedGitIntegration => enabled;
+  @override
+  Future<MobileNestedGitScope> loadNestedGitScope(
+    String workspaceId,
+    String gitRoot,
+  ) async {
+    statuses.add(gitRoot);
+    return MobileNestedGitScope.parse(
+      {
+        ...scopeJson(root: gitRoot),
+        if (!dirty) 'items': [],
+        'localBranches': {
+          'branch': 'main',
+          'headOid': head,
+          'truncated': false,
+          'items': [
+            {'name': 'topic/feature', 'oid': _commit, 'current': false},
+            {'name': 'topic/merge', 'oid': 'e' * 40, 'current': false},
+            {'name': 'main', 'oid': head, 'current': true},
+          ],
+        },
+      },
+      workspaceId,
+      gitRoot,
+    );
+  }
+
+  @override
+  Future<MobileNestedGitHistoryPage> loadNestedGitHistory(
+    MobileNestedGitScope scope, {
+    int offset = 0,
+    String? scopeToken,
+  }) async => MobileNestedGitHistoryPage.parse(
+    {
+      ...MobileNestedGitHistoryPage.request(scope, offset, scopeToken),
+      'scopeToken': _token,
+      'nextOffset': null,
+      'truncated': false,
+      'items': [
+        {
+          'oid': head,
+          'summary': 'HEAD',
+          'author': 'Test',
+          'time': 0,
+          'parentCount': 1,
+          'firstParent': '1' * 40,
+        },
+        {
+          'oid': '1' * 40,
+          'summary': 'Older commit',
+          'author': 'Test',
+          'time': 0,
+          'parentCount': 0,
+          'firstParent': null,
+        },
+      ],
+    },
+    scope,
+    offset,
+    scopeToken,
+  );
+
+  Map<String, Object?> catalogJson(MobileNestedGitHistoryPage anchor) => {
+    ...MobileNestedIntegrationCatalog.request(anchor),
+    'integrationToken': _token,
+    'branch': 'main',
+    'headOid': head,
+    'clean': !dirty,
+    'truncated': false,
+    'omitted': 0,
+    'items': [
+      {
+        'name': 'topic/feature',
+        'oid': _commit,
+        'parentCount': 1,
+        'summary': 'Feature',
+      },
+      {
+        'name': 'topic/merge',
+        'oid': 'e' * 40,
+        'parentCount': 2,
+        'summary': 'Merge commit',
+      },
+    ],
+  };
+
+  @override
+  Future<MobileNestedIntegrationCatalog> loadNestedGitIntegration(
+    MobileNestedGitHistoryPage anchor,
+  ) async => MobileNestedIntegrationCatalog.parse(catalogJson(anchor), anchor);
+
+  Map<String, Object?> reviewJson(MobileNestedIntegrationSelection selection) {
+    final needsChoice = conflict && selection.choices.isEmpty;
+    final result = needsChoice
+        ? 'conflict'
+        : switch (selection.action) {
+            MobileNestedIntegrationAction.merge =>
+              conflict ? 'mergeCommit' : 'fastForward',
+            MobileNestedIntegrationAction.cherryPick => 'cherryPick',
+            MobileNestedIntegrationAction.revert => 'revert',
+          };
+    return {
+      ...selection.request,
+      'reviewToken': _token,
+      'applied': false,
+      'resultHeadOid': head,
+      'plan': {
+        'result': result,
+        'treeOid': needsChoice ? null : _tree,
+        'canApply': !needsChoice,
+        'conflicts': [
+          if (conflict)
+            {
+              'path': 'note.txt',
+              'resolvable': true,
+              'base': 'old\n',
+              'ours': 'current\n',
+              'theirs': 'incoming\n',
+              'choice': selection.choices['note.txt']?.name,
+            },
+        ],
+        'changes': [
+          if (!needsChoice)
+            {
+              'path': 'note.txt',
+              'status': 'modified',
+              'oldOid': '1' * 40,
+              'newOid': '2' * 40,
+            },
+        ],
+      },
+    };
+  }
+
+  @override
+  Future<MobileNestedIntegrationReview> reviewNestedGitIntegration(
+    MobileNestedIntegrationSelection selection,
+  ) async {
+    reviews.add(selection);
+    return MobileNestedIntegrationReview.parse(
+      reviewJson(selection),
+      selection,
+    );
+  }
+
+  @override
+  Future<String> applyNestedGitIntegration(
+    MobileNestedIntegrationReview review,
+  ) async {
+    applies.add(review);
+    if (failApply) throw StateError('unknown result');
+    final raw = reviewJson(review.selection);
+    final result = review.result == 'fastForward'
+        ? review.selection.target.oid
+        : '9' * 40;
+    final verified = review.verifyReceipt({
+      ...raw,
+      'applied': true,
+      'resultHeadOid': result,
+    });
+    head = verified;
+    return head;
   }
 }
 
@@ -954,6 +1128,228 @@ Future<void> _mount(
 }
 
 void main() {
+  test(
+    'nested integration binds exact target, mainline and resolved tree receipt',
+    () async {
+      final client = _IntegrationClient();
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      final anchor = await client.loadNestedGitHistory(scope);
+      final raw = client.catalogJson(anchor);
+      final catalog = MobileNestedIntegrationCatalog.parse(raw, anchor);
+      expect(
+        () => MobileNestedIntegrationCatalog.parse({
+          ...raw,
+          'gitRoot': 'outer',
+        }, anchor),
+        throwsFormatException,
+      );
+      final mergeTarget = catalog.targets.firstWhere(
+        (t) => t.branch == 'topic/merge',
+      );
+      expect(
+        MobileNestedIntegrationSelection.select(
+          catalog,
+          MobileNestedIntegrationAction.cherryPick,
+          mergeTarget,
+        ),
+        isNull,
+      );
+      expect(
+        MobileNestedIntegrationSelection.select(
+          catalog,
+          MobileNestedIntegrationAction.cherryPick,
+          mergeTarget,
+          mainline: 3,
+        ),
+        isNull,
+      );
+      final selection = MobileNestedIntegrationSelection.select(
+        catalog,
+        MobileNestedIntegrationAction.cherryPick,
+        mergeTarget,
+        mainline: 2,
+      )!;
+      final review = await client.reviewNestedGitIntegration(selection);
+      expect(review.canApply, isFalse);
+      expect(() => review.applyRequest, throwsStateError);
+      expect(
+        () => review.resolve({'other.txt': MobileNestedConflictChoice.ours}),
+        throwsFormatException,
+      );
+      final resolved = review.resolve({
+        'note.txt': MobileNestedConflictChoice.theirs,
+      });
+      final ready = await client.reviewNestedGitIntegration(resolved);
+      expect(ready.canApply, isTrue);
+      expect(ready.applyRequest['mainline'], 2);
+      expect(ready.applyRequest['resolutions'], [
+        {'path': 'note.txt', 'choice': 'theirs'},
+      ]);
+      final receipt = client.reviewJson(resolved);
+      expect(
+        () => ready.verifyReceipt({
+          ...receipt,
+          'applied': true,
+          'resultHeadOid': _commit,
+          'plan': {...(receipt['plan'] as Map), 'treeOid': '8' * 40},
+        }),
+        throwsFormatException,
+      );
+      expect(
+        ready.verifyReceipt({
+          ...receipt,
+          'applied': true,
+          'resultHeadOid': _commit,
+        }),
+        _commit,
+      );
+    },
+  );
+
+  testWidgets(
+    'nested merge previews all conflict sides and confirms resolved tree',
+    (tester) async {
+      final client = _IntegrationClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-integrate-target-topic/feature')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-review')));
+      await tester.pumpAndSettle();
+      expect(find.text('Conflicts require review'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('nested-integrate-apply')),
+        findsNothing,
+      );
+      expect(client.applies, isEmpty);
+      await tester.tap(
+        find.byKey(const ValueKey('nested-integrate-preview-note.txt')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('current\n'), findsOneWidget);
+      await tester.tap(find.text('Theirs'));
+      await tester.pumpAndSettle();
+      expect(find.text('incoming\n'), findsOneWidget);
+      await tester.tap(find.text('Base'));
+      await tester.pumpAndSettle();
+      expect(find.text('old\n'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-integrate-theirs-note.txt')),
+      );
+      await tester.pumpAndSettle();
+      final reviewResolutions = find.byKey(
+        const ValueKey('nested-integrate-review-resolutions'),
+      );
+      await tester.ensureVisible(reviewResolutions);
+      await tester.pumpAndSettle();
+      await tester.tap(reviewResolutions);
+      await tester.pumpAndSettle();
+      expect(client.reviews.last.choices, {
+        'note.txt': MobileNestedConflictChoice.theirs,
+      });
+      final apply = find.byKey(const ValueKey('nested-integrate-apply'));
+      await tester.ensureVisible(apply);
+      await tester.pumpAndSettle();
+      await tester.tap(apply);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm Merge?'), findsOneWidget);
+      expect(client.applies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.single.selection.target.oid, _commit);
+      expect(client.head, '9' * 40);
+      expect(find.text('Integration completed.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('nested cherry-pick merge commit requires explicit mainline', (
+    tester,
+  ) async {
+    final client = _IntegrationClient()..conflict = false;
+    await _mount(tester, client, () => true);
+    await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nested-integrate-action')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cherry-pick').last);
+    await tester.pumpAndSettle();
+    final target = find.byKey(
+      const ValueKey('nested-integrate-target-topic/merge'),
+    );
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+    final review = find.byKey(const ValueKey('nested-integrate-review'));
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('nested-integrate-mainline')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Parent 2').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(review);
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(client.reviews.single.mainline, 2);
+    expect(
+      client.reviews.single.action,
+      MobileNestedIntegrationAction.cherryPick,
+    );
+    expect(client.applies, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'nested integration blocks dirty or retired Hosts and unknown results',
+    (tester) async {
+      final client = _IntegrationClient()..enabled = false;
+      var current = true;
+      await _mount(tester, client, () => current);
+      expect(
+        find.byKey(const ValueKey('nested-git-integration')),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      client.enabled = true;
+      client.dirty = true;
+      await _mount(tester, client, () => current);
+      await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('nested-integrate-review')),
+            )
+            .onPressed,
+        isNull,
+      );
+      client.dirty = false;
+      client.conflict = false;
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-refresh')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-integrate-target-topic/feature')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-review')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-apply')));
+      await tester.pumpAndSettle();
+      current = false;
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('nested tag selection pins object and commit, rejects conflicting names and wrong receipts', () async {
     final client = _TagClient();
     final scope = await client.loadNestedGitScope('ws', 'packages/inner');

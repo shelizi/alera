@@ -10,6 +10,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_neste
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_remote_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_stash_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_tag_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_integration_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -485,6 +486,29 @@ class _WorkspaceNestedGitScopeScreenState
     }
   }
 
+  Future<void> _openIntegration(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        !widget.client.supportsNestedGitIntegration ||
+        scope.branch == null ||
+        scope.detachedHead ||
+        scope.localBranches?.headOid == null) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitIntegrationScreen(
+          scope: scope,
+          client: widget.client,
+          allowWrites: !_writeUnconfirmed,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
   Future<void> _openTags(MobileNestedGitScope scope) async {
     if (!_current ||
         _busy ||
@@ -775,6 +799,17 @@ class _WorkspaceNestedGitScopeScreenState
                           : null,
                       icon: const Icon(Icons.account_tree_outlined),
                       label: const Text('Local branches'),
+                    ),
+                  if (scope?.localBranches?.headOid != null &&
+                      scope?.branch != null &&
+                      widget.client.supportsNestedGitIntegration)
+                    OutlinedButton.icon(
+                      key: const ValueKey('nested-git-integration'),
+                      onPressed: _current && !_busy
+                          ? () => _openIntegration(scope!)
+                          : null,
+                      icon: const Icon(Icons.merge_type),
+                      label: const Text('Git integration'),
                     ),
                   if (scope?.localBranches?.headOid != null &&
                       widget.client.supportsNestedGitRemote)

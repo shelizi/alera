@@ -8,6 +8,8 @@ use alera_core::workspace_files::{WorkspaceNestedGitRoot, open_workspace_nested_
 pub(super) mod branches;
 #[path = "mobile_workspace_git_scope_history.rs"]
 pub(super) mod history;
+#[path = "mobile_workspace_git_scope_integrate.rs"]
+pub(super) mod integrate;
 #[path = "mobile_workspace_git_scope_stash.rs"]
 pub(super) mod stash;
 #[path = "mobile_workspace_git_scope_sync.rs"]
@@ -278,6 +280,369 @@ mod tests {
             .unwrap();
         drop(tree);
         repo
+    }
+
+    #[tokio::test]
+    async fn reviewed_nested_integration_resolves_before_checkout_and_preserves_outer() {
+        use MobileWorkspaceFileOperation::*;
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("workspace");
+        let outer = init_repo(&workspace, "outer\n");
+        let outer_head = outer.head().unwrap().target().unwrap();
+        let outer_index = std::fs::read(outer.path().join("index")).unwrap();
+        let nested = workspace.join("packages/inner");
+        let inner = init_repo(&nested, "original\n");
+        let base = inner.head().unwrap().target().unwrap();
+        let branch = inner.head().unwrap().shorthand().unwrap().to_owned();
+        let mut cfg = inner.config().unwrap();
+        cfg.set_str("user.name", "Integration Test").unwrap();
+        cfg.set_str("user.email", "integration@example.invalid")
+            .unwrap();
+        drop(cfg);
+        fn commit_file(
+            repo: &Repository,
+            parent: Oid,
+            path: &str,
+            contents: &[u8],
+            subject: &str,
+        ) -> Oid {
+            let parent = repo.find_commit(parent).unwrap();
+            let old = parent.tree().unwrap();
+            let mut builder = repo.treebuilder(Some(&old)).unwrap();
+            builder
+                .insert(path, repo.blob(contents).unwrap(), 0o100644)
+                .unwrap();
+            let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+            let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+            repo.commit(None, &sig, &sig, subject, &tree, &[&parent])
+                .unwrap()
+        }
+        let ff = commit_file(&inner, base, "note.txt", b"fast forward\n", "Fast forward");
+        let pick = commit_file(&inner, base, "extra.txt", b"picked\n", "Pick me");
+        let conflict = commit_file(
+            &inner,
+            base,
+            "note.txt",
+            b"incoming\n",
+            "Conflicting change",
+        );
+        let independent = commit_file(&inner, base, "other.txt", b"merge clean\n", "Other branch");
+        for (name, id) in [
+            ("topic/ff", ff),
+            ("topic/pick", pick),
+            ("topic/conflict", conflict),
+            ("topic/clean", independent),
+        ] {
+            inner
+                .branch(name, &inner.find_commit(id).unwrap(), false)
+                .unwrap();
+        }
+        let store = RuntimeStore::open(&dir.path().join("runtime"))
+            .await
+            .unwrap();
+        let now = chrono::Utc::now();
+        store
+            .upsert_project(Project {
+                id: "p".into(),
+                name: "Project".into(),
+                repo_path: workspace.to_string_lossy().into_owned(),
+                created_at: now,
+                updated_at: now,
+                kind: ProjectKind::GitRepository,
+            })
+            .await
+            .unwrap();
+        store
+            .upsert_workspace(Workspace {
+                id: "ws".into(),
+                instance_id: "instance".into(),
+                host_id: LOCAL_HOST_ID.into(),
+                project_id: "p".into(),
+                name: "Workspace".into(),
+                branch: None,
+                path: workspace.to_string_lossy().into_owned(),
+                created_at: now,
+                updated_at: now,
+                kind: WorkspaceKind::Main,
+                status: WorkspaceStatus::Active,
+                source_branch: None,
+                reuses_existing_branch: false,
+                is_pinned: false,
+                tag_ids: vec![],
+                tag_names: vec![],
+                section_id: None,
+                parent_workspace_id: None,
+                child_count: 0,
+                archived_at: None,
+            })
+            .await
+            .unwrap();
+        async fn request(
+            store: &RuntimeStore,
+            branch: &str,
+            head: Oid,
+            action: &str,
+            source: Option<&str>,
+            target: Oid,
+            resolutions: Value,
+        ) -> Value {
+            let mut anchor = json!({"workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,
+                "expectedHeadOid":head.to_string(),"scopeToken":null,"offset":0});
+            let page = history::handle(10, store, WorkspaceGitScopeHistory, &anchor)
+                .await
+                .unwrap();
+            anchor.as_object_mut().unwrap().remove("offset");
+            anchor["scopeToken"] = page["scopeToken"].clone();
+            let state = integrate::handle(10, store, WorkspaceGitScopeIntegrateTargets, &anchor)
+                .await
+                .unwrap();
+            assert_eq!(state["clean"], true);
+            anchor["integrationToken"] = state["integrationToken"].clone();
+            anchor["action"] = json!(action);
+            anchor["sourceBranch"] = json!(source);
+            anchor["targetOid"] = json!(target.to_string());
+            anchor["mainline"] = Value::Null;
+            anchor["resolutions"] = resolutions;
+            anchor
+        }
+        async fn review(store: &RuntimeStore, mut req: Value) -> (Value, Value) {
+            let result = integrate::handle(10, store, WorkspaceGitScopeIntegrateReview, &req)
+                .await
+                .unwrap();
+            assert_eq!(result["applied"], false);
+            req["expectedToken"] = result["reviewToken"].clone();
+            req["confirmed"] = json!(true);
+            (req, result)
+        }
+        let req = request(
+            &store,
+            &branch,
+            base,
+            "merge",
+            Some("topic/ff"),
+            ff,
+            json!([]),
+        )
+        .await;
+        let (req, preview) = review(&store, req).await;
+        assert_eq!(preview["plan"]["result"], "fastForward");
+        assert_eq!(preview["plan"]["canApply"], true);
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"original\n"
+        );
+        assert!(
+            integrate::handle(11, &store, WorkspaceGitScopeIntegrateApply, &req)
+                .await
+                .is_err()
+        );
+        std::fs::write(nested.join("note.txt"), "dirty\n").unwrap();
+        assert!(
+            integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(nested.join("note.txt")).unwrap(), b"dirty\n");
+        std::fs::write(nested.join("note.txt"), "original\n").unwrap();
+        let (req, _) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                base,
+                "merge",
+                Some("topic/ff"),
+                ff,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        let receipt = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+            .await
+            .unwrap();
+        assert_eq!(receipt["resultHeadOid"], ff.to_string());
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"fast forward\n"
+        );
+
+        let (req, preview) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                ff,
+                "cherryPick",
+                Some("topic/pick"),
+                pick,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["result"], "cherryPick");
+        let receipt = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+            .await
+            .unwrap();
+        let picked = Oid::from_str(receipt["resultHeadOid"].as_str().unwrap()).unwrap();
+        let picked_commit = inner.find_commit(picked).unwrap();
+        assert_eq!(picked_commit.parent_id(0).unwrap(), ff);
+        assert_eq!(
+            std::fs::read(nested.join("extra.txt")).unwrap(),
+            b"picked\n"
+        );
+
+        let (req, preview) = review(
+            &store,
+            request(&store, &branch, picked, "revert", None, picked, json!([])).await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["result"], "revert");
+        let receipt = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+            .await
+            .unwrap();
+        let reverted = Oid::from_str(receipt["resultHeadOid"].as_str().unwrap()).unwrap();
+        assert!(!nested.join("extra.txt").exists());
+        assert_eq!(
+            inner.find_commit(reverted).unwrap().parent_id(0).unwrap(),
+            picked
+        );
+
+        let (req, preview) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                reverted,
+                "merge",
+                Some("topic/clean"),
+                independent,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["result"], "mergeCommit");
+        let receipt = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+            .await
+            .unwrap();
+        let merged = Oid::from_str(receipt["resultHeadOid"].as_str().unwrap()).unwrap();
+        let merge_commit = inner.find_commit(merged).unwrap();
+        assert_eq!(merge_commit.parent_count(), 2);
+        assert_eq!(merge_commit.parent_id(0).unwrap(), reverted);
+        assert_eq!(merge_commit.parent_id(1).unwrap(), independent);
+        assert_eq!(
+            std::fs::read(nested.join("other.txt")).unwrap(),
+            b"merge clean\n"
+        );
+
+        let original_index = std::fs::read(inner.path().join("index")).unwrap();
+        let (req, preview) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                merged,
+                "merge",
+                Some("topic/conflict"),
+                conflict,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["result"], "conflict");
+        assert_eq!(preview["plan"]["canApply"], false);
+        assert_eq!(
+            preview["plan"]["conflicts"][0],
+            json!({"path":"note.txt","resolvable":true,
+            "base":"original\n","ours":"fast forward\n","theirs":"incoming\n","choice":null})
+        );
+        assert!(
+            integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+                .await
+                .is_err()
+        );
+        assert_eq!(inner.state(), git2::RepositoryState::Clean);
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            original_index
+        );
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"fast forward\n"
+        );
+        let choices = json!([{"path":"note.txt","choice":"theirs"}]);
+        let (req, preview) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                merged,
+                "merge",
+                Some("topic/conflict"),
+                conflict,
+                choices.clone(),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["canApply"], true);
+        assert_eq!(preview["plan"]["result"], "mergeCommit");
+        assert_eq!(preview["plan"]["conflicts"][0]["choice"], "theirs");
+        inner
+            .reference("refs/heads/topic/conflict", base, true, "fixture moved")
+            .unwrap();
+        assert!(
+            integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+                .await
+                .is_err()
+        );
+        assert_eq!(inner.head().unwrap().target(), Some(merged));
+        inner
+            .reference(
+                "refs/heads/topic/conflict",
+                conflict,
+                true,
+                "fixture restore",
+            )
+            .unwrap();
+        let (req, _) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                merged,
+                "merge",
+                Some("topic/conflict"),
+                conflict,
+                choices,
+            )
+            .await,
+        )
+        .await;
+        let receipt = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+            .await
+            .unwrap();
+        let final_head = Oid::from_str(receipt["resultHeadOid"].as_str().unwrap()).unwrap();
+        let final_commit = inner.find_commit(final_head).unwrap();
+        assert_eq!(final_commit.parent_id(0).unwrap(), merged);
+        assert_eq!(final_commit.parent_id(1).unwrap(), conflict);
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"incoming\n"
+        );
+        assert_eq!(inner.state(), git2::RepositoryState::Clean);
+        assert_eq!(outer.head().unwrap().target(), Some(outer_head));
+        assert_eq!(
+            std::fs::read(outer.path().join("index")).unwrap(),
+            outer_index
+        );
+        assert_eq!(
+            std::fs::read(workspace.join("note.txt")).unwrap(),
+            b"outer\n"
+        );
     }
 
     #[tokio::test]

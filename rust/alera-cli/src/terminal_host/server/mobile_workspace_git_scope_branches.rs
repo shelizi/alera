@@ -95,7 +95,7 @@ pub(super) fn independent(root: &WorkspaceNestedGitRoot, repo: &Repository) -> H
     Ok(())
 }
 
-fn clean_checkout(repo: &Repository) -> HostResult<()> {
+pub(super) fn clean_checkout(repo: &Repository) -> HostResult<()> {
     let mut index = repo.index().map_err(git_error)?;
     index.read(true).map_err(git_error)?;
     // Hidden worktree modifications cannot be proven clean.

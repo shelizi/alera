@@ -15,6 +15,57 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitScope &&
       runtimeCapabilities.contains(mobileGitScopeHistoryCapability);
 
+  bool get supportsNestedGitIntegration =>
+      supportsNestedGitHistory &&
+      runtimeCapabilities.contains(mobileGitScopeIntegrateCapability);
+
+  Future<MobileNestedIntegrationCatalog> loadNestedGitIntegration(
+    MobileNestedGitHistoryPage anchor,
+  ) async {
+    if (!supportsNestedGitIntegration) {
+      throw UnsupportedError('Update Host to inspect nested integration.');
+    }
+    return MobileNestedIntegrationCatalog.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeIntegrateTargets',
+        MobileNestedIntegrationCatalog.request(anchor),
+        const Duration(seconds: 30),
+      ),
+      anchor,
+    );
+  }
+
+  Future<MobileNestedIntegrationReview> reviewNestedGitIntegration(
+    MobileNestedIntegrationSelection selection,
+  ) async {
+    if (!supportsNestedGitIntegration) {
+      throw UnsupportedError('Update Host to review nested integration.');
+    }
+    return MobileNestedIntegrationReview.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeIntegrateReview',
+        selection.request,
+        const Duration(seconds: 90),
+      ),
+      selection,
+    );
+  }
+
+  Future<String> applyNestedGitIntegration(
+    MobileNestedIntegrationReview review,
+  ) async {
+    if (!supportsNestedGitIntegration) {
+      throw UnsupportedError('Update Host to apply nested integration.');
+    }
+    return review.verifyReceipt(
+      await requestMap(
+        'mobile.workspaceGit.scopeIntegrateApply',
+        review.applyRequest,
+        const Duration(seconds: 210),
+      ),
+    );
+  }
+
   bool get supportsNestedGitFileHistory =>
       supportsNestedGitHistory &&
       runtimeCapabilities.contains(mobileGitScopeFileHistoryCapability);

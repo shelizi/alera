@@ -250,7 +250,7 @@ fn file_reviews(
     Ok(result)
 }
 
-fn config_hash(repo: &Repository) -> HostResult<String> {
+pub(super) fn config_hash(repo: &Repository) -> HostResult<String> {
     let config = repo.config().map_err(git_error)?;
     let mut entries = config.entries(None).map_err(git_error)?;
     let mut digest = Sha256::new();

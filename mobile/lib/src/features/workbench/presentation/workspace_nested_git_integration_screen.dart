@@ -1,0 +1,664 @@
+import 'dart:async';
+
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:flutter/material.dart';
+
+class WorkspaceNestedGitIntegrationScreen extends StatefulWidget {
+  const WorkspaceNestedGitIntegrationScreen({
+    super.key,
+    required this.scope,
+    required this.client,
+    required this.isCurrent,
+    this.allowWrites = true,
+  });
+  final MobileNestedGitScope scope;
+  final MobileRuntimeClient client;
+  final bool Function() isCurrent;
+  final bool allowWrites;
+
+  @override
+  State<WorkspaceNestedGitIntegrationScreen> createState() =>
+      _WorkspaceNestedGitIntegrationScreenState();
+}
+
+class _WorkspaceNestedGitIntegrationScreenState
+    extends State<WorkspaceNestedGitIntegrationScreen> {
+  Timer? _guard;
+  MobileNestedIntegrationCatalog? _catalog;
+  MobileNestedIntegrationReview? _review;
+  MobileNestedIntegrationTarget? _target;
+  MobileNestedIntegrationAction _action = MobileNestedIntegrationAction.merge;
+  int? _mainline;
+  Map<String, MobileNestedConflictChoice> _choices = {};
+  String _query = '';
+  String? _error, _notice;
+  bool _busy = false, _applying = false, _retired = false, _confirming = false;
+  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _writable =>
+      _current &&
+      !_busy &&
+      widget.allowWrites &&
+      _catalog?.canIntegrate == true;
+  bool get _needsMainline =>
+      _action != MobileNestedIntegrationAction.merge &&
+      (_target?.parentCount ?? 0) > 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
+      if (!mounted || _retired || widget.isCurrent()) return;
+      setState(() {
+        _retired = true;
+        _catalog = null;
+        _review = null;
+        _target = null;
+        _choices.clear();
+        _busy = false;
+        _applying = false;
+        _confirming = false;
+      });
+      _guard?.cancel();
+    });
+    unawaited(_load(refreshScope: false));
+  }
+
+  @override
+  void dispose() {
+    _guard?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({
+    bool refreshScope = true,
+    String? expectedHead,
+    String? notice,
+  }) async {
+    if (!_current || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = notice;
+      _catalog = null;
+      _review = null;
+      _target = null;
+      _mainline = null;
+      _choices.clear();
+    });
+    try {
+      final scope = refreshScope
+          ? await widget.client.loadNestedGitScope(
+              widget.scope.workspaceId,
+              widget.scope.gitRoot,
+            )
+          : widget.scope;
+      if (!_current) return;
+      if (scope.gitRoot != widget.scope.gitRoot ||
+          scope.workspaceId != widget.scope.workspaceId ||
+          scope.localBranches?.headOid == null ||
+          scope.branch == null ||
+          scope.detachedHead ||
+          (expectedHead != null &&
+              scope.localBranches?.headOid != expectedHead)) {
+        throw const FormatException('Unexpected nested integration scope.');
+      }
+      final anchor = await widget.client.loadNestedGitHistory(scope);
+      if (!_current) return;
+      if (!identical(anchor.scope, scope) || anchor.offset != 0) {
+        throw const FormatException('Unexpected integration anchor.');
+      }
+      final catalog = await widget.client.loadNestedGitIntegration(anchor);
+      if (!_current) return;
+      if (!identical(catalog.anchor, anchor)) {
+        throw const FormatException('Unexpected integration catalog.');
+      }
+      setState(() => _catalog = catalog);
+    } on Object {
+      if (_current) {
+        setState(() {
+          _notice = null;
+          _error = expectedHead == null
+              ? 'Cannot verify nested integration. Refresh or return to Source Control.'
+              : 'Operation receipt received, but the current HEAD could not be confirmed. Refresh before continuing.';
+        });
+      }
+    } finally {
+      if (_current) setState(() => _busy = false);
+    }
+  }
+
+  String _label(MobileNestedIntegrationAction action) => switch (action) {
+    MobileNestedIntegrationAction.merge => 'Merge',
+    MobileNestedIntegrationAction.cherryPick => 'Cherry-pick',
+    MobileNestedIntegrationAction.revert => 'Revert',
+  };
+
+  String _resultLabel(String result) => switch (result) {
+    'fastForward' => 'Fast-forward merge',
+    'mergeCommit' => 'Create a two-parent merge commit',
+    'cherryPick' => 'Create a cherry-pick commit',
+    'revert' => 'Create a revert commit',
+    'upToDate' => 'Already up to date',
+    'noChanges' => 'No changes to apply',
+    _ => 'Conflicts require review',
+  };
+
+  Future<void> _reviewSelection(
+    MobileNestedIntegrationSelection selection,
+  ) async {
+    if (!_writable || !identical(selection.catalog, _catalog)) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final review = await widget.client.reviewNestedGitIntegration(selection);
+      if (!_current || !identical(selection.catalog, _catalog)) return;
+      if (!identical(review.selection, selection)) {
+        throw const FormatException('Unexpected integration review.');
+      }
+      setState(() {
+        _review = review;
+        _choices = Map.of(selection.choices);
+      });
+    } on Object {
+      if (_current) {
+        setState(() {
+          _catalog = null;
+          _review = null;
+          _error = 'Integration review unavailable or changed. Refresh and review again.';
+        });
+      }
+    } finally {
+      if (_current) setState(() => _busy = false);
+    }
+  }
+
+  bool _sameChoices(MobileNestedIntegrationReview review) =>
+      _choices.length == review.selection.choices.length &&
+      _choices.entries.every(
+        (entry) => review.selection.choices[entry.key] == entry.value,
+      );
+
+  Future<void> _confirm(MobileNestedIntegrationReview review) async {
+    if (!_writable ||
+        !identical(review, _review) ||
+        !review.canApply ||
+        !_sameChoices(review)) {
+      return;
+    }
+    setState(() => _confirming = true);
+    var attempted = false;
+    String? head;
+    try {
+      final selection = review.selection;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text('Confirm ${_label(selection.action)}?'),
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('/${selection.catalog.anchor.scope.gitRoot}'),
+              Text('Branch: ${selection.catalog.anchor.scope.branch}'),
+              const Text('Current HEAD'),
+              SelectableText(
+                selection.catalog.anchor.scope.localBranches!.headOid!,
+              ),
+              if (selection.target.branch != null)
+                Text('Source: ${selection.target.branch}'),
+              const Text('Target commit'),
+              SelectableText(selection.target.oid),
+              if (selection.mainline != null)
+                Text('Mainline parent: ${selection.mainline}'),
+              const SizedBox(height: 8),
+              Text(_resultLabel(review.result)),
+              Text(
+                '${review.changes.length} changed files, ${review.conflicts.length} reviewed conflicts.',
+              ),
+              const Text(
+                'Apply only the reviewed result to this repository. No remote operations.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('nested-integrate-confirm'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      );
+      if (!_current ||
+          !identical(review, _review) ||
+          confirmed != true ||
+          !_sameChoices(review)) {
+        return;
+      }
+      attempted = true;
+      setState(() {
+        _busy = true;
+        _applying = true;
+        _confirming = false;
+      });
+      head = await widget.client.applyNestedGitIntegration(review);
+      if (!_current) return;
+    } on Object {
+      if (_current) {
+        setState(() {
+          _catalog = null;
+          _review = null;
+          _error = attempted
+              ? 'Integration result unconfirmed. Refresh before retrying. Inspect staged and working files if checkout was interrupted.'
+              : 'Cannot confirm integration. Refresh and review again.';
+        });
+      }
+    } finally {
+      if (_current) {
+        setState(() {
+          _busy = false;
+          _applying = false;
+          _confirming = false;
+        });
+      }
+    }
+    if (head != null && _current) {
+      await _load(expectedHead: head, notice: 'Integration completed.');
+    }
+  }
+
+  Future<void> _previewConflict(
+    MobileNestedIntegrationConflict conflict,
+  ) async {
+    if (!_current || _busy || !conflict.resolvable) return;
+    var tab = 1;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final content = [conflict.base, conflict.ours, conflict.theirs][tab];
+          return AlertDialog(
+            title: Text(
+              conflict.path,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            content: SizedBox(
+              width: 440,
+              height: 300,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 4,
+                    children: [
+                      for (final item in [
+                        (0, 'Base'),
+                        (1, 'Ours'),
+                        (2, 'Theirs'),
+                      ])
+                        ChoiceChip(
+                          label: Text(item.$2),
+                          selected: tab == item.$1,
+                          onSelected: (_) =>
+                              setDialogState(() => tab = item.$1),
+                        ),
+                    ],
+                  ),
+                  const Divider(),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        content ?? '(File absent on this side)',
+                        style: const TextStyle(fontFamily: 'monospace'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _selectionView(MobileNestedIntegrationCatalog catalog) {
+    final query = _query.trim().toLowerCase();
+    final targets = catalog.targets
+        .where(
+          (target) =>
+              target.summary.toLowerCase().contains(query) ||
+              target.oid.contains(query) ||
+              (target.branch?.toLowerCase().contains(query) ?? false),
+        )
+        .toList();
+    final selection = _target == null
+        ? null
+        : MobileNestedIntegrationSelection.select(
+            catalog,
+            _action,
+            _target!,
+            mainline: _mainline,
+          );
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Text(
+          '/${catalog.anchor.scope.gitRoot}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        Text('Current branch: ${catalog.anchor.scope.branch}'),
+        if (!catalog.clean)
+          const Text(
+            'Commit or stash changes and finish any existing Git operation before integration.',
+          ),
+        if (catalog.truncated || catalog.omitted > 0)
+          const Text('Branch catalog is incomplete. Use desktop to integrate.'),
+        if (!widget.allowWrites)
+          const Text('Refresh Source Control before changing this repository.'),
+        const SizedBox(height: 8),
+        DropdownButton<MobileNestedIntegrationAction>(
+          key: const ValueKey('nested-integrate-action'),
+          isExpanded: true,
+          value: _action,
+          items: MobileNestedIntegrationAction.values
+              .map(
+                (action) => DropdownMenuItem(
+                  value: action,
+                  child: Text(_label(action)),
+                ),
+              )
+              .toList(),
+          onChanged: _writable
+              ? (value) {
+                  if (value != null) {
+                    setState(() {
+                      _action = value;
+                      _mainline = null;
+                    });
+                  }
+                }
+              : null,
+        ),
+        if (_target != null)
+          Text('Selected: ${_target!.branch ?? _target!.oid.substring(0, 12)}'),
+        if (_needsMainline) ...[
+          const Text('Select the parent used to replay this merge commit.'),
+          if (_target!.parentCount > 64)
+            const Text('Too many parents for mobile. Use desktop.')
+          else
+            DropdownButton<int>(
+              key: const ValueKey('nested-integrate-mainline'),
+              isExpanded: true,
+              value: _mainline,
+              hint: const Text('Mainline parent'),
+              items: List.generate(
+                _target!.parentCount,
+                (i) => DropdownMenuItem(
+                  value: i + 1,
+                  child: Text('Parent ${i + 1}'),
+                ),
+              ),
+              onChanged: _writable
+                  ? (value) => setState(() => _mainline = value)
+                  : null,
+            ),
+        ],
+        FilledButton.icon(
+          key: const ValueKey('nested-integrate-review'),
+          icon: const Icon(Icons.fact_check_outlined),
+          label: Text('Review ${_label(_action)}'),
+          onPressed: _writable && selection != null
+              ? () => _reviewSelection(selection)
+              : null,
+        ),
+        TextField(
+          key: const ValueKey('nested-integrate-search'),
+          enabled: !_busy,
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.search),
+            hintText: 'Find branch or recent commit',
+          ),
+          onChanged: (value) => setState(() => _query = value),
+        ),
+        const SizedBox(height: 8),
+        const Text('Local branch tips and recent commits'),
+        for (final target in targets)
+          ListTile(
+            key: ValueKey(
+              'nested-integrate-target-${target.branch ?? target.oid}',
+            ),
+            dense: true,
+            leading: Icon(
+              target.branch == null
+                  ? Icons.commit
+                  : Icons.account_tree_outlined,
+            ),
+            title: Text(
+              target.branch ?? target.summary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              '${target.oid.substring(0, 12)} · ${target.branch == null ? 'Commit' : target.summary}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            selected: identical(_target, target),
+            trailing: identical(_target, target)
+                ? const Icon(Icons.check_circle_outline)
+                : null,
+            onTap: _writable
+                ? () => setState(() {
+                    _target = target;
+                    _mainline = null;
+                  })
+                : null,
+          ),
+        if (targets.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('No matching targets'),
+          ),
+      ],
+    );
+  }
+
+  Widget _reviewView(MobileNestedIntegrationReview review) {
+    final allChosen =
+        review.conflicts.isNotEmpty &&
+        review.conflicts.every(
+          (c) => c.resolvable && _choices.containsKey(c.path),
+        );
+    final same = _sameChoices(review);
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Text(
+          _resultLabel(review.result),
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        Text('/${review.selection.catalog.anchor.scope.gitRoot}'),
+        Text(
+          'Target: ${review.selection.target.branch ?? review.selection.target.oid.substring(0, 12)}',
+        ),
+        const SizedBox(height: 8),
+        if (review.result == 'conflict' || !same)
+          const Text(
+            'Choose a side for every supported conflict, then review the result. The index and working files have not been changed.',
+          ),
+        if (review.result == 'upToDate' || review.result == 'noChanges')
+          const Text('Nothing needs to be applied.'),
+        if (review.conflicts.isNotEmpty) ...[
+          for (final conflict in review.conflicts)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      conflict.path,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    if (!conflict.resolvable)
+                      const Text(
+                        'Binary, large or complex conflict. Resolve on desktop.',
+                      )
+                    else ...[
+                      TextButton.icon(
+                        key: ValueKey(
+                          'nested-integrate-preview-${conflict.path}',
+                        ),
+                        onPressed: _busy
+                            ? null
+                            : () => _previewConflict(conflict),
+                        icon: const Icon(Icons.preview_outlined),
+                        label: const Text('Base / Ours / Theirs'),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final choice
+                              in MobileNestedConflictChoice.values)
+                            ChoiceChip(
+                              key: ValueKey(
+                                'nested-integrate-${choice.name}-${conflict.path}',
+                              ),
+                              label: Text(
+                                choice == MobileNestedConflictChoice.ours
+                                    ? 'Keep ours'
+                                    : 'Take theirs',
+                              ),
+                              selected: _choices[conflict.path] == choice,
+                              onSelected: _writable
+                                  ? (selected) => setState(() {
+                                      if (selected) {
+                                        _choices[conflict.path] = choice;
+                                      } else {
+                                        _choices.remove(conflict.path);
+                                      }
+                                    })
+                                  : null,
+                            ),
+                        ],
+                      ),
+                      if ((review.selection.action ==
+                          MobileNestedIntegrationAction.revert))
+                        const Text(
+                          'Theirs is the inverse-change side of the revert.',
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          FilledButton.tonal(
+            key: const ValueKey('nested-integrate-review-resolutions'),
+            onPressed: _writable && allChosen && (!same || !review.canApply)
+                ? () => _reviewSelection(review.resolve(_choices))
+                : null,
+            child: const Text('Review resolved result'),
+          ),
+        ],
+        if (review.canApply && same) ...[
+          Text('${review.changes.length} changed files'),
+          Text('Result tree: ${review.treeOid}'),
+          for (final change in review.changes)
+            ListTile(
+              dense: true,
+              title: Text(change.path),
+              subtitle: Text(change.status),
+            ),
+          FilledButton(
+            key: const ValueKey('nested-integrate-apply'),
+            onPressed: _writable && !_confirming
+                ? () => _confirm(review)
+                : null,
+            child: Text('Apply ${_label(review.selection.action)}'),
+          ),
+        ],
+        OutlinedButton(
+          key: const ValueKey('nested-integrate-back-targets'),
+          onPressed: !_busy && !_confirming
+              ? () => setState(() {
+                  _review = null;
+                  _choices.clear();
+                })
+              : null,
+          child: const Text('Back to targets'),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = _catalog;
+    final review = _review;
+    return PopScope(
+      canPop: !_applying,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Git integration'),
+          actions: [
+            IconButton(
+              key: const ValueKey('nested-integrate-refresh'),
+              tooltip: 'Refresh Git integration',
+              onPressed: _current && !_busy && !_confirming ? _load : null,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: !_current
+              ? const Center(
+                  child: Text(
+                    'Repository scope changed. Return to Source Control.',
+                  ),
+                )
+              : Column(
+                  children: [
+                    if (_busy) const LinearProgressIndicator(),
+                    if (_notice != null)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(_notice!),
+                      ),
+                    Expanded(
+                      child: _error != null
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text(_error!),
+                              ),
+                            )
+                          : catalog == null
+                          ? const Center(child: CircularProgressIndicator())
+                          : review == null
+                          ? _selectionView(catalog)
+                          : _reviewView(review),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+}
