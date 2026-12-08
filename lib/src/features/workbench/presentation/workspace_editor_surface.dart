@@ -175,6 +175,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
       save: _save,
       discard: _discardChanges,
       snapshotText: () => _controller.text,
+      isReadyForMcpRead: () => mounted && !_loading && _loadError == null,
       reveal: _revealOrDefer,
       reload: _reloadFromDiskAfterExternalChange,
       runNavigationCommand: (command) => switch (command) {

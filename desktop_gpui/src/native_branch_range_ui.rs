@@ -92,6 +92,18 @@ impl NativeBranchRangeTab {
     pub(super) fn title(&self) -> String {
         format!("{} … {}", display_label(&self.base), display_label(&self.head))
     }
+
+    /// The currently loaded selected file's immutable patch. Never re-run
+    /// Git or substitute another selected file while a preview is loading.
+    pub(super) fn mcp_loaded_diff_snapshot(&self) -> Option<String> {
+        if self.loading || self.file_loading || self.error.is_some() || self.file_error.is_some() {
+            return None;
+        }
+        let file = self.snapshot.as_ref()?.files.get(self.selected?)?;
+        let text = self.text.as_deref()?;
+        if text.len() > alera_core::mcp_editor::MAX_EDITOR_CHARS { return None; }
+        Some(format!("File: {}\n{}", file.display_path(), text))
+    }
 }
 
 pub(super) struct BranchRangeDraft {

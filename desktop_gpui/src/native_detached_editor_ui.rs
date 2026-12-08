@@ -154,6 +154,21 @@ impl Workbench {
         Some(true)
     }
 
+    /// Focus the exact detached buffer, including Untitled documents. Unlike
+    /// path-based navigation, this cannot accidentally select a reopened file.
+    pub(super) fn focus_detached_editor_instance_for_mcp(&mut self, instance: u64, cx: &mut Context<Self>) -> bool {
+        let Some(entry) = self.detached_editor_window.as_ref() else { return false; };
+        let Some(child) = entry.child else { return false; };
+        let editor = entry.editor.clone();
+        if editor.read(cx).active_tab_instance() != Some(instance) {
+            return false;
+        }
+        child.update(cx, |_, window, cx| {
+            window.activate_window();
+            window.focus(&editor.read(cx).focus_handle(cx),cx);
+        }).is_ok()
+    }
+
     pub(super) fn can_detach_editor_tab(&self, id: &WorkbenchTabIdentity, cx: &App) -> bool {
         let WorkbenchTabIdentity::Editor {
             editor_epoch,

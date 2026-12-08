@@ -259,13 +259,42 @@ pub(crate) fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "alera.list_tabs",
-            "description": "List tabs in the current or an explicitly named active Alera workspace (cross-project requires projectId). Does not reveal tab payloads.",
+            "description": "List open tabs across all active Alera projects and workspaces, including live GPUI Editor tabs, by default. Optional project/workspace filters narrow the inventory; payloads are not exposed.",
             "inputSchema": {"type": "object", "properties": {
                 "workspaceId": {"type": "string"},
                 "projectId": {"type": "string"},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                "afterTabId": {"type": "string"}
             }, "additionalProperties": false},
             "annotations": {"readOnlyHint": true}
+        }),
+        json!({
+            "name": "alera.read_tab",
+            "description": "Read an open Tab in any active Alera project. Editor tabs default to live editor content (offset/maxChars), Terminal tabs default to retained output (cursor/maxBytes); agentHistory uses before/maxMessages. Editor windowId is optional.",
+            "inputSchema": {"type":"object","properties":{
+                "tabId":{"type":"string","minLength":1},
+                "source":{"type":"string","enum":["terminal","agentHistory","editor","gitDiff"]},
+                "offset":{"type":"integer","minimum":0,"maximum":16777216},
+                "maxChars":{"type":"integer","minimum":1,"maximum":1024},
+                "windowId":{"type":"string"},
+                "cursor":{"type":"integer","minimum":0},
+                "maxBytes":{"type":"integer","minimum":1,"maximum":8192},
+                "before":{"type":"integer","minimum":1},
+                "maxMessages":{"type":"integer","minimum":1,"maximum":20}
+            },"required":["tabId"],"additionalProperties":false},
+            "annotations":{"readOnlyHint":true}
+        }),
+        json!({
+            "name": "alera.search_tabs",
+            "description": "Search open tab titles, verified Claude/Codex messages, retained Terminal output and available Classic and GPUI live Editor buffers and loaded Git Diff snapshots across Alera. Optional source=all/title/agentHistory/terminal/editor/gitDiff. Continue with nextAfterTabId, nextSource and nextBeforeCursor when non-null. Editor matches include line, column and windowId.",
+            "inputSchema": {"type":"object","properties":{
+                "query":{"type":"string","minLength":1,"maxLength":512},
+                "projectId":{"type":"string"},"workspaceId":{"type":"string"},
+                "source":{"type":"string","enum":["all","title","agentHistory","terminal","editor","gitDiff"],"default":"all"},
+                "windowId":{"type":"string"},
+                "afterTabId":{"type":"string"},"resumeSource":{"type":"string","enum":["agentHistory","terminal","editor","gitDiff"]},"beforeCursor":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":100}
+            },"required":["query"],"additionalProperties":false},
+            "annotations":{"readOnlyHint":true}
         }),
         json!({
             "name": "alera.search_files",
@@ -329,7 +358,7 @@ pub(crate) fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "alera.select_tab",
-            "description": "Select an existing tab in an active Alera Workspace, including another Project. Never sends Terminal input or remints a PTY. Cross-workspace requires projectId.",
+            "description": "Select an existing tab in an active Alera Workspace, including another Project. Never sends Terminal input or remints a PTY. Cross-workspace and GPUI Editor selection require projectId; GPUI IDs bind to the owning window.",
             "inputSchema": {"type": "object", "properties": {
                 "workspaceId": {"type": "string", "minLength": 1},
                 "projectId": {"type": "string"},
@@ -496,6 +525,8 @@ fn supported_tool(name: &str) -> bool {
             | "alera.list_workspaces"
             | "alera.get_context"
             | "alera.list_tabs"
+            | "alera.read_tab"
+            | "alera.search_tabs"
             | "alera.search_files"
             | "alera.open_file"
             | "alera.reveal_file"
@@ -639,21 +670,11 @@ async fn execute_tool_connected(
                 "defaultProjectId": project_id
             }))
         }
-        "alera.list_tabs" => {
-            let caller = caller_workspace(client).await?;
-            let workspace = resolve_navigation_workspace(
-                client,
-                &caller,
-                optional_str(args, "workspaceId")?,
-                optional_str(args, "projectId")?,
-            )
-            .await?;
-            let limit = limit(args)?;
-            let tabs = host_array(client, "tab.list", &json!({"workspaceId": workspace})).await?;
-            let items = tabs.iter().take(limit).map(tab_fields).collect::<Vec<_>>();
-            Ok(
-                json!({"kind": "tabs", "workspaceId": workspace, "items": items, "totalMatches": tabs.len(), "truncated": tabs.len() > limit}),
-            )
+        "alera.list_tabs" | "alera.search_tabs" | "alera.read_tab" => {
+            // Global read access is intentional for a Host-authenticated Alera
+            // Agent. It does not grant any foreign Agent/PTY mutation capability.
+            agent_identity(client).await?;
+            global_tab_tool(client, name, args).await
         }
         "alera.search_files" => {
             let workspace = caller_workspace(client).await?;
@@ -841,10 +862,33 @@ async fn execute_ui_tool(
         "alera.get_setting" => "get_setting",
         "alera.update_setting" => "update_setting",
         "alera.open_settings" => "open_settings",
+        "alera.__read_editor_tab" => "read_editor_tab",
+        "alera.__search_editor_tab" => "search_editor_tab",
+        "alera.__list_native_editor_tabs" => "list_native_editor_tabs",
         _ => return Err("Unknown MCP UI tool".to_string()),
     };
     let mut arguments = args.as_object().cloned().unwrap_or_default();
-    let window_id = arguments.remove("windowId");
+    let mut window_id = arguments.remove("windowId");
+    if matches!(
+        action,
+        "select_tab" | "read_editor_tab" | "search_editor_tab"
+    ) {
+        if let Some(id) = arguments
+            .get("tabId")
+            .and_then(Value::as_str)
+            .filter(|id| alera_core::mcp_editor::is_native_content_id(id))
+        {
+            let (window, _, _) = alera_core::mcp_editor::parse_native_content_id(id)
+                .ok_or("Invalid native Editor Tab identity")?;
+            if window_id.as_ref().is_some_and(|value| value != window) {
+                return Err("Native Editor Tab belongs to another window".into());
+            }
+            if arguments.get("projectId").and_then(Value::as_str).is_none() {
+                return Err("Native Editor Tab requires projectId".into());
+            }
+            window_id = Some(json!(window));
+        }
+    }
     let mut request = json!({
         "sessionId": session,
         "workspaceId": workspace,
@@ -894,7 +938,12 @@ async fn execute_ui_tool(
             Some("applied") if status["applied"] == true => {
                 let expected_workspace = if matches!(
                     action,
-                    "open_file" | "reveal_file" | "focus_workspace" | "select_tab"
+                    "open_file"
+                        | "reveal_file"
+                        | "focus_workspace"
+                        | "select_tab"
+                        | "read_editor_tab"
+                        | "search_editor_tab"
                 ) {
                     args.get("workspaceId")
                         .and_then(Value::as_str)
@@ -910,6 +959,41 @@ async fn execute_ui_tool(
                     }
                 } else if status["workspaceId"].as_str() != Some(expected_workspace) {
                     return Err("Alera Host acknowledged a different destination Workspace".into());
+                }
+                if action == "list_native_editor_tabs" {
+                    if !alera_core::mcp_editor::validate_native_editor_catalog(
+                        &status["editorResult"],
+                    ) || status["windowId"] != args["windowId"]
+                    {
+                        return Err(
+                            "Host did not return the requested native Editor catalog".into()
+                        );
+                    }
+                    return Ok(
+                        json!({"kind":"nativeEditorCatalog","windowId":status["windowId"],"result":status["editorResult"]}),
+                    );
+                }
+                if action == "select_tab"
+                    && (status["tabId"] != args["tabId"]
+                        || request
+                            .get("windowId")
+                            .is_some_and(|window| status["windowId"] != *window))
+                {
+                    return Err("Host acknowledged another Tab or window".into());
+                }
+                if matches!(action, "read_editor_tab" | "search_editor_tab") {
+                    if status["tabId"] != args["tabId"]
+                        || !status["editorResult"].is_object()
+                        || args
+                            .get("windowId")
+                            .is_some_and(|id| status["windowId"] != *id)
+                    {
+                        return Err("Host did not return the requested Editor inspection".into());
+                    }
+                    return Ok(
+                        json!({"kind":"editorInspection","windowId":status["windowId"],
+                        "tabId":status["tabId"],"result":status["editorResult"]}),
+                    );
                 }
                 if matches!(action, "get_setting" | "update_setting") {
                     let path = required_str(args, "path")?;
@@ -1007,7 +1091,29 @@ fn check_keys(tool: &str, args: &Value) -> Result<(), String> {
             "parentWorkspaceId",
             "windowId",
         ],
-        "alera.list_tabs" => &["workspaceId", "projectId", "limit"],
+        "alera.list_tabs" => &["workspaceId", "projectId", "limit", "afterTabId"],
+        "alera.read_tab" => &[
+            "tabId",
+            "source",
+            "cursor",
+            "maxBytes",
+            "before",
+            "maxMessages",
+            "offset",
+            "maxChars",
+            "windowId",
+        ],
+        "alera.search_tabs" => &[
+            "query",
+            "workspaceId",
+            "projectId",
+            "limit",
+            "source",
+            "afterTabId",
+            "resumeSource",
+            "beforeCursor",
+            "windowId",
+        ],
         "alera.search_files" => &["query", "includeHidden", "limit"],
         "alera.open_file" => &[
             "relativePath",
@@ -1148,6 +1254,803 @@ async fn caller_workspace(client: &mut RuntimeHostRpcClient) -> Result<String, S
         );
     }
     Ok(workspace)
+}
+
+// Global read-only Tab discovery is separate from Agent-control scope. Only
+// return live, registered, nonarchived workspace tabs, not arbitrary payloads.
+fn active_tab_workspace(workspace: &Value) -> bool {
+    workspace["status"] == "active"
+        && workspace["archivedAt"].is_null()
+        && workspace["id"].is_string()
+        && workspace["projectId"].is_string()
+}
+
+fn global_tab_metadata(tab: &Value, workspace: &Value) -> Value {
+    let mut item = tab_fields(tab);
+    item["tabId"] = tab["id"].clone();
+    item["projectId"] = workspace["projectId"].clone();
+    item["workspaceName"] = workspace["name"].clone();
+    item
+}
+
+async fn native_editor_window_inventory(
+    client: &mut RuntimeHostRpcClient,
+    window: &str,
+    workspaces: &[Value],
+) -> Result<Vec<(Value, Value)>, String> {
+    use alera_core::mcp_editor::{
+        native_content_id, validate_native_editor_catalog, NativeContentKind,
+    };
+    let result = execute_ui_tool(
+        client,
+        "alera.__list_native_editor_tabs",
+        &json!({"windowId":window}),
+    )
+    .await?;
+    let catalog = &result["result"];
+    if result["windowId"] != window || !validate_native_editor_catalog(catalog) {
+        return Err("Invalid native Editor catalog".into());
+    }
+    let workspace = workspaces
+        .iter()
+        .find(|w| active_tab_workspace(w) && w["id"] == catalog["workspaceId"])
+        .ok_or("Native Editor Workspace is not active")?;
+    let mut items = Vec::new();
+    for item in catalog["items"]
+        .as_array()
+        .ok_or("Invalid native Editor catalog items")?
+    {
+        let kind = NativeContentKind::from_catalog(item).ok_or("Invalid native content kind")?;
+        let id = native_content_id(
+            window,
+            kind,
+            item["instance"]
+                .as_u64()
+                .ok_or("Invalid native Editor instance")?,
+        )
+        .ok_or("Invalid native Editor Tab identity")?;
+        let tab = json!({"id":id,"workspaceId":workspace["id"],"kind":kind.tab_kind(),"title":item["title"]});
+        let mut meta = global_tab_metadata(&tab, workspace);
+        meta["windowId"] = json!(window);
+        meta["nativeContent"] = json!(true);
+        if kind == NativeContentKind::Editor {
+            meta["nativeEditor"] = json!(true);
+        } else {
+            meta["diffKind"] = json!(kind.catalog_kind());
+            meta["coverage"] = json!("loadedDiffSnapshot");
+        }
+        meta["dirty"] = item["dirty"].clone();
+        items.push((meta, tab));
+    }
+    Ok(items)
+}
+
+async fn registered_mcp_windows(client: &mut RuntimeHostRpcClient) -> Result<Vec<String>, String> {
+    let (session, workspace, capability) = agent_identity(client).await?;
+    let result = client
+        .request_value(
+            "uiControl.windows",
+            &json!({
+                "sessionId":session,"workspaceId":workspace,"capability":capability
+            }),
+        )
+        .await
+        .map_err(host_error)?;
+    let mut windows: Vec<String> = result["windows"]
+        .as_array()
+        .ok_or("Invalid Workbench window inventory")?
+        .iter()
+        .filter_map(|v| {
+            v.as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 128)
+                .map(str::to_owned)
+        })
+        .collect();
+    windows.sort();
+    windows.dedup();
+    Ok(windows)
+}
+
+async fn global_tab_inventory(
+    client: &mut RuntimeHostRpcClient,
+    args: &Value,
+) -> Result<(Vec<(Value, Value)>, usize, bool), String> {
+    let project = optional_str(args, "projectId")?;
+    let requested_workspace = optional_str(args, "workspaceId")?;
+    let workspaces = host_array(client, "workspace.listAll", &json!({})).await?;
+    let mut inventory = Vec::new();
+    let mut found_workspace = false;
+    for workspace in workspaces
+        .iter()
+        .filter(|workspace| active_tab_workspace(workspace))
+    {
+        let id = workspace["id"].as_str().unwrap_or_default();
+        if project
+            .as_deref()
+            .is_some_and(|p| workspace["projectId"] != p)
+            || requested_workspace.as_deref().is_some_and(|w| w != id)
+        {
+            continue;
+        }
+        found_workspace = true;
+        let tabs = host_array(client, "tab.list", &json!({"workspaceId": id})).await?;
+        for tab in tabs.into_iter().filter(|tab| {
+            tab["workspaceId"] == id && tab["id"].as_str().is_some_and(|s| !s.is_empty())
+        }) {
+            inventory.push((global_tab_metadata(&tab, workspace), tab));
+        }
+    }
+    if requested_workspace.is_some() && !found_workspace {
+        return Err("Target workspace is missing, archived or belongs to another project".into());
+    }
+    let mut unavailable_native_windows = 0;
+    let mut native_discovery_available = true;
+    if !matches!(args["source"].as_str(), Some("terminal" | "agentHistory")) {
+        match registered_mcp_windows(client).await {
+            Ok(windows) => {
+                for window in windows.into_iter().filter(|window| {
+                    window.starts_with("native-")
+                        && args["windowId"].as_str().is_none_or(|id| id == window)
+                }) {
+                    match native_editor_window_inventory(client, &window, &workspaces).await {
+                        Ok(items) => inventory.extend(items.into_iter().filter(|(meta, _)| {
+                            project.as_deref().is_none_or(|p| meta["projectId"] == p)
+                                && requested_workspace
+                                    .as_deref()
+                                    .is_none_or(|w| meta["workspaceId"] == w)
+                        })),
+                        Err(_) => unavailable_native_windows += 1,
+                    }
+                }
+            }
+            Err(_) => native_discovery_available = false,
+        }
+    }
+    inventory.sort_by(|a, b| a.0["tabId"].as_str().cmp(&b.0["tabId"].as_str()));
+    inventory.dedup_by(|a, b| a.0["tabId"] == b.0["tabId"]);
+    Ok((
+        inventory,
+        unavailable_native_windows,
+        native_discovery_available,
+    ))
+}
+
+fn tab_read_page_args(args: &Value) -> Result<(Option<u64>, u64), String> {
+    let cursor = args
+        .get("cursor")
+        .map(|value| {
+            value
+                .as_u64()
+                .ok_or_else(|| "cursor must be a non-negative integer".to_string())
+        })
+        .transpose()?;
+    let bytes = args
+        .get("maxBytes")
+        .map(|value| {
+            value
+                .as_u64()
+                .ok_or_else(|| "maxBytes must be a positive integer".to_string())
+        })
+        .transpose()?
+        .unwrap_or(4096);
+    if !(1..=MAX_TERMINAL_OUTPUT_BYTES).contains(&bytes) {
+        return Err("maxBytes must be between 1 and 8192".into());
+    }
+    Ok((cursor, bytes))
+}
+
+async fn read_global_terminal_tab(
+    client: &mut RuntimeHostRpcClient,
+    tab: &Value,
+    cursor: Option<u64>,
+    max_bytes: u64,
+) -> Result<Value, String> {
+    if tab["kind"] != "terminal" {
+        return Err("This Tab content source is not supported yet".into());
+    }
+    let handle = tab["payload"]["terminalSessionId"]
+        .as_str()
+        .filter(|handle| !handle.is_empty())
+        .ok_or("Tab has no retained Terminal session")?;
+    // Resolve the handle from Host-owned tab metadata and independently
+    // verify session ownership. Never accept a caller-supplied PTY handle.
+    let session = client
+        .request_value("orchestration.terminalShow", &json!({"handle":handle}))
+        .await
+        .map_err(host_error)?;
+    if session["handle"] != handle
+        || session["tabId"] != tab["id"]
+        || session["workspaceId"] != tab["workspaceId"]
+    {
+        return Err("Tab Terminal session no longer matches its owner".into());
+    }
+    let result = client
+        .request_value(
+            "terminal.read",
+            &json!({
+                "sessionId":handle,"cursor":cursor,"maxBytes":max_bytes
+            }),
+        )
+        .await
+        .map_err(host_error)?;
+    if result["handle"] != handle || !result["text"].is_string() {
+        return Err("Invalid Terminal output response".into());
+    }
+    Ok(selected(
+        &result,
+        &[
+            "text",
+            "running",
+            "baseCursor",
+            "cursor",
+            "nextCursor",
+            "truncated",
+        ],
+    ))
+}
+
+// Map lowercase characters back to the original text so Unicode case folds
+// and multibyte characters cannot produce an invalid substring boundary.
+fn tab_match_snippet(text: &str, query: &str) -> Option<String> {
+    let folded_query = query.to_lowercase();
+    if folded_query.is_empty() {
+        return None;
+    }
+    let mut folded = String::new();
+    let mut positions = Vec::new();
+    for (index, ch) in text.char_indices() {
+        for lower in ch.to_lowercase() {
+            let start = folded.len();
+            folded.push(lower);
+            positions.resize(positions.len() + folded.len() - start, index);
+        }
+    }
+    let hit = folded.find(&folded_query)?;
+    let start = positions[hit];
+    let end = positions[hit + folded_query.len() - 1];
+    let prefix: String = text[..start]
+        .chars()
+        .rev()
+        .take(80)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let matched_end = end + text[end..].chars().next()?.len_utf8();
+    let suffix: String = text[matched_end..].chars().take(80).collect();
+    Some(format!("{prefix}{}{suffix}", &text[start..matched_end]))
+}
+
+const MAX_TAB_HISTORY_MESSAGES: u64 = 20;
+const MAX_TAB_HISTORY_PAGES_PER_SEARCH: usize = 2;
+
+fn tab_has_agent_history(tab: &Value) -> bool {
+    tab["kind"] == "terminal"
+        && tab["payload"]["automationOwned"] != true
+        && ["agentTitleConversationId", "terminalSessionId"]
+            .iter()
+            .all(|key| {
+                tab["payload"][*key]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty())
+            })
+}
+
+fn tab_history_page_args(args: &Value) -> Result<(Option<u64>, u64), String> {
+    let before = positive_tab_cursor(args, "before")?;
+    let count = args
+        .get("maxMessages")
+        .map(|v| {
+            v.as_u64()
+                .filter(|n| (1..=MAX_TAB_HISTORY_MESSAGES).contains(n))
+                .ok_or_else(|| "maxMessages must be between 1 and 20".to_owned())
+        })
+        .transpose()?
+        .unwrap_or(10);
+    Ok((before, count))
+}
+
+fn positive_tab_cursor(args: &Value, key: &str) -> Result<Option<u64>, String> {
+    args.get(key)
+        .map(|v| {
+            v.as_u64()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| format!("{key} must be a positive integer"))
+        })
+        .transpose()
+}
+
+async fn read_global_agent_history_tab(
+    client: &mut RuntimeHostRpcClient,
+    tab: &Value,
+    before: Option<u64>,
+    max_messages: u64,
+) -> Result<Value, String> {
+    if !tab_has_agent_history(tab) {
+        return Err("Tab has no available Agent conversation identity".into());
+    }
+    // The existing Host reader independently verifies provider-native UUID,
+    // account, workspace and current conversation owner. Never accept file
+    // paths, account names or provider identities from an MCP caller.
+    let page = client
+        .request_value_with_deadline(
+            "agentHistory.messages",
+            &json!({
+                "workspaceId":tab["workspaceId"],"tabId":tab["id"],
+                "sessionId":tab["payload"]["terminalSessionId"],
+                "conversationId":tab["payload"]["agentTitleConversationId"],
+                "before":before,"maxMessages":max_messages,"consentToReadMessages":true
+            }),
+            30_000,
+        )
+        .await
+        .map_err(host_error)?;
+    checked_tab_history_page(&page, before, max_messages)
+}
+
+fn checked_tab_history_page(
+    page: &Value,
+    before: Option<u64>,
+    max_messages: u64,
+) -> Result<Value, String> {
+    let messages = page["messages"]
+        .as_array()
+        .ok_or("Invalid Agent conversation page")?;
+    let has_more = page["hasMore"]
+        .as_bool()
+        .ok_or("Invalid Agent conversation cursor")?;
+    let next = page["nextBefore"].as_u64();
+    if messages.len() > max_messages as usize
+        || has_more != next.is_some()
+        || next.is_some_and(|n| n == 0 || before.is_some_and(|b| n >= b))
+    {
+        return Err("Agent conversation pagination did not progress".into());
+    }
+    let mut visible = Vec::with_capacity(messages.len());
+    for message in messages {
+        if !matches!(message["role"].as_str(), Some("user" | "assistant")) {
+            continue;
+        }
+        let Some(text) = message["text"].as_str() else {
+            continue;
+        };
+        let mut entry =
+            json!({"role":message["role"], "text":text.chars().take(8000).collect::<String>()});
+        if let Some(timestamp) = message["timestamp"].as_str().filter(|s| s.len() <= 64) {
+            entry["timestamp"] = json!(timestamp);
+        }
+        visible.push(entry);
+    }
+    Ok(json!({"messages":visible, "hasMore":has_more,"nextBefore":next,"readOnly":true}))
+}
+
+fn global_tab_history_hit(page: &Value, query: &str) -> Option<Value> {
+    page["messages"]
+        .as_array()?
+        .iter()
+        .rev()
+        .find_map(|message| {
+            let snippet = tab_match_snippet(message["text"].as_str()?, query)?;
+            Some(
+                json!({"source":"agentHistory","snippet":snippet,"role":message["role"],
+            "timestamp":message["timestamp"]}),
+            )
+        })
+}
+
+const MAX_EDITOR_INSPECTIONS_PER_SEARCH: usize = 4;
+
+fn editor_page_args(args: &Value) -> Result<(u64, u64), String> {
+    let offset = match args.get("offset") {
+        None => 0,
+        Some(value) => value
+            .as_u64()
+            .filter(|n| *n <= 16_777_216)
+            .ok_or("Invalid Editor offset")?,
+    };
+    let max_chars = match args.get("maxChars") {
+        None => 1024,
+        Some(value) => value
+            .as_u64()
+            .filter(|n| (1..=1024).contains(n))
+            .ok_or("maxChars must be between 1 and 1024")?,
+    };
+    Ok((offset, max_chars))
+}
+
+async fn inspect_global_editor_tab(
+    client: &mut RuntimeHostRpcClient,
+    meta: &Value,
+    action: &str,
+    arguments: &Value,
+    window: Option<&str>,
+) -> Result<Value, String> {
+    if !matches!(meta["kind"].as_str(), Some("editor" | "gitDiff")) {
+        return Err("Tab has no readable Editor or Git Diff snapshot".into());
+    }
+    let windows = if let Some(owner) = meta["windowId"]
+        .as_str()
+        .filter(|_| meta["nativeContent"] == true || meta["nativeEditor"] == true)
+    {
+        if window.is_some_and(|requested| requested != owner) {
+            return Err("Native Editor belongs to another window".into());
+        }
+        vec![owner.to_owned()]
+    } else if let Some(window) = window {
+        if window.starts_with("native-") {
+            return Err("Classic Editor Tab requires a Classic window".into());
+        }
+        vec![window.to_owned()]
+    } else {
+        let mut windows = registered_mcp_windows(client).await?;
+        windows.retain(|id| !id.starts_with("native-"));
+        windows
+    };
+    let mut no_match = None;
+    for window_id in windows.into_iter().take(8) {
+        let mut request = arguments.clone();
+        request["tabId"] = meta["tabId"].clone();
+        request["workspaceId"] = meta["workspaceId"].clone();
+        request["projectId"] = meta["projectId"].clone();
+        request["windowId"] = json!(window_id);
+        match execute_ui_tool(client, action, &request).await {
+            Ok(result)
+                if action == "alera.__search_editor_tab" && result["result"]["found"] == false =>
+            {
+                no_match = Some(result);
+            }
+            Ok(result) => return Ok(result),
+            Err(_) => continue,
+        }
+    }
+    no_match
+        .ok_or_else(|| "No registered Workbench window has the requested live Editor buffer".into())
+}
+
+async fn global_tab_tool(
+    client: &mut RuntimeHostRpcClient,
+    name: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    if name == "alera.read_tab" {
+        let id = required_str(args, "tabId")?;
+        let requested_source = optional_str(args, "source")?;
+        let workspaces = host_array(client, "workspace.listAll", &json!({})).await?;
+        let (meta, tab) = if alera_core::mcp_editor::is_native_content_id(&id) {
+            let (window, _, _) = alera_core::mcp_editor::parse_native_content_id(&id)
+                .ok_or("Invalid native Editor Tab identity")?;
+            if args["windowId"]
+                .as_str()
+                .is_some_and(|requested| requested != window)
+            {
+                return Err("Native Editor Tab belongs to another window".into());
+            }
+            native_editor_window_inventory(client, window, &workspaces)
+                .await?
+                .into_iter()
+                .find(|(meta, _)| meta["tabId"] == id)
+                .ok_or("Native Editor Tab is no longer open")?
+        } else {
+            let tab = client
+                .request_value("tab.find", &json!({"id":id}))
+                .await
+                .map_err(host_error)?;
+            if tab["id"] != id {
+                return Err("Open Tab not found".into());
+            }
+            let workspace = workspaces
+                .iter()
+                .find(|w| active_tab_workspace(w) && w["id"] == tab["workspaceId"])
+                .ok_or("Tab workspace is not active")?;
+            (global_tab_metadata(&tab, workspace), tab)
+        };
+        let source = requested_source.unwrap_or_else(|| match tab["kind"].as_str() {
+            Some("editor") => "editor".into(),
+            Some("gitDiff") => "gitDiff".into(),
+            _ => "terminal".into(),
+        });
+        if !matches!(
+            source.as_str(),
+            "terminal" | "agentHistory" | "editor" | "gitDiff"
+        ) {
+            return Err("source must be terminal, agentHistory, editor or gitDiff".into());
+        }
+        if matches!(source.as_str(), "editor" | "gitDiff") {
+            if tab["kind"] != source {
+                return Err("Requested content source does not match Tab kind".into());
+            }
+            if ["cursor", "maxBytes", "before", "maxMessages"]
+                .iter()
+                .any(|key| args.get(*key).is_some())
+            {
+                return Err("Editor uses offset and maxChars".into());
+            }
+            let (offset, max_chars) = editor_page_args(args)?;
+            let window = optional_str(args, "windowId")?;
+            let result = inspect_global_editor_tab(
+                client,
+                &meta,
+                "alera.__read_editor_tab",
+                &json!({"offset":offset,"maxChars":max_chars}),
+                window.as_deref(),
+            )
+            .await?;
+            let mut reply = json!({"kind":"tabContent","tab":meta,"source":source,
+                "windowId":result["windowId"],"page":result["result"]});
+            if source == "gitDiff" {
+                reply["coverage"] = json!("loadedDiffSnapshot");
+            }
+            return Ok(reply);
+        }
+        if ["offset", "maxChars", "windowId"]
+            .iter()
+            .any(|key| args.get(*key).is_some())
+        {
+            return Err("Text page arguments require source=editor or gitDiff".into());
+        }
+        if source == "agentHistory" {
+            if args.get("cursor").is_some() || args.get("maxBytes").is_some() {
+                return Err("Agent history uses before and maxMessages".into());
+            }
+            let (before, count) = tab_history_page_args(args)?;
+            let page = read_global_agent_history_tab(client, &tab, before, count).await?;
+            return Ok(json!({"kind":"tabContent","tab":meta,"source":"agentHistory","page":page}));
+        }
+        if args.get("before").is_some() || args.get("maxMessages").is_some() {
+            return Err("Terminal output uses cursor and maxBytes".into());
+        }
+        let (cursor, max_bytes) = tab_read_page_args(args)?;
+        let page = read_global_terminal_tab(client, &tab, cursor, max_bytes).await?;
+        return Ok(
+            json!({"kind":"tabContent","tab":meta,"source":"retainedTerminalOutput","output":page}),
+        );
+    }
+    let search = name == "alera.search_tabs";
+    let query = if search {
+        Some(required_str(args, "query")?)
+    } else {
+        None
+    };
+    let after = optional_str(args, "afterTabId")?;
+    let source = optional_str(args, "source")?.unwrap_or_else(|| "all".into());
+    if !matches!(
+        source.as_str(),
+        "all" | "terminal" | "agentHistory" | "title" | "editor" | "gitDiff"
+    ) {
+        return Err("Invalid Tab search source".into());
+    }
+    let resume_before = if search {
+        positive_tab_cursor(args, "beforeCursor")?
+    } else {
+        None
+    };
+    let resume_source =
+        optional_str(args, "resumeSource")?.or_else(|| resume_before.map(|_| "terminal".into()));
+    if let Some(phase) = resume_source.as_deref() {
+        if after.as_deref().is_none_or(str::is_empty)
+            || !matches!(phase, "terminal" | "agentHistory" | "editor" | "gitDiff")
+            || (matches!(phase, "editor" | "gitDiff") && resume_before.is_some())
+            || (source != "all" && source != phase)
+        {
+            return Err("Invalid search continuation source or missing afterTabId".into());
+        }
+    }
+    let requested_limit = limit(args)?;
+    let page_limit = if search {
+        requested_limit.min(20)
+    } else {
+        requested_limit
+    };
+    let (inventory, unavailable_native_windows, native_discovery_available) =
+        global_tab_inventory(client, args).await?;
+    let total = inventory.len();
+    let mut items = Vec::new();
+    let mut unavailable = 0;
+    let mut history_unavailable = 0;
+    let mut scanned = 0;
+    let mut terminal_pages = 0;
+    let mut history_pages = 0;
+    let mut editor_inspections = 0;
+    let mut editor_unavailable = 0;
+    let editor_window = optional_str(args, "windowId")?;
+    let mut last_completed = after.clone();
+    // No phase means continue after a completed tab; an explicit phase means
+    // resume the same tab, including at the beginning of that content source.
+    let mut continuation: Option<(String, Option<&str>, Option<u64>)> = None;
+    'tabs: for (meta, tab) in &inventory {
+        let id = meta["tabId"].as_str().unwrap_or_default();
+        let resume_this_tab = resume_source.is_some() && after.as_deref() == Some(id);
+        if !resume_this_tab && after.as_deref().is_some_and(|key| id <= key) {
+            continue;
+        }
+        if scanned >= page_limit {
+            continuation = last_completed.clone().map(|id| (id, None, None));
+            break;
+        }
+        scanned += 1;
+        if let Some(query) = query.as_deref() {
+            let mut found = false;
+            if !resume_this_tab && matches!(source.as_str(), "all" | "title") {
+                if let Some(snippet) =
+                    tab_match_snippet(meta["title"].as_str().unwrap_or_default(), query)
+                {
+                    items.push(json!({"tab":meta,"source":"title","snippet":snippet}));
+                    found = true;
+                }
+            }
+            let mut editor_attempted = false;
+            let text_source = match tab["kind"].as_str() {
+                Some("editor") => Some("editor"),
+                Some("gitDiff") => Some("gitDiff"),
+                _ => None,
+            };
+            if !found && text_source.is_some_and(|kind| source == "all" || source == kind) {
+                let text_source = text_source.unwrap();
+                editor_attempted = true;
+                if editor_inspections >= MAX_EDITOR_INSPECTIONS_PER_SEARCH {
+                    continuation = Some((id.to_owned(), Some(text_source), None));
+                    break 'tabs;
+                }
+                editor_inspections += 1;
+                match inspect_global_editor_tab(
+                    client,
+                    meta,
+                    "alera.__search_editor_tab",
+                    &json!({"query":query}),
+                    editor_window.as_deref(),
+                )
+                .await
+                {
+                    Ok(result) if result["result"]["found"] == true => {
+                        let mut hit = json!({"tab":meta,"source":text_source,"windowId":result["windowId"],
+                            "snippet":result["result"]["snippet"],"line":result["result"]["line"],
+                            "column":result["result"]["column"],"dirty":result["result"]["dirty"]});
+                        if text_source == "gitDiff" {
+                            hit["coverage"] = json!("loadedDiffSnapshot");
+                        }
+                        items.push(hit);
+                        found = true;
+                    }
+                    Ok(_) => {}
+                    Err(_) => {
+                        editor_unavailable += 1;
+                    }
+                }
+            }
+            let mut history_attempted = false;
+            if !found
+                && matches!(source.as_str(), "all" | "agentHistory")
+                && !(resume_this_tab && resume_source.as_deref() == Some("terminal"))
+                && tab_has_agent_history(tab)
+            {
+                history_attempted = true;
+                let mut before = if resume_this_tab { resume_before } else { None };
+                loop {
+                    if history_pages >= MAX_TAB_HISTORY_PAGES_PER_SEARCH {
+                        continuation = Some((id.to_owned(), Some("agentHistory"), before));
+                        break 'tabs;
+                    }
+                    history_pages += 1;
+                    match read_global_agent_history_tab(
+                        client,
+                        tab,
+                        before,
+                        MAX_TAB_HISTORY_MESSAGES,
+                    )
+                    .await
+                    {
+                        Ok(page) => {
+                            if let Some(mut hit) = global_tab_history_hit(&page, query) {
+                                hit["tab"] = meta.clone();
+                                hit["before"] = json!(before);
+                                items.push(hit);
+                                found = true;
+                                break;
+                            }
+                            if page["hasMore"] != true {
+                                break;
+                            }
+                            before = page["nextBefore"].as_u64();
+                        }
+                        Err(_) => {
+                            history_unavailable += 1;
+                            break;
+                        }
+                    }
+                }
+            }
+            if !found && matches!(source.as_str(), "all" | "terminal") && tab["kind"] == "terminal"
+            {
+                let mut before = if resume_this_tab && resume_source.as_deref() == Some("terminal")
+                {
+                    resume_before
+                } else {
+                    None
+                };
+                // Overlap retained pages so a match spanning a page boundary
+                // is not lost. Cursors must move strictly backward.
+                loop {
+                    if terminal_pages >= 20 {
+                        continuation = Some((id.to_owned(), Some("terminal"), before));
+                        break 'tabs;
+                    }
+                    terminal_pages += 1;
+                    let cursor = before.map(|cursor| older_tab_search_cursor(cursor, query));
+                    let output = match read_global_terminal_tab(
+                        client,
+                        tab,
+                        cursor,
+                        MAX_TERMINAL_OUTPUT_BYTES,
+                    )
+                    .await
+                    {
+                        Ok(output) => output,
+                        Err(_) => {
+                            unavailable += 1;
+                            break;
+                        }
+                    };
+                    let (Some(base), Some(start), Some(end)) = (
+                        output["baseCursor"].as_u64(),
+                        output["cursor"].as_u64(),
+                        output["nextCursor"].as_u64(),
+                    ) else {
+                        unavailable += 1;
+                        break;
+                    };
+                    if base > start
+                        || start > end
+                        || before.is_some_and(|previous| start >= previous)
+                    {
+                        unavailable += 1;
+                        break;
+                    }
+                    if let Some(snippet) =
+                        tab_match_snippet(output["text"].as_str().unwrap_or_default(), query)
+                    {
+                        items.push(json!({"tab":meta,"source":"retainedTerminalOutput",
+                            "snippet":snippet,"cursor":start,"nextCursor":end}));
+                        break;
+                    }
+                    if start == base {
+                        break;
+                    }
+                    before = Some(start);
+                }
+            } else if !found && source != "title" && !history_attempted && !editor_attempted {
+                unavailable += 1;
+            }
+        } else {
+            items.push(meta.clone());
+        }
+        last_completed = Some(id.to_owned());
+    }
+    let truncated = continuation.is_some();
+    let next = continuation.as_ref().map(|(id, _, _)| id);
+    let next_source = continuation.as_ref().and_then(|(_, phase, _)| *phase);
+    let next_before = continuation.as_ref().and_then(|(_, _, before)| *before);
+    if search {
+        Ok(json!({"kind":"tabSearch","scope":"allActiveWorkspaces",
+            "coverage":"titlesVerifiedAgentHistoryRetainedTerminalLiveEditorsAndLoadedGitDiff","source":source,
+            "unavailableNativeWindows":unavailable_native_windows,"nativeWindowDiscoveryAvailable":native_discovery_available,
+            "items":items,"totalTabs":total,"scannedTabs":scanned,"scannedTerminalPages":terminal_pages,
+            "scannedHistoryPages":history_pages,"unavailableHistoryTabs":history_unavailable,
+            "scannedEditorTabs":editor_inspections,"unavailableEditorTabs":editor_unavailable,
+            "unavailableContentTabs":unavailable,"truncated":truncated,
+            "nextAfterTabId":next,"nextSource":next_source,"nextBeforeCursor":next_before}))
+    } else {
+        Ok(
+            json!({"kind":"tabs","scope":"allActiveWorkspaces","workspaceId":args["workspaceId"],
+            "unavailableNativeWindows":unavailable_native_windows,"nativeWindowDiscoveryAvailable":native_discovery_available,
+            "items":items,"totalMatches":total,"truncated":truncated,"nextAfterTabId":next}),
+        )
+    }
+}
+
+fn older_tab_search_cursor(before: u64, query: &str) -> u64 {
+    let overlap =
+        (query.to_lowercase().chars().count() as u64 * 4 + 8).min(MAX_TERMINAL_OUTPUT_BYTES / 2);
+    before.saturating_sub(MAX_TERMINAL_OUTPUT_BYTES - overlap)
 }
 
 async fn workspace_agents(
@@ -1470,13 +2373,13 @@ mod tests {
         .unwrap();
         assert_eq!(listed["id"], "list");
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 22);
+        assert_eq!(tools.len(), 24);
         assert_eq!(
             tools
                 .iter()
                 .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
                 .count(),
-            11
+            13
         );
         assert!(tools
             .iter()
@@ -1691,6 +2594,66 @@ mod tests {
         );
         assert!(agent.get("toolInput").is_none());
         assert!(agent["prompt"].as_str().unwrap().len() <= 128);
+    }
+
+    #[test]
+    fn global_tab_search_matches_unicode_and_bounded_context() {
+        let text = format!(
+            "{}Rust 編譯錯誤 İSTANBUL{}",
+            "x".repeat(1000),
+            "y".repeat(1000)
+        );
+        let snippet = tab_match_snippet(&text, "rust 編譯錯誤").unwrap();
+        assert!(snippet.contains("Rust 編譯錯誤"));
+        assert!(snippet.chars().count() <= 180);
+        assert!(tab_match_snippet(&text, "i\u{307}stanbul")
+            .unwrap()
+            .contains("İSTANBUL"));
+        assert!(tab_match_snippet(&text, "not found").is_none());
+        assert!(tab_match_snippet(&text, "").is_none());
+        assert_eq!(
+            tab_read_page_args(&json!({"cursor":0,"maxBytes":8192})).unwrap(),
+            (Some(0), 8192)
+        );
+        assert!(tab_read_page_args(&json!({"cursor":-1})).is_err());
+        assert!(tab_read_page_args(&json!({"maxBytes":8193})).is_err());
+        assert!(check_keys("alera.read_tab", &json!({"tabId":"t","handle":"foreign"})).is_err());
+        assert!(check_keys("alera.search_tabs", &json!({"query":"q","ptyInput":"x"})).is_err());
+        assert!(active_tab_workspace(
+            &json!({"id":"w","projectId":"p","status":"active"})
+        ));
+        assert!(!active_tab_workspace(
+            &json!({"id":"w","projectId":"p","status":"active","archivedAt":"old"})
+        ));
+        let before = 12000;
+        let start = older_tab_search_cursor(before, "編譯錯誤");
+        assert!(start < before && start + MAX_TERMINAL_OUTPUT_BYTES > before);
+        assert_eq!(older_tab_search_cursor(42, "needle"), 0);
+    }
+
+    #[test]
+    fn agent_history_page_has_only_visible_messages_and_progressing_cursors() {
+        let page = json!({"messages":[
+            {"role":"assistant","text":"編譯完成","toolInput":"private"},
+            {"role":"tool","text":"not visible"},
+            {"role":"user","text":"Run Rust test","timestamp":"2026-01-01"}
+        ],"hasMore":true,"nextBefore":50});
+        let checked = checked_tab_history_page(&page, Some(100), 3).unwrap();
+        assert_eq!(checked["messages"].as_array().unwrap().len(), 2);
+        assert!(checked["messages"][0].get("toolInput").is_none());
+        assert_eq!(
+            global_tab_history_hit(&checked, "RUST TEST").unwrap()["role"],
+            "user"
+        );
+        assert!(checked_tab_history_page(&page, Some(50), 3).is_err());
+        assert!(checked_tab_history_page(&page, None, 2).is_err());
+        assert!(tab_history_page_args(&json!({"before":0})).is_err());
+        assert!(tab_history_page_args(&json!({"maxMessages":21})).is_err());
+        assert!(check_keys(
+            "alera.search_tabs",
+            &json!({"query":"needle","resumeSource":"agentHistory","beforeCursor":50})
+        )
+        .is_ok());
     }
 
     #[test]

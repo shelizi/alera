@@ -251,6 +251,36 @@ impl NativeMcpUiBridge {
         self.complete_internal(request_id, true, None, None, None, Some(readback))
     }
 
+    /// Request-bound read-only result. Host validates the typed contents and
+    /// the exact tab/window owner; never forward arbitrary extra RPC fields.
+    pub fn complete_editor(
+        &mut self,
+        request_id: &str,
+        tab_id: Option<&str>,
+        result: &Value,
+    ) -> io::Result<()> {
+        if !valid_id(request_id) || tab_id.is_some_and(|id| !valid_id(id)) || !result.is_object() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid Editor inspection receipt",
+            ));
+        }
+        let mut value = json!({"requestId":request_id,"applied":true,"editorResult":result});
+        if let Some(id) = tab_id {
+            value["tabId"] = json!(id);
+        }
+        let encoded = serde_json::to_vec(&value).map_err(io::Error::other)?;
+        if encoded.len() > 18 * 1024 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Editor inspection reply exceeds bound",
+            ));
+        }
+        self.stdin.write_all(&encoded)?;
+        self.stdin.write_all(b"\n")?;
+        self.stdin.flush()
+    }
+
     fn complete_internal(
         &mut self,
         request_id: &str,

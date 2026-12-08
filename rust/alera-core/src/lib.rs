@@ -7,6 +7,7 @@ pub mod git_intraline;
 pub mod git_line_alignment;
 pub mod global_agent_search;
 pub mod managed_agent_launch;
+pub mod mcp_editor;
 pub mod native_ai_assist_contract;
 pub mod process_shell;
 pub mod reading_diff;

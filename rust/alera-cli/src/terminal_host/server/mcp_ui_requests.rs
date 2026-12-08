@@ -11,8 +11,11 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use alera_core::mcp_editor::{
+    is_native_content_id, parse_native_content_id, validate_native_editor_catalog,
+};
 use alera_core::runtime::WorkspaceStatus;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -44,6 +47,180 @@ struct MobileNavigationBinding {
     relative_path: String,
 }
 
+#[derive(Clone, Copy)]
+enum EditorInspect {
+    Catalog,
+    Read { offset: u64, max_chars: u64 },
+    Search,
+}
+
+impl EditorInspect {
+    fn from_args(action: &str, args: &Value) -> HostResult<Option<Self>> {
+        match action {
+            "list_native_editor_tabs" => Ok(Some(Self::Catalog)),
+            "read_editor_tab" => {
+                let offset = args
+                    .get("offset")
+                    .and_then(Value::as_u64)
+                    .filter(|n| *n <= 16_777_216)
+                    .ok_or_else(|| HostError::format("Invalid Editor offset."))?;
+                let max_chars = args
+                    .get("maxChars")
+                    .and_then(Value::as_u64)
+                    .filter(|n| (1..=1024).contains(n))
+                    .ok_or_else(|| HostError::format("Invalid Editor page size."))?;
+                Ok(Some(Self::Read { offset, max_chars }))
+            }
+            "search_editor_tab" => {
+                let query = required_short(args, "query", 512)?;
+                if query.trim().is_empty() {
+                    return Err(HostError::format("Empty Editor search query."));
+                }
+                Ok(Some(Self::Search))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn validate_result(self, value: &Value) -> HostResult<Value> {
+        let fail = || HostError::format("Invalid Editor inspection reply.");
+        let object = value.as_object().ok_or_else(fail)?;
+        if matches!(self, Self::Catalog) {
+            if !validate_native_editor_catalog(value)
+                || serde_json::to_vec(value).map_err(|_| fail())?.len() > 16 * 1024
+            {
+                return Err(fail());
+            }
+            return Ok(value.clone());
+        }
+        if value["dirty"].as_bool().is_none() {
+            return Err(fail());
+        }
+        match self {
+            Self::Catalog => unreachable!(),
+            Self::Read { offset, max_chars } => {
+                if object.keys().any(|key| {
+                    !matches!(
+                        key.as_str(),
+                        "text" | "offset" | "nextOffset" | "totalChars" | "dirty"
+                    )
+                }) {
+                    return Err(fail());
+                }
+                let text = value["text"].as_str().ok_or_else(fail)?;
+                let len = text.chars().count() as u64;
+                let total = value["totalChars"]
+                    .as_u64()
+                    .filter(|n| *n <= 16_777_216)
+                    .ok_or_else(fail)?;
+                let end = offset.checked_add(len).ok_or_else(fail)?;
+                if value["offset"].as_u64() != Some(offset)
+                    || len > max_chars
+                    || end > total
+                    || (end < total && (len == 0 || value["nextOffset"].as_u64() != Some(end)))
+                    || (end == total && !value["nextOffset"].is_null())
+                {
+                    return Err(fail());
+                }
+            }
+            Self::Search => {
+                if object.keys().any(|key| {
+                    !matches!(
+                        key.as_str(),
+                        "found" | "snippet" | "line" | "column" | "dirty"
+                    )
+                }) {
+                    return Err(fail());
+                }
+                match value["found"].as_bool() {
+                    Some(true)
+                        if value["snippet"]
+                            .as_str()
+                            .is_some_and(|s| !s.is_empty() && s.chars().count() <= 512)
+                            && value["line"]
+                                .as_u64()
+                                .is_some_and(|n| n > 0 && n <= 16_777_216)
+                            && value["column"]
+                                .as_u64()
+                                .is_some_and(|n| n > 0 && n <= 16_777_216) => {}
+                    Some(false) if object.len() == 2 => {}
+                    _ => return Err(fail()),
+                }
+            }
+        }
+        if serde_json::to_vec(value).map_err(|_| fail())?.len() > 16 * 1024 {
+            return Err(fail());
+        }
+        Ok(value.clone())
+    }
+}
+
+#[cfg(test)]
+mod editor_inspection_tests {
+    use super::*;
+    #[test]
+    fn editor_receipts_require_bounded_typed_results() {
+        assert!(EditorInspect::Catalog
+            .validate_result(
+                &json!({"workspaceId":"w","items":[{"instance":7,"title":"buffer","dirty":true}]})
+            )
+            .is_ok());
+        assert!(EditorInspect::Catalog.validate_result(&json!({"workspaceId":"w","items":[{"instance":7,"title":"buffer","dirty":true,"text":"extra"}]})).is_err());
+        let read = EditorInspect::Read {
+            offset: 1,
+            max_chars: 2,
+        };
+        assert!(read
+            .validate_result(
+                &json!({"text":"甲😀","offset":1,"nextOffset":3,"totalChars":5,"dirty":true})
+            )
+            .is_ok());
+        assert!(read
+            .validate_result(
+                &json!({"text":"甲😀","offset":0,"nextOffset":3,"totalChars":5,"dirty":true})
+            )
+            .is_err());
+        assert!(read
+            .validate_result(
+                &json!({"text":"abc","offset":1,"nextOffset":4,"totalChars":5,"dirty":true})
+            )
+            .is_err());
+        assert!(read
+            .validate_result(
+                &json!({"text":"","offset":1,"nextOffset":1,"totalChars":5,"dirty":false})
+            )
+            .is_err());
+        assert!(EditorInspect::Search
+            .validate_result(
+                &json!({"found":true,"snippet":"Rust","line":1,"column":1,"dirty":true})
+            )
+            .is_ok());
+        assert!(EditorInspect::Search
+            .validate_result(&json!({"found":false,"dirty":false}))
+            .is_ok());
+        assert!(EditorInspect::Search
+            .validate_result(&json!({"found":false,"dirty":false,"text":"private"}))
+            .is_err());
+    }
+    #[test]
+    fn editor_arguments_reject_mutations_and_unbounded_pages() {
+        let args =
+            json!({"workspaceId":"ws","projectId":"p","tabId":"t","offset":0,"maxChars":1024});
+        assert!(validate_ui_arguments("read_editor_tab", Some(&args)).is_ok());
+        let mut invalid = args.clone();
+        invalid["maxChars"] = json!(1025);
+        assert!(validate_ui_arguments("read_editor_tab", Some(&invalid)).is_err());
+        invalid = args;
+        invalid["write"] = json!("new text");
+        assert!(validate_ui_arguments("read_editor_tab", Some(&invalid)).is_err());
+        assert!(validate_ui_arguments(
+            "search_editor_tab",
+            Some(&json!({"workspaceId":"ws","tabId":"t","query":"needle"}))
+        )
+        .is_err());
+    }
+}
+
 struct McpUiReceipt {
     mobile_navigation: Option<MobileNavigationBinding>,
     session_handle: String,
@@ -59,6 +236,8 @@ struct McpUiReceipt {
     tab_id: Option<String>,
     setting_path: Option<String>,
     setting_value: Option<Value>,
+    editor_request: Option<EditorInspect>,
+    editor_result: Option<Value>,
     error_code: Option<&'static str>,
 }
 
@@ -84,6 +263,7 @@ impl McpUiReceipt {
             "tabId": self.tab_id,
             "settingPath": self.setting_path,
             "settingValue": self.setting_value,
+            "editorResult": self.editor_result,
             "errorCode": self.error_code,
         })
     }
@@ -307,7 +487,28 @@ impl ServerActor {
                 } else {
                     Vec::new()
                 };
-                let expected_tab_id = if action == "select_tab" {
+                let editor_request = EditorInspect::from_args(&action, &arguments)?;
+                if editor_request.is_some()
+                    && self
+                        .mcp_ui
+                        .requests
+                        .values()
+                        .filter(|r| {
+                            r.editor_request.is_some()
+                                && (r.status == "accepted" || r.editor_result.is_some())
+                        })
+                        .count()
+                        >= 128
+                {
+                    return Err(HostError::state(
+                        "Workbench Editor inspection queue is full.",
+                    ));
+                }
+                let expected_tab_id = if action == "select_tab"
+                    || matches!(
+                        editor_request,
+                        Some(EditorInspect::Read { .. } | EditorInspect::Search)
+                    ) {
                     Some(required_short(&arguments, "tabId", 128)?)
                 } else {
                     None
@@ -338,6 +539,27 @@ impl ServerActor {
                     arguments["tabId"] = json!(target.tab_id);
                 }
                 let requested_window = optional_short(payload, "windowId", 128)?;
+                let native_target = arguments["tabId"]
+                    .as_str()
+                    .filter(|id| is_native_content_id(id));
+                if let Some(id) = native_target {
+                    let (owner, _, _) = parse_native_content_id(id)
+                        .ok_or_else(|| HostError::format("Invalid native Editor Tab identity."))?;
+                    if requested_window.as_deref() != Some(owner) {
+                        return Err(HostError::unauthorized(
+                            "Native Editor requires its exact registered window.",
+                        ));
+                    }
+                }
+                if action == "list_native_editor_tabs"
+                    && !requested_window
+                        .as_deref()
+                        .is_some_and(|window| window.starts_with("native-"))
+                {
+                    return Err(HostError::format(
+                        "Native Editor inventory requires a native windowId.",
+                    ));
+                }
                 let (target_client_id, window_id) = match requested_window {
                     Some(target) => self
                         .mcp_ui
@@ -358,6 +580,9 @@ impl ServerActor {
                         ));
                     }
                 };
+                if native_target.is_some() || action == "list_native_editor_tabs" {
+                    self.require_mcp_ui_app(target_client_id)?;
+                }
                 let request_id = Uuid::new_v4().to_string();
                 let command = event(
                     "mcpUiCommand",
@@ -392,6 +617,8 @@ impl ServerActor {
                         tab_id: None,
                         setting_path,
                         setting_value: None,
+                        editor_request,
+                        editor_result: None,
                         error_code: None,
                     },
                 );
@@ -411,7 +638,12 @@ impl ServerActor {
                     .ok_or_else(|| {
                         HostError::state("UI control request does not exist in this session.")
                     })?;
-                Ok(receipt.report())
+                let result = receipt.report();
+                // Editor content is ephemeral: once delivered, retain only the receipt.
+                if receipt.status == "applied" {
+                    receipt.editor_result = None;
+                }
+                Ok(result)
             }
             "uiControl.complete" => {
                 self.require_mcp_ui_app(client_id)?;
@@ -431,6 +663,31 @@ impl ServerActor {
                         .ok_or_else(|| {
                             HostError::unauthorized("UI command is not assigned to this window.")
                         })?;
+                    if matches!(record.editor_request, Some(EditorInspect::Catalog)) {
+                        let catalog = payload
+                            .get("editorResult")
+                            .filter(|value| validate_native_editor_catalog(value))
+                            .ok_or_else(|| HostError::format("Invalid native Editor catalog."))?;
+                        if tab_id.is_some() {
+                            return Err(HostError::format(
+                                "Unexpected Tab ID for native inventory.",
+                            ));
+                        }
+                        let workspace_id = catalog["workspaceId"].as_str().unwrap_or_default();
+                        let workspace = self
+                            .runtime_store
+                            .find_workspace(workspace_id)
+                            .await
+                            .map_err(|error| HostError::state(error.to_string()))?;
+                        if !workspace.is_some_and(|workspace| {
+                            workspace.status == WorkspaceStatus::Active
+                                && workspace.archived_at.is_none()
+                        }) {
+                            return Err(HostError::unauthorized(
+                                "Native Editor workspace is unavailable.",
+                            ));
+                        }
+                    }
                     if record.is_creation {
                         let created_id = required_short(payload, "createdWorkspaceId", 128)?;
                         if created_id == record.target_workspace_id {
@@ -478,6 +735,17 @@ impl ServerActor {
                 if receipt.status != "accepted" || receipt.created.elapsed() >= receipt.timeout() {
                     return Err(HostError::state("UI command is no longer pending."));
                 }
+                let editor_result =
+                    match (receipt.editor_request, applied, payload.get("editorResult")) {
+                        (Some(request), true, Some(value)) => Some(request.validate_result(value)?),
+                        (Some(_), true, None) => {
+                            return Err(HostError::format("Editor reply is missing."))
+                        }
+                        (_, _, Some(_)) => {
+                            return Err(HostError::format("Unexpected Editor reply."))
+                        }
+                        _ => None,
+                    };
                 let setting_value = match receipt.setting_path.as_deref() {
                     Some(path) if applied => {
                         let value = payload.get("settingValue").ok_or_else(|| {
@@ -504,6 +772,7 @@ impl ServerActor {
                 receipt.status = if applied { "applied" } else { "failed" };
                 receipt.tab_id = if applied { tab_id } else { None };
                 receipt.setting_value = setting_value;
+                receipt.editor_result = editor_result;
                 receipt.error_code = if applied {
                     None
                 } else {
@@ -685,6 +954,8 @@ impl ServerActor {
                         tab_id: None,
                         setting_path: None,
                         setting_value: None,
+                        editor_request: None,
+                        editor_result: None,
                         error_code: None,
                     },
                 );
@@ -737,7 +1008,12 @@ impl ServerActor {
     ) -> HostResult<String> {
         let navigation = matches!(
             action,
-            "open_file" | "reveal_file" | "focus_workspace" | "select_tab"
+            "open_file"
+                | "reveal_file"
+                | "focus_workspace"
+                | "select_tab"
+                | "read_editor_tab"
+                | "search_editor_tab"
         );
         let target_workspace_id = if navigation {
             args.get("workspaceId")
@@ -779,17 +1055,30 @@ impl ServerActor {
                 ));
             }
         }
-        if action == "select_tab" {
+        if matches!(
+            action,
+            "select_tab" | "read_editor_tab" | "search_editor_tab"
+        ) {
             let tab_id = required_short(args, "tabId", 128)?;
+            if is_native_content_id(&tab_id) {
+                if parse_native_content_id(&tab_id).is_none() || project_id.is_none() {
+                    return Err(HostError::format(
+                        "Native Editor requires an exact Tab and Project identity.",
+                    ));
+                }
+                // Native instance ownership is validated by the bound live UI
+                // window, not by the durable Classic Tab registry.
+                return Ok(target_workspace_id.to_owned());
+            }
             let tab = self
                 .runtime_store
                 .find_workspace_tab(&tab_id)
                 .await
                 .map_err(|error| HostError::state(error.to_string()))?;
-            if !tab
-                .as_ref()
-                .is_some_and(|tab| tab.workspace_id == target_workspace_id)
-            {
+            if !tab.as_ref().is_some_and(|tab| {
+                tab.workspace_id == target_workspace_id
+                    && (action == "select_tab" || matches!(tab.kind.as_str(), "editor" | "gitDiff"))
+            }) {
                 return Err(HostError::unauthorized(
                     "The selected Tab is not in the authorized target Workspace.",
                 ));
@@ -920,6 +1209,9 @@ fn validate_ui_arguments(action: &str, raw: Option<&Value>) -> HostResult<Value>
             "parentWorkspaceId",
         ],
         "select_tab" => &["workspaceId", "projectId", "tabId"],
+        "list_native_editor_tabs" => &[],
+        "read_editor_tab" => &["workspaceId", "projectId", "tabId", "offset", "maxChars"],
+        "search_editor_tab" => &["workspaceId", "projectId", "tabId", "query"],
         "focus_agent" => &["handle"],
         "get_setting" => &["path"],
         "update_setting" => &["path", "expectedValue", "value"],
@@ -940,15 +1232,22 @@ fn validate_ui_arguments(action: &str, raw: Option<&Value>) -> HostResult<Value>
     let mut validated = serde_json::Map::new();
     if matches!(
         action,
-        "open_file" | "reveal_file" | "focus_workspace" | "select_tab"
+        "open_file"
+            | "reveal_file"
+            | "focus_workspace"
+            | "select_tab"
+            | "read_editor_tab"
+            | "search_editor_tab"
     ) {
         for key in ["workspaceId", "projectId"] {
             if let Some(value) = optional_short(raw.unwrap(), key, 128)? {
                 validated.insert(key.to_string(), json!(value));
             }
         }
-        if matches!(action, "focus_workspace" | "select_tab")
-            && !validated.contains_key("workspaceId")
+        if matches!(
+            action,
+            "focus_workspace" | "select_tab" | "read_editor_tab" | "search_editor_tab"
+        ) && !validated.contains_key("workspaceId")
         {
             return Err(HostError::format("Navigation workspaceId is required."));
         }
@@ -973,11 +1272,23 @@ fn validate_ui_arguments(action: &str, raw: Option<&Value>) -> HostResult<Value>
             validated.insert("reuseExistingBranch".into(), reuse.clone());
         }
     }
-    if action == "select_tab" {
+    if matches!(
+        action,
+        "select_tab" | "read_editor_tab" | "search_editor_tab"
+    ) {
         validated.insert(
             "tabId".into(),
             json!(required_short(raw.unwrap(), "tabId", 128)?),
         );
+    }
+    if matches!(action, "read_editor_tab" | "search_editor_tab") {
+        required_short(raw.unwrap(), "projectId", 128)?;
+        EditorInspect::from_args(action, raw.unwrap())?;
+        for key in ["offset", "maxChars", "query"] {
+            if let Some(value) = args.get(key) {
+                validated.insert(key.into(), value.clone());
+            }
+        }
     }
     if action == "open_file" {
         let editor =
@@ -1118,8 +1429,8 @@ fn mcp_setting_value_valid(path: &str, value: &Value) -> bool {
 mod tests {
     use super::*;
     use crate::terminal_host::client::ClientHandle;
-    use crate::terminal_host::server::ClientState;
     use crate::terminal_host::server::actor_test_harness::test_actor;
+    use crate::terminal_host::server::ClientState;
     use std::collections::HashMap;
     use tokio::sync::mpsc;
 
@@ -1235,20 +1546,16 @@ mod tests {
                 "{action}: {args}"
             );
         }
-        assert!(
-            validate_ui_arguments(
-                "open_file",
-                Some(&json!({"relativePath":"a.rs","openMode":"execute"}))
-            )
-            .is_err()
-        );
-        assert!(
-            validate_ui_arguments(
-                "select_tab",
-                Some(&json!({"workspaceId":"other","tabId":"tab","stdin":"echo unsafe"}))
-            )
-            .is_err()
-        );
+        assert!(validate_ui_arguments(
+            "open_file",
+            Some(&json!({"relativePath":"a.rs","openMode":"execute"}))
+        )
+        .is_err());
+        assert!(validate_ui_arguments(
+            "select_tab",
+            Some(&json!({"workspaceId":"other","tabId":"tab","stdin":"echo unsafe"}))
+        )
+        .is_err());
         assert!(
             validate_ui_arguments("open_file", Some(&json!({"relativePath":"src/main.rs"})))
                 .is_ok()
@@ -1260,128 +1567,100 @@ mod tests {
         assert!(
             validate_ui_arguments("open_file", Some(&json!({"relativePath":"C:/secret"}))).is_err()
         );
-        assert!(
-            validate_ui_arguments(
-                "compare_branches",
-                Some(&json!({"baseRef":"main","headRef":"feature/one"}))
-            )
-            .is_ok()
-        );
-        assert!(
-            validate_ui_arguments(
-                "compare_branches",
-                Some(&json!({"baseRef":"--exec","headRef":"main"}))
-            )
-            .is_err()
-        );
+        assert!(validate_ui_arguments(
+            "compare_branches",
+            Some(&json!({"baseRef":"main","headRef":"feature/one"}))
+        )
+        .is_ok());
+        assert!(validate_ui_arguments(
+            "compare_branches",
+            Some(&json!({"baseRef":"--exec","headRef":"main"}))
+        )
+        .is_err());
         assert!(
             validate_ui_arguments("open_git_graph", Some(&json!({"allBranches":"yes"}))).is_err()
         );
-        assert!(
-            validate_ui_arguments(
-                "create_workspace",
-                Some(&json!({"sourceBranch":"main","newBranchName":"feature/agent"}))
-            )
-            .is_ok()
-        );
-        assert!(
-            validate_ui_arguments(
-                "create_workspace",
-                Some(&json!({"sourceBranch":"--exec","newBranchName":"feature/agent"}))
-            )
-            .is_err()
-        );
+        assert!(validate_ui_arguments(
+            "create_workspace",
+            Some(&json!({"sourceBranch":"main","newBranchName":"feature/agent"}))
+        )
+        .is_ok());
+        assert!(validate_ui_arguments(
+            "create_workspace",
+            Some(&json!({"sourceBranch":"--exec","newBranchName":"feature/agent"}))
+        )
+        .is_err());
         assert!(validate_ui_arguments("create_workspace",
             Some(&json!({"sourceBranch":"main","newBranchName":"feature/agent","command":"echo unsafe"}))).is_err());
         assert!(validate_ui_arguments("untrusted", Some(&json!({}))).is_err());
-        assert!(
-            validate_ui_arguments(
-                "open_file",
-                Some(&json!({"relativePath":"src/main.rs","shell":"cmd"}))
-            )
-            .is_err()
-        );
-        assert!(
-            validate_ui_arguments(
-                "get_setting",
-                Some(&json!({
-                    "path":"terminal.fontSize",
-                }))
-            )
-            .is_ok()
-        );
-        assert!(
-            validate_ui_arguments(
-                "update_setting",
-                Some(&json!({
-                    "path":"terminal.fontSize", "value":16, "expectedValue":13,
-                }))
-            )
-            .is_ok()
-        );
-        assert!(
-            validate_ui_arguments(
-                "update_setting",
-                Some(&json!({
-                    "path":"terminal.fontSize", "value":100, "expectedValue":13,
-                }))
-            )
-            .is_err()
-        );
-        assert!(
-            validate_ui_arguments(
-                "update_setting",
-                Some(&json!({
-                    "path":"general.autoGitFetchIntervalMinutes", "value":0, "expectedValue":5,
-                }))
-            )
-            .is_err()
-        );
-        assert!(
-            validate_ui_arguments(
-                "update_setting",
-                Some(&json!({
-                    "path":"general.confirmProjectRemoval", "value":false,"expectedValue":true,
-                }))
-            )
-            .is_err()
-        );
-        assert!(
-            validate_ui_arguments(
-                "get_setting",
-                Some(&json!({
-                    "path":"agents.quotas",
-                }))
-            )
-            .is_err()
-        );
-        assert!(
-            validate_ui_arguments(
-                "update_setting",
-                Some(&json!({
-                    "path":"terminal.fontSize","value":14,"expectedValue":13,"danger":"shell",
-                }))
-            )
-            .is_err()
-        );
-        assert!(
-            validate_ui_arguments(
-                "open_settings",
-                Some(&json!({
-                    "sectionId":"terminal",
-                }))
-            )
-            .is_ok()
-        );
-        assert!(
-            validate_ui_arguments(
-                "open_settings",
-                Some(&json!({
-                    "sectionId":"secrets",
-                }))
-            )
-            .is_err()
-        );
+        assert!(validate_ui_arguments(
+            "open_file",
+            Some(&json!({"relativePath":"src/main.rs","shell":"cmd"}))
+        )
+        .is_err());
+        assert!(validate_ui_arguments(
+            "get_setting",
+            Some(&json!({
+                "path":"terminal.fontSize",
+            }))
+        )
+        .is_ok());
+        assert!(validate_ui_arguments(
+            "update_setting",
+            Some(&json!({
+                "path":"terminal.fontSize", "value":16, "expectedValue":13,
+            }))
+        )
+        .is_ok());
+        assert!(validate_ui_arguments(
+            "update_setting",
+            Some(&json!({
+                "path":"terminal.fontSize", "value":100, "expectedValue":13,
+            }))
+        )
+        .is_err());
+        assert!(validate_ui_arguments(
+            "update_setting",
+            Some(&json!({
+                "path":"general.autoGitFetchIntervalMinutes", "value":0, "expectedValue":5,
+            }))
+        )
+        .is_err());
+        assert!(validate_ui_arguments(
+            "update_setting",
+            Some(&json!({
+                "path":"general.confirmProjectRemoval", "value":false,"expectedValue":true,
+            }))
+        )
+        .is_err());
+        assert!(validate_ui_arguments(
+            "get_setting",
+            Some(&json!({
+                "path":"agents.quotas",
+            }))
+        )
+        .is_err());
+        assert!(validate_ui_arguments(
+            "update_setting",
+            Some(&json!({
+                "path":"terminal.fontSize","value":14,"expectedValue":13,"danger":"shell",
+            }))
+        )
+        .is_err());
+        assert!(validate_ui_arguments(
+            "open_settings",
+            Some(&json!({
+                "sectionId":"terminal",
+            }))
+        )
+        .is_ok());
+        assert!(validate_ui_arguments(
+            "open_settings",
+            Some(&json!({
+                "sectionId":"secrets",
+            }))
+        )
+        .is_err());
     }
 
     #[test]
@@ -1402,6 +1681,8 @@ mod tests {
             tab_id: None,
             setting_path: None,
             setting_value: None,
+            editor_request: None,
+            editor_result: None,
             error_code: None,
         };
         assert_eq!(receipt.report()["applied"], false);
@@ -1435,6 +1716,8 @@ mod tests {
                 tab_id: None,
                 setting_path: None,
                 setting_value: None,
+                editor_request: None,
+                editor_result: None,
                 error_code: None,
             },
         );
@@ -1472,12 +1755,10 @@ mod tests {
             )]),
         )
         .await;
-        assert!(
-            actor
-                .handle_mcp_ui_request(2, "uiControl.register", &json!({"windowId":"main"}),)
-                .await
-                .is_err()
-        );
+        assert!(actor
+            .handle_mcp_ui_request(2, "uiControl.register", &json!({"windowId":"main"}),)
+            .await
+            .is_err());
         actor
             .handle_mcp_ui_request(1, "uiControl.register", &json!({"windowId":"main"}))
             .await
@@ -1492,20 +1773,16 @@ mod tests {
         });
         let mut forged = request.clone();
         forged["capability"] = json!("not-host-minted");
-        assert!(
-            actor
-                .handle_mcp_ui_request(2, "uiControl.request", &forged)
-                .await
-                .is_err()
-        );
+        assert!(actor
+            .handle_mcp_ui_request(2, "uiControl.request", &forged)
+            .await
+            .is_err());
         forged["capability"] = request["capability"].clone();
         forged["workspaceId"] = json!("foreign-workspace");
-        assert!(
-            actor
-                .handle_mcp_ui_request(2, "uiControl.request", &forged)
-                .await
-                .is_err()
-        );
+        assert!(actor
+            .handle_mcp_ui_request(2, "uiControl.request", &forged)
+            .await
+            .is_err());
         let accepted = actor
             .handle_mcp_ui_request(2, "uiControl.request", &request)
             .await
@@ -1526,18 +1803,16 @@ mod tests {
             .unwrap();
         assert_eq!(waiting["applied"], false);
         assert_eq!(waiting["status"], "accepted");
-        assert!(
-            actor
-                .handle_mcp_ui_request(
-                    2,
-                    "uiControl.complete",
-                    &json!({
-                        "requestId":request_id, "applied":true
-                    })
-                )
-                .await
-                .is_err()
-        );
+        assert!(actor
+            .handle_mcp_ui_request(
+                2,
+                "uiControl.complete",
+                &json!({
+                    "requestId":request_id, "applied":true
+                })
+            )
+            .await
+            .is_err());
         actor
             .handle_mcp_ui_request(
                 1,
@@ -1554,25 +1829,21 @@ mod tests {
             .unwrap();
         assert_eq!(applied["applied"], true);
         assert_eq!(applied["tabId"], "file-tab");
-        assert!(
-            actor
-                .handle_mcp_ui_request(
-                    1,
-                    "uiControl.complete",
-                    &json!({
-                        "requestId":request_id, "applied":true
-                    })
-                )
-                .await
-                .is_err()
-        );
+        assert!(actor
+            .handle_mcp_ui_request(
+                1,
+                "uiControl.complete",
+                &json!({
+                    "requestId":request_id, "applied":true
+                })
+            )
+            .await
+            .is_err());
         actor.mcp_ui.revoke("handle");
-        assert!(
-            actor
-                .handle_mcp_ui_request(2, "uiControl.status", &status)
-                .await
-                .is_err()
-        );
+        assert!(actor
+            .handle_mcp_ui_request(2, "uiControl.status", &status)
+            .await
+            .is_err());
     }
 
     #[tokio::test]
@@ -1614,12 +1885,10 @@ mod tests {
             "action":"open_git_graph",
             "arguments":{},
         });
-        assert!(
-            actor
-                .handle_mcp_ui_request(30, "uiControl.request", &request)
-                .await
-                .is_err()
-        );
+        assert!(actor
+            .handle_mcp_ui_request(30, "uiControl.request", &request)
+            .await
+            .is_err());
         actor
             .handle_mcp_ui_request(10, "uiControl.register", &json!({"windowId":"first"}))
             .await
@@ -1628,19 +1897,15 @@ mod tests {
             .handle_mcp_ui_request(20, "uiControl.register", &json!({"windowId":"second"}))
             .await
             .unwrap();
-        assert!(
-            actor
-                .handle_mcp_ui_request(30, "uiControl.request", &request)
-                .await
-                .is_err()
-        );
+        assert!(actor
+            .handle_mcp_ui_request(30, "uiControl.request", &request)
+            .await
+            .is_err());
         request["windowId"] = json!("missing");
-        assert!(
-            actor
-                .handle_mcp_ui_request(30, "uiControl.request", &request)
-                .await
-                .is_err()
-        );
+        assert!(actor
+            .handle_mcp_ui_request(30, "uiControl.request", &request)
+            .await
+            .is_err());
         request["windowId"] = json!("second");
         let accepted = actor
             .handle_mcp_ui_request(30, "uiControl.request", &request)

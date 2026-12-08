@@ -42,6 +42,8 @@ import 'package:alera/src/features/workbench/application/workbench_git_repositor
 import 'package:alera/src/features/workbench/application/workspace_language_intelligence_prewarm_coordinator.dart';
 import 'package:alera/src/features/workbench/application/workspace_source_control_controller.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/workbench/application/mcp_editor_snapshot.dart';
+import 'package:alera/src/features/workbench/application/mcp_git_diff_snapshot.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_open_coordinator_provider.dart';
 import 'package:alera/src/features/workbench/application/external_terminal_providers.dart';
 import 'package:alera/src/features/workbench/application/workbench_tab_acknowledgements.dart';

@@ -130,8 +130,13 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
     String? createdWorkspaceId;
     String? errorCode;
     Object? settingValue;
+    Map<String, Object?>? editorResult;
     try {
-      if (command['action'] == 'get_setting' ||
+      if (command['action'] == 'read_editor_tab' ||
+          command['action'] == 'search_editor_tab') {
+        editorResult = _mcpInspectEditorTab(command);
+        tabId = (command['arguments'] as Map)['tabId'] as String;
+      } else if (command['action'] == 'get_setting' ||
           command['action'] == 'update_setting') {
         settingValue = await _applyMcpSettingCommand(command);
       } else if (command['action'] == 'open_settings') {
@@ -158,6 +163,8 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
             'createdWorkspaceId': createdWorkspaceId,
           if (settingValue != null && errorCode == null)
             'settingValue': settingValue,
+          if (editorResult != null && errorCode == null)
+            'editorResult': editorResult,
           'errorCode': ?errorCode,
         },
       );
@@ -166,6 +173,55 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
       // complete by the UI. The MCP caller will receive its Host-side error.
       Logger('AleraMcpUi').fine('MCP UI command receipt could not be sent.');
     }
+  }
+
+  Map<String, Object?> _mcpInspectEditorTab(Map<String, Object?> command) {
+    final args = command['arguments'];
+    final workspaceId = command['workspaceId'];
+    final action = command['action'];
+    if (!mounted ||
+        command['windowId'] != _mcpWindowId ||
+        args is! Map ||
+        workspaceId is! String ||
+        action is! String ||
+        args['tabId'] is! String ||
+        args['workspaceId'] != workspaceId ||
+        args['projectId'] is! String) {
+      throw const _McpUiFailure('ui_not_ready');
+    }
+    final tabId = args['tabId'] as String;
+    final state = ref.read(workbenchControllerProvider);
+    final workspaces =
+        state.workspacesByProject[args['projectId']] ?? const <Workspace>[];
+    if (!workspaces.any(
+      (workspace) =>
+          workspace.id == workspaceId &&
+          workspace.isActive &&
+          !workspace.isArchived,
+    )) {
+      throw const _McpUiFailure('workspace_missing');
+    }
+    final tabs =
+        state.tabsByWorkspace[workspaceId] ?? const <WorkspaceTabRecord>[];
+    final candidates = tabs.where((tab) => tab.id == tabId);
+    if (candidates.length != 1) throw const _McpUiFailure('tab_missing');
+    final tab = candidates.single;
+    final snapshot = switch (tab.kind) {
+      WorkspaceTabKind.editor =>
+        ref.read(editorSessionRegistryProvider).snapshotForMcp(tabId),
+      WorkspaceTabKind.gitDiff =>
+        ref.read(mcpGitDiffRegistryProvider).snapshot(workspaceId, tabId),
+      _ => null,
+    };
+    if (snapshot == null) throw const _McpUiFailure('ui_not_ready');
+    final result = inspectMcpEditorText(
+      text: snapshot.text,
+      dirty: snapshot.dirty,
+      action: action,
+      arguments: args,
+    );
+    if (result == null) throw const _McpUiFailure('ui_not_ready');
+    return result;
   }
 
   Future<String> _mcpCreateWorkspace(Map<String, Object?> command) async {

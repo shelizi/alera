@@ -1,5 +1,7 @@
 # Alera MCP — cross-project navigation (TDD)
 
+> Update: see [Alera MCP global open-tab discovery](alera-mcp-global-tab-search.md) for the newer global list/read/search contract. The original cross-project navigation and Agent-control scope below remain distinct.
+
 ## Scope
 
 The built-in MCP agent may navigate *visible, active and nonarchived* Alera

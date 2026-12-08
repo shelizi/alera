@@ -212,6 +212,22 @@ class EditorSessionRegistry extends ChangeNotifier
     return null;
   }
 
+  /// Exact registered buffer; never opens, saves, focuses or creates a document.
+  /// Native-backed unmounted buffers without a retained snapshot are unavailable.
+  ({String text, bool dirty})? snapshotForMcp(String tabId) {
+    final document = _documents[tabId];
+    if (document == null ||
+        !document.hasSnapshot ||
+        document.loadError != null) {
+      return null;
+    }
+    final session = _sessions[tabId];
+    if (session?.isReadyForMcpRead?.call() == false) return null;
+    final text = session?.snapshotText?.call() ?? document.currentText;
+    if (text == null) return null;
+    return (text: text, dirty: session?.isDirty() ?? document.isDirty);
+  }
+
   void reveal(String tabId, WorkspaceEditorRevealTarget target) {
     final handle = _sessions[tabId];
     final reveal = handle?.reveal;
@@ -499,6 +515,7 @@ class const EditorSessionHandle({
   required final Future<void> Function() save,
   required final Future<void> Function() discard,
   final String Function()? snapshotText,
+  final bool Function()? isReadyForMcpRead,
   final void Function(WorkspaceEditorRevealTarget target)? reveal,
   final Future<void> Function()? reload,
   final Future<void> Function(EditorSessionNavigationCommand command)?

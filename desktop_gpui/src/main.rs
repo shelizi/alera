@@ -38,6 +38,7 @@ mod native_detached_editor_ui;
 mod native_popup_ui;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
+mod native_mcp_editor_ui;
 mod native_sidebar_view_options;
 mod native_review_links;
 mod native_settings_catalog_ui;
@@ -8625,6 +8626,7 @@ impl Workbench {
                     }
                     if command.action == "open_git_graph" {
                         self.start_native_mcp_git_graph(command, cx);
+                    if self.handle_native_mcp_editor_command(&command, cx) { continue; }
                         continue;
                     }
                     let result = self.apply_native_mcp_action(&command, cx);

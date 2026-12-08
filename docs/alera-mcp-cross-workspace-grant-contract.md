@@ -1,5 +1,7 @@
 # MCP cross-workspace grant contract
 
+> Update: the global read-only open-Tab tools described in [Alera MCP global open-tab discovery](alera-mcp-global-tab-search.md) are an explicit exception to the old workspace-scoped observation policy. They require the existing live Agent proof, but not a per-workspace grant. This contract still governs cross-workspace Agent control and messaging; the new read-only tools grant neither.
+
 ## Decision and scope
 
 Cross-workspace Agent grants remain unavailable. Managed MCP injection remains opt-in with its default OFF. This contract describes a future implementation, not an authorization endpoint or a deployed capability. Navigation to another workspace is a separate existing UI operation and must never imply permission to read Agent data or send messages.

@@ -23,6 +23,7 @@ extension _WorkspaceGitDiffSurfaceLoading on _WorkspaceGitDiffSurfaceState {
     bool preserveEditableDocuments = false,
     bool preserveReadingDiff = false,
   }) {
+    _mcpDiffReady = false;
     final loadGeneration = ++_diffLoadGeneration;
     final readingDiffCompletion = _readingDiffCompletion;
     if (!preserveReadingDiff &&
@@ -146,6 +147,7 @@ extension _WorkspaceGitDiffSurfaceLoading on _WorkspaceGitDiffSurfaceState {
           }
           _updateDiffState(() {
             _loadedResult = result;
+            _mcpDiffReady = true;
           });
           unawaited(
             _resolveBranchCompareWorkingTreePath(
