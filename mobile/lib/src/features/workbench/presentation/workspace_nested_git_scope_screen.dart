@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_s
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_commit_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_remote_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_stash_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -326,6 +327,132 @@ class _WorkspaceNestedGitScopeScreenState
     if (_current) await _refresh();
   }
 
+  bool _canStash(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      widget.client.supportsNestedGitStash &&
+      scope.branch != null &&
+      !scope.detachedHead &&
+      scope.localBranches?.headOid != null;
+
+  Future<void> _openStashes(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        !widget.client.supportsNestedGitStash ||
+        scope.branch == null ||
+        scope.localBranches?.headOid == null) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitStashScreen(
+          scope: scope,
+          client: widget.client,
+          allowWrites: !_writeUnconfirmed,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
+  Future<void> _discard(
+    MobileNestedGitScope scope,
+    MobileWorkspaceGitStatusEntry entry,
+  ) async {
+    if (!_canStash(scope) ||
+        !identical(scope, _scope) ||
+        !canDiscardNestedGitChange(entry)) {
+      return;
+    }
+    final epoch = _epoch;
+    setState(() {
+      _mutating = true;
+      _writeNotice = null;
+    });
+    var attempted = false;
+    var success = false;
+    try {
+      final catalog = await widget.client.loadNestedGitStashes(scope);
+      if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
+      if (!identical(catalog.scope, scope)) {
+        throw const FormatException('Unexpected nested stash scope.');
+      }
+      final selection = MobileNestedGitStashSelection.select(
+        catalog,
+        MobileNestedGitStashAction.discard,
+        path: entry.relativePath,
+      );
+      if (selection == null) {
+        throw const FormatException('Discard unavailable.');
+      }
+      final review = await widget.client.reviewNestedGitStash(selection);
+      if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
+      if (!identical(review.selection, selection) ||
+          review.paths.length != 1 ||
+          review.paths.single != entry.relativePath) {
+        throw const FormatException('Unexpected discard review.');
+      }
+      if (!mounted) return;
+      setState(() => _awaitingInteraction = true);
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Discard unstaged changes?'),
+          scrollable: true,
+          content: Text(
+            '/${scope.gitRoot}\n${entry.relativePath}\n\nRestore this working file from the Git index. Staged changes and all other files stay unchanged. Unstaged edits will be lost.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('nested-discard-confirm'),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      if (!_current ||
+          epoch != _epoch ||
+          !identical(scope, _scope) ||
+          confirmed != true) {
+        return;
+      }
+      attempted = true;
+      setState(() => _awaitingInteraction = false);
+      await widget.client.applyNestedGitStash(review);
+      if (!_current || epoch != _epoch) return;
+      success = true;
+    } on Object {
+      if (_current && epoch == _epoch) {
+        setState(() {
+          _writeUnconfirmed = true;
+          _writeNotice = attempted
+              ? 'Discard result unconfirmed. Refresh Git status before retrying.'
+              : 'Cannot review this file. Refresh Git status.';
+        });
+      }
+    } finally {
+      if (mounted && epoch == _epoch) {
+        setState(() {
+          _mutating = false;
+          _awaitingInteraction = false;
+        });
+      }
+    }
+    if (success && _current && epoch == _epoch) await _refresh();
+  }
+
   Future<void> _openBranches(MobileNestedGitScope scope) async {
     if (!_current ||
         _busy ||
@@ -477,13 +604,28 @@ class _WorkspaceNestedGitScopeScreenState
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: Text(entry.status),
-                                trailing:
-                                    widget.client.supportsNestedGitWrites &&
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (area == MobileGitDiffArea.unstaged &&
+                                        widget.client.supportsNestedGitStash &&
+                                        canDiscardNestedGitChange(entry))
+                                      IconButton(
+                                        key: ValueKey(
+                                          'nested-discard-${entry.relativePath}',
+                                        ),
+                                        tooltip: 'Discard unstaged changes',
+                                        onPressed: _canStash(scope)
+                                            ? () => _discard(scope, entry)
+                                            : null,
+                                        icon: const Icon(Icons.restore),
+                                      ),
+                                    if (widget.client.supportsNestedGitWrites &&
                                         canStageNestedGitChange(
                                           entry,
                                           area != MobileGitDiffArea.staged,
-                                        )
-                                    ? IconButton(
+                                        ))
+                                      IconButton(
                                         key: ValueKey(
                                           'nested-stage-${area.name}-${entry.relativePath}',
                                         ),
@@ -505,7 +647,10 @@ class _WorkspaceNestedGitScopeScreenState
                                               : Icons.add_circle_outline,
                                         ),
                                       )
-                                    : const Icon(Icons.chevron_right),
+                                    else
+                                      const Icon(Icons.chevron_right),
+                                  ],
+                                ),
                                 onTap: _busy
                                     ? null
                                     : () => _openPatch(scope, entry, area),
@@ -547,6 +692,17 @@ class _WorkspaceNestedGitScopeScreenState
                           : null,
                       icon: const Icon(Icons.cloud_outlined),
                       label: const Text('Remote branches'),
+                    ),
+                  if (scope?.localBranches?.headOid != null &&
+                      scope?.branch != null &&
+                      widget.client.supportsNestedGitStash)
+                    OutlinedButton.icon(
+                      key: const ValueKey('nested-git-stashes'),
+                      onPressed: _current && !_busy
+                          ? () => _openStashes(scope!)
+                          : null,
+                      icon: const Icon(Icons.inventory_2_outlined),
+                      label: const Text('Stashes'),
                     ),
                   if (scope != null &&
                       widget.client.supportsNestedGitWrites &&

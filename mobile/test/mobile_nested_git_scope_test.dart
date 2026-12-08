@@ -66,6 +66,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitRemoteBranchActions => false;
   @override
+  bool get supportsNestedGitStash => false;
+  @override
   bool get supportsNestedGitFileHistory => false;
   @override
   Future<MobileNestedGitScope> loadNestedGitScope(
@@ -581,6 +583,136 @@ class _SyncClient extends _RemoteClient {
   }
 }
 
+class _StashClient extends _Client {
+  bool staged = true, unstaged = true, failApply = false;
+  final rows = <Map<String, Object?>>[
+    {'oid': 'e' * 40, 'message': 'Existing tracked stash', 'trackedOnly': true},
+    {
+      'oid': 'f' * 40,
+      'message': 'Desktop untracked stash',
+      'trackedOnly': false,
+    },
+  ];
+  final reviews = <MobileNestedGitStashSelection>[];
+  final applies = <MobileNestedGitStashReview>[];
+  final previews = <String>[];
+  @override
+  bool get supportsNestedGitStash => true;
+  @override
+  bool get supportsNestedGitWrites => true;
+  @override
+  Future<MobileNestedGitScope> loadNestedGitScope(
+    String workspaceId,
+    String gitRoot,
+  ) async {
+    statuses.add(gitRoot);
+    return MobileNestedGitScope.parse(
+      {
+        ...scopeJson(root: gitRoot),
+        'localBranches': _branchJson(),
+        'items': [
+          if (staged || unstaged)
+            {
+              'relativePath': 'note.txt',
+              'status': 'modified',
+              'staged': staged,
+              'unstaged': unstaged,
+              'untracked': false,
+            },
+          {
+            'relativePath': 'new.txt',
+            'status': 'added',
+            'staged': false,
+            'unstaged': true,
+            'untracked': true,
+          },
+        ],
+      },
+      workspaceId,
+      gitRoot,
+    );
+  }
+
+  Map<String, Object?> catalogJson(MobileNestedGitScope scope) => {
+    ...MobileNestedGitStashCatalog.request(scope),
+    'stashToken': _token,
+    'branch': scope.branch,
+    'headOid': scope.localBranches!.headOid,
+    'trackedChanges': staged || unstaged,
+    'operationInProgress': false,
+    'truncated': false,
+    'items': rows.map((row) => Map<String, Object?>.from(row)).toList(),
+  };
+  @override
+  Future<MobileNestedGitStashCatalog> loadNestedGitStashes(
+    MobileNestedGitScope scope,
+  ) async => MobileNestedGitStashCatalog.parse(catalogJson(scope), scope);
+
+  @override
+  Future<MobileGitStashPreview> loadNestedGitStashPreview(
+    MobileNestedGitStashCatalog catalog,
+    MobileNestedGitStashItem item,
+  ) async {
+    previews.add(item.oid);
+    return catalog.parsePreview({
+      ...catalog.previewRequest(item),
+      'oid': item.oid,
+      'stagedPatch': '@@ -1 +1 @@\n-old\n+staged\n',
+      'unstagedPatch': '@@ -1 +1 @@\n-staged\n+working\n',
+      'stagedTruncated': false,
+      'unstagedTruncated': false,
+    }, item);
+  }
+
+  @override
+  Future<MobileNestedGitStashReview> reviewNestedGitStash(
+    MobileNestedGitStashSelection selection,
+  ) async {
+    reviews.add(selection);
+    return MobileNestedGitStashReview.parse({
+      ...selection.request,
+      'reviewToken': _token,
+      'reviewPaths': ['note.txt'],
+      'applied': false,
+      'savedOid': null,
+    }, selection);
+  }
+
+  @override
+  Future<String?> applyNestedGitStash(MobileNestedGitStashReview review) async {
+    applies.add(review);
+    if (failApply) throw StateError('unknown result');
+    final selection = review.selection;
+    String? saved;
+    switch (selection.action) {
+      case MobileNestedGitStashAction.save:
+        saved = '1' * 40;
+        rows.insert(0, {
+          'oid': saved,
+          'message': selection.message,
+          'trackedOnly': true,
+        });
+        staged = unstaged = false;
+      case MobileNestedGitStashAction.apply:
+        staged = unstaged = true;
+      case MobileNestedGitStashAction.pop:
+        staged = unstaged = true;
+        rows.removeWhere((row) => row['oid'] == selection.item!.oid);
+      case MobileNestedGitStashAction.drop:
+        rows.removeWhere((row) => row['oid'] == selection.item!.oid);
+      case MobileNestedGitStashAction.discard:
+        unstaged = false;
+    }
+    return review.verifyReceipt({
+      ...selection.request,
+      'reviewToken': review.token,
+      'reviewPaths': review.paths,
+      'applied': true,
+      'savedOid': saved,
+    });
+  }
+}
+
 class _FileHistoryClient extends _HistoryClient {
   final fileOffsets = <int>[];
   final blameOffsets = <int>[];
@@ -702,6 +834,201 @@ Future<void> _mount(
 }
 
 void main() {
+  test('nested stash receipts bind scope, reviewed paths and OID', () async {
+    final client = _StashClient();
+    final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+    final raw = client.catalogJson(scope);
+    final catalog = MobileNestedGitStashCatalog.parse(raw, scope);
+    expect(
+      () => MobileNestedGitStashCatalog.parse({
+        ...raw,
+        'gitRoot': 'outer',
+      }, scope),
+      throwsFormatException,
+    );
+    expect(
+      MobileNestedGitStashSelection.select(
+        catalog,
+        MobileNestedGitStashAction.apply,
+        item: catalog.items.first,
+      ),
+      isNull,
+    );
+    expect(
+      MobileNestedGitStashSelection.select(
+        catalog,
+        MobileNestedGitStashAction.drop,
+        item: catalog.items.last,
+      ),
+      isNull,
+    );
+    expect(
+      MobileNestedGitStashSelection.select(
+        catalog,
+        MobileNestedGitStashAction.discard,
+        path: 'new.txt',
+      ),
+      isNull,
+    );
+    final selection = MobileNestedGitStashSelection.select(
+      catalog,
+      MobileNestedGitStashAction.discard,
+      path: 'note.txt',
+    )!;
+    final review = await client.reviewNestedGitStash(selection);
+    expect(review.applyRequest['confirmed'], true);
+    expect(
+      () => review.verifyReceipt({
+        ...selection.request,
+        'reviewToken': _token,
+        'applied': true,
+        'reviewPaths': ['new.txt'],
+        'savedOid': null,
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => catalog.parsePreview({
+        ...catalog.previewRequest(catalog.items.first),
+        'oid': 'f' * 40,
+      }, catalog.items.first),
+      throwsFormatException,
+    );
+  });
+
+  testWidgets(
+    'nested stash save requires review, searchable exact preview and drop',
+    (tester) async {
+      final client = _StashClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-stashes')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-stash-save')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-stash-description')),
+        'Saved work',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('nested-stash-description-next')),
+      );
+      await tester.pumpAndSettle();
+      expect(client.applies, isEmpty);
+      expect(find.text('Review Save stash'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('nested-stash-confirm')));
+      await tester.pumpAndSettle();
+      expect(
+        client.applies.single.selection.action,
+        MobileNestedGitStashAction.save,
+      );
+      expect(client.staged, isFalse);
+      expect(client.unstaged, isFalse);
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-stash-search')),
+        'saved work',
+      );
+      await tester.pumpAndSettle();
+      final saved = '1' * 40;
+      await tester.tap(find.byKey(ValueKey('nested-stash-$saved')));
+      await tester.pumpAndSettle();
+      expect(client.previews, [saved]);
+      expect(find.text('Staged'), findsOneWidget);
+      await tester.tap(find.text('Unstaged'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('nested-stash-actions-$saved')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('nested-stash-drop-$saved')));
+      await tester.pumpAndSettle();
+      expect(client.applies, hasLength(1));
+      await tester.tap(find.byKey(const ValueKey('nested-stash-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.rows.any((row) => row['oid'] == saved), isFalse);
+      expect(client.rows, hasLength(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'nested stash apply and pop exact OID; unconfirmed result blocks actions',
+    (tester) async {
+      final client = _StashClient()
+        ..staged = false
+        ..unstaged = false;
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-stashes')));
+      await tester.pumpAndSettle();
+      final oid = 'e' * 40;
+      await tester.tap(find.byKey(ValueKey('nested-stash-actions-$oid')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('nested-stash-apply-$oid')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-stash-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.rows, hasLength(2));
+      expect(client.applies.single.selection.item!.oid, oid);
+      client.staged = client.unstaged = false;
+      await tester.tap(find.byKey(const ValueKey('nested-stash-refresh')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('nested-stash-actions-$oid')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('nested-stash-pop-$oid')));
+      await tester.pumpAndSettle();
+      client.failApply = true;
+      await tester.tap(find.byKey(const ValueKey('nested-stash-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.rows, hasLength(2));
+      expect(find.textContaining('Stash result unconfirmed'), findsOneWidget);
+      expect(find.byKey(ValueKey('nested-stash-actions-$oid')), findsNothing);
+      client.failApply = false;
+      await tester.tap(find.byKey(const ValueKey('nested-stash-refresh')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('nested-stash-actions-$oid')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('nested-stash-pop-$oid')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-stash-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.rows, hasLength(1));
+      expect(client.rows.single['trackedOnly'], false);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('nested discard keeps staged edits and refuses retired Host', (
+    tester,
+  ) async {
+    final client = _StashClient();
+    var current = true;
+    await _mount(tester, client, () => current);
+    final discard = find.byKey(const ValueKey('nested-discard-note.txt'));
+    await tester.ensureVisible(discard);
+    await tester.tap(discard);
+    await tester.pumpAndSettle();
+    expect(find.text('Discard unstaged changes?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nested-discard-confirm')));
+    await tester.pumpAndSettle();
+    expect(client.staged, isTrue);
+    expect(client.unstaged, isFalse);
+    expect(client.applies.single.selection.path, 'note.txt');
+    expect(find.byKey(const ValueKey('nested-discard-new.txt')), findsNothing);
+    client.unstaged = true;
+    // Open a fresh scope and retire the Host while its confirmation is open.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    await _mount(tester, client, () => current);
+    await tester.ensureVisible(discard);
+    await tester.tap(discard);
+    await tester.pumpAndSettle();
+    current = false;
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('nested-discard-confirm')));
+    await tester.pumpAndSettle();
+    expect(client.applies, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
   test(
     'sync selections require exact upstream, divergence and clean pull',
     () async {

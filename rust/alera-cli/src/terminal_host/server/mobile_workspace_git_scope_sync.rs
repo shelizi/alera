@@ -393,7 +393,7 @@ fn command(root: &Path, args: Vec<String>) -> tokio::process::Command {
     command
 }
 
-async fn run(root: &Path, args: Vec<String>, label: &'static str) -> HostResult<()> {
+pub(super) async fn run(root: &Path, args: Vec<String>, label: &'static str) -> HostResult<()> {
     let mut command = command(root, args);
     let mut child = command
         .spawn()

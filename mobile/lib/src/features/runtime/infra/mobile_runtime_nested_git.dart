@@ -31,6 +31,72 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitSync &&
       runtimeCapabilities.contains(mobileGitScopeRemoteBranchCapability);
 
+  bool get supportsNestedGitStash =>
+      supportsNestedGitScope &&
+      runtimeCapabilities.contains(mobileGitScopeStashCapability);
+
+  Future<MobileNestedGitStashCatalog> loadNestedGitStashes(
+    MobileNestedGitScope scope,
+  ) async {
+    if (!supportsNestedGitStash) {
+      throw UnsupportedError('Update Host for nested stashes.');
+    }
+    return MobileNestedGitStashCatalog.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeStashList',
+        MobileNestedGitStashCatalog.request(scope),
+        const Duration(seconds: 30),
+      ),
+      scope,
+    );
+  }
+
+  Future<MobileGitStashPreview> loadNestedGitStashPreview(
+    MobileNestedGitStashCatalog catalog,
+    MobileNestedGitStashItem item,
+  ) async {
+    if (!supportsNestedGitStash) {
+      throw UnsupportedError('Update Host for nested stashes.');
+    }
+    return catalog.parsePreview(
+      await requestMap(
+        'mobile.workspaceGit.scopeStashPreview',
+        catalog.previewRequest(item),
+        const Duration(seconds: 30),
+      ),
+      item,
+    );
+  }
+
+  Future<MobileNestedGitStashReview> reviewNestedGitStash(
+    MobileNestedGitStashSelection selection,
+  ) async {
+    if (!supportsNestedGitStash) {
+      throw UnsupportedError('Update Host for nested stashes.');
+    }
+    return MobileNestedGitStashReview.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeStashReview',
+        selection.request,
+        const Duration(seconds: 60),
+      ),
+      selection,
+    );
+  }
+
+  Future<String?> applyNestedGitStash(MobileNestedGitStashReview review) async {
+    if (!supportsNestedGitStash) {
+      throw UnsupportedError('Update Host for nested stashes.');
+    }
+    return review.verifyReceipt(
+      await requestMap(
+        'mobile.workspaceGit.scopeStashApply',
+        review.applyRequest,
+        const Duration(seconds: 210),
+      ),
+    );
+  }
+
   Future<MobileNestedGitSyncReview> reviewNestedGitSync(
     MobileNestedGitSyncSelection selection,
   ) async {

@@ -26,7 +26,7 @@ fn checked_token(raw: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn index_fingerprint(index: &Index) -> String {
+pub(super) fn index_fingerprint(index: &Index) -> String {
     let mut digest = Sha256::new();
     for entry in index.iter() {
         digest.update((entry.path.len() as u64).to_le_bytes());
@@ -68,7 +68,7 @@ pub(super) fn head_identity(repo: &Repository) -> HostResult<(String, String)> {
 fn regular_mode(mode: u32) -> bool {
     matches!(mode, 0o100644 | 0o100755)
 }
-fn regular_git_entries(repo: &Repository, index: &Index, path: &str) -> HostResult<()> {
+pub(super) fn regular_git_entries(repo: &Repository, index: &Index, path: &str) -> HostResult<()> {
     if let Some(entry) = index.get_path(Path::new(path), 0) {
         if !regular_mode(entry.mode) {
             return Err(state(

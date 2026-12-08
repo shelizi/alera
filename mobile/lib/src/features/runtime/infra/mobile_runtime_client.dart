@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
+
 import 'package:crypto/crypto.dart' as upload_crypto;
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
@@ -9,6 +10,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_
 import 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_stash.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
@@ -66,6 +68,7 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_
 export 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_stash.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portable_checkpoint.dart';

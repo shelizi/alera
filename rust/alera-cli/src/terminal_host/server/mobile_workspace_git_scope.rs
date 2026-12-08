@@ -8,6 +8,8 @@ use alera_core::workspace_files::{WorkspaceNestedGitRoot, open_workspace_nested_
 pub(super) mod branches;
 #[path = "mobile_workspace_git_scope_history.rs"]
 pub(super) mod history;
+#[path = "mobile_workspace_git_scope_stash.rs"]
+pub(super) mod stash;
 #[path = "mobile_workspace_git_scope_sync.rs"]
 pub(super) mod sync;
 #[path = "mobile_workspace_git_scope_write.rs"]
@@ -274,6 +276,316 @@ mod tests {
             .unwrap();
         drop(tree);
         repo
+    }
+
+    #[tokio::test]
+    async fn reviewed_nested_stash_and_discard_preserve_index_and_outer_repo() {
+        use MobileWorkspaceFileOperation::*;
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("workspace");
+        let outer = init_repo(&workspace, "outer\n");
+        let outer_head = outer.head().unwrap().target().unwrap();
+        let outer_index = std::fs::read(outer.path().join("index")).unwrap();
+        let nested = workspace.join("packages/inner");
+        let inner = init_repo(&nested, "original\n");
+        let head = inner.head().unwrap().target().unwrap();
+        let branch = inner.head().unwrap().shorthand().unwrap().to_owned();
+        let store = RuntimeStore::open(&dir.path().join("runtime"))
+            .await
+            .unwrap();
+        let now = chrono::Utc::now();
+        store
+            .upsert_project(Project {
+                id: "p".into(),
+                name: "Project".into(),
+                repo_path: workspace.to_string_lossy().into_owned(),
+                created_at: now,
+                updated_at: now,
+                kind: ProjectKind::GitRepository,
+            })
+            .await
+            .unwrap();
+        store
+            .upsert_workspace(Workspace {
+                id: "ws".into(),
+                instance_id: "instance".into(),
+                host_id: LOCAL_HOST_ID.into(),
+                project_id: "p".into(),
+                name: "Workspace".into(),
+                branch: None,
+                path: workspace.to_string_lossy().into_owned(),
+                created_at: now,
+                updated_at: now,
+                kind: WorkspaceKind::Main,
+                status: WorkspaceStatus::Active,
+                source_branch: None,
+                reuses_existing_branch: false,
+                is_pinned: false,
+                tag_ids: vec![],
+                tag_names: vec![],
+                section_id: None,
+                parent_workspace_id: None,
+                child_count: 0,
+                archived_at: None,
+            })
+            .await
+            .unwrap();
+        let anchor = json!({"workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":branch,"expectedHeadOid":head.to_string()});
+        async fn list(store: &RuntimeStore, anchor: &Value) -> Value {
+            stash::handle(10, store, WorkspaceGitScopeStashList, anchor)
+                .await
+                .unwrap()
+        }
+        async fn request(
+            store: &RuntimeStore,
+            anchor: &Value,
+            action: &str,
+            oid: Option<&str>,
+            message: Option<&str>,
+            path: Option<&str>,
+        ) -> Value {
+            let state = list(store, anchor).await;
+            let mut req = anchor.clone();
+            req["stashToken"] = state["stashToken"].clone();
+            req["action"] = json!(action);
+            req["stashOid"] = json!(oid);
+            req["message"] = json!(message);
+            req["relativePath"] = json!(path);
+            req
+        }
+        async fn review(store: &RuntimeStore, mut req: Value) -> Value {
+            let preview = stash::handle(10, store, WorkspaceGitScopeStashReview, &req)
+                .await
+                .unwrap();
+            assert_eq!(preview["applied"], false);
+            req["expectedToken"] = preview["reviewToken"].clone();
+            req["confirmed"] = json!(true);
+            req
+        }
+        let file = nested.join("note.txt");
+        // A staged deletion may be followed by a newly recreated untracked
+        // file at the same path. Stash save must not overwrite that file.
+        let mut deletion = inner.index().unwrap();
+        deletion.remove_path(Path::new("note.txt")).unwrap();
+        deletion.write().unwrap();
+        std::fs::write(&file, "untracked recreation\n").unwrap();
+        let overlap = request(&store, &anchor, "save", None, Some("overlap"), None).await;
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashReview, &overlap)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"untracked recreation\n");
+        deletion
+            .read_tree(&inner.find_commit(head).unwrap().tree().unwrap())
+            .unwrap();
+        deletion.write().unwrap();
+        std::fs::write(&file, "staged\n").unwrap();
+        let mut index = inner.index().unwrap();
+        index.add_path(Path::new("note.txt")).unwrap();
+        index.write().unwrap();
+        let staged = index.get_path(Path::new("note.txt"), 0).unwrap().id;
+        std::fs::write(&file, "working\n").unwrap();
+        std::fs::write(nested.join("untracked.txt"), "keep\n").unwrap();
+        let save_request = request(&store, &anchor, "save", None, Some("selected"), None).await;
+        let stale = review(&store, save_request.clone()).await;
+        assert!(
+            stash::handle(11, &store, WorkspaceGitScopeStashApply, &stale)
+                .await
+                .is_err()
+        );
+        std::fs::write(&file, "newer working\n").unwrap();
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashApply, &stale)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"newer working\n");
+        std::fs::write(&file, "working\n").unwrap();
+        let save = review(&store, save_request).await;
+        let first = stash::handle(10, &store, WorkspaceGitScopeStashApply, &save)
+            .await
+            .unwrap();
+        let first = first["savedOid"].as_str().unwrap().to_owned();
+        assert_eq!(std::fs::read(&file).unwrap(), b"original\n");
+        assert_eq!(
+            std::fs::read(nested.join("untracked.txt")).unwrap(),
+            b"keep\n"
+        );
+        let state = list(&store, &anchor).await;
+        assert_eq!(state["items"][0]["oid"], first);
+        let mut preview = anchor.clone();
+        preview["stashToken"] = state["stashToken"].clone();
+        preview["stashOid"] = json!(first);
+        let patch = stash::handle(10, &store, WorkspaceGitScopeStashPreview, &preview)
+            .await
+            .unwrap();
+        assert!(patch["stagedPatch"].as_str().unwrap().contains("+staged"));
+        assert!(
+            patch["unstagedPatch"]
+                .as_str()
+                .unwrap()
+                .contains("+working")
+        );
+        assert!(
+            !patch["unstagedPatch"]
+                .as_str()
+                .unwrap()
+                .contains("untracked.txt")
+        );
+        std::fs::write(&file, "second stash\n").unwrap();
+        let save = review(
+            &store,
+            request(&store, &anchor, "save", None, Some("second"), None).await,
+        )
+        .await;
+        let second = stash::handle(10, &store, WorkspaceGitScopeStashApply, &save)
+            .await
+            .unwrap();
+        let second = second["savedOid"].as_str().unwrap().to_owned();
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashPreview, &preview)
+                .await
+                .is_err()
+        );
+        let apply = review(
+            &store,
+            request(&store, &anchor, "apply", Some(&first), None, None).await,
+        )
+        .await;
+        stash::handle(10, &store, WorkspaceGitScopeStashApply, &apply)
+            .await
+            .unwrap();
+        assert_eq!(
+            list(&store, &anchor).await["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"working\n");
+        index.read(true).unwrap();
+        assert_eq!(index.get_path(Path::new("note.txt"), 0).unwrap().id, staged);
+        let blocked = request(&store, &anchor, "pop", Some(&second), None, None).await;
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashReview, &blocked)
+                .await
+                .is_err()
+        );
+        // Discard only the reviewed working copy, preserving the staged blob.
+        let discard = request(&store, &anchor, "discard", None, None, Some("note.txt")).await;
+        let stale = review(&store, discard.clone()).await;
+        std::fs::write(&file, "changed after review\n").unwrap();
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashApply, &stale)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"changed after review\n");
+        let discard = review(&store, discard).await;
+        stash::handle(10, &store, WorkspaceGitScopeStashApply, &discard)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"staged\n");
+        index.read(true).unwrap();
+        assert_eq!(index.get_path(Path::new("note.txt"), 0).unwrap().id, staged);
+        let unsafe_discard = request(
+            &store,
+            &anchor,
+            "discard",
+            None,
+            None,
+            Some("untracked.txt"),
+        )
+        .await;
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashReview, &unsafe_discard)
+                .await
+                .is_err()
+        );
+        let save = review(
+            &store,
+            request(&store, &anchor, "save", None, Some("third"), None).await,
+        )
+        .await;
+        let third = stash::handle(10, &store, WorkspaceGitScopeStashApply, &save)
+            .await
+            .unwrap();
+        let third = third["savedOid"].as_str().unwrap().to_owned();
+        let pop = review(
+            &store,
+            request(&store, &anchor, "pop", Some(&first), None, None).await,
+        )
+        .await;
+        stash::handle(10, &store, WorkspaceGitScopeStashApply, &pop)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"working\n");
+        let state = list(&store, &anchor).await;
+        assert_eq!(state["items"].as_array().unwrap().len(), 2);
+        assert_eq!(state["items"][0]["oid"], third);
+        assert_eq!(state["items"][1]["oid"], second);
+        let drop_request = review(
+            &store,
+            request(&store, &anchor, "drop", Some(&second), None, None).await,
+        )
+        .await;
+        stash::handle(10, &store, WorkspaceGitScopeStashApply, &drop_request)
+            .await
+            .unwrap();
+        let state = list(&store, &anchor).await;
+        assert_eq!(state["items"].as_array().unwrap().len(), 1);
+        assert_eq!(state["items"][0]["oid"], third);
+        assert_eq!(std::fs::read(&file).unwrap(), b"working\n");
+        index.read(true).unwrap();
+        assert_eq!(index.get_path(Path::new("note.txt"), 0).unwrap().id, staged);
+        assert_eq!(
+            std::fs::read(nested.join("untracked.txt")).unwrap(),
+            b"keep\n"
+        );
+        assert_eq!(inner.head().unwrap().target(), Some(head));
+        // A conflicting pop on a different commit never removes its stash.
+        std::fs::write(&file, "competing committed change\n").unwrap();
+        index.add_path(Path::new("note.txt")).unwrap();
+        index.write().unwrap();
+        let tree = inner.find_tree(index.write_tree().unwrap()).unwrap();
+        let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        let changed = inner
+            .commit(
+                Some("HEAD"),
+                &sig,
+                &sig,
+                "Competing commit",
+                &tree,
+                &[&inner.find_commit(head).unwrap()],
+            )
+            .unwrap();
+        let mut conflict_anchor = anchor.clone();
+        conflict_anchor["expectedHeadOid"] = json!(changed.to_string());
+        let conflict = review(
+            &store,
+            request(&store, &conflict_anchor, "pop", Some(&third), None, None).await,
+        )
+        .await;
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashApply, &conflict)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            list(&store, &conflict_anchor).await["items"][0]["oid"],
+            third
+        );
+        assert_eq!(inner.head().unwrap().target(), Some(changed));
+        assert_eq!(outer.head().unwrap().target(), Some(outer_head));
+        assert_eq!(
+            std::fs::read(outer.path().join("index")).unwrap(),
+            outer_index
+        );
+        assert_eq!(
+            std::fs::read(workspace.join("note.txt")).unwrap(),
+            b"outer\n"
+        );
     }
 
     #[tokio::test]
