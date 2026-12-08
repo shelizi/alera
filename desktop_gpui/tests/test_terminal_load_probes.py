@@ -14,6 +14,8 @@ from native_win32_ime_baseline import (
 from native_gpui_ime_smoke import parse_state as parse_standalone_ime_state, CONTEXT as TSF_CONTEXT_PATTERN
 from terminal_stream_isolated_smoke import (
     SmokeError,
+    PacedLoadEvidence,
+    return_from_unicode_shell,
     native_visible_cursors_from_diagnostic,
     native_primary_cursor_from_diagnostic,
     paced_load_command,
@@ -31,6 +33,63 @@ from terminal_stream_isolated_smoke import (
 
 
 class IsolatedTerminalLoadProbeTests(unittest.TestCase):
+    @staticmethod
+    def load_page(offset, data, **overrides):
+        import base64
+        state = {"running": True, "baseCursor": 0, "cursor": offset,
+                 "nextCursor": offset + len(data), "truncated": False,
+                 "dataBase64": base64.b64encode(data).decode("ascii")}
+        state.update(overrides)
+        return state
+
+    def test_paced_load_tracks_both_markers_across_contiguous_raw_pages(self):
+        marker = "abc123abc123ab"
+        probe = PacedLoadEvidence(100, marker, 1)
+        end, command = paced_load_command(marker, 1, 10, style="ansi")
+        self.assertNotIn(probe.begin.decode(), command)
+        self.assertNotIn(end, command)
+        for data in (command.encode(), probe.begin[:4], probe.begin[4:],
+                     b"x" * 65_536, probe.end[:-3], probe.end[-3:]):
+            probe.advance(self.load_page(probe.cursor, data))
+        self.assertTrue(probe.started)
+        self.assertTrue(probe.completed)
+        self.assertGreater(probe.cursor - probe.initial_cursor, 65_536)
+        self.assertLess(len(probe.suffix), len(probe.end) + 2)
+
+    def test_paced_load_rejects_missing_or_rewound_bytes(self):
+        for override in ({"cursor": 101}, {"cursor": 99}, {"truncated": True},
+                         {"baseCursor": 101}, {"nextCursor": 99},
+                         {"nextCursor": 100}, {"dataBase64": "??"},
+                         {"running": False}, {"cursor": True}):
+            with self.subTest(override=override):
+                probe = PacedLoadEvidence(100, "abc123abc123ab", 0)
+                with self.assertRaises(SmokeError):
+                    probe.advance(self.load_page(100, b"x", **override))
+                self.assertEqual(probe.cursor, 100)
+
+    def test_paced_load_does_not_accept_completion_without_start_or_wrong_pty(self):
+        probe = PacedLoadEvidence(100, "abc123abc123ab", 0)
+        with self.assertRaises(SmokeError):
+            probe.advance(self.load_page(100, probe.end))
+        other = PacedLoadEvidence(100, "abc123abc123ab", 1)
+        probe.advance(self.load_page(100, other.begin + other.end))
+        self.assertFalse(probe.started)
+        self.assertFalse(probe.completed)
+
+    def test_unicode_gate_restores_original_cmd_with_fresh_marker(self):
+        stream, identity = Mock(), {"sessionId": "owned-pty"}
+        marker = "abc123abc123ab"
+        with patch("terminal_stream_isolated_smoke.write_and_expect_host_output") as write:
+            return_from_unicode_shell(stream, identity, marker, "workspace")
+        first, second = write.call_args_list
+        self.assertEqual(first.args, (stream, 66, identity, "exit\r", "workspace>"))
+        self.assertEqual(second.args[:3], (stream, 67, identity))
+        self.assertIn("for /L %i in", second.args[3])
+        self.assertNotIn(second.args[4], second.args[3])
+        self.assertEqual(second.args[4], f"UNICODE_SHELL_RETURN_{marker}_1")
+        with self.assertRaises(ValueError):
+            return_from_unicode_shell(stream, identity, marker, "unsafe&prompt")
+
     def test_release_marker_uses_an_actual_unique_colored_pixel(self):
         import numpy as np
         mask = np.zeros((120, 400), dtype=bool)

@@ -968,3 +968,33 @@ Sustained output exceeded 64 KiB without resync. No direct Unicode
 packet substituted for composition. The prior geometry blocker is
 resolved for this optimized preview. No merge, publication, or
 installation change.
+
+### Phase 19 continuation: packaged reconnect and concurrent output
+
+Re-extracted the same verified preview ZIP. The EXE, CLI and pinned DLL
+hashes matched the prior optimized acceptance. The scoped relay restarted
+and both PTYs survived, with Ghostty still selected. Initial concurrent ANSI
+load attempts completed only the background PTY. The original polling
+read only the newest 64 KiB and could not distinguish missing markers
+from a generator that never started.
+
+The harness now requires contiguous raw Host cursor pages, strict Base64
+byte counts, no truncation or rewind, and independent fresh start/end
+markers for each PTY, including markers split across pages. The foreground
+generator had not emitted its start marker: the Unicode fixture had left
+an interactive nested PowerShell running, expanding the next child's
+double-quoted command. The Unicode fixture now returns to the original
+cmd shell and proves readiness with a fresh cmd-only completion marker.
+No production parser or input dispatch changed.
+
+All 47 Python probe regressions passed. The actual re-extracted optimized
+preview passed all 17 isolated Host/CLI contracts in 21.613 seconds
+(operation ghostty-phase32-shell-restored-packaged-ansi-reconnect).
+Both PTYs completed the 10-second ANSI load with continuous cursor
+evidence (20,485 and 20,088 bytes respectively); the primary visible
+Ghostty projection caught up to cursor 26027 with 39 successful frames.
+Measured load elapsed 11.3 seconds; Native RSS grew 5.7 MiB
+(89.4 to 95.1 MiB) and consumed 0.27 CPU seconds. Only the primary
+viewport was verified visible; background PTY completion is not proof
+of a second rendered viewport. The compatible fixture CLI is unchanged.
+No official release, installed application, or shipping default changed.

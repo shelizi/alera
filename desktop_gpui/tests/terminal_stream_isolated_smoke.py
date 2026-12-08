@@ -200,7 +200,22 @@ def write_and_expect_host_output(stream, request_id, identity, command, marker, 
     raise SmokeError("Native stream did not deliver scoped Host output before deadline")
 
 
-def exercise_isolated_unicode_shell(stream, executable, profile, first, second, run_marker):
+def return_from_unicode_shell(stream, identity, run_marker, workspace_name):
+    """Leave only the disposable nested PowerShell; prove cmd is ready."""
+    if re.fullmatch(r"[a-f0-9]{14}", run_marker) is None:
+        raise ValueError("Invalid isolated run marker")
+    if re.fullmatch(r"[A-Za-z0-9_-]+", workspace_name) is None:
+        raise ValueError("Invalid isolated workspace prompt")
+    write_and_expect_host_output(
+        stream, 66, identity, "exit\r", workspace_name + ">", timeout=25,
+    )
+    marker = f"UNICODE_SHELL_RETURN_{run_marker}_1"
+    command = f"for /L %i in (1,1,1) do @echo UNICODE_SHELL_RETURN_{run_marker}_%i\r"
+    assert marker not in command
+    write_and_expect_host_output(stream, 67, identity, command, marker, timeout=25)
+
+
+def exercise_isolated_unicode_shell(stream, executable, profile, first, second, run_marker, workspace_name):
     """Validate real CJK ingress/egress without touching an existing Host.
 
     Command echo cannot satisfy ingress: expected base64 is computed by the
@@ -245,6 +260,9 @@ def exercise_isolated_unicode_shell(stream, executable, profile, first, second, 
     write_and_expect_host_output(
         stream, 65, first, egress, "OUTPUT_" + sample, timeout=30,
     )
+    # Subsequent ANSI stress and pager fixtures require the original cmd
+    # shell. An outer PowerShell expands nested double-quoted -Command.
+    return_from_unicode_shell(stream, first, run_marker, workspace_name)
     other_after = checked_cli(
         executable, profile, "terminal", "--no-start", "read",
         "--handle", second["sessionId"],
@@ -508,11 +526,69 @@ def paced_load_command(run_marker, index, seconds, style="plain"):
         raise ValueError(f"Unknown isolated load style: {style}")
     command = (
         'powershell.exe -NoLogo -NoProfile -NonInteractive -Command "'
+        + f"Write-Output ('LOAD_'+'BEGIN_{run_marker}_{index}');"
         + body
         + f";Write-Output ('LOAD_'+'DONE_{run_marker}_{index}')\""
     )
     assert marker not in command, "Shell input echo must not pass the completion gate"
+    assert f"LOAD_BEGIN_{run_marker}_{index}" not in command, "Shell input echo must not pass the startup gate"
     return marker, command
+
+
+class PacedLoadEvidence:
+    """Track one owned PTY from its pre-command cursor without tail gaps.
+
+    Markers are ASCII bytes in the authoritative Host page, not rendered
+    screen text. Keep only a bounded suffix for page-split markers.
+    """
+
+    def __init__(self, cursor, run_marker, index):
+        if type(cursor) is not int or cursor < 0:
+            raise SmokeError("Invalid initial paced-load cursor")
+        self.cursor = self.initial_cursor = cursor
+        self.begin = f"LOAD_BEGIN_{run_marker}_{index}".encode("ascii")
+        self.end = f"LOAD_DONE_{run_marker}_{index}".encode("ascii")
+        self.suffix = b""
+        self.started = False
+        self.completed = False
+        self.pages = 0
+
+    def advance(self, state):
+        if state.get("running") is not True:
+            raise SmokeError("PTY stopped during sustained Host output")
+        base, start, end = (state.get(key) for key in ("baseCursor", "cursor", "nextCursor"))
+        if (any(type(value) is not int for value in (base, start, end))
+                or state.get("truncated") is not False
+                or not 0 <= base <= start == self.cursor <= end):
+            raise SmokeError("Paced-load Host page has a cursor gap, truncation or rewind")
+        encoded = state.get("dataBase64")
+        if not isinstance(encoded, str):
+            raise SmokeError("Paced-load Host page missing raw bytes")
+        try:
+            data = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError) as error:
+            raise SmokeError("Paced-load Host page contains invalid Base64") from error
+        if len(data) != end - start:
+            raise SmokeError("Paced-load Host page byte length disagrees with its cursor")
+        if not data:
+            return
+        observed = self.suffix + data
+        if not self.started:
+            begin_at = observed.find(self.begin)
+            if begin_at >= 0:
+                self.started = True
+                observed = observed[begin_at + len(self.begin):]
+            elif self.end in observed:
+                raise SmokeError("Paced-load completion appeared without a fresh startup marker")
+        if self.started and self.end in observed:
+            self.completed = True
+        self.suffix = observed[-(max(len(self.begin), len(self.end)) - 1):]
+        self.cursor = end
+        self.pages += 1
+
+    def diagnostic(self):
+        return (f"started={int(self.started)} completed={int(self.completed)} "
+                f"bytes={self.cursor-self.initial_cursor} pages={self.pages} cursor={self.cursor}")
 
 
 def real_tui_less_command(pager, document):
@@ -607,12 +683,17 @@ def exercise_native_two_pty_sustained_load(executable, profile, native_process,
     if target not in ("both", "secondary") or len(handles) != 2:
         raise SmokeError("TUI load target must be both or second of two isolated PTYs")
     emitting_indices = (0, 1) if target == "both" else (1,)
-    markers = {}
+    evidence = {}
+    for index in emitting_indices:
+        state = checked_cli(executable, profile, "terminal", "--no-start",
+                            "read", "--handle", handles[index], timeout=6)
+        if state.get("running") is not True:
+            raise SmokeError("PTY not running before sustained Host output")
+        evidence[index] = PacedLoadEvidence(state.get("nextCursor"), run_marker, index)
     started = time.monotonic()
     for index in emitting_indices:
         handle = handles[index]
-        marker, command = paced_load_command(run_marker, index, seconds, style=style)
-        markers[index] = marker
+        _, command = paced_load_command(run_marker, index, seconds, style=style)
         # No project scripts, network, secrets, or process replacement: the
         # one temporary cmd PTY runs its own bounded PowerShell generator.
         checked_cli(executable, profile, "terminal", "--no-start", "write",
@@ -623,7 +704,7 @@ def exercise_native_two_pty_sustained_load(executable, profile, native_process,
     observed = set()
     host_cursors = [0] * len(handles)
     deadline = time.monotonic() + seconds + 25
-    while time.monotonic() < deadline and len(observed) < len(markers):
+    while time.monotonic() < deadline and len(observed) < len(evidence):
         if native_process.poll() is not None:
             raise SmokeError("GPUI crashed during dual PTY sustained output")
         rss_peak = max(rss_peak, native.memory_info().rss)
@@ -631,18 +712,22 @@ def exercise_native_two_pty_sustained_load(executable, profile, native_process,
             handle = handles[index]
             if index in observed:
                 continue
+            probe = evidence[index]
             state = checked_cli(executable, profile, "terminal", "--no-start",
-                                "read", "--handle", handle, timeout=6)
-            if state.get("running") is not True:
-                raise SmokeError("PTY stopped during sustained Host output")
-            host_cursors[index] = max(host_cursors[index], int(state.get("nextCursor", 0)))
-            if markers[index] in str(state.get("text", "")):
+                                "read", "--handle", handle, "--cursor", str(probe.cursor),
+                                "--max-bytes", str(65_536), timeout=6)
+            probe.advance(state)
+            host_cursors[index] = probe.cursor
+            if probe.completed:
                 observed.add(index)
-        if len(observed) < len(markers):
+        if len(observed) < len(evidence):
             time.sleep(1)
-    if len(observed) != len(markers):
+    for index, probe in evidence.items():
+        print(f"ISOLATED_NATIVE_TUI_LOAD_PTY index={index} {probe.diagnostic()}", flush=True)
+    if len(observed) != len(evidence):
         raise SmokeError(
-            f"TUI load did not complete: {len(observed)}/{len(markers)} output markers"
+            f"TUI load did not complete: {len(observed)}/{len(evidence)} output markers; "
+            + "; ".join(f"pty{index}: {probe.diagnostic()}" for index, probe in evidence.items())
         )
     elapsed = time.monotonic() - started
     if elapsed < seconds * 0.8:
@@ -1269,7 +1354,7 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
             checks.append("two distinct PTYs share one CLI stream with scoped input/output")
             if unicode_shell_gate:
                 bytes_checked = exercise_isolated_unicode_shell(
-                    stream, executable, profile, fresh, second_identity, run_marker,
+                    stream, executable, profile, fresh, second_identity, run_marker, workspace.name,
                 )
                 checks.append(
                     f"Windows PowerShell UTF-8 CJK ingress/egress ({bytes_checked} bytes), second PTY unchanged"
