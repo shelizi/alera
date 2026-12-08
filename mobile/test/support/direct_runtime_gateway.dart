@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-typedef DirectGatewayResponse = FutureOr<Map<String, Object?>?> Function(
+typedef DirectGatewayResponse = FutureOr<Object?> Function(
   Map<String, Object?> request,
   int connectionNumber,
 );

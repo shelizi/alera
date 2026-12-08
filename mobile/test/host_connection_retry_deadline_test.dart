@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,7 +49,7 @@ void main() {
             ? const AleraCloudException(
                 'busy',
                 statusCode: 429,
-                retryAfter: Duration(seconds: 3),
+                retryAfter: Duration(seconds: 8),
               )
             : null,
       );
@@ -80,12 +81,23 @@ void main() {
       final provider = hostConnectionControllerProvider('runtime-1');
       final listener = container.listen(provider, (_, _) {});
       addTearDown(listener.close);
+      final terminal = terminalSessionControllerProvider('runtime-1', 'tab-1');
+      final terminalListener = container.listen(terminal, (_, _) {});
+      addTearDown(terminalListener.close);
+      final terminalFailure = expectLater(
+        container.read(terminal.future),
+        throwsA(isA<AleraCloudException>()),
+      );
       await expectLater(
         container.read(provider.future),
         throwsA(isA<AleraCloudException>()),
       );
       expect(relay.grantCalls, 1);
       final elapsed = Stopwatch()..start();
+      await terminalFailure;
+      await container.read(terminal.notifier).reconnect();
+      expect(relay.grantCalls, 1);
+      terminalListener.close();
       final controller = container.read(provider.notifier);
       lifecycle.setLifecycleState(AppLifecycleState.paused);
       changes.add(const NetworkPathChange(available: false));
@@ -106,7 +118,7 @@ void main() {
       });
       expect(
         elapsed.elapsed,
-        greaterThanOrEqualTo(const Duration(milliseconds: 2800)),
+        greaterThanOrEqualTo(const Duration(milliseconds: 7000)),
       );
       expect(relay.grantCalls, 2);
       expect(gateway.sockets, hasLength(1));
