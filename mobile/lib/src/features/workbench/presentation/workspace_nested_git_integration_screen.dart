@@ -41,10 +41,10 @@ class _WorkspaceNestedGitIntegrationScreenState
       _current &&
       !_busy &&
       widget.allowWrites &&
-      _catalog?.canIntegrate == true;
+      _catalog != null &&
+      _action.canUse(_catalog!);
   bool get _needsMainline =>
-      _action != MobileNestedIntegrationAction.merge &&
-      (_target?.parentCount ?? 0) > 1;
+      _action.requiresMainline && (_target?.parentCount ?? 0) > 1;
 
   @override
   void initState() {
@@ -136,6 +136,11 @@ class _WorkspaceNestedGitIntegrationScreenState
     MobileNestedIntegrationAction.merge => 'Merge',
     MobileNestedIntegrationAction.cherryPick => 'Cherry-pick',
     MobileNestedIntegrationAction.revert => 'Revert',
+    MobileNestedIntegrationAction.resetSoft => 'Reset (Soft)',
+    MobileNestedIntegrationAction.resetMixed => 'Reset (Mixed)',
+    MobileNestedIntegrationAction.resetHard => 'Reset (Hard)',
+    MobileNestedIntegrationAction.rebase => 'Rebase',
+    MobileNestedIntegrationAction.dropCommit => 'Drop commit',
   };
 
   String _resultLabel(String result) => switch (result) {
@@ -145,6 +150,12 @@ class _WorkspaceNestedGitIntegrationScreenState
     'revert' => 'Create a revert commit',
     'upToDate' => 'Already up to date',
     'noChanges' => 'No changes to apply',
+    'resetSoft' => 'Move HEAD only',
+    'resetMixed' => 'Move HEAD and replace index',
+    'resetHard' => 'Move HEAD, index and working files',
+    'rebase' => 'Replay commits onto selected target',
+    'dropCommit' => 'Drop selected commit and replay descendants',
+    'rewriteBlocked' => 'History rewrite blocked',
     _ => 'Conflicts require review',
   };
 
@@ -226,6 +237,23 @@ class _WorkspaceNestedGitIntegrationScreenState
                 Text('Mainline parent: ${selection.mainline}'),
               const SizedBox(height: 8),
               Text(_resultLabel(review.result)),
+              if (review.rewrite != null) ...[
+                const Text('Reviewed new HEAD'),
+                SelectableText(review.rewrite!.newHeadOid!),
+                Text(
+                  review.rewrite!.preservesIndex
+                      ? 'Index will be preserved.'
+                      : 'Index will be replaced by the reviewed result.',
+                ),
+                Text(
+                  review.rewrite!.preservesWorkingFiles
+                      ? 'Existing working files will be preserved.'
+                      : 'Working files will change to the reviewed tree.',
+                ),
+                const Text(
+                  'This rewrites local history. Previous HEAD is recorded in ORIG_HEAD. Existing commit signatures are not retained when replayed. No remote refs will be changed.',
+                ),
+              ],
               Text(
                 '${review.changes.length} changed files, ${review.conflicts.length} reviewed conflicts.',
               ),
@@ -241,6 +269,12 @@ class _WorkspaceNestedGitIntegrationScreenState
             ),
             FilledButton(
               key: const ValueKey('nested-integrate-confirm'),
+              style: selection.action.isRewrite
+                  ? FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                      foregroundColor: Theme.of(context).colorScheme.onError,
+                    )
+                  : null,
               onPressed: () => Navigator.pop(context, true),
               child: const Text('Apply'),
             ),
@@ -401,9 +435,10 @@ class _WorkspaceNestedGitIntegrationScreenState
     final targets = catalog.targets
         .where(
           (target) =>
-              target.summary.toLowerCase().contains(query) ||
-              target.oid.contains(query) ||
-              (target.branch?.toLowerCase().contains(query) ?? false),
+              _action.supportsTarget(target) &&
+              (target.summary.toLowerCase().contains(query) ||
+                  target.oid.contains(query) ||
+                  (target.branch?.toLowerCase().contains(query) ?? false)),
         )
         .toList();
     final selection = _target == null
@@ -431,8 +466,10 @@ class _WorkspaceNestedGitIntegrationScreenState
             label: const Text('Inspect / recover existing operation'),
           ),
         if (!catalog.clean)
-          const Text(
-            'Commit or stash changes and finish any existing Git operation before integration.',
+          Text(
+            widget.client.supportsNestedGitRewrite && catalog.canReset
+                ? 'Soft and Mixed reset preserve working files. Commit or stash changes before other integration operations.'
+                : 'Commit or stash changes and finish any existing Git operation before integration.',
           ),
         if (catalog.truncated || catalog.omitted > 0)
           const Text('Branch catalog is incomplete. Use desktop to integrate.'),
@@ -444,19 +481,33 @@ class _WorkspaceNestedGitIntegrationScreenState
           isExpanded: true,
           value: _action,
           items: MobileNestedIntegrationAction.values
+              .where(
+                (action) =>
+                    !action.isRewrite || widget.client.supportsNestedGitRewrite,
+              )
               .map(
                 (action) => DropdownMenuItem(
                   value: action,
+                  enabled: action.canUse(catalog),
                   child: Text(_label(action)),
                 ),
               )
               .toList(),
-          onChanged: _writable
+          onChanged:
+              _current &&
+                  !_busy &&
+                  widget.allowWrites &&
+                  (catalog.canIntegrate ||
+                      (catalog.canReset &&
+                          widget.client.supportsNestedGitRewrite))
               ? (value) {
                   if (value != null) {
                     setState(() {
                       _action = value;
                       _mainline = null;
+                      if (_target != null && !value.supportsTarget(_target!)) {
+                        _target = null;
+                      }
                     });
                   }
                 }
@@ -464,6 +515,16 @@ class _WorkspaceNestedGitIntegrationScreenState
         ),
         if (_target != null)
           Text('Selected: ${_target!.branch ?? _target!.oid.substring(0, 12)}'),
+        if (_action.isRewrite)
+          Text(switch (_action) {
+            MobileNestedIntegrationAction.resetSoft =>
+              'Move HEAD; preserve the current index and working files.',
+            MobileNestedIntegrationAction.resetMixed =>
+              'Move HEAD and reset staged entries; preserve working files.',
+            MobileNestedIntegrationAction.resetHard => 'Replace HEAD, index and working files. Requires a clean repository.',
+            MobileNestedIntegrationAction.rebase => 'Replay up to 50 linear commits. Conflicts or empty replays are blocked without changing the checkout.',
+            _ => 'Remove a non-root, non-merge commit and replay its linear descendants. Local history only.',
+          }),
         if (_needsMainline) ...[
           const Text('Select the parent used to replay this merge commit.'),
           if (_target!.parentCount > 64)
@@ -571,6 +632,67 @@ class _WorkspaceNestedGitIntegrationScreenState
           ),
         if (review.result == 'upToDate' || review.result == 'noChanges')
           const Text('Nothing needs to be applied.'),
+        if (review.rewrite case final rewrite?) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Previous HEAD: ${rewrite.previousHeadOid}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (rewrite.newHeadOid != null)
+            Text(
+              'New HEAD: ${rewrite.newHeadOid}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          if (rewrite.droppedOid != null)
+            Text(
+              'Drop: ${rewrite.droppedOid}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          if (rewrite.blockedCommitOid != null) ...[
+            Text(
+              rewrite.blockedReason == 'emptyCommit'
+                  ? 'An empty or already-applied replay requires desktop review.'
+                  : 'A replay conflict requires desktop resolution.',
+            ),
+            Text('Blocked commit: ${rewrite.blockedCommitOid}'),
+            for (final path in rewrite.blockedPaths) Text(path),
+            const Text('HEAD, index and working files have not changed.'),
+          ],
+          if (rewrite.replayed.isNotEmpty) ...[
+            Text('${rewrite.replayed.length} replayed commits'),
+            for (final replay in rewrite.replayed)
+              ListTile(
+                dense: true,
+                title: Text(
+                  replay.summary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${replay.oldOid.substring(0, 12)} → ${replay.newOid.substring(0, 12)}',
+                ),
+              ),
+          ],
+          if (review.canApply) ...[
+            Text(rewrite.preservesIndex ? 'Index preserved' : 'Index replaced'),
+            Text(
+              rewrite.preservesWorkingFiles
+                  ? 'Working files preserved'
+                  : 'Working files updated',
+            ),
+            if (review.selection.action ==
+                    MobileNestedIntegrationAction.resetMixed &&
+                rewrite.indexChanges.isNotEmpty) ...[
+              Text('${rewrite.indexChanges.length} index changes'),
+              for (final change in rewrite.indexChanges)
+                ListTile(
+                  dense: true,
+                  title: Text(change.path),
+                  subtitle: Text(change.status),
+                ),
+            ],
+          ],
+        ],
         if (review.conflicts.isNotEmpty) ...[
           for (final conflict in review.conflicts)
             Card(
@@ -666,7 +788,11 @@ class _WorkspaceNestedGitIntegrationScreenState
           ),
         ],
         if (review.canApply && same) ...[
-          Text('${review.changes.length} changed files'),
+          Text(
+            review.rewrite == null
+                ? '${review.changes.length} changed files'
+                : '${review.changes.length} HEAD tree changes',
+          ),
           Text('Result tree: ${review.treeOid}'),
           for (final change in review.changes)
             ListTile(

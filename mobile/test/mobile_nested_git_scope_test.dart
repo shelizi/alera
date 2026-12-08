@@ -62,6 +62,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitIntegration => false;
   @override
+  bool get supportsNestedGitRewrite => false;
+  @override
   bool get supportsNestedGitRecovery => false;
   @override
   bool get supportsNestedGitTags => false;
@@ -510,6 +512,7 @@ class _IntegrationClient extends _HistoryClient {
               conflict ? 'mergeCommit' : 'fastForward',
             MobileNestedIntegrationAction.cherryPick => 'cherryPick',
             MobileNestedIntegrationAction.revert => 'revert',
+            _ => throw StateError('Expected non-rewrite integration'),
           };
     return {
       ...selection.request,
@@ -573,6 +576,100 @@ class _IntegrationClient extends _HistoryClient {
       ...raw,
       'applied': true,
       'resultHeadOid': result,
+    });
+    head = verified;
+    return head;
+  }
+}
+
+class _RewriteClient extends _IntegrationClient {
+  bool rewriteEnabled = true, blocked = false;
+  @override
+  bool get supportsNestedGitRewrite => rewriteEnabled;
+  @override
+  Map<String, Object?> catalogJson(MobileNestedGitHistoryPage anchor) => {
+    ...super.catalogJson(anchor),
+    'canReset': true,
+  };
+  @override
+  Map<String, Object?> reviewJson(MobileNestedIntegrationSelection selection) {
+    if (!selection.action.isRewrite) return super.reviewJson(selection);
+    final action = selection.action;
+    final target = selection.target.oid;
+    final soft = action == MobileNestedIntegrationAction.resetSoft;
+    final mixed = action == MobileNestedIntegrationAction.resetMixed;
+    final drop = action == MobileNestedIntegrationAction.dropCommit;
+    final rebase = action == MobileNestedIntegrationAction.rebase;
+    final result = blocked && rebase ? 'rewriteBlocked' : action.name;
+    final canApply = result != 'rewriteBlocked';
+    final base = drop ? '1' * 40 : target;
+    final newHead = rebase ? '9' * 40 : base;
+    return {
+      ...selection.request,
+      'reviewToken': _token,
+      'applied': false,
+      'resultHeadOid': head,
+      'plan': {
+        'result': result,
+        'treeOid': canApply ? _tree : null,
+        'canApply': canApply,
+        'conflicts': [],
+        'changes': [
+          if (canApply && target != head)
+            {
+              'path': 'note.txt',
+              'status': 'modified',
+              'oldOid': '2' * 40,
+              'newOid': '3' * 40,
+            },
+        ],
+        'rewrite': {
+          'previousHeadOid': head,
+          'newHeadOid': canApply ? newHead : null,
+          'baseOid': base,
+          'droppedOid': drop ? target : null,
+          'replayed': [
+            if (rebase && canApply)
+              {'oldOid': head, 'newOid': newHead, 'summary': 'HEAD'},
+          ],
+          'blocked': canApply
+              ? null
+              : {
+                  'commitOid': head,
+                  'reason': 'conflict',
+                  'paths': ['note.txt'],
+                },
+          'preservesIndex': soft,
+          'preservesWorkingFiles': soft || mixed,
+          'indexChanges': [
+            if (canApply && !soft)
+              {
+                'path': 'note.txt',
+                'status': 'modified',
+                'oldOid': '2' * 40,
+                'newOid': '3' * 40,
+              },
+          ],
+          'reviewedPaths': ['note.txt'],
+        },
+      },
+    };
+  }
+
+  @override
+  Future<String> applyNestedGitIntegration(
+    MobileNestedIntegrationReview review,
+  ) async {
+    if (!review.selection.action.isRewrite) {
+      return super.applyNestedGitIntegration(review);
+    }
+    applies.add(review);
+    if (failApply) throw StateError('unknown rewrite result');
+    final raw = reviewJson(review.selection);
+    final verified = review.verifyReceipt({
+      ...raw,
+      'applied': true,
+      'resultHeadOid': review.rewrite!.newHeadOid,
     });
     head = verified;
     return head;
@@ -1224,6 +1321,195 @@ Future<void> _mount(
 }
 
 void main() {
+  test('nested reset models distinguish index and working preservation and pin exact HEAD', () async {
+    final client = _RewriteClient()..dirty = true;
+    final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+    final anchor = await client.loadNestedGitHistory(scope);
+    final catalog = await client.loadNestedGitIntegration(anchor);
+    final target = catalog.targets.firstWhere(
+      (t) => t.oid == _head && t.branch == null,
+    );
+    expect(catalog.canReset, isTrue);
+    expect(
+      MobileNestedIntegrationSelection.select(
+        catalog,
+        MobileNestedIntegrationAction.resetHard,
+        target,
+      ),
+      isNull,
+    );
+    expect(
+      MobileNestedIntegrationSelection.select(
+        catalog,
+        MobileNestedIntegrationAction.rebase,
+        target,
+      ),
+      isNull,
+    );
+    final mixed = MobileNestedIntegrationSelection.select(
+      catalog,
+      MobileNestedIntegrationAction.resetMixed,
+      target,
+    )!;
+    final review = await client.reviewNestedGitIntegration(mixed);
+    expect(review.rewrite!.preservesWorkingFiles, isTrue);
+    expect(review.rewrite!.preservesIndex, isFalse);
+    expect(review.rewrite!.indexChanges.single.path, 'note.txt');
+    final raw = client.reviewJson(mixed);
+    expect(
+      () => review.verifyReceipt({
+        ...raw,
+        'applied': true,
+        'resultHeadOid': _commit,
+      }),
+      throwsFormatException,
+    );
+    expect(
+      review.verifyReceipt({...raw, 'applied': true, 'resultHeadOid': _head}),
+      _head,
+    );
+  });
+
+  test('nested rebase and drop commit validate replay identity and refuse conflicts', () async {
+    final client = _RewriteClient();
+    final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+    final anchor = await client.loadNestedGitHistory(scope);
+    final catalog = await client.loadNestedGitIntegration(anchor);
+    final target = catalog.targets.firstWhere(
+      (t) => t.branch == 'topic/feature',
+    );
+    expect(
+      MobileNestedIntegrationSelection.select(
+        catalog,
+        MobileNestedIntegrationAction.dropCommit,
+        target,
+      ),
+      isNull,
+    );
+    final rebase = MobileNestedIntegrationSelection.select(
+      catalog,
+      MobileNestedIntegrationAction.rebase,
+      target,
+    )!;
+    final ready = await client.reviewNestedGitIntegration(rebase);
+    expect(ready.rewrite!.replayed.single.oldOid, _head);
+    expect(ready.rewrite!.newHeadOid, '9' * 40);
+    final raw = client.reviewJson(rebase);
+    final plan = Map<String, Object?>.of(raw['plan'] as Map<String, Object?>);
+    plan['rewrite'] = {...(plan['rewrite'] as Map), 'newHeadOid': _commit};
+    expect(
+      () => MobileNestedIntegrationReview.parse({...raw, 'plan': plan}, rebase),
+      throwsFormatException,
+    );
+    client.blocked = true;
+    final blocked = await client.reviewNestedGitIntegration(rebase);
+    expect(blocked.canApply, isFalse);
+    expect(blocked.rewrite!.blockedPaths, ['note.txt']);
+    expect(() => blocked.applyRequest, throwsStateError);
+    final dropTarget = catalog.targets.firstWhere(
+      (t) => t.branch == null && t.oid == _head,
+    );
+    final drop = MobileNestedIntegrationSelection.select(
+      catalog,
+      MobileNestedIntegrationAction.dropCommit,
+      dropTarget,
+    )!;
+    final dropReview = await client.reviewNestedGitIntegration(drop);
+    expect(dropReview.rewrite!.baseOid, '1' * 40);
+    expect(dropReview.rewrite!.droppedOid, _head);
+  });
+
+  testWidgets(
+    'nested mixed reset can review dirty state and confirms preserving working files',
+    (tester) async {
+      final client = _RewriteClient()..dirty = true;
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-action')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset (Mixed)').last);
+      await tester.pumpAndSettle();
+      final target = find.byKey(ValueKey('nested-integrate-target-$_head'));
+      await tester.scrollUntilVisible(
+        target,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      final review = find.byKey(const ValueKey('nested-integrate-review'));
+      await tester.scrollUntilVisible(
+        review,
+        -120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(find.text('Working files preserved'), findsOneWidget);
+      final apply = find.byKey(const ValueKey('nested-integrate-apply'));
+      await tester.ensureVisible(apply);
+      await tester.pumpAndSettle();
+      await tester.tap(apply);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm Reset (Mixed)?'), findsOneWidget);
+      expect(client.applies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-confirm')));
+      await tester.pumpAndSettle();
+      expect(
+        client.applies.single.selection.action,
+        MobileNestedIntegrationAction.resetMixed,
+      );
+      expect(client.head, _head);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'nested rewrite blocked replay is read only and old Host hides new actions',
+    (tester) async {
+      final client = _RewriteClient()..rewriteEnabled = false;
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-action')));
+      await tester.pumpAndSettle();
+      expect(find.text('Reset (Soft)'), findsNothing);
+      expect(find.text('Rebase'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      client.rewriteEnabled = true;
+      client.blocked = true;
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-integration')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-integrate-action')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rebase').last);
+      await tester.pumpAndSettle();
+      final target = find.byKey(
+        const ValueKey('nested-integrate-target-topic/feature'),
+      );
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      final review = find.byKey(const ValueKey('nested-integrate-review'));
+      await tester.ensureVisible(review);
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(find.text('History rewrite blocked'), findsOneWidget);
+      expect(find.text('note.txt'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('nested-integrate-apply')),
+        findsNothing,
+      );
+      expect(client.applies, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test(
     'nested manual integration requires exact reviewed UTF-8 text',
     () async {

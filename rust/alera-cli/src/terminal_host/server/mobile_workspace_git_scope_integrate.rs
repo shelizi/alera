@@ -9,6 +9,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "mobile_workspace_git_scope_recovery.rs"]
 pub(in super::super) mod recovery;
+#[path = "mobile_workspace_git_scope_rewrite.rs"]
+mod rewrite;
 
 const MAX_PATHS: usize = 200;
 const MAX_CONFLICTS: usize = 50;
@@ -96,10 +98,11 @@ fn catalog(root: &WorkspaceNestedGitRoot, repo: &Repository) -> HostResult<Value
         items.push(json!({"name":name,"oid":id.to_string(),"parentCount":c.parent_count(),
             "summary":c.summary().ok().flatten().unwrap_or("").chars().take(300).collect::<String>()}));
     }
-    let clean = repo.state() == RepositoryState::Clean && branches::clean_checkout(repo).is_ok();
+    let can_reset = repo.state() == RepositoryState::Clean && index_fingerprint(repo).is_ok();
+    let clean = can_reset && branches::clean_checkout(repo).is_ok();
     Ok(
         json!({"branch":branch,"headOid":head.to_string(),"items":items,"clean":clean,
-        "truncated":raw["truncated"],"omitted":omitted}),
+        "truncated":raw["truncated"],"omitted":omitted,"canReset":can_reset}),
     )
 }
 fn checked_path(
@@ -388,18 +391,31 @@ struct Plan {
     conflicts: Value,
     changes: Value,
     fingerprint: Value,
+    rewrite: Option<Value>,
 }
 impl Plan {
     fn can_apply(&self) -> bool {
         self.tree.is_some()
             && matches!(
                 self.result.as_str(),
-                "fastForward" | "mergeCommit" | "cherryPick" | "revert"
+                "fastForward"
+                    | "mergeCommit"
+                    | "cherryPick"
+                    | "revert"
+                    | "resetSoft"
+                    | "resetMixed"
+                    | "resetHard"
+                    | "rebase"
+                    | "dropCommit"
             )
     }
     fn json(&self) -> Value {
-        json!({"result":self.result,"treeOid":self.tree.map(|id|id.to_string()),"conflicts":self.conflicts,
-            "changes":self.changes,"canApply":self.can_apply()})
+        let mut value = json!({"result":self.result,"treeOid":self.tree.map(|id|id.to_string()),"conflicts":self.conflicts,
+            "changes":self.changes,"canApply":self.can_apply()});
+        if let Some(rewrite) = &self.rewrite {
+            value["rewrite"] = rewrite.clone();
+        }
+        value
     }
 }
 
@@ -410,6 +426,10 @@ fn prepare(
     payload: &Value,
     boundary: &impl Fn(&str) -> HostResult<()>,
 ) -> HostResult<Plan> {
+    let action = require_string_key(payload, "action")?;
+    if rewrite::is_rewrite(&action) {
+        return rewrite::prepare(root, repo, state, payload, boundary);
+    }
     if state["clean"] != true
         || state["truncated"] != false
         || state["omitted"] != 0
@@ -442,7 +462,6 @@ fn prepare(
     {
         return Err(unavailable());
     }
-    let action = require_string_key(payload, "action")?;
     let mainline = if action == "merge" || target_commit.parent_count() < 2 {
         if !payload["mainline"].is_null() {
             return Err(unavailable());
@@ -575,6 +594,7 @@ fn prepare(
             working_fingerprint(root, &paths)?,
             signature
         ]),
+        rewrite: None,
     })
 }
 
@@ -610,6 +630,9 @@ fn apply(
 ) -> HostResult<Oid> {
     if !plan.can_apply() {
         return Err(unavailable());
+    }
+    if plan.rewrite.is_some() {
+        return rewrite::apply(root, repo, state, payload, plan, boundary);
     }
     let branch = state["branch"].as_str().ok_or_else(unavailable)?;
     let head = history::oid(state["headOid"].as_str().ok_or_else(unavailable)?)?;

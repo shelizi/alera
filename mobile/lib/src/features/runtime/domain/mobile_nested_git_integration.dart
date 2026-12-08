@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope
 
 const mobileGitScopeIntegrateCapability = 'mobileWorkspaceGitScopeIntegrateV1';
 const mobileGitScopeRecoveryCapability = 'mobileWorkspaceGitScopeRecoveryV1';
+const mobileGitScopeRewriteCapability = 'mobileWorkspaceGitScopeRewriteV1';
 const maxNestedConflictTextBytes = 16 * 1024;
 
 bool validNestedConflictText(String text) =>
@@ -57,11 +58,13 @@ class MobileNestedIntegrationCatalog {
     this.clean,
     this.truncated,
     this.omitted,
+    this.canReset,
   );
   final MobileNestedGitHistoryPage anchor;
   final String token;
   final List<MobileNestedIntegrationTarget> targets;
   final bool clean, truncated;
+  final bool canReset;
   final int omitted;
   bool get canIntegrate => clean && !truncated && omitted == 0;
 
@@ -81,6 +84,8 @@ class MobileNestedIntegrationCatalog {
         raw['branch'] != scope.branch ||
         raw['headOid'] != scope.localBranches?.headOid ||
         raw['clean'] is! bool ||
+        (raw.containsKey('canReset') && raw['canReset'] is! bool) ||
+        (raw['canReset'] == false && raw['clean'] == true) ||
         raw['truncated'] is! bool ||
         raw['omitted'] is! int ||
         (raw['omitted'] as int) < 0 ||
@@ -135,11 +140,31 @@ class MobileNestedIntegrationCatalog {
       raw['clean'] as bool,
       raw['truncated'] as bool,
       raw['omitted'] as int,
+      (raw['canReset'] ?? raw['clean']) as bool,
     );
   }
 }
 
-enum MobileNestedIntegrationAction { merge, cherryPick, revert }
+enum MobileNestedIntegrationAction {
+  merge,
+  cherryPick,
+  revert,
+  resetSoft,
+  resetMixed,
+  resetHard,
+  rebase,
+  dropCommit;
+
+  bool get isReset => const {resetSoft, resetMixed, resetHard}.contains(this);
+  bool get isRewrite => isReset || this == rebase || this == dropCommit;
+  bool get requiresMainline => this == cherryPick || this == revert;
+  bool canUse(MobileNestedIntegrationCatalog catalog) =>
+      (this == resetSoft || this == resetMixed)
+      ? catalog.canReset && !catalog.truncated && catalog.omitted == 0
+      : catalog.canIntegrate;
+  bool supportsTarget(MobileNestedIntegrationTarget target) =>
+      this != dropCommit || (target.branch == null && target.parentCount == 1);
+}
 
 enum MobileNestedConflictChoice { ours, theirs, manual }
 
@@ -165,9 +190,12 @@ class MobileNestedIntegrationSelection {
     MobileNestedIntegrationTarget target, {
     int? mainline,
   }) {
-    if (!catalog.canIntegrate || !catalog.targets.contains(target)) return null;
-    final needsMainline =
-        action != MobileNestedIntegrationAction.merge && target.parentCount > 1;
+    if (!action.canUse(catalog) ||
+        !catalog.targets.contains(target) ||
+        !action.supportsTarget(target)) {
+      return null;
+    }
+    final needsMainline = action.requiresMainline && target.parentCount > 1;
     if (needsMainline
         ? mainline == null || mainline < 1 || mainline > target.parentCount
         : mainline != null) {
@@ -229,6 +257,185 @@ class MobileNestedIntegrationChange {
   final String path, status, oldOid, newOid;
 }
 
+class MobileNestedRewriteReplay {
+  const MobileNestedRewriteReplay(this.oldOid, this.newOid, this.summary);
+  final String oldOid, newOid, summary;
+}
+
+class MobileNestedRewritePlan {
+  const MobileNestedRewritePlan._(
+    this.previousHeadOid,
+    this.newHeadOid,
+    this.baseOid,
+    this.droppedOid,
+    this.replayed,
+    this.blockedCommitOid,
+    this.blockedReason,
+    this.blockedPaths,
+    this.preservesIndex,
+    this.preservesWorkingFiles,
+    this.indexChanges,
+    this.reviewedPaths,
+  );
+  final String previousHeadOid, baseOid;
+  final String? newHeadOid, droppedOid, blockedCommitOid, blockedReason;
+  final List<MobileNestedRewriteReplay> replayed;
+  final List<String> blockedPaths, reviewedPaths;
+  final bool preservesIndex, preservesWorkingFiles;
+  final List<MobileNestedIntegrationChange> indexChanges;
+
+  static List<String> _paths(Object? raw, int limit) {
+    if (raw is! List || raw.length > limit) {
+      throw const FormatException('Invalid rewrite paths.');
+    }
+    final paths = <String>[];
+    final seen = <String>{};
+    for (final path in raw) {
+      if (path is! String || !validNestedGitPath(path) || !seen.add(path)) {
+        throw const FormatException('Invalid rewrite path.');
+      }
+      paths.add(path);
+    }
+    return List.unmodifiable(paths);
+  }
+
+  factory MobileNestedRewritePlan.parse(
+    Object? raw,
+    MobileNestedIntegrationSelection selection,
+    String result,
+    bool canApply,
+    List<MobileNestedIntegrationChange> changes,
+  ) {
+    final action = selection.action;
+    final head = selection.catalog.anchor.scope.localBranches?.headOid;
+    final target = selection.target.oid;
+    if (raw is! Map ||
+        raw['previousHeadOid'] != head ||
+        !_oid(raw['previousHeadOid']) ||
+        !_oid(raw['baseOid']) ||
+        (canApply ? !_oid(raw['newHeadOid']) : raw['newHeadOid'] != null) ||
+        (action == MobileNestedIntegrationAction.dropCommit
+            ? raw['droppedOid'] != target
+            : raw['droppedOid'] != null || raw['baseOid'] != target) ||
+        raw['preservesIndex'] !=
+            (action == MobileNestedIntegrationAction.resetSoft) ||
+        raw['preservesWorkingFiles'] !=
+            (action == MobileNestedIntegrationAction.resetSoft ||
+                action == MobileNestedIntegrationAction.resetMixed) ||
+        raw['replayed'] is! List ||
+        raw['indexChanges'] is! List) {
+      throw const FormatException('Invalid rewrite review.');
+    }
+    final replayRows = raw['replayed'] as List;
+    final indexRows = raw['indexChanges'] as List;
+    if (replayRows.length > 50 ||
+        indexRows.length > 200 ||
+        (action.isReset && replayRows.isNotEmpty) ||
+        (!canApply && indexRows.isNotEmpty) ||
+        (raw['preservesIndex'] == true && indexRows.isNotEmpty)) {
+      throw const FormatException('Invalid rewrite bounds.');
+    }
+    final oldIds = <String>{};
+    final newIds = <String>{};
+    final replayed = <MobileNestedRewriteReplay>[];
+    for (final row in replayRows) {
+      if (row is! Map ||
+          !_oid(row['oldOid']) ||
+          !_oid(row['newOid']) ||
+          !oldIds.add(row['oldOid'] as String) ||
+          !newIds.add(row['newOid'] as String) ||
+          row['summary'] is! String ||
+          utf8.encode(row['summary'] as String).length > 1200) {
+        throw const FormatException('Invalid replayed commit.');
+      }
+      replayed.add(
+        MobileNestedRewriteReplay(
+          row['oldOid'] as String,
+          row['newOid'] as String,
+          row['summary'] as String,
+        ),
+      );
+    }
+    final reviewedPaths = _paths(raw['reviewedPaths'], 200);
+    String? blockedCommit, blockedReason;
+    List<String> blockedPaths = const [];
+    final blocked = raw['blocked'];
+    if (result == 'rewriteBlocked') {
+      if (blocked is! Map ||
+          !_oid(blocked['commitOid']) ||
+          !const {'conflict', 'emptyCommit'}.contains(blocked['reason']) ||
+          oldIds.contains(blocked['commitOid'])) {
+        throw const FormatException('Invalid blocked replay.');
+      }
+      blockedCommit = blocked['commitOid'] as String;
+      blockedReason = blocked['reason'] as String;
+      blockedPaths = _paths(blocked['paths'], 50);
+      if ((blockedReason == 'conflict') != blockedPaths.isNotEmpty ||
+          !reviewedPaths.toSet().containsAll(blockedPaths)) {
+        throw const FormatException('Invalid blocked paths.');
+      }
+    } else if (blocked != null) {
+      throw const FormatException('Unexpected blocked replay.');
+    }
+    final indexChanges = <MobileNestedIntegrationChange>[];
+    final paths = <String>{};
+    for (final row in indexRows) {
+      if (row is! Map ||
+          row['path'] is! String ||
+          !validNestedGitPath(row['path'] as String) ||
+          !paths.add(row['path'] as String) ||
+          !const {'added', 'deleted', 'modified'}.contains(row['status']) ||
+          !_oid(row['oldOid']) ||
+          !_oid(row['newOid'])) {
+        throw const FormatException('Invalid rewrite index change.');
+      }
+      indexChanges.add(
+        MobileNestedIntegrationChange._(
+          row['path'] as String,
+          row['status'] as String,
+          row['oldOid'] as String,
+          row['newOid'] as String,
+        ),
+      );
+    }
+    if (!reviewedPaths.toSet().containsAll([
+          ...paths,
+          ...changes.map((c) => c.path),
+        ]) ||
+        (canApply &&
+            raw['newHeadOid'] !=
+                (replayed.isEmpty ? raw['baseOid'] : replayed.last.newOid))) {
+      throw const FormatException(
+        'Rewrite target differs from reviewed result.',
+      );
+    }
+    if (action == MobileNestedIntegrationAction.dropCommit) {
+      final commits = selection.catalog.anchor.items.where(
+        (c) => c.oid == target,
+      );
+      if (commits.length != 1 || commits.single.firstParent != raw['baseOid']) {
+        throw const FormatException(
+          'Drop parent differs from reviewed history.',
+        );
+      }
+    }
+    return MobileNestedRewritePlan._(
+      raw['previousHeadOid'] as String,
+      raw['newHeadOid'] as String?,
+      raw['baseOid'] as String,
+      raw['droppedOid'] as String?,
+      List.unmodifiable(replayed),
+      blockedCommit,
+      blockedReason,
+      blockedPaths,
+      raw['preservesIndex'] as bool,
+      raw['preservesWorkingFiles'] as bool,
+      List.unmodifiable(indexChanges),
+      reviewedPaths,
+    );
+  }
+}
+
 class MobileNestedIntegrationReview {
   const MobileNestedIntegrationReview._(
     this.selection,
@@ -238,6 +445,7 @@ class MobileNestedIntegrationReview {
     this.conflicts,
     this.changes,
     this.canApply,
+    this.rewrite,
     this._plan,
   );
   final MobileNestedIntegrationSelection selection;
@@ -246,6 +454,7 @@ class MobileNestedIntegrationReview {
   final List<MobileNestedIntegrationConflict> conflicts;
   final List<MobileNestedIntegrationChange> changes;
   final bool canApply;
+  final MobileNestedRewritePlan? rewrite;
   final Map<String, Object?> _plan;
 
   factory MobileNestedIntegrationReview.parse(
@@ -283,6 +492,27 @@ class MobileNestedIntegrationReview {
         'noChanges',
         'conflict',
       },
+      MobileNestedIntegrationAction.resetSoft => const {
+        'resetSoft',
+        'noChanges',
+      },
+      MobileNestedIntegrationAction.resetMixed => const {
+        'resetMixed',
+        'noChanges',
+      },
+      MobileNestedIntegrationAction.resetHard => const {
+        'resetHard',
+        'noChanges',
+      },
+      MobileNestedIntegrationAction.rebase => const {
+        'rebase',
+        'upToDate',
+        'rewriteBlocked',
+      },
+      MobileNestedIntegrationAction.dropCommit => const {
+        'dropCommit',
+        'rewriteBlocked',
+      },
     };
     final canApply = plan['canApply'] as bool;
     final tree = plan['treeOid'];
@@ -293,6 +523,11 @@ class MobileNestedIntegrationReview {
               'mergeCommit',
               'cherryPick',
               'revert',
+              'resetSoft',
+              'resetMixed',
+              'resetHard',
+              'rebase',
+              'dropCommit',
             }.contains(result) ||
         (canApply ? !_oid(tree) : tree != null)) {
       throw const FormatException('Invalid nested integration result.');
@@ -382,6 +617,19 @@ class MobileNestedIntegrationReview {
         ),
       );
     }
+    if (selection.action.isRewrite && conflicts.isNotEmpty ||
+        !selection.action.isRewrite && plan.containsKey('rewrite')) {
+      throw const FormatException('Unexpected rewrite metadata.');
+    }
+    final rewrite = selection.action.isRewrite
+        ? MobileNestedRewritePlan.parse(
+            plan['rewrite'],
+            selection,
+            result,
+            canApply,
+            changes,
+          )
+        : null;
     // Freeze the exact plan from the trusted, validated fields. Receipt must
     // reproduce it byte-for-byte in meaning, not just echo a token.
     final frozen = Map<String, Object?>.from(
@@ -395,6 +643,7 @@ class MobileNestedIntegrationReview {
       List.unmodifiable(conflicts),
       List.unmodifiable(changes),
       canApply,
+      rewrite,
       frozen,
     );
   }
@@ -450,7 +699,9 @@ class MobileNestedIntegrationReview {
         raw['applied'] != true ||
         !_equal(raw['plan'], _plan) ||
         !_oid(head) ||
-        (result == 'fastForward'
+        (rewrite != null
+            ? head != rewrite!.newHeadOid
+            : result == 'fastForward'
             ? head != selection.target.oid
             : head == selection.catalog.anchor.scope.localBranches?.headOid)) {
       throw const FormatException('Nested integration receipt differs.');

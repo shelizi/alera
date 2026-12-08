@@ -19,6 +19,10 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitHistory &&
       runtimeCapabilities.contains(mobileGitScopeIntegrateCapability);
 
+  bool get supportsNestedGitRewrite =>
+      supportsNestedGitIntegration &&
+      runtimeCapabilities.contains(mobileGitScopeRewriteCapability);
+
   bool get supportsNestedGitRecovery =>
       supportsNestedGitIntegration &&
       runtimeCapabilities.contains(mobileGitScopeRecoveryCapability);
@@ -90,6 +94,7 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedIntegrationSelection selection,
   ) async {
     if (!supportsNestedGitIntegration ||
+        (selection.action.isRewrite && !supportsNestedGitRewrite) ||
         (selection.manualContents.isNotEmpty && !supportsNestedGitRecovery)) {
       throw UnsupportedError('Update Host to review nested integration.');
     }
@@ -107,6 +112,7 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedIntegrationReview review,
   ) async {
     if (!supportsNestedGitIntegration ||
+        (review.selection.action.isRewrite && !supportsNestedGitRewrite) ||
         (review.selection.manualContents.isNotEmpty &&
             !supportsNestedGitRecovery)) {
       throw UnsupportedError('Update Host to apply nested integration.');

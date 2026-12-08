@@ -87,6 +87,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_BATCH_IGNORE_CAPABILITY: &str = "m
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_TAG_CAPABILITY: &str = "mobileWorkspaceGitScopeTagV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_INTEGRATE_CAPABILITY: &str = "mobileWorkspaceGitScopeIntegrateV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_RECOVERY_CAPABILITY: &str = "mobileWorkspaceGitScopeRecoveryV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_REWRITE_CAPABILITY: &str = "mobileWorkspaceGitScopeRewriteV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY: &str =
     "mobileWorkspaceDirectoryBrowseV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_VIEW_CAPABILITY: &str = "mobileWorkspaceDirectoryViewV1";

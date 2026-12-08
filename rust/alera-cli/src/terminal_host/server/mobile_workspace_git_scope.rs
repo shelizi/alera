@@ -396,7 +396,7 @@ mod tests {
             let state = integrate::handle(10, store, WorkspaceGitScopeIntegrateTargets, &anchor)
                 .await
                 .unwrap();
-            assert_eq!(state["clean"], true);
+            assert_eq!(state["canReset"], true);
             anchor["integrationToken"] = state["integrationToken"].clone();
             anchor["action"] = json!(action);
             anchor["sourceBranch"] = json!(source);
@@ -795,6 +795,335 @@ mod tests {
             b"recovered\n"
         );
         assert_eq!(inner.state(), git2::RepositoryState::Clean);
+
+        // Reset modes keep their distinct HEAD/index/worktree semantics, even
+        // when mixed reset selects the same HEAD to unstage an existing index.
+        let recovered_tree = c.tree_id();
+        let (soft, preview) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                recovered,
+                "resetSoft",
+                None,
+                final_head,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["rewrite"]["preservesIndex"], true);
+        assert_eq!(preview["plan"]["rewrite"]["preservesWorkingFiles"], true);
+        assert_eq!(
+            preview["plan"]["rewrite"]["newHeadOid"],
+            final_head.to_string()
+        );
+        std::fs::write(nested.join("note.txt"), "late edit\n").unwrap();
+        assert!(
+            integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &soft)
+                .await
+                .is_err()
+        );
+        let (soft, _) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                recovered,
+                "resetSoft",
+                None,
+                final_head,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        let receipt = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &soft)
+            .await
+            .unwrap();
+        assert_eq!(receipt["resultHeadOid"], final_head.to_string());
+        assert_eq!(
+            inner.find_reference("ORIG_HEAD").unwrap().target(),
+            Some(recovered)
+        );
+        let mut index = inner.index().unwrap();
+        index.read(true).unwrap();
+        assert_eq!(index.write_tree().unwrap(), recovered_tree);
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"late edit\n"
+        );
+
+        let (mixed, preview) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                final_head,
+                "resetMixed",
+                None,
+                final_head,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["canApply"], true);
+        assert_eq!(preview["plan"]["rewrite"]["preservesWorkingFiles"], true);
+        assert_eq!(
+            preview["plan"]["rewrite"]["indexChanges"][0]["path"],
+            "note.txt"
+        );
+        let receipt = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &mixed)
+            .await
+            .unwrap();
+        assert_eq!(receipt["resultHeadOid"], final_head.to_string());
+        index.read(true).unwrap();
+        assert_eq!(index.write_tree().unwrap(), final_commit.tree_id());
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"late edit\n"
+        );
+        let dirty_hard = request(
+            &store,
+            &branch,
+            final_head,
+            "resetHard",
+            None,
+            base,
+            json!([]),
+        )
+        .await;
+        assert!(
+            integrate::handle(10, &store, WorkspaceGitScopeIntegrateReview, &dirty_hard)
+                .await
+                .is_err()
+        );
+        std::fs::write(nested.join("note.txt"), "combined\n").unwrap();
+        let (hard, preview) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                final_head,
+                "resetHard",
+                None,
+                base,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["rewrite"]["preservesWorkingFiles"], false);
+        let receipt = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &hard)
+            .await
+            .unwrap();
+        assert_eq!(receipt["resultHeadOid"], base.to_string());
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"original\n"
+        );
+        assert!(!nested.join("other.txt").exists());
+
+        // Two actual linear commits rebased onto a divergent local branch.
+        let first = commit_file(&inner, base, "linear1.txt", b"one\n", "Linear one");
+        let second = commit_file(&inner, first, "linear2.txt", b"two\n", "Linear two");
+        inner
+            .branch("topic/linear", &inner.find_commit(second).unwrap(), false)
+            .unwrap();
+        // Ignored collisions must not be overwritten even on a clean status.
+        let exclude = inner.path().join("info/exclude");
+        std::fs::write(&exclude, "linear1.txt\n").unwrap();
+        std::fs::write(nested.join("linear1.txt"), "ignored user bytes\n").unwrap();
+        let req = request(
+            &store,
+            &branch,
+            base,
+            "resetHard",
+            Some("topic/linear"),
+            second,
+            json!([]),
+        )
+        .await;
+        assert!(
+            integrate::handle(10, &store, WorkspaceGitScopeIntegrateReview, &req)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read(nested.join("linear1.txt")).unwrap(),
+            b"ignored user bytes\n"
+        );
+        std::fs::remove_file(nested.join("linear1.txt")).unwrap();
+        std::fs::write(&exclude, "").unwrap();
+        let (req, _) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                base,
+                "resetHard",
+                Some("topic/linear"),
+                second,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+            .await
+            .unwrap();
+        let (req, preview) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                second,
+                "rebase",
+                Some("topic/clean"),
+                independent,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        let rows = preview["plan"]["rewrite"]["replayed"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["oldOid"], first.to_string());
+        assert_eq!(rows[1]["oldOid"], second.to_string());
+        let replay_first = Oid::from_str(rows[0]["newOid"].as_str().unwrap()).unwrap();
+        let replay_second = Oid::from_str(rows[1]["newOid"].as_str().unwrap()).unwrap();
+        assert_eq!(inner.head().unwrap().target(), Some(second));
+        assert!(!nested.join("other.txt").exists());
+        let receipt = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+            .await
+            .unwrap();
+        assert_eq!(receipt["resultHeadOid"], replay_second.to_string());
+        assert_eq!(
+            inner
+                .find_commit(replay_first)
+                .unwrap()
+                .parent_id(0)
+                .unwrap(),
+            independent
+        );
+        assert_eq!(
+            inner
+                .find_commit(replay_second)
+                .unwrap()
+                .parent_id(0)
+                .unwrap(),
+            replay_first
+        );
+        assert_eq!(
+            inner.find_reference("ORIG_HEAD").unwrap().target(),
+            Some(second)
+        );
+        assert_eq!(
+            std::fs::read(nested.join("other.txt")).unwrap(),
+            b"merge clean\n"
+        );
+        let (req, preview) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                replay_second,
+                "dropCommit",
+                None,
+                replay_first,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            preview["plan"]["rewrite"]["droppedOid"],
+            replay_first.to_string()
+        );
+        assert_eq!(
+            preview["plan"]["rewrite"]["replayed"][0]["oldOid"],
+            replay_second.to_string()
+        );
+        let receipt = integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+            .await
+            .unwrap();
+        let dropped = Oid::from_str(receipt["resultHeadOid"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            inner.find_commit(dropped).unwrap().parent_id(0).unwrap(),
+            independent
+        );
+        assert!(!nested.join("linear1.txt").exists());
+        assert_eq!(std::fs::read(nested.join("linear2.txt")).unwrap(), b"two\n");
+
+        // A conflicting replay remains a review-only result, with no
+        // on-disk sequencer, index changes or conflict markers.
+        let divergent = commit_file(&inner, base, "note.txt", b"divergent\n", "Divergent");
+        inner
+            .branch(
+                "topic/divergent",
+                &inner.find_commit(divergent).unwrap(),
+                false,
+            )
+            .unwrap();
+        let (req, _) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                dropped,
+                "resetHard",
+                Some("topic/divergent"),
+                divergent,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+            .await
+            .unwrap();
+        let index_before = std::fs::read(inner.path().join("index")).unwrap();
+        let (req, preview) = review(
+            &store,
+            request(
+                &store,
+                &branch,
+                divergent,
+                "rebase",
+                Some("topic/conflict"),
+                conflict,
+                json!([]),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(preview["plan"]["result"], "rewriteBlocked");
+        assert_eq!(
+            preview["plan"]["rewrite"]["blocked"]["commitOid"],
+            divergent.to_string()
+        );
+        assert_eq!(
+            preview["plan"]["rewrite"]["blocked"]["paths"],
+            json!(["note.txt"])
+        );
+        assert_eq!(preview["plan"]["canApply"], false);
+        assert!(
+            integrate::handle(10, &store, WorkspaceGitScopeIntegrateApply, &req)
+                .await
+                .is_err()
+        );
+        assert_eq!(inner.state(), git2::RepositoryState::Clean);
+        assert_eq!(inner.head().unwrap().target(), Some(divergent));
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            index_before
+        );
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"divergent\n"
+        );
         assert_eq!(outer.head().unwrap().target(), Some(outer_head));
         assert_eq!(
             std::fs::read(outer.path().join("index")).unwrap(),
