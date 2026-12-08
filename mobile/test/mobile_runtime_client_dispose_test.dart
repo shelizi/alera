@@ -15,8 +15,11 @@ void main() {
         transportCloseTimeout: const Duration(milliseconds: 20),
       );
 
-      await client.dispose().timeout(const Duration(seconds: 1));
-
+      final first = client.dispose();
+      final second = client.dispose();
+      expect(second, same(first));
+      expect(client.isConnectionUsable, isFalse);
+      await Future.wait([first, second]).timeout(const Duration(seconds: 1));
       expect(channel.closeCalled, isTrue);
     },
   );

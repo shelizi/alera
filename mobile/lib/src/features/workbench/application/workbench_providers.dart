@@ -6,7 +6,7 @@ part 'workbench_providers.g.dart';
 
 /// The workspace surface of the host connection. Tests override this with a
 /// fake so workbench controllers can run without a live gateway.
-@riverpod
+@Riverpod(retry: disableHostProjectionRetry)
 Future<MobileWorkspaceClient> workspaceClient(Ref ref, String hostId) {
   return watchHostConnection(ref, hostId);
 }

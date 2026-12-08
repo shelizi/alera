@@ -10,9 +10,14 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var workspaceFileHandoff: WorkspaceFileHandoff? = null
+    private var networkPathMonitor: NetworkPathMonitor? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        networkPathMonitor?.dispose()
+        networkPathMonitor = NetworkPathMonitor(this).also {
+            it.register(flutterEngine.dartExecutor.binaryMessenger)
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "dev.leynier.alera/speech_capabilities",
@@ -33,6 +38,12 @@ class MainActivity : FlutterActivity() {
         workspaceFileHandoff = WorkspaceFileHandoff(this).also {
             it.register(flutterEngine.dartExecutor.binaryMessenger)
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        networkPathMonitor?.dispose()
+        networkPathMonitor = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     @Deprecated("Android document picker result")
