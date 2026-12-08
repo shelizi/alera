@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/accounts/application/relay_identity_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
+import 'package:alera_mobile/src/features/runtime/domain/relay_grant_requests.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_accounts_controller.dart';
@@ -14,6 +16,12 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'remote_runtime_connection_controller.g.dart';
+
+// Keep deadlines across route disposal and replacement clients. The registry
+// only retains pending requests and unexpired cooldowns, not grants.
+final relayGrantRequestsProvider = Provider<RelayGrantRequests>(
+  (ref) => RelayGrantRequests(),
+);
 
 bool isRelayFallbackTransportFailure(Object error) {
   if (error is HostUnreachableException && error.cause != null) {
@@ -36,9 +44,14 @@ Future<MobileRuntimeClient> connectRuntimeThroughRelay(
   attempt?.check();
   final accounts = ref.read(cloudAccountsControllerProvider.notifier);
   final api = ref.read(aleraRelayCloudApiProvider);
-  Future<CloudRelayGrant> requestGrant() => accounts.withSession(
-    accountId,
-    (session) => api.requestRelayGrant(session: session, runtimeId: runtimeId),
+  final grants = ref.read(relayGrantRequestsProvider);
+  Future<CloudRelayGrant> requestGrant() => grants.request(
+    (accountId: accountId, runtimeId: runtimeId),
+    () => accounts.withSession(
+      accountId,
+      (session) =>
+          api.requestRelayGrant(session: session, runtimeId: runtimeId),
+    ),
   );
   final grant = await requestGrant();
   attempt?.check();

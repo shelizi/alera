@@ -11,6 +11,7 @@ extension MobileRuntimeRelayAuthorization on MobileRuntimeClient {
       return;
     }
     final expiry = _grantExpiry(_relayGrant!);
+    _relayRenewalRetryIndex = 0;
     final remaining = expiry.difference(DateTime.now().toUtc());
     _relayExpiryTimer?.cancel();
     _relayExpiryTimer = Timer(
@@ -31,6 +32,7 @@ extension MobileRuntimeRelayAuthorization on MobileRuntimeClient {
 
   Future<void> _renewRelayAuthorization() async {
     if (!isConnectionUsable || _renewalAttempt != null) return;
+    if (!_relayAuthorizationStillValid()) return;
     final attempt = ConnectionAttempt(timeout: const Duration(seconds: 25));
     _renewalAttempt = attempt;
     try {
@@ -38,7 +40,7 @@ extension MobileRuntimeRelayAuthorization on MobileRuntimeClient {
         final previous = _relayGrant!;
         final renewed = await _requestRelayGrant!();
         attempt.check();
-        if (!isConnectionUsable) return;
+        if (!_relayAuthorizationStillValid()) return;
         if (renewed.accountId != previous.accountId ||
             renewed.runtimeId != previous.runtimeId ||
             renewed.clientId != previous.clientId ||
@@ -53,6 +55,7 @@ extension MobileRuntimeRelayAuthorization on MobileRuntimeClient {
           'grant': renewed.grant,
         }, const Duration(seconds: 10));
         attempt.check();
+        if (!_relayAuthorizationStillValid()) return;
         final expiry = _grantExpiry(renewed).millisecondsSinceEpoch ~/ 1000;
         if (runtime['expiresAt'] != expiry) {
           throw const FormatException('Invalid runtime renewal response.');
@@ -75,6 +78,7 @@ extension MobileRuntimeRelayAuthorization on MobileRuntimeClient {
           const Duration(seconds: 10),
         );
         attempt.check();
+        if (!_relayAuthorizationStillValid()) return;
         if (response['code'] == 'relay_authorization_unavailable') {
           throw const AleraCloudException(
             'Relay authorization is temporarily unavailable.',
@@ -89,25 +93,38 @@ extension MobileRuntimeRelayAuthorization on MobileRuntimeClient {
         _startRelayRenewal();
       });
     } on Object catch (error, stackTrace) {
-      if (!isConnectionUsable) return;
-      if (error is RelayCryptoException ||
-          error is FormatException ||
-          error is StateError ||
-          (error is AleraCloudException &&
-              (error.statusCode == 401 || error.statusCode == 403))) {
+      if (!_relayAuthorizationStillValid()) return;
+      if (!isRetryableHostFailure(error)) {
         _handleSocketError(error, stackTrace);
       } else {
-        // The old authorization remains valid only until its original deadline.
-        _relayRenewalTimer = Timer(
-          const Duration(seconds: 2),
-          () => unawaited(_renewRelayAuthorization()),
-        );
+        // Use bounded jittered backoff, including the server's Retry-After.
+        // If the wait outlasts this grant, expiry retires the connection;
+        // the shared grant request lane preserves the remaining cooldown.
+        final delay = hostRetryDelay(_relayRenewalRetryIndex, error);
+        if (_relayRenewalRetryIndex < 5) _relayRenewalRetryIndex++;
+        final remaining = _grantExpiry(_relayGrant!)
+            .difference(DateTime.now().toUtc());
+        if (delay < remaining) {
+          _relayRenewalTimer = Timer(
+            delay,
+            () => unawaited(_renewRelayAuthorization()),
+          );
+        }
       }
     } finally {
       attempt.cancel();
       if (identical(_renewalAttempt, attempt)) _renewalAttempt = null;
       _relayAuthorizationReply = null;
     }
+  }
+
+  bool _relayAuthorizationStillValid() {
+    if (!isConnectionUsable) return false;
+    if (!_grantExpiry(_relayGrant!).isAfter(DateTime.now().toUtc())) {
+      _handleSocketError(const RuntimeConnectionLost());
+      return false;
+    }
+    return true;
   }
 
   bool _handleRelayControl(Object? raw) {

@@ -18,6 +18,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portabl
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
@@ -195,6 +196,7 @@ class MobileRuntimeClient._(
   Future<CloudRelayGrant> Function()? _requestRelayGrant;
   Timer? _relayRenewalTimer;
   Timer? _relayExpiryTimer;
+  int _relayRenewalRetryIndex = 0;
   ConnectionAttempt? _renewalAttempt;
   Completer<Map<String, Object?>>? _relayAuthorizationReply;
   int _relayAuthorizationId = 0;
