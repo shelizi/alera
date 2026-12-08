@@ -59,6 +59,19 @@ class _CellContext {
   final bool hiddenSheet;
   final List<String> values;
 
+  /// Absolute, quoted Excel Go To reference, not an external workbook link.
+  String? get excelReference {
+    if (sheet.startsWith("'") ||
+        sheet.endsWith("'") ||
+        sheet.runes.any((r) => r < 32 || (r >= 127 && r <= 159)) ||
+        sheet.contains(RegExp(r'[\[\]:*?/\\]'))) {
+      return null;
+    }
+    final escaped = sheet.replaceAll("'", "''");
+    final column = columnName(firstColumn + selectedColumn);
+    return "'$escaped'!\$$column\$${firstRow + selectedRow}";
+  }
+
   static String columnName(int column) {
     var name = '';
     while (column > 0) {
@@ -650,6 +663,20 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelMedium,
               ),
+              if (!_canNavigate && hit.cellContext?.excelReference != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    key: const ValueKey('document-copy-cell-reference'),
+                    onPressed: () => unawaited(
+                      Clipboard.setData(
+                        ClipboardData(text: hit.cellContext!.excelReference!),
+                      ),
+                    ),
+                    icon: const Icon(Icons.copy, size: 14),
+                    label: Text(context.tr('Copy cell reference')),
+                  ),
+                ),
               Text.rich(
                 TextSpan(
                   children: [

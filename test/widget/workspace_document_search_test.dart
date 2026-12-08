@@ -171,6 +171,16 @@ void main() {
   testWidgets(
     'Excel cell context follows matches across sheets without closing preview',
     (tester) async {
+      final copied = <String>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
       final response = jsonDecode(results()) as Map<String, dynamic>;
       final hits = response['result']['hits'] as List;
       hits[0]['cell_context'] = {
@@ -199,6 +209,14 @@ void main() {
       final selected = find.byKey(
         const ValueKey('document-cell-context-current'),
       );
+      final copyReference = find.byKey(
+        const ValueKey('document-copy-cell-reference'),
+      );
+      expect(copied, isEmpty);
+      expect(copyReference, findsOneWidget);
+      await tester.tap(copyReference);
+      await tester.pump();
+      expect(copied, [r"'營收'!$A$1"]);
       expect(grid, findsNothing);
       final closes = calls.where((call) => call.method == 'close').length;
       await tester.tap(find.text('View cells'));
@@ -215,6 +233,10 @@ void main() {
       await tester.tap(find.byTooltip('Next match'));
       await tick(tester);
       expect(find.text('Summary!B8'), findsOneWidget);
+      expect(copied, hasLength(1));
+      await tester.tap(copyReference);
+      await tester.pump();
+      expect(copied, [r"'營收'!$A$1", r"'Summary'!$B$8"]);
       expect(find.textContaining('Hidden sheet'), findsOneWidget);
       expect(
         find.descendant(of: selected, matching: find.text('搜尋測試')),
@@ -259,6 +281,10 @@ void main() {
     await begin(tester);
     expect(find.text('營收!A1'), findsOneWidget);
     expect(find.text('View cells'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('document-copy-cell-reference')),
+      findsNothing,
+    );
     await finish(tester);
   });
 

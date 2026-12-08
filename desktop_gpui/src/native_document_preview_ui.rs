@@ -1033,6 +1033,7 @@ impl Workbench {
                         .on_click(cx.listener(|view, _, _, cx| view.step_document_find(1, cx)))))));
         if let Some(hit) = hit {
             let cell_context = hit.cell_context.as_ref().filter(|data| data.valid_for(&hit.location)).cloned();
+            let cell_reference = cell_context.as_ref().and_then(|data| data.excel_reference());
             let start = hit.before.len();
             let end = start + hit.matched.len();
             let text = format!("{}{}{}", hit.before, hit.matched, hit.after);
@@ -1048,6 +1049,11 @@ impl Workbench {
             panel = panel
                 .child(div().flex().items_center().gap_2()
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(hit.location))
+                    .when_some(cell_reference, |row, reference| row.child(
+                        native_components::compact_action("native-document-find-copy-cell-reference", "Copy cell reference", true)
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(reference.clone()));
+                            }))))
                     .child(native_components::compact_action("native-document-find-copy", "Copy match", true)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));

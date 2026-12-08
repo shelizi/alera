@@ -165,6 +165,14 @@ the Word navigation worker.
 
 ### XLSX cell context
 
+For a verified cell, both frontends provide **Copy cell reference**. This
+copies a quoted, absolute worksheet reference (for example
+`'Sales 2026'!$B$8`) for Excel's Go To dialog (Ctrl+G / F5).
+Sheet-name apostrophes are escaped, malformed names and out-of-range
+coordinates are rejected, and copying does not move the native preview,
+open Office, or change the workbook. Hidden sheets may need to be unhidden
+manually in Excel before Go To can reach them.
+
 Both frontends offer View cells on a verified spreadsheet search hit. The
 read-only 3×3 grid uses the same bounded OOXML scan as the search, highlights
 the matched cell, follows previous/next results across worksheets, labels

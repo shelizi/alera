@@ -133,6 +133,21 @@ impl CellContext {
         format!("{}{}", Self::column_name(self.first_column+self.selected_column as u32),
             self.first_row+self.selected_row as u32)
     }
+    /// Absolute, quoted Excel Go To reference for the verified selected cell.
+    /// Never manufacture an external workbook reference from malformed names.
+    pub fn excel_reference(&self) -> Option<String> {
+        if self.first_row == 0 || self.first_row > LAST_ROW-2
+            || self.first_column == 0 || self.first_column > LAST_COLUMN-2
+            || self.selected_row >= 3 || self.selected_column >= 3
+            || self.sheet.is_empty() || self.sheet.chars().count() > 31
+            || self.sheet.starts_with('\'') || self.sheet.ends_with('\'')
+            || self.sheet.chars().any(|c| c.is_control() || "[]:*?/\\".contains(c)) {
+            return None;
+        }
+        Some(format!("'{}'!${}${}", self.sheet.replace('\'', "''"),
+            Self::column_name(self.first_column+self.selected_column as u32),
+            self.first_row+self.selected_row as u32))
+    }
     fn coordinates(&self) -> impl Iterator<Item=(u32,u32)> + '_ {
         (0..9).map(|i| (self.first_row+i/3,self.first_column+i%3))
     }
@@ -580,6 +595,18 @@ mod tests {
         }
         assert_eq!(short_cell_value(&"中".repeat(25)).chars().count(),24);
         assert_eq!(short_cell_value(&"中".repeat(24)),"中".repeat(24));
+    }
+    #[test]
+    fn excel_reference_quotes_sheet_names_and_bounds() {
+        let context = CellContext::new("O'Brien ! 2026", LAST_ROW, LAST_COLUMN, true);
+        assert_eq!(context.excel_reference().as_deref(), Some("'O''Brien ! 2026'!$XFD$1048576"));
+        assert_eq!(CellContext::new("營收",1,1,false).excel_reference().as_deref(), Some("'營收'!$A$1"));
+        for name in ["[external]Sheet", "Bad:Sheet", "Bad\nSheet", "'Bad", "Bad'"] {
+            assert!(CellContext::new(name,1,1,false).excel_reference().is_none());
+        }
+        let mut invalid = context;
+        invalid.selected_row = usize::MAX;
+        assert!(invalid.excel_reference().is_none());
     }
     #[test]
     fn cell_context_rejects_duplicate_coordinates_and_keeps_blank_neighbors() {
