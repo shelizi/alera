@@ -229,6 +229,7 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitScopeRevisionPatch,
     WorkspaceGitScopeFileHistory,
     WorkspaceGitScopeBlame,
+    WorkspaceGitScopeRemoteStatus,
     WorkspaceGitStage,
     WorkspaceGitStageBatch,
     WorkspaceGitBranchList,
@@ -628,6 +629,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.scopeBlame" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeBlame),
+        ),
+        "mobile.workspaceGit.scopeRemoteStatus" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteStatus),
         ),
         "mobile.workspaceGit.stage" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStage),

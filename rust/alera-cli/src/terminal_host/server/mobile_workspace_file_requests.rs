@@ -363,6 +363,7 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitScopeRevisionFiles |
         MobileWorkspaceFileOperation::WorkspaceGitScopeFileHistory |
         MobileWorkspaceFileOperation::WorkspaceGitScopeBlame |
+        MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteStatus |
         MobileWorkspaceFileOperation::WorkspaceGitScopeRevisionPatch => {
             mobile_workspace_git_scope::history::handle(client_id, &runtime_store, operation, payload).await
         }

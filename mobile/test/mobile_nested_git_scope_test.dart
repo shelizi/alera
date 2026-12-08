@@ -60,6 +60,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitHistory => false;
   @override
+  bool get supportsNestedGitRemote => false;
+  @override
   bool get supportsNestedGitFileHistory => false;
   @override
   Future<MobileNestedGitScope> loadNestedGitScope(
@@ -384,6 +386,48 @@ class _HistoryClient extends _Client {
   }
 }
 
+class _RemoteClient extends _HistoryClient {
+  final anchors = <MobileNestedGitHistoryPage>[];
+  Completer<MobileNestedGitRemoteCatalog>? pendingRemote;
+  @override
+  bool get supportsNestedGitRemote => true;
+
+  Map<String, Object?> remoteJson(MobileNestedGitHistoryPage anchor) => {
+    ...MobileNestedGitRemoteCatalog.request(anchor),
+    'remotes': ['origin', 'upstream'],
+    'items': [
+      {
+        'name': 'origin/main',
+        'remote': 'origin',
+        'branch': 'main',
+        'oid': _commit,
+      },
+      {
+        'name': 'upstream/topic',
+        'remote': 'upstream',
+        'branch': 'topic',
+        'oid': _head,
+      },
+    ],
+    'upstreamState': 'tracking',
+    'upstreamName': 'origin/main',
+    'upstreamOid': _commit,
+    'ahead': 2,
+    'behind': 1,
+    'truncated': false,
+    'omitted': 0,
+  };
+
+  @override
+  Future<MobileNestedGitRemoteCatalog> loadNestedGitRemoteStatus(
+    MobileNestedGitHistoryPage anchor,
+  ) async {
+    anchors.add(anchor);
+    return pendingRemote?.future ??
+        MobileNestedGitRemoteCatalog.parse(remoteJson(anchor), anchor);
+  }
+}
+
 class _FileHistoryClient extends _HistoryClient {
   final fileOffsets = <int>[];
   final blameOffsets = <int>[];
@@ -505,6 +549,125 @@ Future<void> _mount(
 }
 
 void main() {
+  testWidgets('retired Host never displays late remote catalog', (
+    tester,
+  ) async {
+    final client = _RemoteClient()
+      ..pendingRemote = Completer<MobileNestedGitRemoteCatalog>();
+    var current = true;
+    await _mount(tester, client, () => current);
+    await tester.tap(find.byKey(const ValueKey('nested-git-remotes')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(client.anchors, hasLength(1));
+    current = false;
+    await tester.pump(const Duration(milliseconds: 500));
+    final anchor = client.anchors.single;
+    client.pendingRemote!.complete(
+      MobileNestedGitRemoteCatalog.parse(client.remoteJson(anchor), anchor),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Repository scope changed. Return to Source Control.'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('nested-remote-origin/main')),
+      findsNothing,
+    );
+    expect(client.revisions, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  test(
+    'nested remote catalog rejects wrong scope and upstream identity',
+    () async {
+      final client = _RemoteClient();
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      final anchor = await client.loadNestedGitHistory(scope);
+      final raw = client.remoteJson(anchor);
+      final catalog = MobileNestedGitRemoteCatalog.parse(raw, anchor);
+      expect(catalog.ahead, 2);
+      expect(catalog.behind, 1);
+      final selection = MobileNestedGitRevisionSelection.remote(
+        catalog,
+        catalog.items.first,
+      );
+      expect(selection.kind, 'remote');
+      expect(selection.baseCommit, _head);
+      expect(selection.targetCommit, _commit);
+      expect(selection.targetBranch, 'origin/main');
+      for (final invalid in [
+        {...raw, 'gitRoot': 'outer'},
+        {...raw, 'scopeToken': 'c' * 64},
+        {...raw, 'upstreamOid': _head},
+        {...raw, 'ahead': -1},
+        {...raw, 'upstreamState': 'missing'},
+        {
+          ...raw,
+          'items': [
+            {
+              'name': 'origin/main',
+              'remote': 'upstream',
+              'branch': 'main',
+              'oid': _commit,
+            },
+          ],
+        },
+        {
+          ...raw,
+          'items': [
+            {
+              'name': 'origin/HEAD',
+              'remote': 'origin',
+              'branch': 'HEAD',
+              'oid': _commit,
+            },
+          ],
+        },
+      ]) {
+        expect(
+          () => MobileNestedGitRemoteCatalog.parse(invalid, anchor),
+          throwsFormatException,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'remote branch status searches and compares pinned tracking ref',
+    (tester) async {
+      final client = _RemoteClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-remotes')));
+      await tester.pumpAndSettle();
+      expect(find.text('Upstream: origin/main'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('nested-remote-divergence')),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-remote-search')),
+        'origin',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('nested-remote-upstream/topic')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('nested-remote-origin/main')));
+      await tester.pumpAndSettle();
+      expect(find.text('Remote branch comparison'), findsOneWidget);
+      expect(client.revisions.single.kind, 'remote');
+      expect(client.revisions.single.targetBranch, 'origin/main');
+      await tester.tap(find.byKey(const ValueKey('nested-revision-note.txt')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(client.revisionPaths, ['note.txt']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test(
     'file inspection binds path and rejects invalid offset or attribution',
     () async {

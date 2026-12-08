@@ -19,6 +19,24 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitHistory &&
       runtimeCapabilities.contains(mobileGitScopeFileHistoryCapability);
 
+  bool get supportsNestedGitRemote =>
+      supportsNestedGitHistory &&
+      runtimeCapabilities.contains(mobileGitScopeRemoteCapability);
+
+  Future<MobileNestedGitRemoteCatalog> loadNestedGitRemoteStatus(
+    MobileNestedGitHistoryPage anchor,
+  ) async {
+    if (!supportsNestedGitRemote) {
+      throw UnsupportedError('Update Host to inspect nested remotes.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeRemoteStatus',
+      MobileNestedGitRemoteCatalog.request(anchor),
+      const Duration(seconds: 30),
+    );
+    return MobileNestedGitRemoteCatalog.parse(raw, anchor);
+  }
+
   Future<MobileNestedGitFileHistoryPage> loadNestedGitFileHistory(
     MobileNestedGitHistoryPage anchor,
     String path, {
@@ -70,7 +88,8 @@ mixin MobileRuntimeNestedGitRequests {
   Future<MobileNestedGitRevisionFiles> loadNestedGitRevision(
     MobileNestedGitRevisionSelection selection,
   ) async {
-    if (!supportsNestedGitHistory) {
+    if (!supportsNestedGitHistory ||
+        (selection.kind == 'remote' && !supportsNestedGitRemote)) {
       throw UnsupportedError('Update Host to inspect nested revisions.');
     }
     final raw = await requestMap(
@@ -85,7 +104,8 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedGitRevisionFiles files,
     String path,
   ) async {
-    if (!supportsNestedGitHistory) {
+    if (!supportsNestedGitHistory ||
+        (files.selection.kind == 'remote' && !supportsNestedGitRemote)) {
       throw UnsupportedError('Update Host to inspect nested patches.');
     }
     final raw = await requestMap(

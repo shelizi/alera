@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patc
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_commit_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_remote_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -304,6 +305,26 @@ class _WorkspaceNestedGitScopeScreenState
     if (_current) await _refresh();
   }
 
+  Future<void> _openRemotes(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        scope.localBranches?.headOid == null ||
+        !widget.client.supportsNestedGitRemote) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitRemoteScreen(
+          scope: scope,
+          client: widget.client,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
   Future<void> _openBranches(MobileNestedGitScope scope) async {
     if (!_current ||
         _busy ||
@@ -515,6 +536,16 @@ class _WorkspaceNestedGitScopeScreenState
                           : null,
                       icon: const Icon(Icons.account_tree_outlined),
                       label: const Text('Local branches'),
+                    ),
+                  if (scope?.localBranches?.headOid != null &&
+                      widget.client.supportsNestedGitRemote)
+                    OutlinedButton.icon(
+                      key: const ValueKey('nested-git-remotes'),
+                      onPressed: _current && !_busy
+                          ? () => _openRemotes(scope!)
+                          : null,
+                      icon: const Icon(Icons.cloud_outlined),
+                      label: const Text('Remote branches'),
                     ),
                   if (scope != null &&
                       widget.client.supportsNestedGitWrites &&

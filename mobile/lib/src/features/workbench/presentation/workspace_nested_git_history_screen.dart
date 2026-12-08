@@ -105,7 +105,7 @@ class _WorkspaceNestedGitHistoryScreenState
     if (!_current || _busy || !_pages.contains(selection.page)) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => _NestedRevisionScreen(
+        builder: (_) => WorkspaceNestedGitRevisionScreen(
           selection: selection,
           client: widget.client,
           isCurrent: () => _current && _pages.contains(selection.page),
@@ -408,8 +408,9 @@ class _BranchComparisonPickerState extends State<_BranchComparisonPicker> {
   }
 }
 
-class _NestedRevisionScreen extends StatefulWidget {
-  const _NestedRevisionScreen({
+class WorkspaceNestedGitRevisionScreen extends StatefulWidget {
+  const WorkspaceNestedGitRevisionScreen({
+    super.key,
     required this.selection,
     required this.client,
     required this.isCurrent,
@@ -418,10 +419,12 @@ class _NestedRevisionScreen extends StatefulWidget {
   final MobileRuntimeClient client;
   final bool Function() isCurrent;
   @override
-  State<_NestedRevisionScreen> createState() => _NestedRevisionScreenState();
+  State<WorkspaceNestedGitRevisionScreen> createState() =>
+      _NestedRevisionScreenState();
 }
 
-class _NestedRevisionScreenState extends State<_NestedRevisionScreen> {
+class _NestedRevisionScreenState
+    extends State<WorkspaceNestedGitRevisionScreen> {
   Timer? _guard;
   bool _retired = false;
   bool _loading = true;
@@ -495,11 +498,17 @@ class _NestedRevisionScreenState extends State<_NestedRevisionScreen> {
             )
             .toList() ??
         [];
-    final compare = sel.kind == 'branch';
+    final compare = sel.kind == 'branch' || sel.kind == 'remote';
     final base = sel.baseCommit?.substring(0, 12) ?? 'Empty tree';
     return Scaffold(
       appBar: AppBar(
-        title: Text(compare ? 'Branch comparison' : 'Commit changes'),
+        title: Text(
+          sel.kind == 'remote'
+              ? 'Remote branch comparison'
+              : compare
+              ? 'Branch comparison'
+              : 'Commit changes',
+        ),
       ),
       body: SafeArea(
         child: !_current
@@ -537,7 +546,9 @@ class _NestedRevisionScreenState extends State<_NestedRevisionScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          compare
+                          sel.kind == 'remote'
+                              ? 'HEAD → remote-tracking branch'
+                              : compare
                               ? 'HEAD → selected branch'
                               : 'Commit versus first parent (or empty tree)',
                         ),

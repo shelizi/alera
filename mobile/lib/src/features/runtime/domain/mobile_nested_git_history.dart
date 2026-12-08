@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 
 const mobileGitScopeHistoryCapability = 'mobileWorkspaceGitScopeHistoryV1';
 const mobileGitScopeFileHistoryCapability =
     'mobileWorkspaceGitScopeFileHistoryV1';
+const mobileGitScopeRemoteCapability = 'mobileWorkspaceGitScopeRemoteV1';
 const nestedBlamePageSize = 60;
 const nestedBlameLineLimit = 10000;
 const nestedHistoryPageSize = 40;
@@ -198,6 +200,22 @@ class MobileNestedGitRevisionSelection {
       page,
       'branch',
       page.scope.localBranches!.headOid,
+      branch.oid,
+      branch.name,
+    );
+  }
+
+  factory MobileNestedGitRevisionSelection.remote(
+    MobileNestedGitRemoteCatalog catalog,
+    MobileNestedGitRemoteBranch branch,
+  ) {
+    if (!catalog.items.contains(branch)) {
+      throw ArgumentError('Select a verified remote-tracking branch.');
+    }
+    return MobileNestedGitRevisionSelection._(
+      catalog.anchor,
+      'remote',
+      catalog.anchor.scope.localBranches!.headOid,
       branch.oid,
       branch.name,
     );
@@ -520,6 +538,156 @@ class MobileNestedGitBlamePage {
       total,
       List.unmodifiable(lines),
       next as int?,
+    );
+  }
+}
+
+bool _remoteName(Object? value) =>
+    value is String &&
+    validMobileLocalBranchName(value) &&
+    validNestedGitPath(value) &&
+    utf8.encode(value).length <= 240;
+
+class MobileNestedGitRemoteBranch {
+  const MobileNestedGitRemoteBranch._(
+    this.name,
+    this.remote,
+    this.branch,
+    this.oid,
+  );
+  final String name;
+  final String remote;
+  final String branch;
+  final String oid;
+}
+
+class MobileNestedGitRemoteCatalog {
+  const MobileNestedGitRemoteCatalog._(
+    this.anchor,
+    this.remotes,
+    this.items,
+    this.truncated,
+    this.omitted,
+    this.upstreamState,
+    this.upstreamName,
+    this.upstreamOid,
+    this.ahead,
+    this.behind,
+  );
+  final MobileNestedGitHistoryPage anchor;
+  final List<String> remotes;
+  final List<MobileNestedGitRemoteBranch> items;
+  final bool truncated;
+  final int omitted;
+  final String upstreamState;
+  final String? upstreamName;
+  final String? upstreamOid;
+  final int? ahead;
+  final int? behind;
+
+  static Map<String, Object?> request(MobileNestedGitHistoryPage anchor) =>
+      nestedHistoryAnchor(anchor.scope, anchor.scopeToken);
+
+  factory MobileNestedGitRemoteCatalog.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitHistoryPage anchor,
+  ) {
+    final remotes = raw['remotes'];
+    final rows = raw['items'];
+    final state = raw['upstreamState'];
+    final name = raw['upstreamName'];
+    final oid = raw['upstreamOid'];
+    final ahead = raw['ahead'];
+    final behind = raw['behind'];
+    bool count(Object? value) =>
+        value is int && value >= 0 && value <= 0x7fffffff;
+    if (!_same(raw, request(anchor)) ||
+        remotes is! List ||
+        remotes.length > 64 ||
+        remotes.any((name) => !_remoteName(name)) ||
+        remotes.toSet().length != remotes.length ||
+        rows is! List ||
+        rows.length > 512 ||
+        raw['truncated'] is! bool ||
+        raw['omitted'] is! int ||
+        (raw['omitted'] as int) < 0 ||
+        (raw['omitted'] as int) > 4096 ||
+        !const {
+          'tracking',
+          'missing',
+          'noUpstream',
+          'unsupported',
+          'detached',
+        }.contains(state) ||
+        (state == 'detached') != (anchor.scope.branch == null) ||
+        (state == 'tracking' &&
+            (!_remoteName(name) ||
+                !_oid(oid) ||
+                !count(ahead) ||
+                !count(behind))) ||
+        (state == 'missing' &&
+            (!_remoteName(name) ||
+                oid != null ||
+                ahead != null ||
+                behind != null)) ||
+        (state != 'tracking' &&
+            state != 'missing' &&
+            (name != null || oid != null || ahead != null || behind != null))) {
+      throw const FormatException('Nested remote catalog differs.');
+    }
+    final names = remotes.cast<String>();
+    String? remoteFor(String name) {
+      final matches =
+          names.where((remote) => name.startsWith('$remote/')).toList()
+            ..sort((a, b) => b.length.compareTo(a.length));
+      return matches.isEmpty ? null : matches.first;
+    }
+
+    if (name is String) {
+      final remote = remoteFor(name);
+      if (remote == null || !_remoteName(name.substring(remote.length + 1))) {
+        throw const FormatException('Unsupported upstream mapping.');
+      }
+    }
+    final seen = <String>{};
+    final items = <MobileNestedGitRemoteBranch>[];
+    for (final row in rows) {
+      if (row is! Map ||
+          !_remoteName(row['name']) ||
+          !_remoteName(row['branch']) ||
+          !names.contains(row['remote']) ||
+          !_oid(row['oid']) ||
+          row['name'] != "${row['remote']}/${row['branch']}" ||
+          remoteFor(row['name'] as String) != row['remote'] ||
+          !seen.add(row['name'] as String) ||
+          (row['name'] == name && row['oid'] != oid)) {
+        throw const FormatException('Invalid remote-tracking branch.');
+      }
+      items.add(
+        MobileNestedGitRemoteBranch._(
+          row['name'] as String,
+          row['remote'] as String,
+          row['branch'] as String,
+          row['oid'] as String,
+        ),
+      );
+    }
+    if (state == 'tracking' &&
+        raw['truncated'] == false &&
+        !seen.contains(name)) {
+      throw const FormatException('Configured upstream missing from catalog.');
+    }
+    return MobileNestedGitRemoteCatalog._(
+      anchor,
+      List.unmodifiable(names),
+      List.unmodifiable(items),
+      raw['truncated'] as bool,
+      raw['omitted'] as int,
+      state as String,
+      name as String?,
+      oid as String?,
+      ahead as int?,
+      behind as int?,
     );
   }
 }

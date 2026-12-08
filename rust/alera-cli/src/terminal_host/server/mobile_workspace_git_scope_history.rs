@@ -3,6 +3,8 @@ use super::*;
 use git2::{BranchType, FileMode, Sort};
 #[path = "mobile_workspace_git_scope_file_history.rs"]
 mod file_history;
+#[path = "mobile_workspace_git_scope_remote.rs"]
+mod remote;
 
 const PAGE: usize = 40;
 const HISTORY_LIMIT: usize = 2000;
@@ -127,6 +129,13 @@ fn revision(
                 .find_branch(&name, BranchType::Local)
                 .map_err(git_error)?;
             if branch.get().target() != Some(target) {
+                return Err(unavailable());
+            }
+            (Some(name), Some(head))
+        }
+        "remote" => {
+            let name = require_string_key(payload, "targetBranch")?;
+            if remote::tracking_oid(root, repo, &name)? != target {
                 return Err(unavailable());
             }
             (Some(name), Some(head))
@@ -277,6 +286,7 @@ pub(in super::super) async fn handle(
     ];
     match operation {
         WorkspaceGitScopeHistory => keys.push("offset"),
+        WorkspaceGitScopeRemoteStatus => (),
         WorkspaceGitScopeFileHistory | WorkspaceGitScopeBlame => {
             keys.extend(["relativePath", "offset"])
         }
@@ -349,6 +359,11 @@ pub(in super::super) async fn handle(
                 return Err(unavailable());
             }
             history_page(&repo, head, offset)?
+        } else if operation == WorkspaceGitScopeRemoteStatus {
+            if payload["scopeToken"] != scope_token {
+                return Err(unavailable());
+            }
+            remote::catalog(&root, &repo, branch.as_deref(), head)?
         } else if matches!(
             operation,
             WorkspaceGitScopeFileHistory | WorkspaceGitScopeBlame
@@ -415,6 +430,11 @@ pub(in super::super) async fn handle(
         };
         let fresh = write::ensure_same_root(&workspace_root, &root, &relative)?;
         if observed_head(&root, &fresh)? != (branch.clone(), head) {
+            return Err(unavailable());
+        }
+        if operation == WorkspaceGitScopeRemoteStatus
+            && remote::catalog(&root, &fresh, branch.as_deref(), head)? != result
+        {
             return Err(unavailable());
         }
         if let Some(rev) = selected {

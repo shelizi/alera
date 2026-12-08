@@ -11,7 +11,7 @@ fn git_error(_: git2::Error) -> HostError {
     unavailable()
 }
 
-fn branch_name(name: &str) -> HostResult<()> {
+pub(super) fn branch_name(name: &str) -> HostResult<()> {
     branch_rules::valid_name(name)?;
     if !portable_path(name)
         || name.split('/').any(|part| {
@@ -52,7 +52,7 @@ fn branch_name(name: &str) -> HostResult<()> {
 
 // Never write through a redirected loose ref or reflog path. Missing
 // components are allowed for a packed ref or the new destination.
-fn metadata_path(git: &Path, relative: &str) -> HostResult<()> {
+pub(super) fn metadata_path(git: &Path, relative: &str) -> HostResult<()> {
     let mut path = git.to_owned();
     for part in relative.split('/') {
         path.push(part);

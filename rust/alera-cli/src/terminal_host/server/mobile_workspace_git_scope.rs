@@ -564,6 +564,145 @@ mod tests {
             })
         };
         let commit_selection = selection("commit", tip, None);
+        // Read only configured remote-tracking refs in the selected nested
+        // repository; no network, no remote URL, and no outer repo fallback.
+        inner
+            .remote("origin", "https://example.invalid/nested.git")
+            .unwrap();
+        inner
+            .reference("refs/remotes/origin/main", inner_oid, true, "fixture")
+            .unwrap();
+        inner
+            .reference_symbolic(
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+                true,
+                "fixture",
+            )
+            .unwrap();
+        let remote_request = json!({"workspaceId":"ws","gitRoot":"packages/inner",
+            "expectedBranch":active,"expectedHeadOid":tip.to_string(),
+            "scopeToken":page["scopeToken"]});
+        let catalog = history::handle(10, &store, WorkspaceGitScopeRemoteStatus, &remote_request)
+            .await
+            .unwrap();
+        assert_eq!(catalog["upstreamState"], "noUpstream");
+        assert_eq!(catalog["remotes"], json!(["origin"]));
+        assert_eq!(
+            catalog["items"],
+            json!([{"name":"origin/main","remote":"origin","branch":"main","oid":inner_oid.to_string()}])
+        );
+        assert!(!catalog.to_string().contains("example.invalid"));
+        let mut cfg = inner.config().unwrap();
+        cfg.set_str(&format!("branch.{active}.remote"), "origin")
+            .unwrap();
+        cfg.set_str(&format!("branch.{active}.merge"), "refs/heads/main")
+            .unwrap();
+        let catalog = history::handle(10, &store, WorkspaceGitScopeRemoteStatus, &remote_request)
+            .await
+            .unwrap();
+        assert_eq!(catalog["upstreamState"], "tracking");
+        assert_eq!(catalog["upstreamName"], "origin/main");
+        assert_eq!(catalog["upstreamOid"], inner_oid.to_string());
+        assert_eq!(catalog["ahead"], 1);
+        assert_eq!(catalog["behind"], 0);
+        assert!(
+            history::handle(11, &store, WorkspaceGitScopeRemoteStatus, &remote_request)
+                .await
+                .is_err()
+        );
+        let remote_selection = selection("remote", inner_oid, Some("origin/main"));
+        let compared = history::handle(
+            10,
+            &store,
+            WorkspaceGitScopeRevisionFiles,
+            &remote_selection,
+        )
+        .await
+        .unwrap();
+        assert_eq!(compared["baseCommit"], tip.to_string());
+        assert_eq!(compared["targetCommit"], inner_oid.to_string());
+        let mut remote_patch = remote_selection.clone();
+        remote_patch["revisionToken"] = compared["revisionToken"].clone();
+        remote_patch["relativePath"] = json!("note.txt");
+        let result = history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &remote_patch)
+            .await
+            .unwrap();
+        let text = result["patch"].as_str().unwrap();
+        assert!(text.contains("-inner-working") && text.contains("+inner-original"));
+        assert!(
+            history::handle(
+                10,
+                &store,
+                WorkspaceGitScopeRevisionFiles,
+                &selection("remote", inner_oid, Some("origin/HEAD"))
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            history::handle(
+                10,
+                &store,
+                WorkspaceGitScopeRevisionFiles,
+                &selection("remote", outer_oid, Some("origin/main"))
+            )
+            .await
+            .is_err()
+        );
+        inner
+            .reference("refs/remotes/origin/main", tip, true, "fixture advance")
+            .unwrap();
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &remote_patch)
+                .await
+                .is_err()
+        );
+        let catalog = history::handle(10, &store, WorkspaceGitScopeRemoteStatus, &remote_request)
+            .await
+            .unwrap();
+        assert_eq!(catalog["ahead"], 0);
+        assert_eq!(catalog["behind"], 0);
+        let parent = inner.find_commit(inner_oid).unwrap();
+        let divergent = inner
+            .commit(
+                None,
+                &head.author(),
+                &head.committer(),
+                "Remote advance",
+                &parent.tree().unwrap(),
+                &[&parent],
+            )
+            .unwrap();
+        inner
+            .reference(
+                "refs/remotes/origin/main",
+                divergent,
+                true,
+                "fixture diverge",
+            )
+            .unwrap();
+        let catalog = history::handle(10, &store, WorkspaceGitScopeRemoteStatus, &remote_request)
+            .await
+            .unwrap();
+        assert_eq!(catalog["ahead"], 1);
+        assert_eq!(catalog["behind"], 1);
+        cfg.set_str(&format!("branch.{active}.merge"), "refs/heads/not-fetched")
+            .unwrap();
+        let catalog = history::handle(10, &store, WorkspaceGitScopeRemoteStatus, &remote_request)
+            .await
+            .unwrap();
+        assert_eq!(catalog["upstreamState"], "missing");
+        assert_eq!(catalog["upstreamName"], "origin/not-fetched");
+        assert_eq!(catalog["ahead"], Value::Null);
+        cfg.set_str(&format!("branch.{active}.remote"), ".")
+            .unwrap();
+        let catalog = history::handle(10, &store, WorkspaceGitScopeRemoteStatus, &remote_request)
+            .await
+            .unwrap();
+        assert_eq!(catalog["upstreamState"], "unsupported");
+        cfg.remove(&format!("branch.{active}.remote")).unwrap();
+        cfg.remove(&format!("branch.{active}.merge")).unwrap();
         let mut file_request = history_request.clone();
         file_request["scopeToken"] = page["scopeToken"].clone();
         file_request["relativePath"] = json!("note.txt");
