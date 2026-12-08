@@ -1,10 +1,12 @@
 import Flutter
+import Network
 import Speech
 import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let workspaceFileHandoff = WorkspaceFileHandoff()
+  private let networkPathMonitor = NetworkPathMonitor()
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -14,6 +16,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let networkRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "AleraNetworkPath") {
+      networkPathMonitor.register(messenger: networkRegistrar.messenger())
+    }
     if let fileRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "AleraWorkspaceFileHandoff") {
       workspaceFileHandoff.register(messenger: fileRegistrar.messenger())
     }
@@ -36,6 +41,58 @@ import UIKit
       let locale = localeId.map { Locale(identifier: $0) } ?? Locale.current
       result(SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true)
     }
+  }
+}
+
+
+/// A single advisory default-path stream. No network identifiers leave native code.
+private final class NetworkPathMonitor: NSObject, FlutterStreamHandler {
+  private var channel: FlutterEventChannel?
+  private var monitor: NWPathMonitor?
+  private var receivedBaseline = false
+  private let queue = DispatchQueue(label: "dev.leynier.alera.network-path")
+
+  func register(messenger: FlutterBinaryMessenger) {
+    stop()
+    channel?.setStreamHandler(nil)
+    let next = FlutterEventChannel(
+      name: "dev.leynier.alera/network_path",
+      binaryMessenger: messenger
+    )
+    next.setStreamHandler(self)
+    channel = next
+  }
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    stop()
+    let next = NWPathMonitor()
+    monitor = next
+    next.pathUpdateHandler = { [weak self, weak next] path in
+      let available = path.status != .unsatisfied
+      DispatchQueue.main.async {
+        guard let self = self, let next = next, self.monitor === next else { return }
+        if !self.receivedBaseline {
+          self.receivedBaseline = true
+          return
+        }
+        events(available)
+      }
+    }
+    next.start(queue: queue)
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    stop()
+    return nil
+  }
+
+  private func stop() {
+    let previous = monitor
+    monitor = nil
+    receivedBaseline = false
+    previous?.pathUpdateHandler = nil
+    previous?.cancel()
   }
 }
 

@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_he
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
+import 'package:alera_mobile/src/app/lifecycle/network_path_changes.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_client_factory.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_restart_result.dart';
@@ -31,6 +32,8 @@ final hostConnectionProbeIntervalProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 15),
 );
 
+const _networkPathSettleDelay = Duration(milliseconds: 350);
+
 /// Owns the WebSocket connection to one paired runtime host. The client is
 /// connected and authenticated before it is exposed. Transport failures recover
 /// while the app is in the foreground, and leaving every host surface disposes
@@ -44,6 +47,8 @@ class HostConnectionController extends _$HostConnectionController {
   Timer? _retryTimer;
   Timer? _healthyTimer;
   Timer? _probeTimer;
+  Timer? _networkPathTimer;
+  int _networkPathEpoch = 0;
   ConnectionAttempt? _openingAttempt;
   Completer<void>? _buildAttempt;
   Future<void>? _connectionAttempt;
@@ -61,6 +66,10 @@ class HostConnectionController extends _$HostConnectionController {
     _terminalReplayCache = ref.read(mobileTerminalReplayCacheProvider);
     _lifecycleState = ref.read(appLifecycleControllerProvider);
     ref.listen(appLifecycleControllerProvider, _handleLifecycleChange);
+    ref.listen(networkPathChangesProvider, (_, next) {
+      final change = next.asData?.value;
+      if (change != null) _handleNetworkPathChange(change);
+    });
     ref.listen(hostConnectionHealthControllerProvider(hostId), (_, _) {});
     // A host can remain connected on a dashboard with no terminal route.
     // Release retained histories on system pressure in that case too.
@@ -256,6 +265,7 @@ class HostConnectionController extends _$HostConnectionController {
     _lifecycleState = next;
     _lifecycleEpoch += 1;
     _cancelProbeTimer();
+    _cancelNetworkPathRecovery();
     if (next != AppLifecycleState.resumed) {
       if (next == AppLifecycleState.paused) _openingAttempt?.cancel();
       _retryTimer?.cancel();
@@ -278,6 +288,54 @@ class HostConnectionController extends _$HostConnectionController {
   void _cancelProbeTimer() {
     _probeTimer?.cancel();
     _probeTimer = null;
+  }
+
+  void _cancelNetworkPathRecovery() {
+    _networkPathEpoch += 1;
+    _networkPathTimer?.cancel();
+    _networkPathTimer = null;
+  }
+
+  void _handleNetworkPathChange(NetworkPathChange change) {
+    _cancelNetworkPathRecovery();
+    if (_disposed ||
+        _lifecycleState != AppLifecycleState.resumed ||
+        !change.available) {
+      // A missing default route is not proof that a LAN Host is unreachable.
+      // Keep the ordinary recovery policy; accelerate only when a path returns.
+      return;
+    }
+    final epoch = _networkPathEpoch;
+    _networkPathTimer = Timer(_networkPathSettleDelay, () {
+      _networkPathTimer = null;
+      unawaited(_recoverAfterNetworkPathChange(epoch));
+    });
+  }
+
+  Future<void> _recoverAfterNetworkPathChange(int epoch) async {
+    // A handover during authentication or a reconnect must not open a second
+    // socket. Only the latest event may act after that attempt completes.
+    final pending = _buildAttempt?.future ?? _connectionAttempt;
+    if (pending != null) await pending;
+    if (_disposed ||
+        epoch != _networkPathEpoch ||
+        _lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    final client = _client;
+    if (client != null && client.isConnectionUsable) {
+      await _probe(client);
+      return;
+    }
+    // Never bypass auth/protocol blocks or a cloud Retry-After. Do not reset
+    // the existing retry index even when a transport retry can run sooner.
+    final error = state.error;
+    if (state.isLoading ||
+        error == null ||
+        !isHostReachabilityFailure(normalizeHostConnectionError(error))) {
+      return;
+    }
+    await _runReconnect();
   }
 
   bool _ownsForegroundClient(MobileRuntimeClient client, int epoch) =>
@@ -428,6 +486,7 @@ class HostConnectionController extends _$HostConnectionController {
     _openingAttempt?.cancel();
     _healthyTimer?.cancel();
     _cancelProbeTimer();
+    _cancelNetworkPathRecovery();
     _retryTimer?.cancel();
     _retryTimer = null;
     final closeSub = _closeSub;
