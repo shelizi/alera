@@ -27,7 +27,7 @@ dependencies:
   ghostty_vte_flutter: ^0.1.5
   ffi: ^2.2.0
   portable_pty: ^0.0.5
-  xterm2: ^5.3.0
+  xterm2: ^5.6.0
   desktop_updater: ^2.7.0
   http: ^1.6.0
   record: ^7.1.1
@@ -103,6 +103,8 @@ dependency_overrides:
   # Keeps local terminal fixes pinned while upstream PRs are reviewed.
   xterm2:
     path: third_party/xterm
+  xterm2_core:
+    path: third_party/xterm/core
 
 flutter_launcher_icons:
   windows:

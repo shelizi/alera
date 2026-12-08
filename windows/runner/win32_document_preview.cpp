@@ -96,6 +96,14 @@ bool Win32DocumentPreview::Load() {
       ::GetProcAddress(module_, "alera_preview_open"));
   auto update = reinterpret_cast<UpdateFn>(
       ::GetProcAddress(module_, "alera_preview_update"));
+  auto failure = reinterpret_cast<FailureFn>(
+      ::GetProcAddress(module_, "alera_preview_failure_reason"));
+  auto search_start = reinterpret_cast<SearchStartFn>(
+      ::GetProcAddress(module_, "alera_preview_search_start"));
+  auto search_poll = reinterpret_cast<SearchPollFn>(
+      ::GetProcAddress(module_, "alera_preview_search_poll"));
+  auto search_cancel = reinterpret_cast<CloseFn>(
+      ::GetProcAddress(module_, "alera_preview_search_cancel"));
   auto close = reinterpret_cast<CloseFn>(
       ::GetProcAddress(module_, "alera_preview_close"));
   auto sweep = reinterpret_cast<SweepFn>(
@@ -108,6 +116,10 @@ bool Win32DocumentPreview::Load() {
   if (!::SetTimer(window_, kPreviewSweepTimer, 250, nullptr)) return false;
   open_ = open;
   update_ = update;
+  failure_ = failure;  // Optional for an older ABI v1 preview DLL.
+  search_start_ = search_start;
+  search_poll_ = search_poll;
+  search_cancel_ = search_cancel;
   close_ = close;
   sweep_ = sweep;
   close_all_ = close_all;
@@ -130,6 +142,52 @@ void Win32DocumentPreview::HandleCall(
     std::unique_ptr<flutter::MethodResult<Value>> result) {
   const auto* args = std::get_if<Map>(call.arguments());
   const auto& method = call.method_name();
+  if (method == "searchStart") {
+    const auto root = args ? Path(*args, "root") : std::nullopt;
+    const auto path = args ? Path(*args, "path") : std::nullopt;
+    const auto* value = args ? Find(*args, "request") : nullptr;
+    const auto* request = value ? std::get_if<std::string>(value) : nullptr;
+    if (!root || !path || !request || request->empty() ||
+        request->size() > 4096 || !Load() || !search_start_ ||
+        !search_poll_ || !search_cancel_) {
+      result->Success(Value(int64_t{0}));
+      return;
+    }
+    const auto id = search_start_(helper_.data(), helper_.size(),
+        root->data(), root->size(), path->data(), path->size(),
+        reinterpret_cast<const uint8_t*>(request->data()), request->size());
+    result->Success(Value(static_cast<int64_t>(id)));
+    return;
+  }
+  if (method == "searchPoll" || method == "searchCancel") {
+    const auto id = args ? Number(*args, "id") : std::nullopt;
+    if (!id || *id <= 0 || !search_poll_ || !search_cancel_) {
+      result->Error("search_unavailable");
+      return;
+    }
+    const auto token = static_cast<uint64_t>(*id);
+    if (method == "searchCancel") {
+      search_cancel_(token);
+      result->Success();
+      return;
+    }
+    const auto length = search_poll_(token, nullptr, 0);
+    if (length == 0) { result->Success(); return; }
+    if (length < 0 || length > 2 * 1024 * 1024) {
+      search_cancel_(token);
+      result->Error("search_unavailable");
+      return;
+    }
+    std::string reply(static_cast<size_t>(length), '\0');
+    if (search_poll_(token, reinterpret_cast<uint8_t*>(reply.data()),
+                     reply.size()) != length) {
+      search_cancel_(token);
+      result->Error("search_unavailable");
+      return;
+    }
+    result->Success(Value(reply));
+    return;
+  }
   if (method == "open") {
     RECT rect{};
     const auto root = args ? Path(*args, "root") : std::nullopt;
@@ -165,8 +223,11 @@ void Win32DocumentPreview::HandleCall(
     const auto* visible_value = Find(*args, "visible");
     const auto* visible = visible_value ? std::get_if<bool>(visible_value) : nullptr;
     const bool show = visible && *visible && Rect(*args, rect);
-    result->Success(Value(update_(static_cast<uint64_t>(*id),
-        rect.left, rect.top, rect.right, rect.bottom, show ? 1 : 0)));
+    const auto token = static_cast<uint64_t>(*id);
+    auto status = update_(token, rect.left, rect.top, rect.right, rect.bottom,
+                          show ? 1 : 0);
+    if (status < 0 && failure_) status = failure_(token);
+    result->Success(Value(status));
     return;
   }
   result->NotImplemented();

@@ -21,12 +21,16 @@ class WorkspaceDirectoryPickerScreen extends ConsumerStatefulWidget {
     required this.workspaceId,
     required this.sourceDirectory,
     required this.fileName,
+    this.allowSourceDirectory = false,
+    this.allowCreateFolder = true,
   });
 
   final String hostId;
   final String workspaceId;
   final String sourceDirectory;
   final String fileName;
+  final bool allowSourceDirectory;
+  final bool allowCreateFolder;
 
   @override
   ConsumerState<WorkspaceDirectoryPickerScreen> createState() =>
@@ -280,7 +284,8 @@ class _WorkspaceDirectoryPickerScreenState
         _error != null ||
         source == null ||
         !identical(source, _source) ||
-        _directory == widget.sourceDirectory) {
+        (!widget.allowSourceDirectory &&
+            _directory == widget.sourceDirectory)) {
       return;
     }
     Navigator.of(context).pop(_directory);
@@ -315,13 +320,16 @@ class _WorkspaceDirectoryPickerScreenState
     final destination = _directory.isEmpty
         ? '/${widget.fileName}'
         : '/$_directory/${widget.fileName}';
-    final canCreateFolder = verified && client.supportsWorkspaceDirectoryCreate;
+    final canCreateFolder =
+        widget.allowCreateFolder &&
+        verified &&
+        client.supportsWorkspaceDirectoryCreate;
     final canSelect =
         verified &&
         !_creatingFolder &&
         !_loading &&
         _error == null &&
-        _directory != widget.sourceDirectory;
+        (widget.allowSourceDirectory || _directory != widget.sourceDirectory);
     return PopScope(
       canPop: _directory.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
@@ -456,7 +464,8 @@ class _WorkspaceDirectoryPickerScreenState
                       label: const Text('Select this folder'),
                     ),
                     Text(
-                      _directory == widget.sourceDirectory
+                      !widget.allowSourceDirectory &&
+                              _directory == widget.sourceDirectory
                           ? 'This is the current folder. Choose a different destination.'
                           : 'The host never overwrites an existing file.',
                       style: Theme.of(context).textTheme.bodySmall,

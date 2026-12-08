@@ -99,3 +99,49 @@ original platform-open dialog for an unregistered handler or marked file.
 It is not a pixel-by-pixel screenshot test. The smoke switch is inactive in
 release builds. GPUI and Classic both hide a preview during a resize until
 the worker has acknowledged the new size.
+
+### Large document previews
+
+Office containers do not use the editor's text-size limit. The worker reports
+its validated local source size before COM activation; the supervisor uses one
+bounded deadline from spawn (45 seconds up to 1 MiB, 60 up to 8 MiB, 90 up to
+32 MiB, 120 above 32 MiB). These are time budgets, not document size limits.
+Explicit timeout overrides remain fixed. The original trust checks and 750 ms
+cancellation grace period are unchanged. Both frontends report the actual
+preview error; the Classic v1 ABI remains compatible, with an optional
+`alera_preview_failure_reason` export for detailed failure codes.
+
+To exercise a real large Word document with generated, non-sensitive content:
+
+```powershell
+python native_preview/qa/make_fixtures.py --large
+cargo run --manifest-path native_preview/Cargo.toml --locked --example worker_smoke -- native_preview/target/native-preview-smoke
+cargo build --manifest-path native_preview/Cargo.toml --locked --lib --bin alera-native-preview-worker
+python native_preview/qa/classic_bridge_smoke.py
+```
+
+### Document content search (DOCX / XLSX)
+
+Classic and GPUI share the same local read-only OOXML parser and hidden search
+worker. Click Find in document or use Ctrl+F while the application has keyboard
+focus. Enter/Find submits a literal query, Aa toggles case sensitivity, F3 /
+Shift+F3 move between returned hits. The panel shows paragraph or sheet/cell
+location, highlighted surrounding text, total occurrences, and the first 300
+matches (no silent truncation of the total). Closing or changing the document
+cancels its job. Classic uses optional ABI v1 search start/poll/cancel exports;
+no changes to the original preview ABI are required by older runners.
+
+The search does not automate Office or reposition its HWND. It reads Word
+paragraphs, tables, headers/footers and notes, or Excel stored cell values,
+including rich shared strings, without evaluating formulas or formatted numeric
+values. Legacy .doc/.xls and PDF/PPTX are not enabled in this search panel.
+The parser does not extract ZIP entries, execute macros, follow external links,
+or allow DTDs. Limits: 2 GiB package, 12,000 entries, 32 MiB per XML part,
+96 MiB cumulative XML, 1 MiB text block, 256 query characters, 45-second
+cooperative parser deadline and 50-second process watchdog. Image data is not
+read by search. A limit is reported as an error, not a successful partial count.
+
+Run `python native_preview/qa/document_search_smoke.py` after building the
+native worker and DLL; it exercises both real entry points, hashes of source
+files, Unicode, multiple sheets and security/lease behavior. The opt-in GPUI
+Workbench smoke now also exercises search while a native preview is visible.

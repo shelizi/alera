@@ -26,8 +26,30 @@ pub(super) struct Surface {
     blocked: bool,
     /// A pending frame callback only polls this surface, never an old workspace.
     monitor_running: bool,
+    find: Option<DocumentFind>,
+    full_width: bool,
 }
 pub(super) type SharedSurface = Rc<RefCell<Surface>>;
+
+/// Responsive reading width in logical pixels, shared with Classic's policy.
+/// Unknown native handlers retain their original full viewport.
+fn centered_document_width(path: &Path) -> Option<f32> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "xls" | "xlsx" | "xlsm" => Some(1280.0),
+        "doc" | "docx" | "docm" | "ppt" | "pptx" | "pptm" => Some(960.0),
+        _ => None,
+    }
+}
+
+/// Center within the actual editor pane before clipping to its visible
+/// bounds; use all available width on small panes, including split editors.
+fn centered_horizontal_bounds(left: f32, right: f32, cap: Option<f32>) -> (f32, f32) {
+    let available = (right - left).max(0.0);
+    let width = cap.map_or(available, |cap| available.min(cap));
+    let gutter = (available - width) * 0.5;
+    (left + gutter, right - gutter)
+}
 
 enum Place {
     Pending,
@@ -37,6 +59,10 @@ enum Place {
 }
 impl Surface {
     fn prepare(&mut self, desired: Option<Target>, blocked: bool) {
+        if self.find.as_ref().is_some_and(|find| Some(&find.target) != desired.as_ref()) {
+            self.find = None;
+        }
+        if self.desired != desired { self.full_width = false; }
         self.desired = desired;
         self.blocked = blocked;
         if let Some(live) = &mut self.live {
@@ -154,10 +180,18 @@ impl Workbench {
     ) -> bool {
         // Association resolution is only a probe; COM activation always runs
         // in a separate worker process. Missing handler takes the old dialog.
-        if alera_native_preview::probe(self.model.root(), path).is_err()
-            || !self.model.open_native_document(path) {
+        if let Err(reason) = alera_native_preview::probe(self.model.root(), path) {
+            // Known document containers were rejected as text by design.
+            // Show the real native-preview reason, not a text editor error.
+            // Keep the old text-size message for genuinely oversized text.
+            if alera_gpui_desktop::model::external_document_format(path) {
+                self.offer_default_application(path.to_path_buf(), reason.message().into(), window, cx);
+                cx.notify();
+                return true;
+            }
             return false;
         }
+        if !self.model.open_native_document(path) { return false; }
         self.release_primary_center_overlays(PaneSlot::Primary);
         self.mixed_panes.focus_pane(PaneSlot::Primary);
         self.explorer_preview_active = true;
@@ -187,9 +221,19 @@ impl Workbench {
         self.native_document_preview.borrow_mut().prepare(None, true);
         // Preserve the established explicit platform-open confirmation and
         // workspace generation check rather than automatically launching Office.
-        let message = self.model.external_open_reason(&target.path)
-            .unwrap_or_else(|| format!("Native preview unavailable: {reason:?}"));
-        self.offer_default_application(target.path.clone(), message, window, cx);
+        self.offer_default_application(target.path.clone(), reason.message().into(), window, cx);
+        cx.notify();
+    }
+
+    fn cancel_native_document(&mut self, target: &Target, cx: &mut Context<Self>) {
+        if !self.explorer_preview_active || self.native_document_target().as_ref() != Some(target) {
+            return;
+        }
+        // Closing the tab immediately hides its anchor and requests worker
+        // cancellation; never launch Office or close any other document.
+        if let Some(index) = self.model.active_tab() { self.model.close_tab(index); }
+        self.explorer_preview_active = !self.model.tabs().is_empty();
+        self.native_document_preview.borrow_mut().prepare(None, true);
         cx.notify();
     }
 
@@ -207,10 +251,37 @@ impl Workbench {
         let message = if blocked { "Document preview paused while an overlay is active" }
             else if live_ready { "Native document preview" }
             else { "Loading native document preview…" };
+        let cancel_target = target.clone();
+        let find_panel = self.render_document_find(&target, cx);
+        let width = centered_document_width(&target.path);
+        let full_width = surface.borrow().full_width;
+        // Reserve a separate toolbar while loading, outside the native HWND.
+        // The user can cancel even when the preview handler is blocked in COM.
         div()
             .id("native-document-preview-pane")
-            .flex_1().min_h_0().min_w_0().relative().overflow_hidden()
+            .flex_1().min_h_0().min_w_0().flex().flex_col().overflow_hidden()
             .bg(rgb(BG))
+            .when(!live_ready && !blocked, |pane| pane.child(
+                div().flex().items_center().justify_between().gap_2().px_3().py_2()
+                    .child(div().text_xs().text_color(rgb(MUTED))
+                        .child("Large or complex documents may take longer."))
+                    .child(native_components::compact_action("cancel-native-document-preview", "Cancel", true)
+                        .on_click(cx.listener(move |view, _, _, cx| view.cancel_native_document(&cancel_target, cx))))
+            ))
+            .when_some(width, |pane, _| pane.child(
+                div().flex().justify_end().px_3().py_1().child(
+                    native_components::compact_action("native-document-preview-width",
+                        if full_width { "Center preview" } else { "Fit preview to width" }, true)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            let mut surface = view.native_document_preview.borrow_mut();
+                            surface.full_width = !surface.full_width;
+                            drop(surface);
+                            cx.notify();
+                        }))
+                )
+            ))
+            .child(find_panel)
+            .child(div().flex_1().min_h_0().min_w_0().relative().overflow_hidden()
             .child(div().size_full().flex().items_center().justify_center()
                 .text_sm().text_color(rgb(MUTED)).child(message))
             .child(gpui::canvas(
@@ -221,9 +292,14 @@ impl Workbench {
                     let hwnd = HWND(handle.hwnd.get() as *mut _);
                     let scale = window.scale_factor();
                     let clip = window.content_mask().bounds;
-                    let left = f32::from(bounds.origin.x.max(clip.origin.x));
+                    let (left, right) = centered_horizontal_bounds(
+                        f32::from(bounds.origin.x),
+                        f32::from(bounds.origin.x + bounds.size.width),
+                        if full_width { None } else { width },
+                    );
+                    let left = left.max(f32::from(clip.origin.x));
                     let top = f32::from(bounds.origin.y.max(clip.origin.y));
-                    let right = f32::from((bounds.origin.x + bounds.size.width).min(clip.origin.x + clip.size.width));
+                    let right = right.min(f32::from(clip.origin.x + clip.size.width));
                     let bottom = f32::from((bounds.origin.y + bounds.size.height).min(clip.origin.y + clip.size.height));
                     let rect = RECT {
                         left: (left * scale).ceil() as i32,
@@ -248,7 +324,7 @@ impl Workbench {
                         monitor(surface.clone(), owner.clone(), window, cx);
                     }
                 },
-            ).absolute().inset_0().size_full())
+            ).absolute().inset_0().size_full()))
             .into_any_element()
     }
 }
@@ -276,7 +352,7 @@ fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &
                         view.explorer_preview_active.then(|| view.native_document_target()).flatten())
                 };
                 let blocked = flags || window_overlay_active(window, cx);
-                let (desired, changed, status, applied, failed, running) = {
+                let (desired, changed, status, applied, failed, running, search_changed) = {
                     let mut s = surface.borrow_mut();
                     if s.desired.is_some() && s.desired != selected {
                         s.prepare(None, true);
@@ -300,7 +376,8 @@ fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &
                         && matches!(status, Some(WorkerStatus::Closed | WorkerStatus::Unavailable(_))) {
                         s.live = None;
                     }
-                    (desired, changed, status, applied, failed, s.desired.is_some() || s.live.is_some())
+                    let search_changed = s.find.as_mut().is_some_and(DocumentFind::poll);
+                    (desired, changed, status, applied, failed, s.desired.is_some() || s.live.is_some(), search_changed)
                 };
                 if !blocked {
                     if let (Some(target), Some(reason)) = (&desired, failed) {
@@ -308,7 +385,7 @@ fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &
                         return false;
                     }
                 }
-                if running && (changed || status != previous_status || applied != previous_size) {
+                if running && (changed || search_changed || status != previous_status || applied != previous_size) {
                     cx.notify(entity.entity_id());
                 }
                 previous_status = status;
@@ -329,12 +406,13 @@ pub(super) struct PreviewSmoke {
     since: Instant,
     old_anchor: Option<usize>,
     old_worker: Option<u32>,
+    centered_rect: Option<RECT>,
 }
 
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 impl PreviewSmoke {
     pub(super) fn new() -> Self {
-        Self { step: 0, since: Instant::now(), old_anchor: None, old_worker: None }
+        Self { step: 0, since: Instant::now(), old_anchor: None, old_worker: None, centered_rect: None }
     }
 
     pub(super) fn tick(
@@ -345,7 +423,7 @@ impl PreviewSmoke {
         cx: &mut App,
     ) -> Result<bool, String> {
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsWindow,
+            GetWindow, GetWindowLongW, GetWindowThreadProcessId, GetWindowRect, IsWindow,
             GWL_STYLE, GW_CHILD, WS_VISIBLE,
         };
         let fail = |msg: &str| -> Result<bool, String> { Err(msg.into()) };
@@ -369,6 +447,12 @@ impl PreviewSmoke {
         };
         match self.step {
             0 => {
+                // Geometry is independent of physical monitor size.
+                assert_eq!(centered_horizontal_bounds(100.0, 1700.0, Some(960.0)), (420.0, 1380.0));
+                assert_eq!(centered_horizontal_bounds(100.0, 800.0, Some(960.0)), (100.0, 800.0));
+                assert_eq!(centered_horizontal_bounds(100.0, 1700.0, Some(1280.0)), (260.0, 1540.0));
+                assert_eq!(centered_horizontal_bounds(100.0, 1700.0, None), (100.0, 1700.0));
+                window.resize(size(px(1800.), px(950.)));
                 let fixtures = std::env::var_os("ALERA_GPUI_NATIVE_PREVIEW_FIXTURES")
                     .ok_or("missing synthetic native-preview fixture directory")?;
                 let fixtures = PathBuf::from(fixtures);
@@ -468,6 +552,121 @@ impl PreviewSmoke {
                 }
                 println!("PREVIEW_PASS marked file uses original platform dialog");
                 window.close_dialog(cx);
+                entity.update(cx, |view, cx| view.click_explorer_file(&root.join("sample.docx"), true, window, cx));
+            }
+            10 => {
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
+                entity.update(cx, |view, cx| {
+                    view.show_document_find_action(&ShowDocumentFind, window, cx);
+                    let input = view.native_document_preview.borrow().find.as_ref().unwrap().input.clone();
+                    input.update(cx, |input, cx| input.set_value("Alera", window, cx));
+                });
+            }
+            11 => {
+                entity.update(cx, |view, cx| view.run_document_find(window, cx));
+            }
+            12 => {
+                {
+                    let view = entity.read(cx);
+                    let surface = view.native_document_preview.borrow();
+                    let Some(find) = surface.find.as_ref() else { return fail("missing DOCX find session"); };
+                    if let Some(error) = find.error { return Err(format!("DOCX search: {error:?}")); }
+                    let Some(result) = &find.result else { return Ok(false); };
+                    if result.total != 1 || result.hits[0].location != "Document · Paragraph 1"
+                        || result.hits[0].matched != "Alera" { return fail("DOCX find result mismatch"); }
+                }
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
+                println!("SEARCH_PASS DOCX shared search and native preview coexist");
+                entity.update(cx, |view, cx| view.click_explorer_file(&root.join("sample.xlsx"), true, window, cx));
+            }
+            13 => {
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready ||
+                    s.0.file_name().and_then(|name| name.to_str()) != Some("sample.xlsx")) { return Ok(false); }
+                if entity.read(cx).native_document_preview.borrow().find.is_some() {
+                    return fail("old document find session survived tab switch");
+                }
+                println!("SEARCH_PASS document switch retires old find session");
+                entity.update(cx, |view, cx| {
+                    view.open_document_find(window, cx);
+                    let input = view.native_document_preview.borrow().find.as_ref().unwrap().input.clone();
+                    input.update(cx, |input, cx| input.set_value("123", window, cx));
+                });
+            }
+            14 => {
+                entity.update(cx, |view, cx| view.run_document_find(window, cx));
+            }
+            15 => {
+                {
+                    let view = entity.read(cx);
+                    let surface = view.native_document_preview.borrow();
+                    let Some(find) = surface.find.as_ref() else { return fail("missing XLSX find session"); };
+                    if let Some(error) = find.error { return Err(format!("XLSX search: {error:?}")); }
+                    let Some(result) = &find.result else { return Ok(false); };
+                    if result.total != 1 || result.hits[0].location != "Preview!B1"
+                        || result.hits[0].matched != "123" { return fail("XLSX find result mismatch"); }
+                }
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
+                println!("SEARCH_PASS XLSX cell result and native preview coexist");
+                entity.update(cx, |view, cx| view.close_document_find(window, cx));
+            }
+            16 => {
+                if entity.read(cx).native_document_preview.borrow().find.is_some() {
+                    return fail("find session not closed");
+                }
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
+                println!("SEARCH_PASS close find preserves native preview");
+                entity.update(cx, |view, cx| view.click_explorer_file(&root.join("sample.docx"), true, window, cx));
+            }
+            17 => {
+                let Some((path, status, anchor, pid, _, visible)) = live else { return Ok(false); };
+                if !visible || status != WorkerStatus::Ready ||
+                    path.file_name().and_then(|s| s.to_str()) != Some("sample.docx") { return Ok(false); }
+                let mut rect = RECT::default();
+                unsafe { GetWindowRect(HWND(anchor as *mut _), &mut rect) }.map_err(|e| e.to_string())?;
+                let cap = (960.0 * window.scale_factor()) as i32;
+                if rect.right - rect.left > cap + 1 { return fail("centered DOCX viewport exceeds reading width"); }
+                self.centered_rect = Some(rect);
+                self.old_anchor = Some(anchor);
+                self.old_worker = Some(pid);
+                entity.update(cx, |view, cx| {
+                    view.native_document_preview.borrow_mut().full_width = true;
+                    cx.notify();
+                });
+            }
+            18 => {
+                let Some((_, status, anchor, pid, _, visible)) = live else { return Ok(false); };
+                if !visible || status != WorkerStatus::Ready { return Ok(false); }
+                if Some(anchor) != self.old_anchor || Some(pid) != self.old_worker {
+                    return fail("fit width restarted native preview");
+                }
+                let mut rect = RECT::default();
+                unsafe { GetWindowRect(HWND(anchor as *mut _), &mut rect) }.map_err(|e| e.to_string())?;
+                let centered = self.centered_rect.unwrap();
+                // Both modes retain the same center, within physical rounding.
+                if (rect.left + rect.right - centered.left - centered.right).abs() > 2
+                    || rect.right - rect.left < centered.right - centered.left {
+                    return fail("fit width changed center or reduced width");
+                }
+                if rect.right - rect.left == centered.right - centered.left {
+                    return Ok(false);
+                }
+                println!("CENTER_PASS centered width={} full width={} same anchor and worker", centered.right-centered.left, rect.right-rect.left);
+                entity.update(cx, |view, cx| {
+                    view.native_document_preview.borrow_mut().full_width = false;
+                    cx.notify();
+                });
+            }
+            19 => {
+                let Some((_, status, anchor, pid, _, visible)) = live else { return Ok(false); };
+                if !visible || status != WorkerStatus::Ready { return Ok(false); }
+                if Some(anchor) != self.old_anchor || Some(pid) != self.old_worker {
+                    return fail("centering restarted native preview");
+                }
+                let mut rect = RECT::default();
+                unsafe { GetWindowRect(HWND(anchor as *mut _), &mut rect) }.map_err(|e| e.to_string())?;
+                let centered = self.centered_rect.unwrap();
+                if rect.left != centered.left || rect.right != centered.right { return Ok(false); }
+                println!("CENTER_PASS restored centered layout without reopening");
                 return Ok(true);
             }
             _ => return fail("unknown smoke step"),
@@ -475,5 +674,229 @@ impl PreviewSmoke {
         self.step += 1;
         self.since = Instant::now();
         Ok(false)
+    }
+}
+
+use alera_native_preview::document_search::{supports_search, SearchError, SearchQuery, SearchResult};
+use alera_native_preview::SearchJob;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+
+actions!(alera_gpui_native_document_find, [ShowDocumentFind, CloseDocumentFind, NextDocumentMatch, PreviousDocumentMatch]);
+
+pub(super) fn bind_document_find_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-f", ShowDocumentFind, Some("AleraGpuiExplorer")),
+        KeyBinding::new("ctrl-f", ShowDocumentFind, Some("AleraGpuiNativeDocumentFind")),
+        KeyBinding::new("ctrl-f", ShowDocumentFind, Some("AleraGpuiNativeDocumentFind > Input")),
+        KeyBinding::new("escape", CloseDocumentFind, Some("AleraGpuiNativeDocumentFind")),
+        KeyBinding::new("escape", CloseDocumentFind, Some("AleraGpuiNativeDocumentFind > Input")),
+        KeyBinding::new("f3", NextDocumentMatch, Some("AleraGpuiNativeDocumentFind")),
+        KeyBinding::new("shift-f3", PreviousDocumentMatch, Some("AleraGpuiNativeDocumentFind")),
+        KeyBinding::new("f3", NextDocumentMatch, Some("AleraGpuiNativeDocumentFind > Input")),
+        KeyBinding::new("shift-f3", PreviousDocumentMatch, Some("AleraGpuiNativeDocumentFind > Input")),
+    ]);
+}
+
+struct DocumentFind {
+    target: Target,
+    input: Entity<InputState>,
+    _subscription: gpui::Subscription,
+    case_sensitive: bool,
+    job: Option<SearchJob>,
+    result: Option<SearchResult>,
+    error: Option<SearchError>,
+    index: usize,
+}
+
+impl DocumentFind {
+    fn clear(&mut self) {
+        // Dropping the job cancels its supervisor, not the Office preview.
+        self.job = None;
+        self.result = None;
+        self.error = None;
+        self.index = 0;
+    }
+    fn poll(&mut self) -> bool {
+        let Some(reply) = self.job.as_ref().and_then(SearchJob::poll) else { return false; };
+        self.job = None;
+        self.result = reply.result;
+        self.error = reply.error;
+        self.index = 0;
+        true
+    }
+    fn step(&mut self, delta: i32) {
+        let count = self.result.as_ref().map_or(0, |result| result.hits.len());
+        if count != 0 {
+            self.index = (self.index as i32 + delta).rem_euclid(count as i32) as usize;
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn show_document_find_action(
+        &mut self, _: &ShowDocumentFind, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        self.open_document_find(window, cx);
+    }
+
+    fn open_document_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.explorer_preview_active || self.native_document_blocked(window, cx) { return; }
+        let Some(target) = self.native_document_target().filter(|target| supports_search(&target.path)) else { return; };
+        let existing = self.native_document_preview.borrow().find.as_ref()
+            .filter(|find| find.target == target).map(|find| find.input.clone());
+        let input = if let Some(input) = existing {
+            input
+        } else {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in document"));
+            let subscription = cx.subscribe_in(&input, window, |view: &mut Workbench, input, event: &InputEvent, window, cx| {
+                let current = view.native_document_preview.borrow().find.as_ref()
+                    .is_some_and(|find| find.input == *input);
+                if !current { return; }
+                match event {
+                    InputEvent::Change => {
+                        if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() { find.clear(); }
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => view.run_document_find(window, cx),
+                    _ => {}
+                }
+            });
+            self.native_document_preview.borrow_mut().find = Some(DocumentFind {
+                target, input: input.clone(), _subscription: subscription, case_sensitive: false,
+                job: None, result: None, error: None, index: 0,
+            });
+            input
+        };
+        window.focus(&input.read(cx).focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    fn run_document_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.explorer_preview_active || self.native_document_blocked(window, cx) { return; }
+        let Some(target) = self.native_document_target() else { return; };
+        let Some(input) = self.native_document_preview.borrow().find.as_ref()
+            .filter(|find| find.target == target && find.job.is_none())
+            .map(|find| find.input.clone()) else { return; };
+        if input.update(cx, |input, cx| gpui::EntityInputHandler::marked_text_range(input, window, cx).is_some()) {
+            return;
+        }
+        let query = input.read(cx).value().to_string();
+        let mut surface = self.native_document_preview.borrow_mut();
+        let Some(find) = surface.find.as_mut().filter(|find| find.target == target) else { return; };
+        find.clear();
+        let request = SearchQuery { query, case_sensitive: find.case_sensitive };
+        let job = std::env::current_exe().map_err(|_| SearchError::WorkerUnavailable)
+            .and_then(|exe| SearchJob::start(exe, target.root, target.path, request));
+        match job { Ok(job) => find.job = Some(job), Err(error) => find.error = Some(error) }
+        drop(surface);
+        cx.notify();
+    }
+
+    fn close_document_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.native_document_preview.borrow().find.as_ref().map(|find| find.input.clone());
+        if let Some(input) = input {
+            if input.update(cx, |input, cx| gpui::EntityInputHandler::marked_text_range(input, window, cx).is_some()) {
+                return;
+            }
+        }
+        self.native_document_preview.borrow_mut().find = None;
+        window.focus(&self.explorer_keyboard_focus, cx);
+        cx.notify();
+    }
+
+    fn step_document_find(&mut self, delta: i32, cx: &mut Context<Self>) {
+        if let Some(find) = self.native_document_preview.borrow_mut().find.as_mut() { find.step(delta); }
+        cx.notify();
+    }
+
+    fn render_document_find(&mut self, target: &Target, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if !supports_search(&target.path) { return div().into_any_element(); }
+        let snapshot = self.native_document_preview.borrow().find.as_ref()
+            .filter(|find| &find.target == target).map(|find| {
+                let total = find.result.as_ref().map(|result| result.total);
+                let count = find.result.as_ref().map_or(0, |result| result.hits.len());
+                let hit = find.result.as_ref().and_then(|result| result.hits.get(find.index)).cloned();
+                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit)
+            });
+        let Some((input, case_sensitive, busy, error, index, total, count, hit)) = snapshot else {
+            return div().flex().justify_end().px_3().py_1().child(
+                native_components::compact_action("native-document-find-open", "Find in document (Ctrl+F)", true)
+                    .on_click(cx.listener(|view, _, window, cx| view.open_document_find(window, cx)))
+            ).into_any_element();
+        };
+        let status = if busy { "Searching document…".to_owned() }
+            else if let Some(error) = error { error.message().to_owned() }
+            else if let Some(total) = total {
+                if total == 0 { "No matches".into() }
+                else { format!("{}/{} · {} matches", index + 1, count, total) }
+            } else { String::new() };
+        let mut panel = div()
+            .id("native-document-find-panel")
+            .key_context("AleraGpuiNativeDocumentFind")
+            .on_action(cx.listener(|view, _: &CloseDocumentFind, window, cx| view.close_document_find(window, cx)))
+            .on_action(cx.listener(|view, _: &NextDocumentMatch, _, cx| view.step_document_find(1, cx)))
+            .on_action(cx.listener(|view, _: &PreviousDocumentMatch, _, cx| view.step_document_find(-1, cx)))
+            .flex().flex_col().gap_1().px_3().py_2()
+            .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
+            .child(div().flex().items_center().gap_2()
+                .child(div().flex_1().min_w_0().child(Input::new(&input).w_full()))
+                .child(native_components::compact_action("native-document-find-case", "Aa", true)
+                    .when(case_sensitive, |button| button.bg(rgb(BORDER)))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() {
+                            find.case_sensitive = !find.case_sensitive;
+                            find.clear();
+                        }
+                        cx.notify();
+                    })))
+                .child(native_components::compact_action("native-document-find-submit", if busy {"Cancel search"} else {"Find"}, true)
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        let mut surface = view.native_document_preview.borrow_mut();
+                        if let Some(find) = surface.find.as_mut().filter(|find| find.job.is_some()) {
+                            find.clear();
+                            find.error = Some(SearchError::Canceled);
+                            drop(surface);
+                            cx.notify();
+                        } else {
+                            drop(surface);
+                            view.run_document_find(window, cx);
+                        }
+                    })))
+                .child(native_components::compact_action("native-document-find-close", "Close", true)
+                    .on_click(cx.listener(|view, _, window, cx| view.close_document_find(window, cx)))))
+            .when(!status.is_empty(), |panel| panel.child(div().flex().items_center().gap_2()
+                .child(div().flex_1().min_w_0().text_xs().text_color(rgb(MUTED)).child(status))
+                .when(count != 0, |row| row
+                    .child(native_components::compact_action("native-document-find-prev", "Previous", true)
+                        .on_click(cx.listener(|view, _, _, cx| view.step_document_find(-1, cx))))
+                    .child(native_components::compact_action("native-document-find-next", "Next", true)
+                        .on_click(cx.listener(|view, _, _, cx| view.step_document_find(1, cx)))))));
+        if let Some(hit) = hit {
+            let start = hit.before.len();
+            let end = start + hit.matched.len();
+            let text = format!("{}{}{}", hit.before, hit.matched, hit.after);
+            let copy = format!("{}\n{}", hit.location, text);
+            let styled = gpui::StyledText::new(text).with_highlights([(
+                start..end, gpui::HighlightStyle {
+                    color: Some(rgb(0x201800).into()),
+                    background_color: Some(rgb(0xf5ca65).into()),
+                    font_weight: Some(gpui::FontWeight::BOLD),
+                    ..Default::default()
+                }
+            )]);
+            panel = panel
+                .child(div().flex().items_center().gap_2()
+                    .child(div().flex_1().min_w_0().truncate().text_sm().child(hit.location))
+                    .child(native_components::compact_action("native-document-find-copy", "Copy match", true)
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+                        }))))
+                .child(div().max_h(px(72.0)).overflow_hidden().text_sm().child(styled))
+                .when(total.is_some_and(|total| total > count), |panel| panel.child(
+                    div().text_xs().text_color(rgb(MUTED)).child("Showing the first 300 matches.")))
+                .child(div().text_xs().text_color(rgb(MUTED))
+                    .child("Match locations are shown here; the Office preview itself is not repositioned."));
+        }
+        panel.into_any_element()
     }
 }

@@ -4,6 +4,12 @@
 
 use std::path::Path;
 
+pub mod document_search;
+#[cfg(windows)]
+mod search_job;
+#[cfg(windows)]
+pub use search_job::{SearchJob, MAX_SEARCH_REPLY};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Unavailable {
     UnsupportedPlatform,
@@ -14,6 +20,36 @@ pub enum Unavailable {
     ActivationFailed,
     WorkerTimeout,
     WorkerExited,
+}
+
+impl Unavailable {
+    /// Stable negative codes for the Classic bridge; keep the v1 update
+    /// return value compatible and report detailed failures separately.
+    pub fn failure_code(self) -> i32 {
+        match self {
+            Self::UnsupportedPlatform => -2,
+            Self::InvalidSource => -3,
+            Self::UntrustedSource => -4,
+            Self::MissingHandler => -5,
+            Self::InvalidViewport => -6,
+            Self::ActivationFailed => -7,
+            Self::WorkerTimeout => -8,
+            Self::WorkerExited => -9,
+        }
+    }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::UnsupportedPlatform => "Native document preview is not supported on this platform.",
+            Self::InvalidSource => "The document is missing, unreadable, or outside the workspace.",
+            Self::UntrustedSource => "Native preview is blocked for an untrusted, protected, or non-local document.",
+            Self::MissingHandler => "No compatible native preview handler is installed.",
+            Self::InvalidViewport => "The document preview window is unavailable.",
+            Self::ActivationFailed => "The installed preview handler could not open this document.",
+            Self::WorkerTimeout => "The document preview timed out. The document may be complex or Office may be busy.",
+            Self::WorkerExited => "The document preview process stopped unexpectedly.",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -53,7 +89,7 @@ mod worker_main;
 #[cfg(windows)]
 pub use anchor::PreviewAnchor;
 #[cfg(windows)]
-pub use worker::{PreviewRequest, PreviewSize, PreviewWorker, WorkerStatus, DEFAULT_OPEN_TIMEOUT, WORKER_FLAG};
+pub use worker::{document_open_timeout, PreviewRequest, PreviewSize, PreviewWorker, WorkerStatus, DEFAULT_OPEN_TIMEOUT, WORKER_FLAG};
 #[cfg(windows)]
 pub use worker_main::dispatch_worker;
 

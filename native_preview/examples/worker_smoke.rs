@@ -23,7 +23,11 @@ fn main() {
     if args.first().is_some_and(|arg| arg == WORKER_FLAG) {
         match args.last().and_then(|arg| Path::new(arg).extension()).and_then(|ext| ext.to_str()) {
             Some("qa-hang") => {
-                // Simulate an indefinitely blocked COM activation.
+                // A large-document hint cannot override a fixed caller
+                // deadline or prevent prompt cancellation during activation.
+                use std::io::Write;
+                println!("SOURCE_SIZE 67108864");
+                std::io::stdout().flush().unwrap();
                 std::thread::sleep(Duration::from_secs(60));
                 std::process::exit(1);
             }
@@ -85,12 +89,18 @@ fn main() {
         }
         panic!("deadline exceeded");
     }
-    for name in ["sample.docx", "sample.xlsx"] {
+    let mut documents = vec!["sample.docx", "sample.xlsx"];
+    if root.join("large.docx").is_file() { documents.push("large.docx"); }
+    for name in documents {
         anchor.hide();
         anchor.position(rect(initial)).unwrap();
+        let start = Instant::now();
+        let bytes = std::fs::metadata(root.join(name)).unwrap().len();
         let worker = PreviewWorker::start(request(name)).unwrap();
-        let ticks = until(Duration::from_secs(25), || worker.status() != WorkerStatus::Loading);
+        let ticks = until(alera_native_preview::document_open_timeout(bytes) + Duration::from_secs(5), || worker.status() != WorkerStatus::Loading);
         assert_eq!(worker.status(), WorkerStatus::Ready, "{name}");
+        println!("{name}: {} bytes; native activation in {} ms; budget={}s", bytes,
+            start.elapsed().as_millis(), alera_native_preview::document_open_timeout(bytes).as_secs());
         let host = unsafe { GetWindow(anchor_hwnd, GW_CHILD) }.unwrap();
         let mut worker_pid = 0;
         unsafe { GetWindowThreadProcessId(host, Some(&mut worker_pid)); }
@@ -116,6 +126,7 @@ fn main() {
     for (name, expected) in [
         ("sample.alera-no-preview-20261206", Unavailable::MissingHandler),
         ("internet.docx", Unavailable::UntrustedSource),
+        (".hg/protected.docx", Unavailable::UntrustedSource),
         ("missing.docx", Unavailable::InvalidSource),
         ("stub.qa-exit", Unavailable::WorkerExited),
     ] {

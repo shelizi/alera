@@ -69,6 +69,7 @@ dependencies:
   sentry_flutter: ^9.28.0
   path: ^1.9.1
   speech_to_text: ^7.4.0
+  video_player: ^2.14.1
 
 dev_dependencies:
   # Pure Dart RPC/model tests can run without Flutter's native-asset compiler.
@@ -91,6 +92,11 @@ dev_dependencies:
   riverpod_lint: ^3.1.8
   stream_channel: ^2.1.4
   url_launcher_platform_interface: ^2.3.2
+
+dependency_overrides:
+  # Keep the core implementation aligned with the reviewed xterm2 fork.
+  xterm2_core:
+    path: ../third_party/xterm/core
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

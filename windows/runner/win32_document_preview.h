@@ -23,7 +23,11 @@ class Win32DocumentPreview {
       const wchar_t*, size_t, const wchar_t*, size_t,
       int32_t, int32_t, int32_t, int32_t);
   using UpdateFn = int32_t (*)(uint64_t, int32_t, int32_t, int32_t, int32_t, int32_t);
+  using FailureFn = int32_t (*)(uint64_t);
   using CloseFn = void (*)(uint64_t);
+  using SearchStartFn = uint64_t (*)(const wchar_t*, size_t,
+      const wchar_t*, size_t, const wchar_t*, size_t, const uint8_t*, size_t);
+  using SearchPollFn = int32_t (*)(uint64_t, uint8_t*, size_t);
   using SweepFn = void (*)();
   bool Load();
   HWND ResolveView(int64_t view_id) const;
@@ -37,6 +41,10 @@ class Win32DocumentPreview {
   std::wstring helper_;
   OpenFn open_ = nullptr;
   UpdateFn update_ = nullptr;
+  FailureFn failure_ = nullptr;
+  SearchStartFn search_start_ = nullptr;
+  SearchPollFn search_poll_ = nullptr;
+  CloseFn search_cancel_ = nullptr;
   CloseFn close_ = nullptr;
   SweepFn sweep_ = nullptr;
   SweepFn close_all_ = nullptr;

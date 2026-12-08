@@ -173,11 +173,42 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceContentStart,
     WorkspaceContentNext,
     WorkspaceDirectoryList,
+    WorkspaceEntryDetails,
     WorkspaceDirectoryCreate,
     WorkspaceFileRead,
+    WorkspaceImagePreview,
+    WorkspaceMediaPreview,
     WorkspaceFileWrite,
     WorkspaceFileCreate,
+    WorkspaceUploadReview,
+    WorkspaceUploadStart,
+    WorkspaceUploadChunk,
+    WorkspaceUploadComplete,
+    WorkspaceUploadCancel,
+    WorkspaceZipInspect,
+    WorkspaceZipReview,
+    WorkspaceZipExtract,
+    WorkspaceZipCreateReview,
+    WorkspaceZipCreate,
     WorkspaceFileRename,
+    WorkspaceRegularRenameReview,
+    WorkspaceRegularRename,
+    WorkspaceRegularMoveSelect,
+    WorkspaceRegularMoveReview,
+    WorkspaceRegularMove,
+    WorkspaceRegularCopySelect,
+    WorkspaceRegularCopyReview,
+    WorkspaceRegularCopy,
+    WorkspaceDirectoryRelocateSelect,
+    WorkspaceDirectoryRelocateReview,
+    WorkspaceDirectoryRelocate,
+    WorkspaceDirectoryCopySelect,
+    WorkspaceDirectoryCopyReview,
+    WorkspaceDirectoryCopy,
+    WorkspaceNativeTrashReview,
+    WorkspaceNativeTrashMove,
+    WorkspaceNativeTrashList,
+    WorkspaceNativeTrashRestore,
     WorkspaceFileMove,
     WorkspaceFileTrash,
     WorkspaceTrashList,
@@ -353,6 +384,8 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.agentContext.summarize"
         | "mobile.agentHistory.resume" => MOBILE_CONFLICT,
         "mobile.agentContext.get" | "mobile.agentHistory.access" | "mobile.agentHistory.search" | "mobile.agentHistory.preview" | "mobile.agentHistory.locate" => MOBILE,
+        "mobile.desktopNavigation.windows" | "mobile.desktopNavigation.status" => MOBILE,
+        "mobile.desktopNavigation.request" => MOBILE_CONFLICT,
 
         // Desktop-local routes remain local; authenticated mobile uses its
         // dedicated, redacted history projection.
@@ -409,8 +442,17 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "mobile.workspaceContent.next" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceContentNext),
         ),
+        "mobile.workspaceFile.imagePreview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceImagePreview),
+        ),
+        "mobile.workspaceFile.mediaPreview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceMediaPreview),
+        ),
         "mobile.workspaceFile.read" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileRead),
+        ),
+        "mobile.workspaceEntry.details" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceEntryDetails),
         ),
         "mobile.workspaceDirectory.list" => {
             mobile_deferred_operation(MobileDeferredRoute::WorkspaceFile(
@@ -425,6 +467,90 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceFile.create" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileCreate),
+        ),
+        "mobile.workspaceUpload.review" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceUploadReview),
+        ),
+        "mobile.workspaceUpload.start" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceUploadStart),
+        ),
+        "mobile.workspaceUpload.chunk" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceUploadChunk),
+        ),
+        "mobile.workspaceUpload.complete" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceUploadComplete),
+        ),
+        "mobile.workspaceUpload.cancel" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceUploadCancel),
+        ),
+        "mobile.workspaceZip.inspect" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceZipInspect),
+        ),
+        "mobile.workspaceZip.review" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceZipReview),
+        ),
+        "mobile.workspaceZip.extract" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceZipExtract),
+        ),
+        "mobile.workspaceZip.createReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceZipCreateReview),
+        ),
+        "mobile.workspaceZip.create" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceZipCreate),
+        ),
+        "mobile.workspaceRecovery.review" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceNativeTrashReview),
+        ),
+        "mobile.workspaceRecovery.trash" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceNativeTrashMove),
+        ),
+        "mobile.workspaceRecovery.list" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceNativeTrashList),
+        ),
+        "mobile.workspaceRecovery.restore" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceNativeTrashRestore),
+        ),
+        "mobile.workspaceDirectory.copySelect" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryCopySelect),
+        ),
+        "mobile.workspaceDirectory.copyReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryCopyReview),
+        ),
+        "mobile.workspaceDirectory.copy" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryCopy),
+        ),
+        "mobile.workspaceDirectory.relocateSelect" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryRelocateSelect),
+        ),
+        "mobile.workspaceDirectory.relocateReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryRelocateReview),
+        ),
+        "mobile.workspaceDirectory.relocate" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryRelocate),
+        ),
+        "mobile.workspaceFile.copySelect" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularCopySelect),
+        ),
+        "mobile.workspaceFile.copyReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularCopyReview),
+        ),
+        "mobile.workspaceFile.copyRegular" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularCopy),
+        ),
+        "mobile.workspaceFile.moveSelect" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularMoveSelect),
+        ),
+        "mobile.workspaceFile.moveReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularMoveReview),
+        ),
+        "mobile.workspaceFile.moveRegular" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularMove),
+        ),
+        "mobile.workspaceFile.renameReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularRenameReview),
+        ),
+        "mobile.workspaceFile.renameRegular" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularRename),
         ),
         "mobile.workspaceFile.rename" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileRename),
@@ -1135,6 +1261,18 @@ mod tests {
             (
                 "mobile.workspaceFile.read",
                 MobileWorkspaceFileOperation::WorkspaceFileRead,
+            ),
+            (
+                "mobile.workspaceEntry.details",
+                MobileWorkspaceFileOperation::WorkspaceEntryDetails,
+            ),
+            (
+                "mobile.workspaceFile.imagePreview",
+                MobileWorkspaceFileOperation::WorkspaceImagePreview,
+            ),
+            (
+                "mobile.workspaceFile.mediaPreview",
+                MobileWorkspaceFileOperation::WorkspaceMediaPreview,
             ),
             (
                 "mobile.promptAttachment.read",

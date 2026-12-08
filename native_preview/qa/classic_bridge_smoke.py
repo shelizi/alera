@@ -34,6 +34,7 @@ open_preview = bind(dll, "alera_preview_open", c.c_uint64, c.c_size_t,
                     w.LPCWSTR, c.c_size_t, w.LPCWSTR, c.c_size_t,
                     w.LPCWSTR, c.c_size_t, *([c.c_int32] * 4))
 update = bind(dll, "alera_preview_update", c.c_int32, c.c_uint64, *([c.c_int32] * 5))
+reason = bind(dll, "alera_preview_failure_reason", c.c_int32, c.c_uint64)
 close = bind(dll, "alera_preview_close", None, c.c_uint64)
 sweep = bind(dll, "alera_preview_sweep", None)
 close_all = bind(dll, "alera_preview_close_all", None)
@@ -78,14 +79,19 @@ def finish(token):
     wait(lambda: not child(parent, GW_CHILD), 5)
 
 try:
-    for name in ["sample.docx", "sample.xlsx"]:
+    documents = ["sample.docx", "sample.xlsx"]
+    if (root / "large.docx").is_file():
+        documents.append("large.docx")
+    for name in documents:
         token = start(name)
         assert token
         def ready():
             state = update(token, *bounds, 1)
             assert state >= 0, name
             return state == 1
-        wait(ready)
+        began = time.monotonic()
+        wait(ready, 125 if name == "large.docx" else 50)
+        print(f"{name}: {(root / name).stat().st_size} bytes, ready in {time.monotonic() - began:.2f}s", flush=True)
         anchor = child(parent, GW_CHILD)
         host = child(anchor, GW_CHILD)
         assert anchor and host and child(host, GW_CHILD)
@@ -103,12 +109,15 @@ try:
         assert (rect.right, rect.bottom) == (320, 240)
         finish(token)
         print(f"{name}: DLL ABI, separate PID, hide/resume, resize, cleanup PASS", flush=True)
-    for name in ["sample.alera-no-preview-20261206", "internet.docx", "missing.docx"]:
+    for name, expected in [("sample.alera-no-preview-20261206", -5),
+                           ("internet.docx", -4), (".hg/protected.docx", -4),
+                           ("missing.docx", -3)]:
         token = start(name)
         assert token
         wait(lambda: update(token, *bounds, 1) == -1)
+        assert reason(token) == expected, (name, reason(token), expected)
         finish(token)
-        print(f"{name}: original fallback PASS", flush=True)
+        print(f"{name}: original fallback, reason={expected} PASS", flush=True)
     token = start("sample.docx")
     assert token
     wait(lambda: update(token, *bounds, 1) == 1)

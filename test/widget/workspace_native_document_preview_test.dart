@@ -120,6 +120,112 @@ void main() {
     await disposeSurface(tester);
   });
 
+  test('Office containers are routed directly to native preview', () {
+    for (final path in [
+      'large.docx',
+      'Report.DOCX',
+      'book.xlsx',
+      'slides.pptx',
+    ]) {
+      expect(workspaceNativeOfficeDocumentPath(path), isTrue);
+    }
+    for (final path in [
+      'docx',
+      'readme.txt',
+      'report.docx.txt',
+      'report.pdf',
+    ]) {
+      expect(workspaceNativeOfficeDocumentPath(path), isFalse);
+    }
+  });
+
+  testWidgets('large document timeout shows actual reason and allows retry', (
+    tester,
+  ) async {
+    updateResult = 0;
+    await tester.pumpWidget(surface(path: 'large.docx'));
+    await tick(tester);
+    expect(find.text('Cancel'), findsOneWidget);
+    updateResult = -8;
+    await tick(tester);
+    expect(
+      find.textContaining('The document preview timed out.'),
+      findsOneWidget,
+    );
+    expect(find.text('Original platform fallback'), findsOneWidget);
+    expect(openExternal, 0);
+    updateResult = 1;
+    openResult = 42;
+    await tester.tap(find.text('Retry preview'));
+    await tick(tester);
+    expect(find.text('Original platform fallback'), findsNothing);
+    expect(calls.where((call) => call.method == 'open'), hasLength(2));
+    await disposeSurface(tester);
+  });
+
+  testWidgets('cancel while loading retires worker without external launch', (
+    tester,
+  ) async {
+    updateResult = 0;
+    await tester.pumpWidget(surface(path: 'large.docx'));
+    await tick(tester);
+    await tester.tap(find.text('Cancel'));
+    await tick(tester);
+    expect(find.text('Document preview canceled.'), findsOneWidget);
+    expect(find.text('Original platform fallback'), findsOneWidget);
+    expect(calls.where((call) => call.method == 'close'), hasLength(1));
+    expect(openExternal, 0);
+    final count = calls.length;
+    await tick(tester);
+    expect(calls, hasLength(count));
+    await disposeSurface(tester);
+  });
+
+  test('reading widths distinguish Word and spreadsheet viewports', () {
+    expect(workspaceNativeDocumentCenteredWidth('report.DOCX'), 960);
+    expect(workspaceNativeDocumentCenteredWidth('workbook.xlsx'), 1280);
+    expect(workspaceNativeDocumentCenteredWidth('unknown.bin'), isNull);
+  });
+
+  testWidgets(
+    'wide Word preview centers and fits without restarting native worker',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.5;
+      tester.view.physicalSize = const Size(2400, 1350);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(surface(path: 'report.docx'));
+      await tick(tester);
+      Map bounds() =>
+          calls.lastWhere((call) => call.method == 'update').arguments as Map;
+      final dpr = tester.view.devicePixelRatio;
+      expect(bounds()['left'], closeTo(320 * dpr, 1));
+      expect(bounds()['right'], closeTo(1280 * dpr, 1));
+      final openCount = calls.where((call) => call.method == 'open').length;
+      await tester.tap(find.byTooltip('Fit preview to width'));
+      await tick(tester);
+      expect(bounds()['left'], 0);
+      expect(bounds()['right'], closeTo(1600 * dpr, 1));
+      expect(
+        calls.where((call) => call.method == 'open'),
+        hasLength(openCount),
+      );
+      await tester.tap(find.byTooltip('Center preview'));
+      await tick(tester);
+      expect(bounds()['left'], closeTo(320 * dpr, 1));
+      expect(bounds()['right'], closeTo(1280 * dpr, 1));
+      tester.view.physicalSize = const Size(1050, 900);
+      await tick(tester);
+      expect(bounds()['left'], 0);
+      expect(bounds()['right'], closeTo(700 * dpr, 1));
+      expect(
+        calls.where((call) => call.method == 'open'),
+        hasLength(openCount),
+      );
+      await disposeSurface(tester);
+    },
+  );
+
   testWidgets(
     'an active modal hides the native HWND and dismissal resumes it',
     (tester) async {

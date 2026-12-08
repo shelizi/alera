@@ -7,7 +7,8 @@ use alera_core::workspace_files::{
     DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, MAX_REMOTE_EDIT_BYTES, WorkspaceFileErrorKind,
     WorkspaceFileRoot, WorkspaceQuickOpenSession, create_workspace_directory_from_root,
     create_workspace_text_from_root,
-    is_protected_workspace_path, list_workspace_directory_from_root, list_workspace_text_trash,
+    is_protected_workspace_path, list_workspace_directory_view_from_root, list_workspace_text_trash,
+    WorkspaceDirectoryView,
     move_workspace_text_from_root, move_workspace_text_to_trash, open_workspace_file_root,
     open_workspace_text_trash, read_workspace_file_range_from_root,
     rename_workspace_text_from_root, restore_workspace_text_from_trash,
@@ -29,6 +30,10 @@ use super::{ServerActor, ServerCommand};
 
 #[path = "mobile_workspace_git_sync.rs"]
 mod mobile_workspace_git_sync;
+#[path = "mobile_workspace_regular_rename.rs"]
+mod mobile_workspace_regular_rename;
+#[path = "mobile_workspace_directory_relocate.rs"]
+mod mobile_workspace_directory_relocate;
 #[path = "mobile_workspace_git_stash.rs"]
 mod mobile_workspace_git_stash;
 #[path = "mobile_workspace_git_branches.rs"]
@@ -44,6 +49,12 @@ mod mobile_workspace_git_checkout;
 mod mobile_workspace_git_integrate;
 #[path = "mobile_workspace_git_archive.rs"]
 mod mobile_workspace_git_archive;
+#[path = "mobile_workspace_upload.rs"]
+mod mobile_workspace_upload;
+#[path = "mobile_workspace_zip.rs"]
+mod mobile_workspace_zip;
+#[path = "mobile_workspace_entry_details.rs"]
+mod mobile_workspace_entry_details;
 #[path = "mobile_workspace_git_history_cache.rs"]
 mod mobile_workspace_git_history_cache;
 #[path = "mobile_workspace_git_file_history.rs"]
@@ -151,6 +162,7 @@ impl ServerActor {
     pub(super) fn disconnect_mobile_workspace_content(&self, client_id: u64) {
         mobile_workspace_content_cursor::disconnect(client_id);
         mobile_workspace_git_archive::disconnect(client_id);
+        mobile_workspace_upload::disconnect(client_id);
     }
 }
 
@@ -250,6 +262,15 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceDirectoryList => {
             list_mobile_workspace_directory(&runtime_store, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceEntryDetails => {
+            mobile_workspace_entry_details::handle(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceImagePreview => {
+            read_mobile_workspace_image_preview(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceMediaPreview => {
+            read_mobile_workspace_media_preview(&runtime_store, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceFileRead => {
             read_mobile_workspace_file(&runtime_store, payload).await
         }
@@ -262,8 +283,48 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceFileCreate => {
             create_mobile_workspace_text(&runtime_store, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceUploadReview |
+        MobileWorkspaceFileOperation::WorkspaceUploadStart |
+        MobileWorkspaceFileOperation::WorkspaceUploadChunk |
+        MobileWorkspaceFileOperation::WorkspaceUploadComplete |
+        MobileWorkspaceFileOperation::WorkspaceUploadCancel => {
+            mobile_workspace_upload::handle(client_id, &runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceZipInspect |
+        MobileWorkspaceFileOperation::WorkspaceZipReview |
+        MobileWorkspaceFileOperation::WorkspaceZipExtract |
+        MobileWorkspaceFileOperation::WorkspaceZipCreateReview |
+        MobileWorkspaceFileOperation::WorkspaceZipCreate => {
+            mobile_workspace_zip::handle(client_id, &runtime_store, operation, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceFileRename => {
             rename_mobile_workspace_text(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceRegularRenameReview |
+        MobileWorkspaceFileOperation::WorkspaceRegularRename |
+        MobileWorkspaceFileOperation::WorkspaceRegularMoveSelect |
+        MobileWorkspaceFileOperation::WorkspaceRegularMoveReview |
+        MobileWorkspaceFileOperation::WorkspaceRegularMove |
+        MobileWorkspaceFileOperation::WorkspaceRegularCopySelect |
+        MobileWorkspaceFileOperation::WorkspaceRegularCopyReview |
+        MobileWorkspaceFileOperation::WorkspaceRegularCopy => {
+            mobile_workspace_regular_rename::handle(&runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceDirectoryRelocateSelect |
+        MobileWorkspaceFileOperation::WorkspaceDirectoryRelocateReview |
+        MobileWorkspaceFileOperation::WorkspaceDirectoryRelocate => {
+            mobile_workspace_directory_relocate::handle(&runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceDirectoryCopySelect |
+        MobileWorkspaceFileOperation::WorkspaceDirectoryCopyReview |
+        MobileWorkspaceFileOperation::WorkspaceDirectoryCopy => {
+            mobile_workspace_directory_relocate::handle_copy(&runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceNativeTrashReview |
+        MobileWorkspaceFileOperation::WorkspaceNativeTrashMove |
+        MobileWorkspaceFileOperation::WorkspaceNativeTrashList |
+        MobileWorkspaceFileOperation::WorkspaceNativeTrashRestore => {
+            mobile_workspace_directory_relocate::handle_trash(&runtime_store, &runtime_dir, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceFileMove => {
             move_mobile_workspace_text(&runtime_store, payload).await
@@ -354,6 +415,12 @@ fn cleanup_orphaned_workspace_file_result(
     operation: MobileWorkspaceFileOperation,
     result: &HostResult<Value>,
 ) {
+    if operation == MobileWorkspaceFileOperation::WorkspaceUploadStart {
+        if let Some(id) = result.as_ref().ok().and_then(|value| value["uploadId"].as_str()) {
+            mobile_workspace_upload::release(client_id, id);
+        }
+        return;
+    }
     if matches!(operation, MobileWorkspaceFileOperation::WorkspaceContentStart |
         MobileWorkspaceFileOperation::WorkspaceContentNext) {
         if let Some(id) = result.as_ref().ok().and_then(|value| value.get("sessionId")).and_then(Value::as_str) {
@@ -437,11 +504,17 @@ async fn list_mobile_workspace_directory(
         .and_then(|v| usize::try_from(v).ok())
         .unwrap_or(100);
     let show_hidden = payload.get("showHidden") == Some(&Value::Bool(true));
+    let view = match payload.get("view") {
+        None => WorkspaceDirectoryView::default(),
+        Some(raw) => serde_json::from_value::<WorkspaceDirectoryView>(raw.clone())
+            .map_err(|_| HostError::state("Invalid directory view"))?,
+    };
+    view.validate().map_err(workspace_file_error)?;
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace directory listing", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
         let page =
-            list_workspace_directory_from_root(&root, &directory, offset, limit, show_hidden)
+            list_workspace_directory_view_from_root(&root, &directory, offset, limit, show_hidden, &view)
                 .map_err(workspace_file_error)?;
         Ok(json!({
             "items": page.entries.iter().map(|entry| json!({
@@ -449,9 +522,11 @@ async fn list_mobile_workspace_directory(
                 "relativePath": entry.relative_path,
                 "isDirectory": entry.is_directory,
                 "sizeBytes": entry.size_bytes,
+                "modifiedAtMs": entry.modified_at_ms,
             })).collect::<Vec<_>>(),
             "hasMore": page.has_more,
             "nextOffset": offset + page.entries.len(),
+            "view": view,
         }))
     })
     .await
@@ -709,6 +784,111 @@ async fn write_mobile_workspace_text(
         }))
     })
     .await
+}
+
+/// Bound the total Host decode workload across all paired devices. Busy
+/// requests fail rather than creating an unbounded queue of image buffers.
+static IMAGE_PREVIEW_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+async fn read_mobile_workspace_image_preview(
+    store: &RuntimeStore, payload: &Value,
+) -> HostResult<Value> {
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    let path = require_string_key(payload, "relativePath")?;
+    if path.len() > 4096 || path.contains('\\') ||
+        path.split('/').any(|p| p.is_empty() || p == "." || p == "..") ||
+        Path::new(&path).is_absolute() || payload.get("cwd").is_some() {
+        return Err(HostError::format("Invalid image preview path"));
+    }
+    let size = payload.get("sizeBytes").and_then(Value::as_u64)
+        .ok_or_else(|| HostError::format("Image size is required"))?;
+    let modified = match payload.get("modifiedAtMs") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_u64().ok_or_else(|| HostError::format("Invalid image modification time"))?),
+    };
+    let edge = payload.get("maxEdge").and_then(Value::as_u64)
+        .filter(|edge| matches!(edge, 192 | 768))
+        .ok_or_else(|| HostError::format("Invalid preview dimensions"))? as u32;
+    let roots = known_workspace_paths(store).await?;
+    let permit = IMAGE_PREVIEW_SLOTS.try_acquire()
+        .map_err(|_| HostError::state("Image preview busy"))?;
+    spawn_blocking_workspace("Workspace image preview", move || {
+        let _permit = permit;
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
+        mobile_workspace_directory_relocate::check_registered_boundaries(&root, &roots, &path, "")?;
+        let result = alera_core::workspace_files::preview_workspace_image(&root, &path, size, modified, edge)
+            .map_err(workspace_file_error)?;
+        Ok(json!({
+            "workspaceId": workspace.id,
+            "relativePath": path,
+            "sizeBytes": size,
+            "modifiedAtMs": result.modified_at_ms,
+            "width": result.width,
+            "height": result.height,
+            "previewWidth": result.preview_width,
+            "previewHeight": result.preview_height,
+            "mimeType": result.mime_type,
+            "previewMimeType": "image/png",
+            "bytesBase64": STANDARD.encode(result.bytes),
+        }))
+    }).await
+}
+
+async fn read_mobile_workspace_media_preview(
+    store: &RuntimeStore,
+    payload: &Value,
+) -> HostResult<Value> {
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    let path = require_string_key(payload, "relativePath")?;
+    if path.len() > 4096 || path.chars().any(|c| c.is_control() || c == '\\' || c == ':') ||
+        path.split('/').any(|p| p.is_empty() || p == "." || p == "..") ||
+        Path::new(&path).is_absolute() || payload.get("cwd").is_some() {
+        return Err(HostError::format("Invalid media preview path"));
+    }
+    let size = payload.get("sizeBytes").and_then(Value::as_u64)
+        .filter(|size| *size > 0 && *size <= alera_core::workspace_files::MAX_MEDIA_SOURCE_BYTES)
+        .ok_or_else(|| HostError::format("Media preview size exceeds limit"))?;
+    let modified = match payload.get("modifiedAtMs") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_u64().ok_or_else(|| HostError::format("Invalid media modification time"))?),
+    };
+    let edge = payload.get("maxEdge").and_then(Value::as_u64)
+        .filter(|edge| matches!(edge, 0 | 192 | 384))
+        .ok_or_else(|| HostError::format("Invalid media preview dimensions"))? as u32;
+    let roots = known_workspace_paths(store).await?;
+    let permit = IMAGE_PREVIEW_SLOTS.try_acquire()
+        .map_err(|_| HostError::state("Media preview busy"))?;
+    spawn_blocking_workspace("Workspace media preview", move || {
+        let _permit = permit;
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
+        mobile_workspace_directory_relocate::check_registered_boundaries(&root, &roots, &path, "")?;
+        let tools = alera_core::workspace_files::WorkspaceMediaTools::discover()
+            .ok_or_else(|| HostError::state("Host FFmpeg/FFprobe media tools are unavailable"))?;
+        let result = alera_core::workspace_files::preview_workspace_media(
+            &tools, &root, &path, size, modified, edge,
+        ).map_err(workspace_file_error)?;
+        let thumbnail = result.frame.map(|frame| json!({
+            "previewWidth": frame.width,
+            "previewHeight": frame.height,
+            "previewMimeType": "image/png",
+            "bytesBase64": STANDARD.encode(frame.bytes),
+        }));
+        Ok(json!({
+            "workspaceId": workspace.id,
+            "relativePath": path,
+            "sizeBytes": size,
+            "modifiedAtMs": result.modified_at_ms,
+            "mimeType": result.mime_type,
+            "durationMs": result.duration_ms,
+            "width": result.width,
+            "height": result.height,
+            "videoCodec": result.video_codec,
+            "audioCodec": result.audio_codec,
+            "sampleRate": result.sample_rate,
+            "channels": result.channels,
+            "thumbnail": thumbnail,
+        }))
+    }).await
 }
 
 async fn read_mobile_workspace_file(
@@ -2147,6 +2327,27 @@ async fn known_workspace_paths(runtime_store: &RuntimeStore) -> HostResult<Vec<S
         .collect())
 }
 
+/// Resolve a regular file under the same pinned workspace boundary as Explorer properties.
+pub(super) async fn validate_mobile_desktop_file(
+    store: &RuntimeStore, workspace_id: &str, relative_path: &str, include_hidden: bool,
+) -> HostResult<Workspace> {
+    let workspace = workspace_for_mobile_file_request(store, &json!({"workspaceId":workspace_id})).await?;
+    if workspace.status != alera_core::runtime::WorkspaceStatus::Active || workspace.archived_at.is_some() {
+        return Err(HostError::state("Select an active workspace"));
+    }
+    let roots = known_workspace_paths(store).await?;
+    let path = relative_path.to_owned();
+    let root_path = workspace.path.clone();
+    spawn_blocking_workspace("Desktop navigation file validation", move || {
+        let root = open_validated_mobile_workspace_root(&root_path, roots.clone())?;
+        mobile_workspace_directory_relocate::check_registered_boundaries(&root, &roots, &path, "")?;
+        alera_core::workspace_files::inspect_workspace_entry_details(&root, &path, false, include_hidden, false)
+            .map_err(workspace_file_error)?;
+        Ok(())
+    }).await?;
+    Ok(workspace)
+}
+
 async fn spawn_blocking_workspace<T: Send + 'static>(
     operation: &'static str,
     task: impl FnOnce() -> HostResult<T> + Send + 'static,
@@ -3012,6 +3213,70 @@ mod tests {
         );
 
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn image_preview_rpc_returns_scoped_reduced_png_and_rejects_unsafe_paths() {
+        use super::read_mobile_workspace_image_preview;
+        use alera_core::runtime::{Project, ProjectKind, RuntimeStore, Workspace, WorkspaceKind, WorkspaceStatus, LOCAL_HOST_ID};
+        use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD;
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("workspace");
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("photo.png");
+        {
+            let file = std::fs::File::create(&path).unwrap();
+            let mut encoder = png::Encoder::new(file, 400, 200);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&vec![128; 400 * 200 * 3]).unwrap();
+        }
+        let size = std::fs::metadata(&path).unwrap().len();
+        let store = RuntimeStore::open(&directory.path().join("runtime")).await.unwrap();
+        let now = chrono::Utc::now();
+        store.upsert_project(Project {
+            id: "p".into(), name: "Project".into(),
+            repo_path: root.to_string_lossy().into_owned(),
+            created_at: now, updated_at: now, kind: ProjectKind::GitRepository,
+        }).await.unwrap();
+        store.upsert_workspace(Workspace {
+            id: "ws".into(), instance_id: "instance".into(), host_id: LOCAL_HOST_ID.into(),
+            project_id: "p".into(), name: "Workspace".into(), branch: None,
+            path: root.to_string_lossy().into_owned(), created_at: now, updated_at: now,
+            kind: WorkspaceKind::Main, status: WorkspaceStatus::Active,
+            source_branch: None, reuses_existing_branch: false, is_pinned: false,
+            tag_ids: vec![], tag_names: vec![], section_id: None, parent_workspace_id: None,
+            child_count: 0, archived_at: None,
+        }).await.unwrap();
+        let request = json!({"workspaceId": "ws", "relativePath": "photo.png",
+            "sizeBytes": size, "maxEdge": 192});
+        let result = read_mobile_workspace_image_preview(&store, &request).await.unwrap();
+        assert_eq!(result["workspaceId"], "ws");
+        assert_eq!(result["relativePath"], "photo.png");
+        assert_eq!(result["sizeBytes"], size);
+        assert_eq!(result["width"], 400);
+        assert_eq!(result["height"], 200);
+        assert_eq!(result["previewWidth"], 192);
+        assert_eq!(result["previewHeight"], 96);
+        assert_eq!(result["previewMimeType"], "image/png");
+        let bytes = STANDARD.decode(result["bytesBase64"].as_str().unwrap()).unwrap();
+        assert!(bytes.len() <= 160 * 1024);
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        for (key, value) in [
+            ("workspaceId", json!("missing")),
+            ("relativePath", json!("../photo.png")),
+            ("relativePath", json!(path.to_string_lossy())),
+            ("cwd", json!(root.to_string_lossy())),
+            ("sizeBytes", json!(size + 1)),
+            ("modifiedAtMs", json!(0)),
+            ("maxEdge", json!(1024)),
+        ] {
+            let mut bad = request.clone();
+            bad[key] = value;
+            assert!(read_mobile_workspace_image_preview(&store, &bad).await.is_err(), "{key}");
+        }
     }
 
     #[tokio::test]
