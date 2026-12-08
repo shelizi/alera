@@ -24,6 +24,18 @@ pub(super) struct NativeTerminalTool {
     observation: Option<gpui::Subscription>,
 }
 
+/// Read-only view of the real overlay for the opt-in Workbench UI fixture.
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) struct TerminalSearchSmokeState {
+    pub ticket: u64,
+    pub input: Entity<QuickOpenInput>,
+    pub scanned_query: String,
+    pub hits: usize,
+    pub selected: usize,
+    pub fresh: bool,
+    pub highlight: Option<usize>,
+}
+
 pub(super) struct NativeComposerDraft {
     target: TerminalTabContextTarget,
     input: Entity<QuickOpenInput>,
@@ -406,6 +418,24 @@ impl Workbench {
             .visible_search_row(tool.search.revision, tool.search.hits.get(tool.selected)?)
     }
 
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    pub(super) fn terminal_search_smoke_state(&self, cx: &App) -> Option<TerminalSearchSmokeState> {
+        let tool = self.current_terminal_tool(self.terminal_tool.as_ref()?.ticket)?;
+        if tool.kind != TerminalToolKind::Search { return None; }
+        let screen = &self.terminals.tabs[self.terminals.index_for_context(&tool.target)?].screen;
+        Some(TerminalSearchSmokeState {
+            ticket: tool.ticket,
+            input: tool.input.clone(),
+            scanned_query: tool.query.clone(),
+            hits: tool.search.hits.len(),
+            selected: tool.selected,
+            fresh: tool.search.revision == screen.search_revision()
+                && tool.input.read(cx).query() == tool.query
+                && !tool.input.read(cx).composing(),
+            highlight: self.terminal_search_highlight_row(tool.pane, cx),
+        })
+    }
+
     fn composer_draft(&self, target: &TerminalTabContextTarget) -> Option<&NativeComposerDraft> {
         self.composer_drafts
             .iter()
@@ -714,7 +744,9 @@ impl Workbench {
                         .items_center()
                         .gap_1()
                         .child(
-                            div().flex().items_center().gap_1().min_w(px(124.0)).flex_1()
+                            crate::native_git_compare_viewport::compare_toolbar_row(
+                                &format!("terminal-search-input-{ticket}"), &["icon", "input", "clear"],
+                            ).flex().items_center().gap_1().min_w(px(124.0)).flex_1()
                                 .child(crate::native_ui_icons::icon(UiIcon::Search, 14.0, MUTED))
                                 .child(div().min_w_0().flex_1().child(tool.input.clone()))
                                 .child(
@@ -736,11 +768,29 @@ impl Workbench {
                                         });
                                         if cleared {
                                             view.refresh_terminal_search(ticket, 0, cx);
+                                            // Kit's painted button can acquire focus at the
+                                            // end of pointer dispatch. Restore the search
+                                            // caret after that dispatch, not just inside it.
+                                            // Never transfer focus to a replaced overlay or
+                                            // erase a newly started native composition.
+                                            cx.defer_in(window, move |view, window, cx| {
+                                                let Some(input) = view.current_terminal_tool(ticket)
+                                                    .filter(|tool| tool.kind == TerminalToolKind::Search)
+                                                    .map(|tool| tool.input.clone()) else { return; };
+                                                if input.read(cx).query().is_empty()
+                                                    && !input.read(cx).composing()
+                                                {
+                                                    input.update(cx, |input, cx|
+                                                        input.focus_native_form(window, cx));
+                                                }
+                                            });
                                         }
                                     })),
                                 ),
                         )
-                        .child(div().flex().items_center().gap_1().flex_shrink_0()
+                        .child(crate::native_git_compare_viewport::compare_toolbar_row(
+                            &format!("terminal-search-actions-{ticket}"), &["count", "refresh", "previous", "next", "close"],
+                        ).flex().items_center().gap_1().flex_shrink_0()
                         .child(
                             div().text_xs().text_color(rgb(MUTED)).whitespace_nowrap()
                                 .child(if navigable { count.clone() } else { String::new() }),

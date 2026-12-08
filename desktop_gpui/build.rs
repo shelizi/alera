@@ -27,6 +27,10 @@ fn main() {
 
         if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
             println!("cargo:rustc-link-arg-bin=alera-gpui-desktop=/STACK:8388608");
+            // Native UI smoke examples run the same GPUI element tree and
+            // regex machinery on their main thread. Match the app's stack
+            // reserve so Debug fixtures exercise the production UI contract.
+            println!("cargo:rustc-link-arg-examples=/STACK:8388608");
         }
     }
 }

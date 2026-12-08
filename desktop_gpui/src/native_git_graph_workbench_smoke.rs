@@ -9,6 +9,7 @@ use native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareVi
 use crate::native_components::review_action;
 include!("native_ghostty_legacy_preview_smoke.rs");
 include!("native_ghostty_ime_smoke.rs");
+include!("native_terminal_search_smoke.rs");
 
 // Actual painted badge bounds from the shared production renderer. These
 // probes are only present in the isolated debug smoke build.
@@ -2782,6 +2783,14 @@ impl Scenario {
                 return Ok(true);
             }
             return Ok(false);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("terminal-search-ui") {
+            match advance_terminal_search_ui(self.step, fixture, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 100 { return Err(format!("terminal search UI step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("terminal search UI step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= 16);
         }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("ghostty-ime") {
             #[cfg(feature="ghostty-vt-experiment")]
