@@ -187,6 +187,8 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceZipInspect,
     WorkspaceZipReview,
     WorkspaceZipExtract,
+    WorkspaceZipCreateReview,
+    WorkspaceZipCreate,
     WorkspaceFileRename,
     WorkspaceRegularRenameReview,
     WorkspaceRegularRename,
@@ -483,6 +485,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceZip.extract" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceZipExtract),
+        ),
+        "mobile.workspaceZip.createReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceZipCreateReview),
+        ),
+        "mobile.workspaceZip.create" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceZipCreate),
         ),
         "mobile.workspaceRecovery.review" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceNativeTrashReview),

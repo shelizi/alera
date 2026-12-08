@@ -4,6 +4,9 @@ use std::hash::{Hash, Hasher};
 
 #[path = "zip_extract.rs"]
 mod zip_extract;
+#[path = "zip_create.rs"]
+mod zip_create;
+pub use zip_create::{WorkspaceZipCreateRoot, WorkspaceZipCreateReview, WorkspaceZipCreateReceipt, MAX_ZIP_CREATE_ROOTS, review_workspace_zip_create, create_workspace_zip};
 pub use zip_extract::{WorkspaceZipEntry, WorkspaceZipInventory, WorkspaceZipReview, MAX_ZIP_SOURCE_BYTES, MAX_ZIP_EXPANDED_BYTES, MAX_ZIP_ENTRIES, inspect_workspace_zip, review_workspace_zip, extract_workspace_zip};
 
 #[path = "copy_directory.rs"]

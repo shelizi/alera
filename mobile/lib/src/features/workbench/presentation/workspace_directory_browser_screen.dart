@@ -22,6 +22,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_export_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_upload_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_zip_preview_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_zip_create_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_media_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
@@ -47,6 +48,7 @@ enum _ExplorerAction {
   open,
   exportFile,
   exportZip,
+  createZip,
   details,
   copyPath,
   copyFile,
@@ -684,6 +686,9 @@ class _WorkspaceDirectoryBrowserScreenState
                   if (entry.isDirectory && supportsWorkspaceFileHandoff &&
                       canZipWorkspaceSelection(_directory, [entry], _showHidden))
                     item(_ExplorerAction.exportZip, Icons.folder_zip_outlined, 'Export folder as ZIP'),
+                  if (client.supportsWorkspaceZipCreate &&
+                      canCreateWorkspaceZipSelection(_directory, [entry], _showHidden))
+                    item(_ExplorerAction.createZip, Icons.folder_zip_outlined, 'Create ZIP on Host'),
                   item(_ExplorerAction.select, Icons.checklist, 'Select items'),
                   if (entry.isDirectory && client.supportsWorkspaceDirectoryRelocate) ...[
                     item(_ExplorerAction.renameFolder, Icons.drive_file_rename_outline, 'Rename folder'),
@@ -837,6 +842,8 @@ class _WorkspaceDirectoryBrowserScreenState
           await _openExport(entry, client, generation);
         case _ExplorerAction.exportZip:
           await _openZip([entry], client, generation);
+        case _ExplorerAction.createZip:
+          await _openHostZip([entry], client, generation);
         case _ExplorerAction.copyPath:
           await Clipboard.setData(ClipboardData(text: entry.relativePath));
           if (mounted) {
@@ -1320,6 +1327,8 @@ class _WorkspaceDirectoryBrowserScreenState
     bool supports(_BatchAction action) => enabled && entries.every((entry) => _batchSupports(client, entry, action));
     final canZip = enabled && supportsWorkspaceFileHandoff &&
         canZipWorkspaceSelection(_directory, entries, _showHidden);
+    final canCreateZip = enabled && client.supportsWorkspaceZipCreate &&
+        canCreateWorkspaceZipSelection(_directory, entries, _showHidden);
     return SafeArea(
       top: false,
       child: Padding(
@@ -1358,17 +1367,17 @@ class _WorkspaceDirectoryBrowserScreenState
                   icon: const Icon(Icons.delete_outline, size: 18),
                   label: const Text('Recovery'),
                 ),
-                if (supportsWorkspaceFileHandoff)
+                if (supportsWorkspaceFileHandoff || (client?.supportsWorkspaceZipCreate ?? false))
                   TextButton.icon(
                     key: const ValueKey('directory-batch-zip'),
-                    onPressed: canZip ? () => _openZip(entries, client, _generation, fromSelection: true) : null,
+                    onPressed: canZip || canCreateZip ? () => _chooseZipAction(entries, client, _generation, canZip, canCreateZip) : null,
                     icon: const Icon(Icons.folder_zip_outlined, size: 18),
                     label: const Text('ZIP'),
                   ),
               ],
             ),
             if (entries.isNotEmpty && !supports(_BatchAction.copy) && !supports(_BatchAction.move) &&
-                !supports(_BatchAction.rename) && !supports(_BatchAction.recovery) && !canZip && !_copyBusy && !_loading)
+                !supports(_BatchAction.rename) && !supports(_BatchAction.recovery) && !canZip && !canCreateZip && !_copyBusy && !_loading)
               const Text('No common batch action for the selected items.'),
           ],
         ),
@@ -2636,6 +2645,70 @@ class _WorkspaceDirectoryBrowserScreenState
       _navigate(entry.relativePath);
     } else {
       unawaited(_openExplorerFile(entry));
+    }
+  }
+
+  Future<void> _chooseZipAction(
+    List<MobileWorkspaceDirectoryEntry> entries, MobileRuntimeClient client,
+    int generation, bool canExport, bool canCreate,
+  ) async {
+    final roots = List<MobileWorkspaceDirectoryEntry>.unmodifiable(entries);
+    if (!canCreate) {
+      await _openZip(roots, client, generation, fromSelection: true);
+      return;
+    }
+    if (!canExport) {
+      await _openHostZip(roots, client, generation, fromSelection: true);
+      return;
+    }
+    final create = await showModalBottomSheet<bool>(context: context, useSafeArea: true,
+      showDragHandle: true, builder: (sheet) => Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.folder_zip_outlined), title: const Text('Create ZIP on Host'),
+          subtitle: const Text('Save an archive in the workspace'), onTap: () => Navigator.of(sheet).pop(true)),
+        ListTile(leading: const Icon(Icons.file_download_outlined), title: const Text('Export ZIP to device'),
+          subtitle: const Text('Download and share a ZIP'), onTap: () => Navigator.of(sheet).pop(false)),
+      ]));
+    if (!mounted || create == null) return;
+    if (create) {
+      await _openHostZip(roots, client, generation, fromSelection: true);
+    } else {
+      await _openZip(roots, client, generation, fromSelection: true);
+    }
+  }
+
+  Future<void> _openHostZip(
+    List<MobileWorkspaceDirectoryEntry> entries, MobileRuntimeClient client,
+    int generation, {bool fromSelection = false}
+  ) async {
+    final directory = _directory;
+    final hidden = _showHidden;
+    final roots = List<MobileWorkspaceDirectoryEntry>.unmodifiable(entries);
+    bool current() => mounted && generation == _generation && _verified &&
+        directory == _directory && hidden == _showHidden &&
+        identical(client, _source) && identical(client, _currentSource()) &&
+        roots.every(_items.contains) &&
+        (!fromSelection || (_selecting && _selectedPaths.length == roots.length &&
+          roots.every((entry) => _selectedPaths.contains(entry.relativePath))));
+    if (!current() || !client.supportsWorkspaceZipCreate ||
+        !canCreateWorkspaceZipSelection(directory, roots, hidden)) {
+      return;
+    }
+    final selection = WorkspaceZipCreateSelection(directory: directory, roots: roots, showHidden: hidden);
+    var attempted = false;
+    setState(() => _pasteDialogOpen = true);
+    try {
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => WorkspaceZipCreateScreen(
+        hostId: widget.hostId, workspaceId: widget.workspaceId, client: client, selection: selection,
+        isCurrent: current, onMutationAttempted: () {
+          attempted = true;
+          _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+        },
+      )));
+    } finally {
+      if (mounted) {
+        setState(() => _pasteDialogOpen = false);
+        if (attempted && directory == _directory) await _load(reset: true);
+      }
     }
   }
 

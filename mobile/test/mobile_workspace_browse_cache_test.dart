@@ -38,6 +38,8 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceUpload => false;
   @override
   bool get supportsWorkspaceZip => false;
+  @override
+  bool get supportsWorkspaceZipCreate => false;
   final folderReads = <(String, int, bool)>[];
   final fileReads = <String>[];
   Completer<MobileWorkspaceDirectoryPage>? pendingRoot;
@@ -180,6 +182,69 @@ class _Client implements MobileRuntimeClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _ZipClient extends _Client {
+  _ZipClient() {
+    entries
+      ..clear()
+      ..addAll([_entry('src', folder: true), _entry('note.txt')]);
+  }
+
+  final reviewedRoots = <String>[];
+  final archives = <String>[];
+
+  @override
+  bool get supportsWorkspaceZipCreate => true;
+
+  @override
+  Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({
+    required String workspaceId,
+    String relativePath = '',
+    int offset = 0,
+    int limit = 100,
+    bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
+  }) async {
+    folderReads.add((relativePath, offset, showHidden));
+    return _page(relativePath.isEmpty ? entries.toList() : []);
+  }
+
+  @override
+  Future<WorkspaceZipCreateReview> reviewWorkspaceZipCreate({
+    required String workspaceId,
+    required WorkspaceZipCreateSelection selection,
+    required String directory,
+    required String name,
+  }) async {
+    reviewedRoots.addAll(selection.roots.map((entry) => entry.relativePath));
+    return WorkspaceZipCreateReview.parse({
+      'workspaceId': workspaceId,
+      'sourceDirectory': selection.directory,
+      'roots': selection.requestRoots,
+      'showHidden': selection.showHidden,
+      'destination': selection.destination(directory, name),
+      'entries': [
+        for (final entry in selection.roots)
+          {'relativePath': entry.name, 'isDirectory': entry.isDirectory, 'sizeBytes': entry.sizeBytes},
+      ],
+      'entryCount': selection.roots.length,
+      'expandedBytes': selection.roots.fold<int>(0, (sum, entry) => sum + entry.sizeBytes),
+      'token': 'a' * 64,
+    }, workspaceId, selection, directory, name);
+  }
+
+  @override
+  Future<WorkspaceZipCreateReceipt> createWorkspaceZip({
+    required WorkspaceZipCreateReview review,
+  }) async {
+    archives.add(review.destination);
+    entries.add(MobileWorkspaceDirectoryEntry(
+      name: review.name, relativePath: review.destination,
+      isDirectory: false, sizeBytes: 150,
+    ));
+    return WorkspaceZipCreateReceipt(destination: review.destination, sizeBytes: 150, sha256: 'b' * 64);
+  }
+}
+
 class _Connection extends HostConnectionController {
   _Connection(this.client);
   final _Client client;
@@ -190,6 +255,49 @@ class _Connection extends HostConnectionController {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Explorer multi-selection creates Host ZIP and refreshes without downloading', (tester) async {
+    final client = _ZipClient();
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.25)), child: child!),
+        home: const WorkspaceDirectoryBrowserScreen(hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Actions for src'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Select items'));
+    await tester.tap(find.text('Select items'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('note.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('directory-batch-zip')));
+    await tester.pumpAndSettle();
+    if (find.text('Review ZIP').evaluate().isEmpty) {
+      await tester.tap(find.text('Create ZIP on Host'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Review ZIP'), findsOneWidget);
+    expect(client.archives, isEmpty);
+    await tester.tap(find.text('Review ZIP'));
+    await tester.pumpAndSettle();
+    expect(client.reviewedRoots.toSet(), {'src', 'note.txt'});
+    expect(client.archives, isEmpty);
+    await tester.tap(find.text('Create ZIP'));
+    await tester.pumpAndSettle();
+    expect(client.archives, ['workspace-selection.zip']);
+    expect(client.fileReads, isEmpty);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('workspace-selection.zip'), findsOneWidget);
+    expect(client.folderReads, [('', 0, false), ('', 0, false)]);
+    expect(tester.takeException(), isNull);
+  });
   test(
     'browse cache is bounded, isolated by source and contains no edit SHA',
     () {

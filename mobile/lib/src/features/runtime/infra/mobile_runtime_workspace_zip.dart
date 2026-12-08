@@ -11,6 +11,55 @@ mixin MobileRuntimeWorkspaceZipRequests {
   bool get supportsWorkspaceZip =>
       runtimeCapabilities.contains(mobileWorkspaceZipCapability);
 
+  bool get supportsWorkspaceZipCreate =>
+      runtimeCapabilities.contains(mobileWorkspaceZipCreateCapability);
+
+  Future<WorkspaceZipCreateReview> reviewWorkspaceZipCreate({
+    required String workspaceId,
+    required WorkspaceZipCreateSelection selection,
+    required String directory,
+    required String name,
+  }) async {
+    if (!supportsWorkspaceZipCreate ||
+        selection.destination(directory, name) == null) {
+      throw ArgumentError('Invalid or unsupported ZIP creation.');
+    }
+    final response = await requestMap('mobile.workspaceZip.createReview', {
+      'workspaceId': workspaceId,
+      'sourceDirectory': selection.directory,
+      'roots': selection.requestRoots,
+      'showHidden': selection.showHidden,
+      'destinationDirectory': directory,
+      'newName': name,
+    }, const Duration(minutes: 2));
+    return WorkspaceZipCreateReview.parse(
+      response,
+      workspaceId,
+      selection,
+      directory,
+      name,
+    );
+  }
+
+  Future<WorkspaceZipCreateReceipt> createWorkspaceZip({
+    required WorkspaceZipCreateReview review,
+  }) async {
+    if (!supportsWorkspaceZipCreate) {
+      throw UnsupportedError('ZIP creation is unavailable.');
+    }
+    final response = await requestMap('mobile.workspaceZip.create', {
+      'workspaceId': review.workspaceId,
+      'sourceDirectory': review.selection.directory,
+      'roots': review.selection.requestRoots,
+      'showHidden': review.selection.showHidden,
+      'destinationDirectory': review.directory,
+      'newName': review.name,
+      'expectedToken': review.token,
+      'confirmed': true,
+    }, const Duration(minutes: 4));
+    return review.verifyCreation(response);
+  }
+
   Future<WorkspaceZipInventory> inspectWorkspaceZip({
     required String workspaceId,
     required MobileWorkspaceDirectoryEntry entry,

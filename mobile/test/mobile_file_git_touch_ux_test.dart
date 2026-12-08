@@ -35,6 +35,8 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceZip => false;
   @override
+  bool get supportsWorkspaceZipCreate => false;
+  @override
   bool get supportsWorkspaceDirectoryBrowse => true;
 
   final directories = <(String, bool)>[];

@@ -287,7 +287,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceZipInspect |
         MobileWorkspaceFileOperation::WorkspaceZipReview |
-        MobileWorkspaceFileOperation::WorkspaceZipExtract => {
+        MobileWorkspaceFileOperation::WorkspaceZipExtract |
+        MobileWorkspaceFileOperation::WorkspaceZipCreateReview |
+        MobileWorkspaceFileOperation::WorkspaceZipCreate => {
             mobile_workspace_zip::handle(client_id, &runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceFileRename => {
