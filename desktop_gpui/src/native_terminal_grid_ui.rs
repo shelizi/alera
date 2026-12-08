@@ -316,10 +316,13 @@ pub(super) fn row_with_hit(
     });
     let code_copy=row.code_copy.take();
     let cursor_marker=row.cursor_marker;
-    // Debug-only opt-in test marker. Report only the physical-cell paint
-    // position, never terminal contents, and only for an owned test string.
-    #[cfg(all(feature="ghostty-vt-experiment",debug_assertions))]
+    // Opt-in test marker, also available in the local default-preview
+    // Release candidate. Report only the physical-cell paint position,
+    // never terminal contents, and only for an owned test string.
+    // Normal Release builds do not include this diagnostic.
+    #[cfg(all(feature="ghostty-vt-experiment",any(debug_assertions,feature="ghostty-vt-default-preview")))]
     let input_probe_column=std::env::var("ALERA_GPUI_ISOLATED_INPUT_MARKER").ok()
+        .filter(|_|std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some())
         .filter(|s|s.starts_with("GHOSTTY_INPUT_READY_")&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'))
         .and_then(|marker|{
             let byte=row.text.find(&marker)?;
@@ -339,7 +342,7 @@ pub(super) fn row_with_hit(
             let y = bounds.top();
             let h = px(row_height);
             let x = |column: u16| bounds.left() + px(column as f32 * cell_width);
-            #[cfg(all(feature="ghostty-vt-experiment",debug_assertions))]
+            #[cfg(all(feature="ghostty-vt-experiment",any(debug_assertions,feature="ghostty-vt-default-preview")))]
             if let Some(column)=input_probe_column.filter(|_|!draws.is_empty()){
                 let probe=point(x(column)+px(cell_width/2.0),y+h/2.0);
                 let clip=window.content_mask().bounds;

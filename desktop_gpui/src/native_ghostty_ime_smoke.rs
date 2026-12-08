@@ -16,6 +16,85 @@ fn advance_ghostty_ime(
         .and_then(|i|view.terminals.context_target_at(i));
     let first_target=target(FIRST);
     let second_target=target(SECOND);
+    // Opt-in real OS input comparison. Reuse the complete isolated Workbench
+    // setup, but do not inject any EntityInputHandler callback in this mode.
+    if std::env::var("ALERA_GPUI_GRAPH_LIVE_IME").as_deref()==Ok("1") {
+        let args=std::env::args().skip(1).collect::<Vec<_>>();
+        require(args.len()==3&&args[0]=="--isolated-native-ime-smoke"
+            &&args[2]=="workbench-live"
+            &&std::env::var("ALERA_GPUI_ISOLATED_INPUT_MARKER").as_deref()==Ok(args[1].as_str())
+            &&std::env::var("ALERA_GPUI_TSF_TRACE").as_deref()==Ok("1"),
+            "WORKBENCH_LIVE_IME_REFUSED")?;
+        if step>0 {
+            require(view.runtime_bridge.is_none()&&view.session_store.is_none()
+                &&view.native_settings_store.is_none(),"live IME fixture not isolated")?;
+            if !window.is_window_active()||!primary.read(cx).focus_handle(cx).is_focused(window) {
+                if step==1{return Ok(false);}
+                return Err("live IME fixture lost logical focus".into());
+            }
+            require(view.terminals.active().is_some_and(|t|t.handle==FIRST)
+                &&view.mixed_panes.focused_pane()==PaneSlot::Primary
+                &&view.terminals.tabs.len()==2
+                &&view.terminals.tabs.iter().all(|t|t.screen.uses_ghostty()),
+                "live IME fixture lost primary or Ghostty ownership")?;
+            require(!secondary.read(cx).composing()&&secondary.read(cx).query().is_empty(),
+                "secondary input changed during live IME probe")?;
+            let snapshot=|marked:bool,value:&str|{
+                println!("GPUI_IME_STATE marked={} class={} chars={} exact={}",
+                    marked,crate::win_ime::terminal_ime_text_shape(value),
+                    value.chars().count(),value=="\u{4f60}");
+            };
+            match step {
+                1=>{
+                    require(view.terminal_key_queue.is_empty()&&!primary.read(cx).composing()
+                        &&primary.read(cx).query().is_empty(),"live IME initial state not empty")?;
+                    if !crate::win_ime::focused_native_text_mode(){return Ok(false);}
+                    crate::win_ime::install_isolated_message_trace();
+                    crate::win_ime::trace_focused_profile("preedit");
+                    crate::win_ime::trace_isolated_context();
+                    entity.update(cx,|view,_|view.terminal_key_sending=true);
+                    println!("GPUI_IME_READY native=true");
+                    snapshot(false,"");
+                }
+                2|4=>{
+                    require(view.terminal_key_queue.is_empty(),"live IME provisional text escaped into queue")?;
+                    if !primary.read(cx).composing(){return Ok(false);}
+                    let value=primary.read(cx).query();
+                    if value.is_empty(){return Ok(false);}
+                    snapshot(true,value);
+                }
+                3=>{
+                    require(view.terminal_key_queue.is_empty(),"cancelled native composition leaked input")?;
+                    if primary.read(cx).composing(){return Ok(false);}
+                    require(primary.read(cx).query().is_empty(),"cancelled preedit remained in capture")?;
+                    snapshot(false,"");
+                }
+                5=>{
+                    if primary.read(cx).composing()||view.terminal_key_queue.is_empty(){return Ok(false);}
+                    require(view.terminal_key_queue.iter().map(String::as_str).collect::<Vec<_>>()==vec!["\u{4f60}"]
+                        &&view.terminal_key_queue_target==first_target,
+                        "native candidate missing, duplicated or assigned to wrong Host target")?;
+                    snapshot(false,"\u{4f60}");
+                    println!("WORKBENCH_LIVE_IME_PASS candidate_exact=1 primary_queue_exact=1 secondary_unchanged=1");
+                }
+                6..=10=>{
+                    require(view.terminal_key_queue.iter().map(String::as_str).collect::<Vec<_>>()==vec!["\u{4f60}"]
+                        &&view.terminal_key_queue_target==first_target&&!primary.read(cx).composing(),
+                        "live IME final queue changed")?;
+                    if step==10{
+                        entity.update(cx,|view,_|{
+                            view.terminal_key_queue.clear();
+                            view.terminal_key_queue_target=None;
+                            view.terminal_key_sending=false;
+                        });
+                        fixture.verify_untouched()?;
+                    }
+                }
+                _=>return Err("unexpected live IME smoke step".into()),
+            }
+            return Ok(true);
+        }
+    }
     match step{
         0=>{
             require(view.runtime_bridge.is_none()&&view.session_store.is_none()&&view.native_settings_store.is_none(),"IME fixture not isolated")?;

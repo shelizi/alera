@@ -6,7 +6,12 @@ from unittest.mock import Mock, patch
 
 from native_terminal_visible_activity_probe import changed_pixels, pane_content_crops
 from native_terminal_visual_latency_probe import percentile, is_native_fixture_executable
-from native_ghostty_input_probe import exact_fixture_ack, wait_native_ime_event, ime_callback_counts, send_zhuyin_scan, marker_band_point, latest_tsf_profile, ime_shape_counts
+from native_ghostty_input_probe import exact_fixture_ack, wait_native_ime_event, ime_callback_counts, send_zhuyin_scan, marker_band_point, latest_tsf_profile, ime_shape_counts, native_message_counts
+from native_win32_ime_baseline import (
+    GUID, Profile, provider as native_edit_provider, text_shape as native_edit_text_shape,
+    validate_profile_abi, owned_focus_state, gpui_pump_flags,
+)
+from native_gpui_ime_smoke import parse_state as parse_standalone_ime_state, CONTEXT as TSF_CONTEXT_PATTERN
 from terminal_stream_isolated_smoke import (
     SmokeError,
     native_visible_cursors_from_diagnostic,
@@ -20,6 +25,8 @@ from terminal_stream_isolated_smoke import (
     validate_real_tui_target,
     wait_ghostty_primary,
     fixture_bootstrap_timeouts,
+    validate_native_focus_mode,
+    validate_native_zhuyin_image,
 )
 
 
@@ -174,6 +181,132 @@ class IsolatedTerminalLoadProbeTests(unittest.TestCase):
         self.assertEqual(ime_shape_counts(lines), {
             "commit_ascii": 2, "preedit_bopomofo": 1, "commit_han": 1,
         })
+
+    def test_native_message_counts_accept_only_bounded_categories(self):
+        lines = [
+            "Alera GPUI TSF: native-message class=char-ascii",
+            "Alera GPUI TSF: native-message class=char-ascii",
+            "Alera GPUI TSF: native-message class=ime-composition-preedit",
+            "Alera GPUI TSF: native-message class=keydown-process",
+            "Alera GPUI TSF: native-message class=char-ascii secret",
+            "Alera GPUI TSF: native-message class=arbitrary",
+        ]
+        self.assertEqual(native_message_counts(lines), {
+            "char-ascii": 2, "ime-composition-preedit": 1, "keydown-process": 1,
+        })
+
+    def test_native_edit_focus_checks_numeric_ownership_not_return_type(self):
+        gui, processes, api = Mock(), Mock(), Mock()
+        gui.IsWindow.return_value = True
+        gui.GetForegroundWindow.return_value = 1
+        gui.GetFocus.return_value = 2
+        processes.GetWindowThreadProcessId.side_effect = lambda hwnd: [4, 8]
+        api.GetCurrentThreadId.return_value = 4
+        self.assertEqual(owned_focus_state(1, 2, gui, processes, api, 8), "ready")
+        gui.GetFocus.return_value = 1
+        self.assertEqual(owned_focus_state(1, 2, gui, processes, api, 8), "edit-not-focused")
+        gui.GetForegroundWindow.return_value = 9
+        self.assertEqual(owned_focus_state(1, 2, gui, processes, api, 8), "foreground-lost")
+        self.assertEqual(owned_focus_state(1, 2, gui, processes, api, 9), "process-owner-mismatch")
+        api.GetCurrentThreadId.return_value = 7
+        self.assertEqual(owned_focus_state(1, 2, gui, processes, api, 8), "thread-owner-mismatch")
+
+    def test_native_zhuyin_requires_one_explicit_exact_focus_mode(self):
+        self.assertIsNone(validate_native_focus_mode(True, True, False, True, False))
+        self.assertIsNone(validate_native_focus_mode(True, True, False, False, True))
+        for args in (
+            (True, True, False, False, False),
+            (True, True, False, True, True),
+            (True, True, True, False, True),
+            (True, True, True, True, False),
+            (False, True, False, False, True),
+            (False, False, False, True, False),
+        ):
+            self.assertIsNotNone(validate_native_focus_mode(*args))
+
+    def test_standalone_ime_state_accepts_only_bounded_metadata(self):
+        self.assertEqual(parse_standalone_ime_state(
+            "GPUI_IME_STATE marked=true class=bopomofo chars=2 exact=false"),
+            (True, "bopomofo", 2, False))
+        self.assertEqual(parse_standalone_ime_state(
+            "GPUI_IME_STATE marked=false class=han chars=1 exact=true"),
+            (False, "han", 1, True))
+        for invalid in (
+            "GPUI_IME_STATE marked=false class=han chars=1 exact=true raw=secret",
+            "GPUI_IME_STATE marked=false class=secret chars=1 exact=true",
+            "GPUI_IME_STATE marked=false class=han chars=10000 exact=true",
+        ):
+            self.assertIsNone(parse_standalone_ime_state(invalid))
+
+    def test_real_zhuyin_release_gate_uses_shipped_image_identity(self):
+        self.assertIsNone(validate_native_zhuyin_image(True, Path("AleraNative.exe")))
+        self.assertIsNone(validate_native_zhuyin_image(True, Path("ALERANATIVE.EXE")))
+        self.assertIsNone(validate_native_zhuyin_image(False, Path("alera-gpui-desktop.exe")))
+        for candidate in (None, Path("alera-gpui-desktop.exe"), Path("native_ime_smoke.exe")):
+            self.assertIn("AleraNative.exe", validate_native_zhuyin_image(True, candidate))
+
+    def test_tsf_context_diagnostic_accepts_only_fixed_metadata(self):
+        line = ("Alera GPUI TSF: context manager=true thread_focus=yes "
+                "document=true context=true view=owned readonly=no transitory=yes")
+        self.assertIsNotNone(TSF_CONTEXT_PATTERN.fullmatch(line))
+        for invalid in (line + " text=private",
+                        line.replace("view=owned", "view=123456"),
+                        line.replace("thread_focus=yes", "thread_focus=1")):
+            self.assertIsNone(TSF_CONTEXT_PATTERN.fullmatch(invalid))
+
+    def test_gpui_native_pump_retains_unfiltered_queue_drain(self):
+        paint, input_only, all_messages = gpui_pump_flags()
+        self.assertEqual(paint, 0x00200001)
+        self.assertEqual(input_only, 0x1c070001)
+        self.assertEqual(all_messages, 1)
+
+    def test_physical_marker_hit_refuses_unowned_or_unaware_target(self):
+        import ctypes
+        import os
+        import sys
+        from native_ghostty_input_probe import click_band
+        if os.name != "nt":
+            self.skipTest("Windows ctypes ABI")
+        for awareness, hit in ((2, 9), (1, 7), (2, 0)):
+            with self.subTest(awareness=awareness, hit=hit):
+                user = Mock()
+                user.GetAwarenessFromDpiAwarenessContext.return_value = awareness
+                user.GetThreadDpiAwarenessContext.return_value = 1
+                user.WindowFromPhysicalPoint.return_value = hit
+                gui, processes = Mock(), Mock()
+                gui.WindowFromPoint.return_value = 7
+                processes.GetWindowThreadProcessId.return_value = (3, 42)
+                process = Mock(pid=42)
+                with patch.dict(sys.modules, {"win32gui": gui, "win32process": processes}), \
+                     patch.object(ctypes, "windll", Mock(user32=user)), \
+                     patch("native_ghostty_input_probe.foreground_guard"), \
+                     patch("native_ghostty_input_probe.physical_rect", return_value=(0, 0, 800, 600)):
+                    with self.assertRaisesRegex(RuntimeError, "unconfirmed physical target"):
+                        click_band(process, Path("."), 7, (200, 100))
+                user.SetPhysicalCursorPos.assert_not_called()
+                user.SendInput.assert_not_called()
+
+    def test_native_edit_baseline_classifies_only_text_shape(self):
+        for value, expected in (("", "empty"), ("su", "ascii"),
+                                ("\u310b\u3127\u02c7", "bopomofo"),
+                                ("\u4f60", "han"), ("a\u4f60", "other")):
+            self.assertEqual(native_edit_text_shape(value), expected)
+
+    def test_native_edit_baseline_uses_exact_windows_profile_layout(self):
+        import os
+        if os.name != "nt":
+            self.skipTest("Windows native GUID and pointer ABI")
+        validate_profile_abi()
+        profile = Profile()
+        profile.type = 1
+        profile.langid = 0x0404
+        profile.clsid = GUID.parse("d9012138-88bf-46f4-b599-e69d8ba2fed6")
+        profile.profile = GUID.parse("2939307a-285f-47f9-b909-8089df8a7fdd")
+        self.assertEqual(native_edit_provider(profile), "asus-bopomofo")
+        profile.profile = GUID.parse("b2f9c502-1742-11d4-9790-0080c882687e")
+        self.assertEqual(native_edit_provider(profile), "other-taiwan-tip")
+        profile.type = 2
+        self.assertEqual(native_edit_provider(profile), "keyboard-layout")
 
     def test_zhuyin_uses_physical_scan_codes_not_virtual_key_or_unicode(self):
         process = Mock()

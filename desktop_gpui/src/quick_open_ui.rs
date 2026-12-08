@@ -880,6 +880,9 @@ impl Element for QuickOpenCapture {
         cx: &mut App,
     ) {
         let focus = self.input.read(cx).focus.clone();
+        if !self.cover_field && focus.is_focused(window) && window.is_window_active() {
+            crate::win_ime::install_isolated_message_trace();
+        }
         window.handle_input(
             &focus,
             ElementInputHandler::new(bounds, self.input.clone()),
