@@ -474,6 +474,46 @@ void main() {
     ]);
   });
 
+  test(
+    'A late rejected key is never replayed onto a replacement client',
+    () async {
+      final oldClient = _DelayedWriteTerminalClient()
+        ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')];
+      final nextClient = FakeTerminalClient()
+        ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')];
+      FakeTerminalClient selected = oldClient;
+      final connection = terminalClientProvider('host-1');
+      final provider = terminalSessionControllerProvider('host-1', 'tab-1');
+      final container = ProviderContainer(
+        overrides: [connection.overrideWith((ref) async => selected)],
+      );
+      addTearDown(container.dispose);
+      addTearDown(oldClient.dispose);
+      addTearDown(nextClient.dispose);
+      final subscription = container.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      await container.read(provider.future);
+      final notifier = container.read(provider.notifier);
+      final write = notifier.write([13]);
+      final rejected = expectLater(write, throwsStateError);
+      await _waitUntil(() => oldClient.initialWriteAttempts == 1);
+      selected = nextClient;
+      container.invalidate(connection);
+      await _waitUntil(
+        () => container.read(provider).asData?.value.replaySource == nextClient,
+      );
+      oldClient.firstFailure.complete();
+      await rejected;
+      expect(oldClient.attachments, hasLength(1));
+      expect(nextClient.attachments, hasLength(1));
+      expect(nextClient.writes, isEmpty);
+      expect(
+        container.read(provider).requireValue.replaySource,
+        same(nextClient),
+      );
+    },
+  );
+
   test('Unrelated terminal write failures still propagate', () async {
     final client = FakeTerminalClient()
       ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')]

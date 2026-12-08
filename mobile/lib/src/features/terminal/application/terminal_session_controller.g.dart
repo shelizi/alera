@@ -19,7 +19,7 @@ final class TerminalSessionControllerProvider
     required TerminalSessionControllerFamily super.from,
     required (String, String) super.argument,
   }) : super(
-         retry: null,
+         retry: _disableTerminalSessionRetry,
          name: r'terminalSessionControllerProvider',
          isAutoDispose: true,
          dependencies: null,
@@ -53,7 +53,7 @@ final class TerminalSessionControllerProvider
 }
 
 String _$terminalSessionControllerHash() =>
-    r'6a8bef6073b3671d9234f4af5d670886add8f5ee';
+    r'5c6af0cea920081c280f26cbf17a8ca5eada6a2d';
 
 final class TerminalSessionControllerFamily extends $Family
     with
@@ -66,7 +66,7 @@ final class TerminalSessionControllerFamily extends $Family
         > {
   TerminalSessionControllerFamily._()
     : super(
-        retry: null,
+        retry: _disableTerminalSessionRetry,
         name: r'terminalSessionControllerProvider',
         dependencies: null,
         $allTransitiveDependencies: null,

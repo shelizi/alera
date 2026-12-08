@@ -19,6 +19,11 @@ part 'terminal_session_input.dart';
 
 const Duration _foregroundProbeTimeout = Duration(seconds: 8);
 
+// Connection recovery is owned by the shared Host controller. A failed
+// initial attach may recover when the terminal client becomes available;
+// a separate Riverpod retry would dispose this view's lease and listeners.
+Duration? _disableTerminalSessionRetry(int count, Object error) => null;
+
 // Legacy Hosts detach at the connection/session level. Even named leases
 // share the connection's output watermark. A returning tab must not attach
 // until the previous incarnation has finished its attach and cleanup.
@@ -49,7 +54,7 @@ String _newMobileTerminalViewLeaseId() {
       .replaceAll('=', '');
 }
 
-@riverpod
+@Riverpod(retry: _disableTerminalSessionRetry)
 class TerminalSessionController extends _$TerminalSessionController {
   final Logger _logger = Logger('TerminalSessionController');
   MobileTerminalClient? _client;
@@ -61,6 +66,8 @@ class TerminalSessionController extends _$TerminalSessionController {
   bool _recovering = false;
   bool _initialAttaching = true;
   bool _desktopReclaimed = false;
+  bool _viewActive = true;
+  int _viewActivityEpoch = 0;
   int _lifecycleEpoch = 0;
   // A phone tab owns its own Host view, not one shared socket. Retain across
   // transport reconnect; a stale alternate client must not claim its token.
@@ -78,9 +85,38 @@ class TerminalSessionController extends _$TerminalSessionController {
 
   bool get supportsRestart => _client?.supportsTerminalRestart ?? false;
 
+  /// Hidden warm views consume output but cannot send user input, resize a
+  /// PTY, or claim a replacement connection.
+  void setViewActive(bool active) {
+    if (_disposed || _viewActive == active) return;
+    _viewActive = active;
+    _viewActivityEpoch++;
+    if (!active) return;
+    // Normally the workspace evicts hidden views when the client changes.
+    // A selection in the same frame may make the view visible instead.
+    scheduleMicrotask(() {
+      if (_disposed ||
+          !_viewActive ||
+          _desktopReclaimed ||
+          _initialAttaching ||
+          _recovering) {
+        return;
+      }
+      final current = ref.read(terminalClientProvider(hostId));
+      if (current is AsyncData<MobileTerminalClient> &&
+          (!identical(current.value, _client) || state is AsyncLoading)) {
+        unawaited(_recoverWithClient(current.value));
+      }
+    });
+  }
+
   /// Local proof for a one-shot shortcut chosen while a sheet is open.
   int? get inputAttachmentRevision {
-    if (_disposed || _recovering || _initialAttaching || _desktopReclaimed) {
+    if (_disposed ||
+        !_viewActive ||
+        _recovering ||
+        _initialAttaching ||
+        _desktopReclaimed) {
       return null;
     }
     final session = state.value;
@@ -91,11 +127,13 @@ class TerminalSessionController extends _$TerminalSessionController {
       return null;
     }
     final current = ref.read(terminalClientProvider(hostId));
+    final bound = _client;
     if (current is! AsyncData<MobileTerminalClient> ||
-        !identical(current.value, _client)) {
+        !identical(current.value, bound) ||
+        (bound is MobileRuntimeClient && !bound.isConnectionUsable)) {
       return null;
     }
-    return _attachmentRevision;
+    return _attachmentRevision + _viewActivityEpoch;
   }
 
   /// Only an already bound, ready UI attachment may authorize moved Tab
@@ -166,11 +204,10 @@ class TerminalSessionController extends _$TerminalSessionController {
             when !_disposed && _client != null && !_desktopReclaimed:
           state = const AsyncLoading<TerminalTabSession>(progress: 0.25);
         case AsyncError(:final error, :final stackTrace)
-            when !_disposed && !_recovering:
+            when !_disposed && !_recovering && !_desktopReclaimed:
           state = AsyncError(error, stackTrace);
         case AsyncData(value: final client)
             when !_disposed &&
-                _client != null &&
                 !identical(_client, client) &&
                 !_desktopReclaimed:
           unawaited(_recoverWithClient(client));
@@ -211,13 +248,18 @@ class TerminalSessionController extends _$TerminalSessionController {
   ) {
     _lifecycleEpoch += 1;
     if (_disposed ||
+        !_viewActive ||
         next != AppLifecycleState.resumed ||
         previous == AppLifecycleState.resumed ||
         _desktopReclaimed) {
       return;
     }
     final client = _client;
-    if (client != null) {
+    // All production terminal tabs share MobileRuntimeClient. Its Host
+    // controller already performs a single, confirmed foreground probe.
+    // Reattaching a tab after the first timeout races that confirmation.
+    // Independent terminal-client implementations retain their own probe.
+    if (client != null && client is! MobileRuntimeClient) {
       unawaited(_recoverIfConnectionLost(client));
     }
   }
@@ -238,6 +280,7 @@ class TerminalSessionController extends _$TerminalSessionController {
       return;
     } on Object catch (error, stackTrace) {
       if (_disposed ||
+          !_viewActive ||
           !identical(_client, client) ||
           epoch != _lifecycleEpoch ||
           revision != _attachmentRevision ||
@@ -253,7 +296,10 @@ class TerminalSessionController extends _$TerminalSessionController {
         stackTrace,
       );
     }
-    if (_disposed || _desktopReclaimed || !identical(_client, client)) {
+    if (_disposed ||
+        !_viewActive ||
+        _desktopReclaimed ||
+        !identical(_client, client)) {
       return;
     }
     await _recoverWithClient(client, showStartingState: true);
@@ -366,6 +412,7 @@ class TerminalSessionController extends _$TerminalSessionController {
         }
         if (!_initialAttaching &&
             !_recovering &&
+            !_desktopReclaimed &&
             identical(_client, client) &&
             _attachmentRevision == revision) {
           state = AsyncError(error, stackTrace);
@@ -378,6 +425,7 @@ class TerminalSessionController extends _$TerminalSessionController {
         }
         if (!_initialAttaching &&
             !_recovering &&
+            !_desktopReclaimed &&
             identical(_client, client) &&
             _attachmentRevision == revision) {
           state = AsyncError(const RuntimeConnectionLost(), .current);
@@ -487,6 +535,7 @@ class TerminalSessionController extends _$TerminalSessionController {
     MobileTerminalClient client, {
     bool showStartingState = false,
   }) async {
+    if (!_viewActive) return;
     if (_disposed) {
       _logger.warning('ignoring terminal recovery after controller disposal');
       return;
@@ -500,7 +549,7 @@ class TerminalSessionController extends _$TerminalSessionController {
     _recoveryCompletion = completion;
     var nextClient = client;
     try {
-      while (!_desktopReclaimed && !_disposed) {
+      while (!_desktopReclaimed && !_disposed && _viewActive) {
         _pendingRecoveryClient = null;
         state = showStartingState
             ? const AsyncLoading<TerminalTabSession>()
@@ -548,6 +597,7 @@ class TerminalSessionController extends _$TerminalSessionController {
   }
 
   Future<void> reconnect() {
+    if (!_viewActive) return Future<void>.value();
     final pending = _explicitReconnect;
     if (pending != null) return pending;
     final run = _reconnectOnce();
@@ -565,9 +615,27 @@ class TerminalSessionController extends _$TerminalSessionController {
     state = const AsyncLoading<TerminalTabSession>(progress: 0.25);
     final previousClient = _client;
     try {
-      ref.invalidate(hostConnectionControllerProvider(hostId));
-      ref.invalidate(terminalClientProvider(hostId));
-      final client = await ref.read(terminalClientProvider(hostId).future);
+      final terminalProvider = terminalClientProvider(hostId);
+      final current = ref.read(terminalProvider).value ?? previousClient;
+      final MobileTerminalClient client;
+      if (current == null || current is MobileRuntimeClient) {
+        // Never invalidate the Host: doing so discards Retry-After and can
+        // race other tabs' reconnects. A healthy Host only needs this view
+        // reattached; an unavailable one uses its shared recovery lane.
+        final host = ref.read(
+          hostConnectionControllerProvider(hostId).notifier,
+        );
+        if (current is! MobileRuntimeClient || !current.isConnectionUsable) {
+          await host.reconnectNow();
+        }
+        final live = await host.requireUsableClient();
+        client = await ref.read(terminalProvider.future);
+        if (!identical(client, live)) throw const RuntimeConnectionLost();
+      } else {
+        // Standalone terminal clients have no shared authenticated Host.
+        ref.invalidate(terminalProvider);
+        client = await ref.read(terminalProvider.future);
+      }
       if (_disposed) {
         _logger.warning(
           'discarding terminal reconnect client after controller disposal',
@@ -667,15 +735,35 @@ class TerminalSessionController extends _$TerminalSessionController {
 
   Future<void> _runAttachedOperation(
     Future<void> Function(MobileTerminalClient client, String sessionId)
-    operation,
-  ) async {
+    operation, {
+    bool input = false,
+  }) async {
+    if (!_viewActive) {
+      if (input) throw StateError('Terminal view is not active.');
+      return;
+    }
+    final activityEpoch = _viewActivityEpoch;
+    final observedClient = _client;
+    final observedRevision = input ? inputAttachmentRevision : null;
+    if (input && observedRevision == null) {
+      throw StateError('Terminal input attachment is not ready.');
+    }
     final session = await future;
     if (_disposed) {
+      return;
+    }
+    if (!_viewActive || activityEpoch != _viewActivityEpoch) {
+      if (input) throw StateError('Terminal view changed.');
       return;
     }
     final client = _client;
     if (client == null) {
       throw StateError('Terminal session has no bound client.');
+    }
+    if (input &&
+        (!identical(observedClient, client) ||
+            observedRevision != inputAttachmentRevision)) {
+      throw StateError('Terminal input attachment changed.');
     }
     final revision = _attachmentRevision;
     try {
@@ -686,6 +774,19 @@ class TerminalSessionController extends _$TerminalSessionController {
         rethrow;
       }
       if (_disposed || _desktopReclaimed) return;
+      if (!_viewActive || activityEpoch != _viewActivityEpoch) {
+        if (input) throw StateError('Terminal view changed.');
+        return;
+      }
+      final current = ref.read(terminalClientProvider(hostId));
+      if (current is! AsyncData<MobileTerminalClient> ||
+          !identical(current.value, client) ||
+          (client is MobileRuntimeClient && !client.isConnectionUsable)) {
+        if (input) throw StateError('Terminal input attachment changed.');
+        // The requested viewport is retained in _cols/_rows and the new
+        // attachment will use it. Never issue another RPC on a stale socket.
+        return;
+      }
       final activeRecovery = _recoveryCompletion;
       if (activeRecovery != null) {
         await activeRecovery.future;
@@ -696,6 +797,10 @@ class TerminalSessionController extends _$TerminalSessionController {
       // after a recovery succeeded. Reuse that recovery instead of attaching
       // again and resetting the output handoff for the visible view.
       if (_disposed || _desktopReclaimed) {
+        return;
+      }
+      if (!_viewActive || activityEpoch != _viewActivityEpoch) {
+        if (input) throw StateError('Terminal view changed.');
         return;
       }
       if (state case AsyncError(:final error, :final stackTrace)) {
@@ -713,6 +818,15 @@ class TerminalSessionController extends _$TerminalSessionController {
       final recoveredClient = _client;
       if (recovered == null || recoveredClient == null) {
         return;
+      }
+      // A Host's explicit not-attached rejection permits a same-PTY retry,
+      // never replay an input onto a replacement connection or new PTY.
+      if (input &&
+          (!identical(recoveredClient, client) ||
+              recovered.sessionId != session.sessionId ||
+              recovered.created ||
+              inputAttachmentRevision == null)) {
+        throw StateError('Terminal input attachment changed.');
       }
       try {
         await operation(recoveredClient, recovered.sessionId);

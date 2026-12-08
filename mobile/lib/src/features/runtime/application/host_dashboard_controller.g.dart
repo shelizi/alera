@@ -66,7 +66,7 @@ final class HostDashboardDataProvider
   }
 }
 
-String _$hostDashboardDataHash() => r'3e0e33183f0b869128443908f9c7f25dd3528bcd';
+String _$hostDashboardDataHash() => r'11b14285479a228957033a5c94271d2dcdbe8561';
 
 final class HostDashboardDataFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<HostDashboardData>, String> {

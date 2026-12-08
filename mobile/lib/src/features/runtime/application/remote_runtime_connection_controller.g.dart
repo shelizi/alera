@@ -59,7 +59,7 @@ final class RemoteRuntimeConnectionControllerProvider
 }
 
 String _$remoteRuntimeConnectionControllerHash() =>
-    r'3348911f234ffb02491b62ff7bd32f5c5a13605d';
+    r'4b36de2261ea1c35ce316d7aea4e9a55bd08c2e0';
 
 final class RemoteRuntimeConnectionControllerFamily extends $Family
     with

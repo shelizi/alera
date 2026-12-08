@@ -2,6 +2,10 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+/// These providers only project a shared connection. Retrying their build
+/// would delay delivery of Host errors and race its recovery schedule.
+Duration? disableHostProjectionRetry(int retryCount, Object error) => null;
+
 Future<MobileRuntimeClient> watchHostConnection(Ref ref, String hostId) {
   final provider = hostConnectionControllerProvider(hostId);
   ref.listen(provider, (previous, next) {

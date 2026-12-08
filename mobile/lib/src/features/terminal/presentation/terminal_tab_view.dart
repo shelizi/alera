@@ -59,6 +59,8 @@ class const TerminalTabView({
   required final String tabId,
   final String? expectedSessionId,
   final bool deferAttachment = false,
+  final bool active = true,
+  final VoidCallback? onEvictWarm,
   final ValueChanged<int>? onSwipeTab,
   final MobileTerminalReplayCache? replayCache,
   final Object? replayCacheKey,
@@ -148,6 +150,14 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     final session = ref.watch(
       terminalSessionControllerProvider(widget.hostId, widget.tabId),
     );
+    if (!widget.active &&
+        (session is! AsyncData<TerminalTabSession> ||
+            !session.requireValue.running ||
+            session.requireValue.sessionId != widget.expectedSessionId)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !widget.active) widget.onEvictWarm?.call();
+      });
+    }
     final accessoryKeys =
         ref
             .watch(terminalAccessoryLayoutControllerProvider)
@@ -157,7 +167,9 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     final notifier = ref.read(
       terminalSessionControllerProvider(widget.hostId, widget.tabId).notifier,
     );
-    final canSend = notifier.inputAttachmentRevision != null && !_reading;
+    notifier.setViewActive(widget.active);
+    final canSend =
+        widget.active && notifier.inputAttachmentRevision != null && !_reading;
     final display =
         ref.watch(mobileTerminalDisplayControllerProvider).value ??
         MobileTerminalDisplayPrefs.defaults;
@@ -177,6 +189,8 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         replayCache: widget.replayCache,
         inputMode: inputMode,
         reading: _reading,
+        active: widget.active,
+        onEvictWarm: widget.onEvictWarm,
         display: display,
         onInput: (data) => notifier.write(utf8.encode(data)),
         onViewportResize: notifier.resize,
@@ -235,7 +249,9 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
                     accessoryBar(showExpand: true, expand: expand),
                 onDraftChanged: _draftChanged,
                 onSend: notifier.sendComposedText,
-                onPickAttachments: _canAttach ? _pickAttachments : null,
+                onPickAttachments: widget.active && _canAttach
+                    ? _pickAttachments
+                    : null,
               ),
             ),
           if (_reading)
@@ -526,6 +542,8 @@ class const _TerminalSurface({
   final MobileTerminalReplayCache? replayCache,
   required final TerminalInputMode inputMode,
   required final bool reading,
+  required final bool active,
+  final VoidCallback? onEvictWarm,
   required final MobileTerminalDisplayPrefs display,
   required final ValueChanged<String> onInput,
   required final void Function(int cols, int rows) onViewportResize,
@@ -555,6 +573,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   MobileTerminalScrollAnchor? _pendingScrollAnchor;
   bool _historyLoadScheduled = false;
   int _historyLoadEpoch = 0;
+  final _warmBudgetClock = Stopwatch();
+  bool _warmEvictionScheduled = false;
 
   void _onScrollAttach(ScrollPosition position) {
     final owner = _terminal;
@@ -606,6 +626,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   void _scheduleEarlierHistory() {
     if (!mounted ||
+        !widget.active ||
         _historyLoadScheduled ||
         _searchOpen ||
         _terminal is! MobileLazyTerminal ||
@@ -637,6 +658,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted ||
+          !widget.active ||
           _searchOpen ||
           generation != _historyLoadEpoch ||
           !identical(owner, _terminal) ||
@@ -772,13 +794,45 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     if (!identical(oldWidget.session, widget.session)) {
       _bindSession(widget.session, notify: true);
     }
-    if (oldWidget.reading != widget.reading) _applyReadingInputPolicy();
+    if (oldWidget.reading != widget.reading ||
+        oldWidget.active != widget.active) {
+      _applyReadingInputPolicy();
+    }
+    if (oldWidget.active && !widget.active) {
+      _historyLoadEpoch++;
+      _historyLoadScheduled = false;
+      _checkWarmBudget(force: true);
+    } else if (widget.active) {
+      _warmBudgetClock.stop();
+      _warmBudgetClock.reset();
+    }
   }
 
   void _applyReadingInputPolicy() {
-    _focusNode.canRequestFocus = !widget.reading;
-    _controller.setSuspendPointerInput(widget.reading);
-    if (widget.reading) _focusNode.unfocus();
+    _focusNode.canRequestFocus = widget.active && !widget.reading;
+    _controller.setSuspendPointerInput(widget.reading || !widget.active);
+    if (widget.reading || !widget.active) _focusNode.unfocus();
+  }
+
+  void _checkWarmBudget({bool force = false}) {
+    if (widget.active || _warmEvictionScheduled || widget.onEvictWarm == null) {
+      return;
+    }
+    if (!force &&
+        _warmBudgetClock.isRunning &&
+        _warmBudgetClock.elapsed < const Duration(seconds: 1)) {
+      return;
+    }
+    _warmBudgetClock
+      ..reset()
+      ..start();
+    if (MobileTerminalReplayCache.fitsWarmViewBudget(_terminal)) return;
+    _warmEvictionScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _warmEvictionScheduled = false;
+      if (mounted && !widget.active) widget.onEvictWarm?.call();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
@@ -963,13 +1017,14 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     next.onClipboardStore = denyMobileTerminalClipboard;
     next.onClipboardQuery = denyMobileTerminalClipboardQuery;
     next.onOutput = (data) {
-      if (_batcher?.debugRestoring == true) return;
+      if (!widget.active || _batcher?.debugRestoring == true) return;
       _invalidateReplayCandidate();
       widget.onInput(data);
     };
     next.onResize = (width, height, _, _) =>
         _handleViewportResize(width, height);
     next.addListener(() {
+      _checkWarmBudget();
       if (!_writingVerifiedOutput) _invalidateReplayCandidate();
       final located = _locatedHit;
       if (mounted && located != null && located.resolve(next) == null) {
@@ -1311,6 +1366,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _handleViewportResize(int width, int height) {
+    if (!widget.active) return;
     final candidate = _replayCandidate;
     if (candidate != null &&
         (width != candidate.cols || height != candidate.rows)) {

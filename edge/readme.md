@@ -24,6 +24,8 @@ Set Worker variable `RELAY_RENEWAL_ENABLED=false` to stop negotiating and accept
 
 From this directory, `bun run test:integration` runs Dart + Rust + workerd for 20 seconds, `bun run test:adversarial` exercises stalled peers, and `bun run test:soak` runs eight clients for one hour. These commands use local fixture keys and an ephemeral HTTP authority, never real accounts. Cargo and Flutter must be installed; `FLUTTER_BIN` can select Flutter. See [relay design and validation](../docs/remote-access-relay.md).
 
+On Windows, prepare the checkout's external build storage before running the fixture. When `node_modules` is a junction to that storage, use `node --preserve-symlinks tool/relay_integration.mjs 20` (append `faults` for the adversarial cases) so Node resolves dependencies through the checkout. The runner resolves the Windows Flutter batch launcher to its full path. An already-built, matching `alera` Rust test executable can be selected explicitly with `ALERA_RELAY_RUNTIME_TEST_BIN` to avoid another Cargo build; otherwise the runner builds the current checkout.
+
 ## Production Secrets
 
 Wrangler manages both runtime values so neither appears in source or OpenTofu state:
