@@ -113,9 +113,114 @@ pub(crate) fn focused_native_text_mode() -> bool {
     false
 }
 
+// Identify the exact TIP and language profile, not just the HKL language ID.
+#[cfg(windows)]
+fn tsf_provider(
+    langid: u16,
+    profile_type: u32,
+    clsid: windows_core::GUID,
+    profile: windows_core::GUID,
+) -> &'static str {
+    use windows::Win32::UI::TextServices::{
+        TF_PROFILETYPE_INPUTPROCESSOR, TF_PROFILETYPE_KEYBOARDLAYOUT,
+    };
+    use windows_core::GUID;
+    if profile_type == TF_PROFILETYPE_KEYBOARDLAYOUT {
+        return "keyboard-layout";
+    }
+    if profile_type != TF_PROFILETYPE_INPUTPROCESSOR {
+        return "unknown";
+    }
+    if langid != 0x0404 {
+        return "non-taiwan-tip";
+    }
+    match (clsid, profile) {
+        (c, p) if c == GUID::from_u128(0xb115690a_ea02_48d5_a231_e3578d2fdf80)
+            && p == GUID::from_u128(0xb2f9c502_1742_11d4_9790_0080c882687e) => "microsoft-bopomofo",
+        (c, p) if c == GUID::from_u128(0xd9012138_88bf_46f4_b599_e69d8ba2fed6)
+            && p == GUID::from_u128(0x2939307a_285f_47f9_b909_8089df8a7fdd) => "asus-bopomofo",
+        (c, p) if c == GUID::from_u128(0xa3f4cded_b1e9_41ee_9ca6_7b4d0de6cb0a)
+            && p == GUID::from_u128(0x3d02cab6_2b8e_4781_ba20_1c9267529467) => "weasel",
+        _ => "other-taiwan-tip",
+    }
+}
+
+/// Opt-in, read-only diagnostics on the owning foreground GPUI UI thread.
+/// OLE is initialized by GPUI. Never activate a TIP or change settings.
+#[cfg(windows)]
+pub(crate) fn trace_focused_profile(phase: &'static str) {
+    if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_none() {
+        return;
+    }
+    use std::ffi::c_void;
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::TextServices::{
+        ITfInputProcessorProfileMgr, CLSID_TF_InputProcessorProfiles, GUID_TFCAT_TIP_KEYBOARD,
+        TF_INPUTPROCESSORPROFILE, TF_IPP_FLAG_ACTIVE,
+    };
+    type Handle = *mut c_void;
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetFocus() -> Handle;
+        fn GetForegroundWindow() -> Handle;
+        fn GetAncestor(window: Handle, flags: u32) -> Handle;
+    }
+    unsafe {
+        let focus = GetFocus();
+        let foreground = GetForegroundWindow();
+        if focus.is_null() || foreground.is_null() || GetAncestor(focus, 2) != foreground {
+            eprintln!("Alera GPUI TSF: profile phase={phase} unavailable=inactive-window");
+            return;
+        }
+        let manager: ITfInputProcessorProfileMgr = match CoCreateInstance(
+            &CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER,
+        ) {
+            Ok(manager) => manager,
+            Err(err) => {
+                eprintln!("Alera GPUI TSF: profile phase={phase} unavailable=com hresult={:08x}", err.code().0 as u32);
+                return;
+            }
+        };
+        let mut profile = TF_INPUTPROCESSORPROFILE::default();
+        if let Err(err) = manager.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut profile) {
+            eprintln!("Alera GPUI TSF: profile phase={phase} unavailable=query hresult={:08x}", err.code().0 as u32);
+            return;
+        }
+        if GetFocus() != focus || GetForegroundWindow() != foreground {
+            eprintln!("Alera GPUI TSF: profile phase={phase} unavailable=focus-changed");
+            return;
+        }
+        let provider = tsf_provider(profile.langid, profile.dwProfileType, profile.clsid, profile.guidProfile);
+        eprintln!("Alera GPUI TSF: profile phase={phase} provider={provider} langid={:04x} active={} native={}",
+            profile.langid, profile.dwFlags & TF_IPP_FLAG_ACTIVE != 0, focused_native_text_mode());
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn trace_focused_profile(_: &'static str) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn tsf_provider_distinguishes_same_language_profiles() {
+        use windows_core::GUID;
+        let microsoft = GUID::from_u128(0xb115690a_ea02_48d5_a231_e3578d2fdf80);
+        let bopomofo = GUID::from_u128(0xb2f9c502_1742_11d4_9790_0080c882687e);
+        let asus = GUID::from_u128(0xd9012138_88bf_46f4_b599_e69d8ba2fed6);
+        let asus_profile = GUID::from_u128(0x2939307a_285f_47f9_b909_8089df8a7fdd);
+        let weasel = GUID::from_u128(0xa3f4cded_b1e9_41ee_9ca6_7b4d0de6cb0a);
+        let weasel_profile = GUID::from_u128(0x3d02cab6_2b8e_4781_ba20_1c9267529467);
+        assert_eq!(tsf_provider(0x0404, 1, microsoft, bopomofo), "microsoft-bopomofo");
+        assert_eq!(tsf_provider(0x0404, 1, asus, asus_profile), "asus-bopomofo");
+        assert_eq!(tsf_provider(0x0404, 1, weasel, weasel_profile), "weasel");
+        assert_eq!(tsf_provider(0x0404, 1, microsoft, asus_profile), "other-taiwan-tip");
+        assert_eq!(tsf_provider(0x0404, 2, microsoft, bopomofo), "keyboard-layout");
+        assert_eq!(tsf_provider(0x0409, 1, microsoft, bopomofo), "non-taiwan-tip");
+        assert_eq!(tsf_provider(0x0404, 0, microsoft, bopomofo), "unknown");
+    }
 
     #[test]
     fn native_mode_only_uses_confirmed_open_conversion() {

@@ -2,10 +2,11 @@
 
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from native_terminal_visible_activity_probe import changed_pixels, pane_content_crops
-from native_terminal_visual_latency_probe import percentile
+from native_terminal_visual_latency_probe import percentile, is_native_fixture_executable
+from native_ghostty_input_probe import exact_fixture_ack, wait_native_ime_event, ime_callback_counts, send_zhuyin_scan, marker_band_point, latest_tsf_profile
 from terminal_stream_isolated_smoke import (
     SmokeError,
     native_visible_cursors_from_diagnostic,
@@ -17,10 +18,158 @@ from terminal_stream_isolated_smoke import (
     real_tui_row_marker,
     real_tui_shell_prompt_in_delta,
     validate_real_tui_target,
+    wait_ghostty_primary,
+    fixture_bootstrap_timeouts,
 )
 
 
 class IsolatedTerminalLoadProbeTests(unittest.TestCase):
+    def test_release_marker_uses_an_actual_unique_colored_pixel(self):
+        import numpy as np
+        mask = np.zeros((120, 400), dtype=bool)
+        mask[25:40, 50:200] = True
+        mask[29:36, 105:145] = False
+        point = marker_band_point(mask)
+        self.assertIsNotNone(point)
+        x, y = point
+        self.assertTrue(mask[y, x])
+        self.assertTrue(50 <= x < 200 and 25 <= y < 40)
+        mask[25:40, 240:280] = True
+        self.assertIsNone(marker_band_point(mask))
+        self.assertIsNone(marker_band_point(np.zeros_like(mask)))
+
+    def test_packaged_native_guard_requires_exact_owned_executable(self):
+        debug = Path("fixture") / "alera-gpui-desktop.exe"
+        release = Path("fixture") / "AleraNative.exe"
+        installed = Path("installed") / "AleraNative.exe"
+        self.assertTrue(is_native_fixture_executable(debug))
+        self.assertTrue(is_native_fixture_executable(debug, debug))
+        self.assertTrue(is_native_fixture_executable(release, release))
+        self.assertFalse(is_native_fixture_executable(release))
+        self.assertFalse(is_native_fixture_executable(installed, release))
+        self.assertFalse(is_native_fixture_executable(debug, release))
+        self.assertFalse(is_native_fixture_executable("notepad.exe", "notepad.exe"))
+
+    def test_backend_acceptance_distinguishes_native_and_explicit_fallback(self):
+        process = Mock()
+        process.poll.return_value = None
+        for native, frames in [(1, 7), (0, 0)]:
+            log = Mock()
+            log.read_text.return_value = (
+                f"GPUI_GHOSTTY_DIAG cursor=100 native={native} ready=1 "
+                f"frames={frames} marker=1 alternate=0\n"
+            )
+            with self.subTest(native=native):
+                self.assertEqual(
+                    wait_ghostty_primary(process, log, cursor=100, marker=True,
+                                         expected_native=bool(native)),
+                    (100, native, 1, frames, 1, 0),
+                )
+
+    def test_backend_acceptance_rejects_wrong_backend_and_stale_native_frames(self):
+        process = Mock()
+        process.poll.return_value = None
+        for native, frames, expected in [(1, 7, False), (0, 0, True), (0, 7, False), (1, 0, True)]:
+            log = Mock()
+            log.read_text.return_value = (
+                f"GPUI_GHOSTTY_DIAG cursor=100 native={native} ready=1 "
+                f"frames={frames} marker=1 alternate=0\n"
+            )
+            with self.subTest(native=native, frames=frames, expected=expected):
+                with patch("terminal_stream_isolated_smoke.time.monotonic", side_effect=[0, 1, 31]):
+                    with patch("terminal_stream_isolated_smoke.time.sleep"):
+                        with self.assertRaises(SmokeError):
+                            wait_ghostty_primary(process, log, cursor=100,
+                                                 marker=True, expected_native=expected)
+
+    def test_backend_acceptance_rejects_stale_cursor_unready_or_absent_marker(self):
+        process = Mock()
+        process.poll.return_value = None
+        for cursor, ready, marker in [(99, 1, 1), (100, 0, 1), (100, 1, 0)]:
+            log = Mock()
+            log.read_text.return_value = (
+                f"GPUI_GHOSTTY_DIAG cursor={cursor} native=0 ready={ready} "
+                f"frames=0 marker={marker} alternate=0\n"
+            )
+            with self.subTest(cursor=cursor, ready=ready, marker=marker):
+                with patch("terminal_stream_isolated_smoke.time.monotonic", side_effect=[0, 1, 31]):
+                    with patch("terminal_stream_isolated_smoke.time.sleep"):
+                        with self.assertRaises(SmokeError):
+                            wait_ghostty_primary(process, log, cursor=100,
+                                                 marker=True, expected_native=False)
+
+    def test_zhuyin_ack_rejects_duplicate_or_longer_candidate_text(self):
+        import base64
+        prefix = "GHOSTTY_ZHUYIN_"
+        expected = prefix + base64.b64encode("\u4f60".encode()).decode()
+        self.assertTrue(exact_fixture_ack(expected + "\r\n", expected))
+        for value in ("\u4f60\u4f60", "\u310b\u3127\u4f60", "su3\u4f60", ""):
+            actual = prefix + base64.b64encode(value.encode()).decode()
+            with self.subTest(value=value):
+                self.assertFalse(exact_fixture_ack(actual, expected))
+        self.assertFalse(exact_fixture_ack(expected + "\r\n" + expected, expected))
+
+    def test_native_ime_gate_requires_new_focused_terminal_callback(self):
+        process = Mock()
+        log = Mock()
+        log.read_text.return_value = (
+            "Alera GPUI TSF: input event=preedit terminal=true focused=true chars=1\n"
+            "Alera GPUI TSF: input event=preedit terminal=true focused=false chars=1\n"
+            "Alera GPUI TSF: input event=preedit terminal=false focused=true chars=1\n"
+            "Alera GPUI TSF: input event=preedit terminal=true focused=true chars=0\n"
+        )
+        with patch("native_ghostty_input_probe.foreground_guard"):
+            with patch("native_ghostty_input_probe.time.monotonic", side_effect=[0, 1, 6]):
+                with patch("native_ghostty_input_probe.time.sleep"):
+                    with self.assertRaises(RuntimeError):
+                        wait_native_ime_event(process, Path("."), 1, log, 1, "preedit")
+            log.read_text.return_value += "Alera GPUI TSF: input event=preedit terminal=true focused=true chars=2\n"
+            self.assertEqual(wait_native_ime_event(process, Path("."), 1, log, 1, "preedit"), 5)
+
+    def test_fixture_bootstrap_timeouts_preserve_regular_smoke_deadlines(self):
+        self.assertEqual(fixture_bootstrap_timeouts(False), (25, 20))
+        self.assertEqual(fixture_bootstrap_timeouts(True), (90, 90))
+        self.assertEqual(fixture_bootstrap_timeouts(True, 120), (120, 120))
+        self.assertEqual(fixture_bootstrap_timeouts(False, 5), (5, 20))
+
+    def test_fixture_bootstrap_timeout_rejects_unbounded_override(self):
+        for timeout in (0, 4, 121, 9999):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(ValueError):
+                    fixture_bootstrap_timeouts(True, timeout)
+
+    def test_ime_callback_diagnostics_do_not_treat_ordinary_commits_as_preedit(self):
+        lines = [
+            "Alera GPUI TSF: input event=commit terminal=true focused=true chars=1",
+            "Alera GPUI TSF: input event=preedit terminal=true focused=false chars=2",
+            "Alera GPUI TSF: input event=preedit terminal=false focused=true chars=2",
+            "Alera GPUI TSF: input event=preedit terminal=true focused=true chars=0",
+            "unrelated log or input text",
+        ]
+        self.assertEqual(ime_callback_counts(lines), {
+            "focused_preedit": 0, "focused_commit": 1,
+            "unfocused_terminal": 1, "other_input": 1, "empty": 1,
+        })
+
+    def test_profile_diagnostic_distinguishes_providers_without_copying_input(self):
+        microsoft = "Alera GPUI TSF: profile phase=commit provider=microsoft-bopomofo langid=0404 active=true native=true"
+        asus = microsoft.replace("microsoft-bopomofo", "asus-bopomofo")
+        weasel = microsoft.replace("microsoft-bopomofo", "weasel")
+        for profile in (microsoft, asus, weasel):
+            self.assertEqual(latest_tsf_profile([profile, "secret arbitrary text"]), profile)
+        self.assertEqual(latest_tsf_profile([microsoft, asus]), asus)
+        self.assertEqual(latest_tsf_profile([microsoft + " arbitrary input"]), "TSF profile unavailable (no fresh diagnostic)")
+        self.assertEqual(latest_tsf_profile([microsoft, "Alera GPUI TSF: profile phase=preedit unavailable=focus-changed"]), "Alera GPUI TSF: profile phase=preedit unavailable=focus-changed")
+
+    def test_zhuyin_uses_physical_scan_codes_not_virtual_key_or_unicode(self):
+        process = Mock()
+        workspace = Path(".")
+        with patch("native_ghostty_input_probe.send_key_pair") as send:
+            for key, scan in (("s", 0x1f), ("u", 0x16), ("3", 0x04),
+                              ("escape", 0x01), ("enter", 0x1c)):
+                send_zhuyin_scan(process, workspace, 1, key)
+                send.assert_called_with(process, workspace, 1, scan=scan, flags=8)
+
     def test_ime_desktop_probe_requires_both_cursor_apis_without_moving_cursor(self):
         import ctypes
         from ctypes import wintypes
@@ -120,6 +269,56 @@ class IsolatedTerminalLoadProbeTests(unittest.TestCase):
         ):
             with self.subTest(broken=broken), self.assertRaises(SmokeError):
                 native_primary_cursor_from_diagnostic(broken)
+
+    def test_ghostty_visible_gate_rejects_fallback_stale_cursor_and_unrendered_grid(self):
+        from unittest.mock import Mock
+        from terminal_stream_isolated_smoke import wait_ghostty_primary
+
+        process = Mock()
+        process.poll.return_value = None
+        path = Mock()
+        good = ("GPUI_GHOSTTY_DIAG cursor=800 native=1 ready=1 "
+                "frames=3 marker=1 alternate=0")
+        path.read_text.return_value = good
+        self.assertEqual(wait_ghostty_primary(process, path, cursor=800, marker=True),
+                         (800, 1, 1, 3, 1, 0))
+        for bad in (
+            good.replace("native=1", "native=0"),
+            good.replace("ready=1", "ready=0"),
+            good.replace("frames=3", "frames=0"),
+            good.replace("cursor=800", "cursor=799"),
+            good.replace("marker=1", "marker=0"),
+            good + "\n" + good.replace("native=1", "native=0"),
+        ):
+            with self.subTest(bad=bad), patch(
+                    "terminal_stream_isolated_smoke.time.monotonic",
+                    side_effect=[0, 0, 1]), patch(
+                    "terminal_stream_isolated_smoke.time.sleep"):
+                path.read_text.return_value = bad
+                with self.assertRaises(SmokeError):
+                    wait_ghostty_primary(process, path, cursor=800,
+                                         marker=True, timeout=0.5)
+
+    def test_windows_input_ack_rejects_duplicate_or_partial_commit(self):
+        from native_ghostty_input_probe import exact_fixture_ack
+        good = "GHOSTTY_UNICODE_5Lit5paH"
+        self.assertTrue(exact_fixture_ack("\x1b[0m" + good + "\r\n", good))
+        self.assertFalse(exact_fixture_ack(good + "5Lit5paH\r\n", good))
+        self.assertFalse(exact_fixture_ack(good + "\r\n" + good, good))
+        self.assertFalse(exact_fixture_ack(good[:-1], good))
+        self.assertFalse(exact_fixture_ack("GHOSTTY_ASCII_wrong", good))
+
+    def test_windows_input_packet_uses_native_union_alignment(self):
+        import ctypes
+        import os
+        if os.name != "nt":
+            self.skipTest("Win32 ABI only")
+        from native_ghostty_input_probe import input_packet
+        p = input_packet(scan=0x4e2d, flags=4)
+        self.assertEqual(ctypes.sizeof(p), 40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28)
+        self.assertEqual(p.type, 1)
+        self.assertEqual(p.value.key.scan, 0x4e2d)
+        self.assertEqual(p.value.key.flags, 4)
 
     def test_two_pane_pixel_crops_do_not_overlap(self):
         primary, secondary = pane_content_crops((700, 200, 2400, 1600))

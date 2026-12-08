@@ -2,6 +2,7 @@
 param([Parameter(Mandatory=$true)][string]$KitDirectory)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'ghostty_vt_windows_sdk.ps1')
 $kit=(Resolve-Path -LiteralPath $KitDirectory).Path
 $utf8=[Text.UTF8Encoding]::new($false)
 foreach($required in @('kit-manifest.json','link.rsp','alera.exe')){
@@ -10,6 +11,22 @@ foreach($required in @('kit-manifest.json','link.rsp','alera.exe')){
 if(@(Get-ChildItem -LiteralPath $kit -Recurse -File | Where-Object {$_.Name -ieq 'AleraNative.exe' -or $_.Name -ieq 'alera-gpui-desktop.exe'}).Count){throw 'Refuse to package a completed Native UI executable'}
 $m=Get-Content -LiteralPath (Join-Path $kit 'kit-manifest.json') -Raw | ConvertFrom-Json
 if($m.product -ne 'Alera Native' -or $m.architecture -ne 'x64' -or $m.requiresFinalLink -ne $true){throw 'Not a Native final-link kit'}
+$ghostty=Get-Content -LiteralPath (Join-Path $kit 'link.rsp') -Raw
+$needsGhostty=$ghostty -match '(?im)^(?:[^\r\n]*[\\/])?"?ghostty-vt\.lib"\s*$'
+$hasMetadata=$null -ne $m.PSObject.Properties['ghosttyVt']
+if($needsGhostty -ne $hasMetadata){throw 'Native Ghostty kit metadata/linker mismatch'}
+if($hasMetadata){
+    $isDefault=$m.version -eq ('gpui-'+$m.sourceCommit.Substring(0,12)+'-ghostty-1.0.2-default')
+    $expected=if($isDefault){'default-preview'}else{'opt-in'}
+    if($m.ghosttyVt.selection -cne $expected){throw 'Ghostty VT kit selection/version mismatch'}
+    if($m.ghosttyVt.version -ne $script:GhosttyVtVersion -or $m.ghosttyVt.archiveSha256 -ne $script:GhosttyVtArchiveSha){throw 'Ghostty VT kit SDK identity mismatch'}
+    foreach($member in $script:GhosttyVtMembers | Where-Object {$_.name -ne 'ghostty-vt.lib'}){
+        Assert-GhosttyVtMember (Join-Path $kit $member.name) $member
+    }
+    $imports=@(Get-ChildItem -LiteralPath (Join-Path $kit 'inputs') -Recurse -File -Filter 'ghostty-vt.lib')
+    if(-not $imports.Count){throw 'Ghostty VT kit import library missing'}
+    foreach($import in $imports){Assert-GhosttyVtMember $import.FullName ($script:GhosttyVtMembers | Where-Object {$_.name -eq 'ghostty-vt.lib'})}
+}
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'finalize_native_windows.ps1') -Destination (Join-Path $kit 'finalize_native_windows.ps1') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'finalize_native.bat') -Destination (Join-Path $kit 'finalize.bat') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'finalize_native_with_portable_sdk.cmd') -Destination (Join-Path $kit 'finalize_with_portable_sdk.cmd') -Force
@@ -43,6 +60,29 @@ Native is an independent experimental manual preview. It does not replace
 Classic or install an updater. Both share the Runtime Host; avoid concurrent
 raw input into the same PTY.
 '@
+if($hasMetadata){
+    $readme += @'
+
+Ghostty VT 1.0.2 runtime, debug symbols and redistribution license are
+included and covered by the kit SHA-256 manifest. Keep ghostty-vt.dll
+beside the relinked AleraNative.exe, including in fallback mode.
+'@
+    if($m.ghosttyVt.selection -eq 'default-preview'){
+        $readme += @'
+
+Ghostty is the default engine in this local candidate build. To revert:
+  $env:ALERA_GPUI_GHOSTTY_VISIBLE='0'
+  Remove-Item Env:ALERA_GPUI_GHOSTTY_MIRROR -ErrorAction SilentlyContinue
+  .\AleraNative.exe
+'@
+    }else{
+        $readme += @'
+
+To use the opt-in engine:
+  $env:ALERA_GPUI_GHOSTTY_VISIBLE='1'; .\AleraNative.exe
+'@
+    }
+}
 [IO.File]::WriteAllText((Join-Path $kit 'README.txt'),$readme,$utf8)
 $entries=@(Get-ChildItem -LiteralPath $kit -Recurse -File | Where-Object {$_.FullName -ne (Join-Path $kit 'sha256sums.json')} | Sort-Object FullName | ForEach-Object {
     [pscustomobject]@{path=$_.FullName.Substring($kit.Length+1).Replace('\','/');size=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}

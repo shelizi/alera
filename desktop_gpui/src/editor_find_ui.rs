@@ -3,7 +3,7 @@
 use super::*;
 use crate::quick_open_ui::QuickOpenInput;
 use alera_gpui_desktop::{editor_search::EditorFindPattern, project_search::ContentSearchOptions};
-use gpui_kit::component::{button::Button, Selectable as _, Sizable as _};
+use gpui_kit::component::{button::Button, Sizable as _};
 
 actions!(
     alera_gpui_editor_find,
@@ -342,6 +342,22 @@ impl NativeEditor {
         cx.notify();
     }
 
+    /// Clear only the search query; keep the replacement, search options,
+    /// document selection and Undo history intact. Reuse the actual native
+    /// input readiness check so a pending IME candidate is never erased.
+    fn clear_find_query(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.find_ready(window, cx) || self.find.query.read(cx).query().is_empty() {
+            return false;
+        }
+        self.find.query.update(cx, |input, cx| {
+            input.clear(cx);
+            input.focus_native_form(window, cx);
+        });
+        self.find.snapshot = None;
+        cx.notify();
+        true
+    }
+
     pub(super) fn render_find_toolbar(
         &mut self,
         window: &mut Window,
@@ -368,14 +384,15 @@ impl NativeEditor {
             .position(|range| *range == selection);
         let count = snapshot.matches.len();
         let error = snapshot.pattern.as_ref().err().cloned();
-        let label = if snapshot.query.is_empty() {
+        let has_query = !snapshot.query.is_empty();
+        let label = if !has_query {
             String::new()
         } else if error.is_some() {
             "Invalid pattern".into()
         } else if count == 0 {
             "No results".into()
         } else {
-            format!("{} / {count}", current.map_or(0, |index| index + 1))
+            current.map_or_else(|| format!("{count} matches"), |index| format!("{} / {count}", index + 1))
         };
         let ready = self.find_ready(window, cx);
         let navigable = ready && error.is_none() && count > 0;
@@ -389,6 +406,9 @@ impl NativeEditor {
             .gap_1()
             .px_3()
             .py_1()
+            .bg(rgb(alera_gpui_desktop::visual_tokens::TOOLBAR))
+            .border_b_1()
+            .border_color(rgb(alera_gpui_desktop::visual_tokens::BORDER))
             .text_sm()
             .child(
                 div()
@@ -413,59 +433,74 @@ impl NativeEditor {
                     )
                     .child(
                         div()
-                            .min_w(px(110.))
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .min_w(px(124.))
                             .flex_1()
-                            .child(self.find.query.clone()),
+                            .child(crate::native_ui_icons::icon(UiIcon::Search, 14.0, MUTED_TEXT))
+                            .child(div().min_w_0().flex_1().child(self.find.query.clone()))
+                            .child(
+                                icon_button("find-clear", UiIcon::Close, "Clear Search", false)
+                                    .disabled(!has_query || !ready)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.clear_find_query(window, cx);
+                                    })),
+                            ),
                     )
                     .child(
-                        find_button("find-case", "Aa", ready)
-                            .selected(options.case_sensitive)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_find_option(0, window, cx)
-                            })),
+                        div().flex().items_center().gap_1().flex_shrink_0()
+                            .child(
+                                native_components::choice_button("find-case", "Aa", options.case_sensitive, ready)
+                                    .tooltip("Match case")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.toggle_find_option(0, window, cx)
+                                    })),
+                            )
+                            .child(
+                                native_components::choice_button("find-word", "Ab", options.whole_word, ready)
+                                    .tooltip("Match whole word")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.toggle_find_option(1, window, cx)
+                                    })),
+                            )
+                            .child(
+                                native_components::choice_button("find-regex", ".*", options.regex, ready)
+                                    .tooltip("Use regular expression")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.toggle_find_option(2, window, cx)
+                                    })),
+                            ),
                     )
                     .child(
-                        find_button("find-word", "Ab", ready)
-                            .selected(options.whole_word)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_find_option(1, window, cx)
-                            })),
-                    )
-                    .child(
-                        find_button("find-regex", ".*", ready)
-                            .selected(options.regex)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_find_option(2, window, cx)
-                            })),
-                    )
-                    .child(div().text_xs().text_color(rgb(MUTED_TEXT)).child(label))
-                    .child(
-                        icon_button(
-                            "find-previous",
-                            UiIcon::ChevronUp,
-                            "Previous Match (Shift+F3)",
-                            false,
-                        )
-                        .disabled(!navigable)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.navigate_match(true, window, cx)
-                            }),
-                        ),
-                    )
-                    .child(
-                        icon_button("find-next", UiIcon::ChevronDown, "Next Match (F3)", false)
-                            .disabled(!navigable)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.navigate_match(false, window, cx)
-                            })),
-                    )
-                    .child(
-                        icon_button("find-close", UiIcon::Close, "Close Search", false)
-                            .disabled(!ready)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.hide_find(&HideFind, window, cx)
-                            })),
+                        div().flex().items_center().gap_1().flex_shrink_0()
+                            .child(div().text_xs().text_color(rgb(MUTED_TEXT)).whitespace_nowrap().child(label))
+                            .child(
+                                icon_button(
+                                    "find-previous",
+                                    UiIcon::ChevronUp,
+                                    "Previous Match (Shift+F3)",
+                                    false,
+                                )
+                                .disabled(!navigable)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.navigate_match(true, window, cx)
+                                })),
+                            )
+                            .child(
+                                icon_button("find-next", UiIcon::ChevronDown, "Next Match (F3)", false)
+                                    .disabled(!navigable)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.navigate_match(false, window, cx)
+                                    })),
+                            )
+                            .child(
+                                icon_button("find-close", UiIcon::Close, "Close Search", false)
+                                    .disabled(!ready)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.hide_find(&HideFind, window, cx)
+                                    })),
+                            ),
                     ),
             )
             .when(replace_visible, |bar| {
@@ -477,23 +512,26 @@ impl NativeEditor {
                         .gap_1()
                         .child(
                             div()
-                                .min_w(px(110.))
+                                .min_w(px(124.))
                                 .flex_1()
                                 .child(self.find.replacement.clone()),
                         )
                         .child(
-                            find_button("find-replace", "Replace Current", replaceable).on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.replace_match(false, window, cx)
-                                }),
-                            ),
-                        )
-                        .child(
-                            find_button("find-replace-all", "Replace All", navigable).on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.replace_match(true, window, cx)
-                                }),
-                            ),
+                            div().flex().items_center().gap_1().flex_shrink_0()
+                                .child(
+                                    find_button("find-replace", "Replace Current", replaceable)
+                                        .tooltip("Replace selected match")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.replace_match(false, window, cx)
+                                        })),
+                                )
+                                .child(
+                                    find_button("find-replace-all", "Replace All", navigable)
+                                        .tooltip("Replace all matches in this file")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.replace_match(true, window, cx)
+                                        })),
+                                ),
                         ),
                 )
             })
@@ -529,6 +567,11 @@ impl NativeEditor {
     #[cfg(feature = "kit-interaction-smoke")]
     pub fn smoke_find_toggle(&mut self, option: u8, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_find_option(option, window, cx);
+    }
+
+    #[cfg(feature = "kit-interaction-smoke")]
+    pub fn smoke_clear_find(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.clear_find_query(window, cx)
     }
 
     #[cfg(feature = "kit-interaction-smoke")]

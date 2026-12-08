@@ -3,6 +3,12 @@
 // constructs the first frame even though the application compiles correctly.
 // Reserve stack address space; this does not commit physical RAM until used.
 fn main() {
+    println!("cargo:rerun-if-env-changed=GHOSTTY_VT_LIB_DIR");
+    if std::env::var_os("CARGO_FEATURE_GHOSTTY_VT_EXPERIMENT").is_some() {
+        let dir = std::env::var("GHOSTTY_VT_LIB_DIR")
+            .expect("ghostty-vt-experiment requires GHOSTTY_VT_LIB_DIR pointing to the 1.0.2 SDK lib directory");
+        println!("cargo:rustc-link-search=native={dir}");
+    }
     // Native i18n uses hand-maintained menus as well as generated UI labels.
     println!("cargo:rerun-if-changed=locales");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {

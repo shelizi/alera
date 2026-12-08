@@ -98,6 +98,16 @@ pub mod terminal_theme;
 pub mod visible_line_hit;
 pub mod visual_tokens;
 pub mod vt_screen;
+#[cfg(feature = "ghostty-vt-experiment")]
+mod ghostty_backend_policy;
+#[cfg(feature = "ghostty-vt-experiment")]
+pub mod ghostty_vt;
+#[cfg(feature = "ghostty-vt-experiment")]
+pub mod ghostty_projection;
+#[cfg(feature = "ghostty-vt-experiment")]
+pub mod ghostty_search_compat;
+#[cfg(feature = "ghostty-vt-experiment")]
+pub mod ghostty_stream_mirror;
 pub mod workbench_layout_store;
 pub mod workbench_panes;
 pub mod workbench_tabs;

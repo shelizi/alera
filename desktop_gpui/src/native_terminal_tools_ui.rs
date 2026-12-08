@@ -134,12 +134,12 @@ impl Workbench {
             if kind == TerminalToolKind::Composer {
                 self.close_terminal_tool(tool.ticket, window, cx);
             } else {
-                window.focus(&tool.input.read(cx).focus_handle(cx), cx);
+                tool.input.update(cx, |input, cx| input.focus_native_form(window, cx));
             }
             return;
         }
         if let Some(input) = self.install_terminal_tool(pane, target, kind, cx) {
-            window.focus(&input.read(cx).focus_handle(cx), cx);
+            input.update(cx, |input, cx| input.focus_native_form(window, cx));
         }
     }
 
@@ -277,7 +277,7 @@ impl Workbench {
         else {
             return;
         };
-        if tool.input.read(cx).composing() {
+        if !tool.input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
             return;
         }
         let pane = tool.pane;
@@ -292,6 +292,20 @@ impl Workbench {
             window.focus(&input.read(cx).focus_handle(cx), cx);
         }
         cx.notify();
+    }
+
+    /// Explicit navigation/refresh must observe the real native form rather
+    /// than the cached IME flag. A late candidate commit invalidates the
+    /// pending action; the normal query observer then rebuilds the results.
+    fn terminal_search_action(
+        &mut self, ticket: u64, delta: i32, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        let Some(input) = self.current_terminal_tool(ticket)
+            .filter(|tool| tool.kind == TerminalToolKind::Search)
+            .map(|tool| tool.input.clone()) else { return; };
+        if input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
+            self.refresh_terminal_search(ticket, delta, cx);
+        }
     }
 
     fn refresh_terminal_search(&mut self, ticket: u64, delta: i32, cx: &mut Context<Self>) {
@@ -374,12 +388,18 @@ impl Workbench {
     }
 
 
-    pub(super) fn terminal_search_highlight_row(&self, pane: PaneSlot) -> Option<usize> {
+    pub(super) fn terminal_search_highlight_row(&self, pane: PaneSlot, cx: &App) -> Option<usize> {
         let tool = self
             .terminal_tool
             .as_ref()
             .filter(|tool| tool.kind == TerminalToolKind::Search && tool.pane == pane)?;
         let tool = self.current_terminal_tool(tool.ticket)?;
+        // During the debounce window, the previous search may still hold
+        // valid screen offsets but no longer represents the user's query.
+        let input = tool.input.read(cx);
+        if input.composing() || input.query() != tool.query {
+            return None;
+        }
         let index = self.terminals.index_for_context(&tool.target)?;
         self.terminals.tabs[index]
             .screen
@@ -574,12 +594,13 @@ impl Workbench {
         if key.key == "escape" && !key.modifiers.shift {
             self.close_terminal_tool(ticket, window, cx);
             cx.stop_propagation();
-        } else if key.key == "enter" {
+        } else if key.key == "enter" || key.key == "return" {
             match tool.kind {
                 TerminalToolKind::Search => {
-                    self.refresh_terminal_search(
+                    self.terminal_search_action(
                         ticket,
                         if key.modifiers.shift { -1 } else { 1 },
+                        window,
                         cx,
                     );
                     cx.stop_propagation();
@@ -607,11 +628,6 @@ impl Workbench {
         let tool = self.current_terminal_tool(tool.ticket)?;
         let ticket = tool.ticket;
         let locale = self.settings_menu_locale;
-        let title = if tool.kind == TerminalToolKind::Search {
-            "Search Terminal"
-        } else {
-            "Terminal Composer"
-        };
         let mut panel = div()
             .id(("native-terminal-tool", ticket))
             .key_context("AleraGpuiTerminalTool")
@@ -638,8 +654,9 @@ impl Workbench {
                 cx.listener(move |view, event: &gpui::KeyDownEvent, window, cx| {
                     view.terminal_tool_key(ticket, event, window, cx)
                 }),
-            )
-            .child(
+            );
+        if tool.kind == TerminalToolKind::Composer {
+            panel = panel.child(
                 div()
                     .flex()
                     .items_center()
@@ -649,7 +666,7 @@ impl Workbench {
                             .flex_1()
                             .text_sm()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(tr(locale, title)),
+                            .child(tr(locale, "Terminal Composer")),
                     )
                     .child(
                         icon_button(
@@ -664,18 +681,25 @@ impl Workbench {
                     ),
             )
             .child(tool.input.clone());
+        }
         match tool.kind {
             TerminalToolKind::Search => {
                 let screen =
                     &self.terminals.tabs[self.terminals.index_for_context(&tool.target)?].screen;
+                let input = tool.input.read(cx);
+                let has_query = !input.query().is_empty();
+                let ready = !input.composing();
                 let fresh = tool.search.revision == screen.search_revision()
-                    && tool.query == tool.input.read(cx).query();
-                let count = if tool.input.read(cx).query().is_empty() {
+                    && tool.query == input.query();
+                let navigable = ready && fresh && !tool.search.hits.is_empty();
+                let count = if !has_query {
                     String::new()
+                } else if tool.query != input.query() || input.composing() {
+                    tr(locale, "Searching...")
                 } else if !fresh {
                     tr(locale, "Terminal output changed; refresh search")
                 } else if tool.query.len() > 512 {
-                    "Search query is too long".into()
+                    tr(locale, "Search query is too long")
                 } else if tool.search.hits.is_empty() && tool.search.scanned_rows < tool.search.total_rows {
                     format!("{}: {}/{}", tr(locale, "Rows searched"), tool.search.scanned_rows, tool.search.total_rows)
                 } else if tool.search.hits.is_empty() {
@@ -686,18 +710,51 @@ impl Workbench {
                 panel = panel.child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap_1()
-                        .child(div().flex_1().text_xs().text_color(rgb(MUTED)).child(count))
+                        .child(
+                            div().flex().items_center().gap_1().min_w(px(124.0)).flex_1()
+                                .child(crate::native_ui_icons::icon(UiIcon::Search, 14.0, MUTED))
+                                .child(div().min_w_0().flex_1().child(tool.input.clone()))
+                                .child(
+                                    icon_button(
+                                        ("terminal-search-clear", ticket),
+                                        UiIcon::Close,
+                                        tr(locale, "Clear Search"),
+                                        false,
+                                    )
+                                    .disabled(!has_query || !ready)
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        let Some(input) = view.current_terminal_tool(ticket)
+                                            .map(|tool| tool.input.clone()) else { return; };
+                                        let cleared = input.update(cx, |input, cx| {
+                                            if !input.form_action_ready(window, cx) { return false; }
+                                            input.clear(cx);
+                                            input.focus_native_form(window, cx);
+                                            true
+                                        });
+                                        if cleared {
+                                            view.refresh_terminal_search(ticket, 0, cx);
+                                        }
+                                    })),
+                                ),
+                        )
+                        .child(div().flex().items_center().gap_1().flex_shrink_0()
+                        .child(
+                            div().text_xs().text_color(rgb(MUTED)).whitespace_nowrap()
+                                .child(if navigable { count.clone() } else { String::new() }),
+                        )
                         .child(
                             icon_button(
                                 ("terminal-search-refresh", ticket),
-                                UiIcon::Search,
+                                UiIcon::Refresh,
                                 tr(locale, "Refresh Search"),
                                 false,
                             )
+                            .disabled(!has_query || !ready)
                             .on_click(cx.listener(
-                                move |view, _, _, cx| view.refresh_terminal_search(ticket, 0, cx),
+                                move |view, _, window, cx| view.terminal_search_action(ticket, 0, window, cx),
                             )),
                         )
                         .child(
@@ -707,8 +764,9 @@ impl Workbench {
                                 tr(locale, "Previous Match"),
                                 false,
                             )
+                            .disabled(!navigable)
                             .on_click(cx.listener(
-                                move |view, _, _, cx| view.refresh_terminal_search(ticket, -1, cx),
+                                move |view, _, window, cx| view.terminal_search_action(ticket, -1, window, cx),
                             )),
                         )
                         .child(
@@ -718,11 +776,26 @@ impl Workbench {
                                 tr(locale, "Next Match"),
                                 false,
                             )
+                            .disabled(!navigable)
                             .on_click(cx.listener(
-                                move |view, _, _, cx| view.refresh_terminal_search(ticket, 1, cx),
+                                move |view, _, window, cx| view.terminal_search_action(ticket, 1, window, cx),
                             )),
-                        ),
+                        )
+                        .child(
+                            icon_button(
+                                ("terminal-tool-close", ticket),
+                                UiIcon::Close,
+                                tr(locale, "Close"),
+                                false,
+                            )
+                            .disabled(!ready)
+                            .on_click(cx.listener(move |view, _, window, cx|
+                                view.close_terminal_tool(ticket, window, cx))),
+                        )),
                 );
+                if !navigable && !count.is_empty() {
+                    panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(count));
+                }
                 if fresh
                     && !tool.query.is_empty()
                     && (tool.search.scanned_rows < tool.search.total_rows
@@ -738,7 +811,7 @@ impl Workbench {
                         tool.search.total_matches
                     )));
                 }
-                if fresh {
+                if fresh && ready {
                     if let Some(hit) = tool.search.hits.get(tool.selected) {
                         if let Some(text) = screen.search_row_text(hit.line) {
                             panel = panel.child(

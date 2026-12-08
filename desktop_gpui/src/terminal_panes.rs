@@ -1,7 +1,7 @@
 //! Two native GPUI terminal preview panes share Host-owned sessions. Changing
 //! the split only moves local preview focus; it never kills, detaches, resizes
 //! or duplicates a Runtime Host PTY.
-use crate::terminal::TerminalDock;
+use crate::terminal::{TerminalDock, TerminalTabContextTarget};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TerminalSplitDirection {
@@ -50,11 +50,31 @@ impl TerminalPaneLayout {
 
     pub fn secondary_index(&self, dock: &TerminalDock) -> Option<usize> {
         let secondary = self.secondary.as_ref()?;
-        dock.tabs.iter().position(|tab| {
-            tab.handle == secondary.handle
+        dock.tabs.iter().enumerate().find_map(|(index, tab)| {
+            (Some(index) != dock.active_tab
+                && tab.handle == secondary.handle
                 && tab.workspace_id == secondary.workspace_id
-                && tab.tab_id == secondary.tab_id
+                && tab.tab_id == secondary.tab_id)
+                .then_some(index)
         })
+    }
+
+    /// An old painted row must never address a replacement PTY or the
+    /// same dock tab after it has moved to the active pane.
+    pub fn interactive_secondary_index(
+        &self,
+        dock: &TerminalDock,
+        painted: Option<&TerminalTabContextTarget>,
+    ) -> Option<usize> {
+        let index = self.secondary_index(dock)?;
+        let target = dock.context_target_at(index)?;
+        if painted.is_some_and(|old| old != &target)
+            || !dock.context_target_is_live(&target)
+            || !dock.tabs.get(index)?.running
+        {
+            return None;
+        }
+        Some(index)
     }
 
     /// Assign another attached, still-live Host tab to the second preview.
@@ -86,8 +106,7 @@ impl TerminalPaneLayout {
     }
 
     pub fn switch_focus(&mut self, dock: &mut TerminalDock) -> bool {
-        let Some(second) = self.secondary_index(dock) else {
-            self.secondary = None;
+        let Some(second) = self.interactive_secondary_index(dock, None) else {
             return false;
         };
         let Some(active) = dock.active() else {
@@ -191,6 +210,71 @@ mod tests {
             3,
             "dragging tabs never kills Host PTYs"
         );
+    }
+
+    #[test]
+    fn secondary_pointer_identity_is_fenced_across_focus_swap_and_recycled_tab() {
+        let mut dock = TerminalDock::default();
+        dock.update_sessions(vec![session("one"), session("two")]);
+        assert!(dock.open("two"));
+        assert!(dock.open("one"));
+        let mut panes = TerminalPaneLayout::default();
+        assert!(panes.split(&dock));
+        let second = panes.interactive_secondary_index(&dock, None).unwrap();
+        let painted = dock.context_target_at(second).unwrap();
+        assert_eq!(panes.interactive_secondary_index(&dock, Some(&painted)), Some(second));
+        assert!(panes.switch_focus(&mut dock));
+        assert!(panes.interactive_secondary_index(&dock, Some(&painted)).is_none());
+        assert_eq!(dock.active().unwrap().handle, "two");
+        assert!(panes.switch_focus(&mut dock));
+        assert_eq!(panes.interactive_secondary_index(&dock, Some(&painted)), Some(second));
+        dock.activate(second);
+        assert!(panes.secondary_index(&dock).is_none());
+        assert!(panes.interactive_secondary_index(&dock, Some(&painted)).is_none());
+        dock.open("one");
+        dock.sessions[1].tab_id = "replacement".into();
+        assert!(panes.interactive_secondary_index(&dock, Some(&painted)).is_none());
+        assert!(!panes.switch_focus(&mut dock));
+        assert_eq!(dock.active().unwrap().handle, "one");
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_legacy_preview_selection_history_and_focus_are_independent() {
+        use crate::terminal::{terminal_preview_pointer_route, TerminalLineSelection, TerminalPointerAction, TerminalPointerRoute, TerminalPointerSample};
+        let mut dock = TerminalDock::for_workspace(7);
+        dock.set_ghostty_visible_experiment(true);
+        dock.update_sessions(vec![session("one"), session("two")]);
+        assert!(dock.open("two"));
+        assert!(dock.open("one"));
+        let first = dock.active_tab.unwrap();
+        let mut panes = TerminalPaneLayout::default();
+        assert!(panes.split(&dock));
+        let second = panes.interactive_secondary_index(&dock, None).unwrap();
+        let target = dock.context_target_at(second).unwrap();
+        let text = (0..30).map(|n|format!("preview-{n:02}\r\n")).collect::<String>();
+        assert!(dock.apply_stream_snapshot("two","ws","tab-two",text.len() as u64,5,40,text.as_bytes()));
+        let cursor = dock.tabs[second].next_cursor;
+        let sample = TerminalPointerSample { row:0,column:0,x_fraction:0.2,y_fraction:0.1,cell_width:16,cell_height:32 };
+        let mut selection = TerminalLineSelection::begin_pointer(target.clone(),cursor,&dock.tabs[second].screen,1,0,false).unwrap();
+        assert!(selection.update_drag_edge(&target,cursor,&dock.tabs[second].screen,sample));
+        assert!(selection.tick_drag_edge(&target,cursor,&mut dock.tabs[second].screen));
+        assert_eq!(dock.tabs[second].screen.scrollback_offset(),2);
+        assert_eq!(dock.tabs[first].screen.scrollback_offset(),0);
+        assert_eq!(dock.active_tab,Some(first));
+        assert!(selection.selected_text_on_screen(&target,cursor,&dock.tabs[second].screen).unwrap().contains("preview-26"));
+        assert!(selection.selected_text_on_screen(&dock.context_target_at(first).unwrap(),dock.tabs[first].next_cursor,&dock.tabs[first].screen).is_none());
+        selection.finish();
+        assert!(panes.switch_focus(&mut dock));
+        assert_eq!(dock.active_tab,Some(second));
+        assert!(panes.interactive_secondary_index(&dock,Some(&target)).is_none());
+        assert!(selection.selected_text_on_screen(&target,cursor,&dock.tabs[second].screen).is_some());
+        dock.tabs[second].screen.scroll_to_live();
+        dock.tabs[second].screen.feed_ghostty_raw(b"\x1b[?1000h\x1b[?1006h");
+        dock.tabs[second].screen.feed("\x1b[?1000h\x1b[?1006h");
+        // Preview routing never emits an application's SGR mouse protocol.
+        assert_eq!(terminal_preview_pointer_route(&dock.tabs[second].screen,sample,TerminalPointerAction::WheelUp,false,false,false),TerminalPointerRoute::Local);
+        assert_eq!(crate::terminal::terminal_pointer_route(&dock.tabs[second].screen,sample,TerminalPointerAction::WheelUp,false,false,false,false),TerminalPointerRoute::Report("\x1b[<64;1;1M".into()));
     }
 
     #[test]

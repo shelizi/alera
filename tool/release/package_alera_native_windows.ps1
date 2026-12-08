@@ -8,11 +8,13 @@ param(
     [Parameter(Mandatory = $true)][string]$NativeExe,
     [Parameter(Mandatory = $true)][string]$CliExe,
     [Parameter(Mandatory = $true)][string]$OutputDir,
-    [Parameter(Mandatory = $true)][string]$Version
+    [Parameter(Mandatory = $true)][string]$Version,
+    [string]$GhosttySdkArchive
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'ghostty_vt_windows_sdk.ps1')
 
 if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$') {
     throw 'Version must be a bounded filename-safe string'
@@ -29,6 +31,13 @@ if ([IO.Path]::GetFullPath($nativePath) -eq [IO.Path]::GetFullPath($cliPath)) {
     throw 'Native UI and CLI paths must refer to different executables'
 }
 
+$requiresGhostty = @(Get-NativePeImports $nativePath) -contains 'ghostty-vt.dll'
+if ($requiresGhostty -and -not $GhosttySdkArchive) {
+    throw 'This Native executable imports ghostty-vt.dll. Supply the pinned -GhosttySdkArchive.'
+}
+if ($GhosttySdkArchive -and -not $requiresGhostty) {
+    throw 'Ghostty SDK supplied for a Native executable that does not import Ghostty.'
+}
 $output = [IO.Path]::GetFullPath($OutputDir)
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $zip = Join-Path $output "AleraNative-$Version-windows-x64-preview.zip"
@@ -37,7 +46,7 @@ if ([IO.File]::Exists($zip) -or [IO.File]::Exists($shaFile)) {
     throw "Refusing to overwrite an existing Native preview archive: $zip"
 }
 
-$stage = Join-Path ([IO.Path]::GetTempPath()) "alera-native-package-$([guid]::NewGuid().ToString('N'))"
+$stage = Join-Path $output "alera-native-package-$([guid]::NewGuid().ToString('N'))"
 try {
     $package = Join-Path $stage 'AleraNative'
     New-Item -ItemType Directory -Force -Path $package | Out-Null
@@ -45,7 +54,7 @@ try {
     Copy-Item -LiteralPath $cliPath -Destination (Join-Path $package 'alera.exe') -ErrorAction Stop
     $nativeToastShortcutTool = Join-Path $PSScriptRoot 'install_alera_native_toast_shortcut.ps1'
     Copy-Item -LiteralPath $nativeToastShortcutTool -Destination (Join-Path $package 'install_alera_native_toast_shortcut.ps1') -ErrorAction Stop
-    @{
+    $edition = @{
         product = 'Alera Native'
         appId = 'dev.leynier.alera.native'
         executable = 'AleraNative.exe'
@@ -54,7 +63,11 @@ try {
         supported = $false
         updateMode = 'manual-preview-only'
         sharedRuntimeHost = $true
-    } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $package 'edition.json') -Encoding utf8
+    }
+    if ($requiresGhostty) {
+        $edition.ghosttyVt = Copy-GhosttyVtRuntime $GhosttySdkArchive $package
+    }
+    $edition | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $package 'edition.json') -Encoding utf8
     @'
 Alera Native (GPUI experimental preview)
 
@@ -81,6 +94,15 @@ Windows will show Toasts; real WinRT display/click remains an H03 acceptance gat
 This ZIP is an opt-in preview, not a Classic update or production release.
 The ZIP does not auto-run any installer, shortcut registration, or updater.
 '@ | Set-Content -LiteralPath (Join-Path $package 'README.txt') -Encoding utf8
+    if ($requiresGhostty) {
+        @'
+
+Ghostty VT 1.0.2 is bundled with its official DLL, symbols and license.
+The experimental terminal can be selected for this process:
+  $env:ALERA_GPUI_GHOSTTY_VISIBLE='1'; .\AleraNative.exe
+Keep ghostty-vt.dll next to AleraNative.exe, even for Alacritty mode.
+'@ | Add-Content -LiteralPath (Join-Path $package 'README.txt') -Encoding utf8
+    }
     Compress-Archive -LiteralPath $package -DestinationPath $zip -CompressionLevel Optimal -ErrorAction Stop
     $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath $shaFile -Encoding ascii

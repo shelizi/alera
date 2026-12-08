@@ -3,7 +3,8 @@ extern crate gpui_kit as gpui;
 #[path = "../src/native_terminal_grid_ui.rs"]
 mod native_terminal_grid_ui;
 
-use alera_gpui_desktop::terminal::estimate_terminal_viewport_with_cell_metrics;
+use alera_gpui_desktop::terminal::{estimate_terminal_viewport_with_cell_metrics, TerminalGridAppearance};
+use alera_gpui_desktop::visual_tokens::{BORDER, PANEL, TEXT};
 use alera_gpui_desktop::vt_screen::{StyledRow, VtScreen, TERMINAL_DEFAULT_BG};
 use gpui::{
     div, prelude::*, px, rgb, size, Bounds, Context, Render, Window, WindowBounds, WindowOptions,
@@ -102,7 +103,8 @@ struct Harness {
 impl Render for Harness {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let font_size = 13.0;
-        let cell = native_terminal_grid_ui::cell_width(window, "JetBrains Mono", font_size);
+        let appearance = TerminalGridAppearance::default();
+        let cell = native_terminal_grid_ui::cell_width(window, "JetBrains Mono", font_size, appearance);
         let height = font_size * 1.3;
         self.metrics.set((cell, height));
         *self.observed.borrow_mut() = [None, None];
@@ -120,12 +122,12 @@ impl Render for Harness {
                 .font_family("JetBrains Mono")
                 .text_size(px(font_size))
                 .bg(rgb(TERMINAL_DEFAULT_BG))
-                .child(native_terminal_grid_ui::viewport_probe(cell, height, move |size, _| {
+                .child(native_terminal_grid_ui::viewport_probe(cell, height, appearance, move |size, _| {
                     observed.borrow_mut()[slot] = size;
                 }))
                 .children(self.rows.iter().cloned().map(|row| {
                     div().h(px(height)).flex_shrink_0().child(native_terminal_grid_ui::row(
-                        row, cell, height, font_size, TERMINAL_DEFAULT_BG, false,
+                        row, cell, height, font_size, TERMINAL_DEFAULT_BG, false, appearance,
                     ))
                 }))
         };
@@ -141,7 +143,37 @@ impl Render for Harness {
     }
 }
 
+fn fixture_rows(input: &str, ghostty: bool) -> Vec<StyledRow> {
+    if ghostty {
+        #[cfg(feature = "ghostty-vt-experiment")]
+        {
+            use alera_gpui_desktop::{ghostty_projection, ghostty_vt::GhosttyVt};
+            use alera_gpui_desktop::terminal_theme::{TerminalTheme, CLASSIC_TERMINAL_THEMES};
+            use alera_gpui_desktop::vt_screen::{CursorPresentation, TERMINAL_DEFAULT_FG};
+            // Keep the original fixture background for the pixel acceptance.
+            let theme = TerminalTheme {
+                background: TERMINAL_DEFAULT_BG,
+                foreground: TERMINAL_DEFAULT_FG,
+                cursor: 0x93c5fd,
+                ..CLASSIC_TERMINAL_THEMES[0]
+            };
+            let mut screen = GhosttyVt::new(40, 160).expect("Ghostty fixture");
+            ghostty_projection::apply_theme(&mut screen, &theme).expect("Ghostty theme");
+            screen.feed(input.as_bytes());
+            let frame = screen.render_frame().expect("Ghostty render state");
+            return ghostty_projection::styled_rows(&frame, &theme, CursorPresentation::block(1.0));
+        }
+        #[cfg(not(feature = "ghostty-vt-experiment"))]
+        panic!("--ghostty requires ghostty-vt-experiment");
+    }
+    let mut screen = VtScreen::new(40, 160);
+    screen.feed(input);
+    screen.styled_rows()
+}
+
 fn main() {
+    let ghostty = std::env::args().any(|arg| arg == "--ghostty");
+    println!("Terminal fixture backend: {}", if ghostty { "Ghostty" } else { "Alacritty" });
     let devin_replay = std::env::args().any(|arg| arg == "--devin-replay");
     let result = Rc::new(Cell::new(1));
     let exit = result.clone();
@@ -154,21 +186,23 @@ fn main() {
                 WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), show: false, focus: false, ..Default::default() },
                 cx,
                 |_, cx| {
-                    let mut screen = VtScreen::new(40, 160);
+                    let input = if devin_replay {
+                        format!("\x1b[38;2;255;0;255m{DEVIN_REPLY}\x1b[0m")
+                    } else {
+                        "\x1b[38;2;255;0;255m┌──────┐\r\n│ABC   │\r\n│中文AB│\r\n│😀e\u{301}XYZ│\r\n└──────┘\x1b[0m".to_owned()
+                    };
+                    let rows = fixture_rows(&input, ghostty);
                     if devin_replay {
-                        screen.feed(&format!("\x1b[38;2;255;0;255m{DEVIN_REPLY}\x1b[0m"));
-                        for row in screen.styled_rows().iter().take(3) {
+                        for row in rows.iter().take(3) {
                             let borders: Vec<_> = row.cells.iter().filter(|cell| &row.text[cell.range.clone()] == "│").map(|cell| cell.column).collect();
                             assert_eq!(borders, vec![0, 11, 19, 39]);
                         }
-                    } else {
-                        screen.feed("\x1b[38;2;255;0;255m┌──────┐\r\n│ABC   │\r\n│中文AB│\r\n│😀e\u{301}XYZ│\r\n└──────┘\x1b[0m");
                     }
                     cx.new(|_| Harness {
                         sidebar: 100.0, split: 0,
                         observed: Rc::new(RefCell::new([None, None])),
                         metrics: Rc::new(Cell::new((0.0, 0.0))),
-                        rows: screen.styled_rows(),
+                        rows,
                     })
                 },
             ).expect("hidden native terminal window");
