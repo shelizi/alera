@@ -43,10 +43,30 @@ void main() {
           state.hasValue &&
           !identical(state.requireValue, original);
     });
-    expect(ignored, 1);
+    expect(ignored, 2);
     expect(gateway.sockets, hasLength(2));
     expect(original.isConnectionUsable, isFalse);
     expect(container.read(provider).requireValue.isConnectionUsable, isTrue);
+  });
+
+  test('A single missed reply is confirmed on the existing socket', () async {
+    var probes = 0;
+    final gateway = await DirectRuntimeGateway.start(
+      response: (request, _) {
+        if (request['type'] == 'mobile.status.get' && ++probes == 1) {
+          return null;
+        }
+        return <String, Object?>{};
+      },
+    );
+    final container = await _container(gateway);
+    final provider = hostConnectionControllerProvider(_host);
+    final original = await container.read(provider.future);
+    await _until(() => probes >= 2);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    expect(gateway.sockets, hasLength(1));
+    expect(container.read(provider).requireValue, same(original));
+    expect(original.isConnectionUsable, isTrue);
   });
 
   test('Healthy foreground probes do not replace the client', () async {

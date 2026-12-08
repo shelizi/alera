@@ -23,8 +23,7 @@ Future<HostDashboardData> hostDashboardData(Ref ref, String hostId) async {
   final connectionProvider = hostConnectionControllerProvider(hostId);
   var client = await ref.watch(connectionProvider.future);
   if (!client.isConnectionUsable) {
-    await ref.read(connectionProvider.notifier).reconnectNow();
-    client = await ref.read(connectionProvider.future);
+    client = await ref.read(connectionProvider.notifier).requireUsableClient();
   }
   final status = await client.mobileStatus();
   final projects = sortProjectsForSelection(await client.listProjects());

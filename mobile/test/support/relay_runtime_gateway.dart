@@ -195,11 +195,13 @@ final class RelayCloudFixture
     this.gateway, {
     this.delayRenewal = false,
     this.initialGrantSeconds = 120,
+    this.grantFailure,
   });
 
   final RelayRuntimeGateway gateway;
   final bool delayRenewal;
   final int initialGrantSeconds;
+  final Object? Function(int attempt)? grantFailure;
   int discoveryCalls = 0;
   int registrationCalls = 0;
   int grantCalls = 0;
@@ -249,6 +251,8 @@ final class RelayCloudFixture
     required String runtimeId,
   }) {
     grantCalls += 1;
+    final failure = grantFailure?.call(grantCalls);
+    if (failure != null) return Future<CloudRelayGrant>.error(failure);
     if (grantCalls > 1 && delayRenewal) {
       if (!renewalGrantRequested.isCompleted) {
         renewalGrantRequested.complete();

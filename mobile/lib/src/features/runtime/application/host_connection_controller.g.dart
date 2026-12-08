@@ -31,7 +31,7 @@ final class HostConnectionControllerProvider
     required HostConnectionControllerFamily super.from,
     required String super.argument,
   }) : super(
-         retry: null,
+         retry: _disableHostProviderRetry,
          name: r'hostConnectionControllerProvider',
          isAutoDispose: true,
          dependencies: null,
@@ -65,7 +65,7 @@ final class HostConnectionControllerProvider
 }
 
 String _$hostConnectionControllerHash() =>
-    r'58e8a08229fdb1bc449eb4c2aa3b556f2b00d8e4';
+    r'd8fc1901c069b6774c17f8b21bbdfc3cd9dd8eda';
 
 /// Owns the WebSocket connection to one paired runtime host. The client is
 /// connected and authenticated before it is exposed. Transport failures recover
@@ -83,7 +83,7 @@ final class HostConnectionControllerFamily extends $Family
         > {
   HostConnectionControllerFamily._()
     : super(
-        retry: null,
+        retry: _disableHostProviderRetry,
         name: r'hostConnectionControllerProvider',
         dependencies: null,
         $allTransitiveDependencies: null,

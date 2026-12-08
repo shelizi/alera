@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_retry_window.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_health.dart';
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 
@@ -33,20 +34,30 @@ final hostConnectionProbeIntervalProvider = Provider<Duration>(
 );
 
 const _networkPathSettleDelay = Duration(milliseconds: 350);
+const _probeConfirmationDelay = Duration(milliseconds: 250);
+const _stableConnectionDuration = Duration(seconds: 30);
+
+// The controller owns the retry timer, including lifecycle and server limits.
+// Riverpod must not launch a second, independent retry of build().
+Duration? _disableHostProviderRetry(int retryCount, Object error) => null;
 
 /// Owns the WebSocket connection to one paired runtime host. The client is
 /// connected and authenticated before it is exposed. Transport failures recover
 /// while the app is in the foreground, and leaving every host surface disposes
 /// the client and stops retry work.
-@riverpod
+@Riverpod(retry: _disableHostProviderRetry)
 class HostConnectionController extends _$HostConnectionController {
   final Logger _logger = Logger('HostConnectionController');
   MobileRuntimeClient? _client;
   MobileTerminalReplayCache? _terminalReplayCache;
   StreamSubscription<(Object, StackTrace?)>? _closeSub;
   Timer? _retryTimer;
-  Timer? _healthyTimer;
+  final _retryWindow = HostRetryWindow();
+  Stopwatch? _healthyFor;
   Timer? _probeTimer;
+  Future<void>? _probeTask;
+  MobileRuntimeClient? _probingClient;
+  int? _probingEpoch;
   Timer? _networkPathTimer;
   int _networkPathEpoch = 0;
   ConnectionAttempt? _openingAttempt;
@@ -54,15 +65,12 @@ class HostConnectionController extends _$HostConnectionController {
   Future<void>? _connectionAttempt;
   int _lifecycleEpoch = 0;
   AppLifecycleState _lifecycleState = .resumed;
-  int _retryIndex = 0;
-  bool _building = false;
   bool _disposed = false;
 
   @override
   Future<MobileRuntimeClient> build(String hostId) async {
     final buildAttempt = Completer<void>();
     _buildAttempt = buildAttempt;
-    _building = true;
     _terminalReplayCache = ref.read(mobileTerminalReplayCacheProvider);
     _lifecycleState = ref.read(appLifecycleControllerProvider);
     ref.listen(appLifecycleControllerProvider, _handleLifecycleChange);
@@ -87,7 +95,6 @@ class HostConnectionController extends _$HostConnectionController {
       _scheduleRetry(error);
       Error.throwWithStackTrace(error, stackTrace);
     } finally {
-      _building = false;
       buildAttempt.complete();
       if (identical(_buildAttempt, buildAttempt)) {
         _buildAttempt = null;
@@ -101,7 +108,13 @@ class HostConnectionController extends _$HostConnectionController {
     if (client != null && client.isConnectionUsable) {
       return client;
     }
-    await reconnectNow();
+    // A dependent screen is not an explicit Retry action. Join recovery
+    // without resetting its backoff or retrying a blocked configuration.
+    if (_connectionAttempt != null) {
+      await _connectionAttempt;
+    } else if (_retryWindow.error == null && !state.hasError) {
+      await _runReconnect();
+    }
     client = _client;
     if (client != null && client.isConnectionUsable) {
       return client;
@@ -114,9 +127,9 @@ class HostConnectionController extends _$HostConnectionController {
   }
 
   Future<void> reconnectNow() {
-    _retryIndex = 0;
-    _retryTimer?.cancel();
-    _retryTimer = null;
+    final pending = _buildAttempt?.future ?? _connectionAttempt;
+    if (pending != null) return pending;
+    _retryWindow.manualRetry();
     return _runReconnect();
   }
 
@@ -211,12 +224,9 @@ class HostConnectionController extends _$HostConnectionController {
         connectedAt: DateTime.now().toUtc(),
       ),
     );
-    _healthyTimer?.cancel();
-    _healthyTimer = Timer(const Duration(seconds: 30), () {
-      if (identical(_client, client) && client.isConnectionUsable) {
-        _retryIndex = 0;
-      }
-    });
+    _healthyFor = _lifecycleState == AppLifecycleState.resumed
+        ? (Stopwatch()..start())
+        : null;
     final closeSub = client.connectionFailures.listen(
       (failure) => _handleClientEnded(
         client,
@@ -242,7 +252,7 @@ class HostConnectionController extends _$HostConnectionController {
     _client = null;
     _terminalReplayCache?.invalidateSource(client, retire: true);
     final closeSub = _closeSub;
-    _healthyTimer?.cancel();
+    _healthyFor = null;
     _cancelProbeTimer();
     _closeSub = null;
     unawaited(_cancelCloseSubscription(closeSub));
@@ -266,23 +276,36 @@ class HostConnectionController extends _$HostConnectionController {
     _lifecycleEpoch += 1;
     _cancelProbeTimer();
     _cancelNetworkPathRecovery();
+    _healthyFor = null;
     if (next != AppLifecycleState.resumed) {
       if (next == AppLifecycleState.paused) _openingAttempt?.cancel();
       _retryTimer?.cancel();
       _retryTimer = null;
       return;
     }
-    if (previous == AppLifecycleState.resumed || _building) {
+    if (previous == AppLifecycleState.resumed) {
+      return;
+    }
+    unawaited(_resumeRecovery(_lifecycleEpoch));
+  }
+
+  Future<void> _resumeRecovery(int epoch) async {
+    final pending = _buildAttempt?.future ?? _connectionAttempt;
+    if (pending != null) await pending;
+    if (_disposed ||
+        epoch != _lifecycleEpoch ||
+        _lifecycleState != AppLifecycleState.resumed) {
       return;
     }
     final client = _client;
     if (client == null) {
       if (!state.hasError || isRetryableHostFailure(state.error!)) {
-        unawaited(_runReconnect());
+        await _runReconnect();
       }
       return;
     }
-    unawaited(_probe(client));
+    _healthyFor = Stopwatch()..start();
+    await _probe(client);
   }
 
   void _cancelProbeTimer() {
@@ -329,10 +352,7 @@ class HostConnectionController extends _$HostConnectionController {
     }
     // Never bypass auth/protocol blocks or a cloud Retry-After. Do not reset
     // the existing retry index even when a transport retry can run sooner.
-    final error = state.error;
-    if (state.isLoading ||
-        error == null ||
-        !isHostReachabilityFailure(normalizeHostConnectionError(error))) {
+    if (state.isLoading || !_retryWindow.accelerateForPath()) {
       return;
     }
     await _runReconnect();
@@ -358,14 +378,62 @@ class HostConnectionController extends _$HostConnectionController {
     });
   }
 
-  Future<void> _probe(MobileRuntimeClient client) async {
+  Future<void> _probe(MobileRuntimeClient client) {
     final epoch = _lifecycleEpoch;
-    if (!_ownsForegroundClient(client, epoch)) return;
+    if (!_ownsForegroundClient(client, epoch)) return Future<void>.value();
+    final pending = _probeTask;
+    if (pending != null &&
+        identical(_probingClient, client) &&
+        _probingEpoch == epoch) {
+      return pending;
+    }
+    _probingClient = client;
+    _probingEpoch = epoch;
+    late final Future<void> task;
+    task = _probeAndConfirm(client, epoch).whenComplete(() {
+      if (identical(_probeTask, task)) {
+        _probeTask = null;
+        _probingClient = null;
+        _probingEpoch = null;
+      }
+    });
+    _probeTask = task;
+    return task;
+  }
+
+  Future<void> _probeAndConfirm(MobileRuntimeClient client, int epoch) async {
     _cancelProbeTimer();
     try {
-      await client.probeConnection();
+      try {
+        await client.probeConnection();
+      } on TimeoutException {
+        if (!_ownsForegroundClient(client, epoch)) return;
+        _healthyFor = null;
+        // A single lost or slow status reply is not a dead connection.
+        // Confirm once on the same socket before retiring its sessions.
+        await Future<void>.delayed(_probeConfirmationDelay);
+        if (!_ownsForegroundClient(client, epoch)) return;
+        await client.probeConnection();
+      }
+      if (_ownsForegroundClient(client, epoch)) {
+        final healthy = _healthyFor ??= (Stopwatch()..start());
+        if (healthy.elapsed >= _stableConnectionDuration) {
+          _retryWindow.healthy();
+        }
+      }
     } on Object catch (error, stackTrace) {
       if (!_ownsForegroundClient(client, epoch)) {
+        return;
+      }
+      _healthyFor = null;
+      // A rejected RPC is not proof of transport loss. Real socket failures
+      // also flow through connectionFailures and retire the client there.
+      if (!isHostReachabilityFailure(normalizeHostConnectionError(error))) {
+        _logger.warning(
+          'connection health RPC failed for host $hostId',
+          error,
+          stackTrace,
+        );
         return;
       }
       _logger.warning(
@@ -373,28 +441,38 @@ class HostConnectionController extends _$HostConnectionController {
         error,
         stackTrace,
       );
-      await _runReconnect();
+      _handleClientEnded(
+        client,
+        normalizeHostConnectionError(error),
+        stackTrace,
+      );
     } finally {
       if (_ownsForegroundClient(client, epoch)) _armProbeTimer(client);
     }
   }
 
   void _scheduleRetry(Object error, {bool immediate = false}) {
-    if (!_disposed && !isRetryableHostFailure(error)) {
+    if (_disposed) return;
+    _retryWindow.failed(error, immediate: immediate);
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    if (!isRetryableHostFailure(error)) {
       _health(
         HostConnectionHealth(phase: 'blocked', error: hostFailureCause(error)),
       );
-    }
-    if (_disposed ||
-        _lifecycleState != AppLifecycleState.resumed ||
-        !isRetryableHostFailure(error) ||
-        _retryTimer != null) {
       return;
     }
-    final delay = hostRetryDelay(_retryIndex, error, immediate: immediate);
-    if (_retryIndex < 5) {
-      _retryIndex += 1;
+    _armRetryTimer();
+  }
+
+  void _armRetryTimer() {
+    if (_disposed || _lifecycleState != AppLifecycleState.resumed) {
+      return;
     }
+    final error = _retryWindow.error;
+    if (error == null || !isRetryableHostFailure(error)) return;
+    _retryTimer?.cancel();
+    final delay = _retryWindow.remaining;
     _health(
       HostConnectionHealth(
         phase: 'retrying',
@@ -418,6 +496,10 @@ class HostConnectionController extends _$HostConnectionController {
     if (_disposed || _lifecycleState != AppLifecycleState.resumed) {
       return Future<void>.value();
     }
+    if (_retryWindow.remaining > Duration.zero) {
+      _armRetryTimer();
+      return Future<void>.value();
+    }
     late final Future<void> attempt;
     attempt = _performReconnect().whenComplete(() {
       if (identical(_connectionAttempt, attempt)) {
@@ -430,8 +512,10 @@ class HostConnectionController extends _$HostConnectionController {
 
   Future<void> _performReconnect() async {
     _cancelProbeTimer();
+    _healthyFor = null;
     _retryTimer?.cancel();
     _retryTimer = null;
+    _retryWindow.starting();
     final previousClient = _client;
     _client = null;
     final previousCloseSub = _closeSub;
@@ -484,7 +568,7 @@ class HostConnectionController extends _$HostConnectionController {
   void _dispose() {
     _disposed = true;
     _openingAttempt?.cancel();
-    _healthyTimer?.cancel();
+    _healthyFor = null;
     _cancelProbeTimer();
     _cancelNetworkPathRecovery();
     _retryTimer?.cancel();
