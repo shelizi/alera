@@ -1122,16 +1122,60 @@ def seed_native_engine_preference(native_state, preference):
     return path
 
 
+def replace_isolated_engine_preference(path, expected, next_value):
+    """Only the fixture-owned state file, after the first Native process exits."""
+    allowed = ("ghostty", "alacritty")
+    if expected not in allowed or next_value not in allowed or expected == next_value:
+        raise ValueError("Engine restart requires distinct explicit choices")
+    if path.name != "native-terminal-engine-v1.txt" or path.read_bytes() != (expected + "\n").encode("ascii"):
+        raise SmokeError("Unexpected engine preference before restart")
+    temp = path.with_suffix(".restart.tmp")
+    with temp.open("xb") as file:
+        file.write((next_value + "\n").encode("ascii"))
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(temp, path)
+    if path.read_bytes() != (next_value + "\n").encode("ascii"):
+        raise SmokeError("Engine restart preference readback mismatch")
+
+
+def capture_engine_restart_workers(executable, profile, handles):
+    workers = {}
+    for handle in handles:
+        state = checked_cli(executable, profile, "terminal", "--no-start",
+                            "read", "--handle", handle, timeout=12)
+        identity = isolated_worker_identity(profile, handle)
+        if state.get("running") is not True or not isolated_worker_process_alive(executable, identity[0]):
+            raise SmokeError("Original isolated PTY worker not running")
+        cursor = state.get("nextCursor")
+        if type(cursor) is not int or cursor < 0:
+            raise SmokeError("Invalid engine restart PTY cursor")
+        workers[handle] = (identity, cursor)
+    return workers
+
+
+def verify_engine_restart_workers(before, after):
+    if set(before) != set(after) or any(
+            after[handle][0] != identity or after[handle][1] < cursor
+            for handle, (identity, cursor) in before.items()):
+        raise SmokeError("Native restart replaced an original worker/shell or rewound its output cursor")
+
+
 def run_smoke(executable, native_app=None, hold_seconds=25,
               native_reconnect=False, native_host_restart=False,
               native_split_gate=False, native_load_seconds=0, native_load_style="plain",
               native_load_target="both", native_real_tui_pager=None,
               native_real_tui_target="primary", native_real_tui_rounds=6,
-              unicode_shell_gate=False, native_ghostty=False, native_windows_input=False, native_keyboard_only=False, native_window_message_focus=False, native_agent_paths=(), native_ghostty_default=False, native_ghostty_fallback=False, native_zhuyin=False, host_startup_timeout=None, native_engine_preference=None):
+              unicode_shell_gate=False, native_ghostty=False, native_windows_input=False, native_keyboard_only=False, native_window_message_focus=False, native_agent_paths=(), native_ghostty_default=False, native_ghostty_fallback=False, native_zhuyin=False, host_startup_timeout=None, native_engine_preference=None, native_engine_restart_to=None):
     engine_error = validate_native_engine_preference(
         native_engine_preference, native_app, native_ghostty, native_ghostty_default, native_ghostty_fallback)
     if engine_error:
         raise ValueError(engine_error)
+    if native_engine_restart_to is not None and (
+            os.name != "nt" or native_engine_preference not in ("ghostty", "alacritty")
+            or native_engine_restart_to not in ("ghostty", "alacritty")
+            or native_engine_restart_to == native_engine_preference):
+        raise ValueError("Engine restart requires Windows and distinct explicit saved choices")
     validate_real_tui_target(native_real_tui_target, native_real_tui_pager is not None,
                              native_host_restart, native_split_gate)
     run_marker = uuid.uuid4().hex[:14]
@@ -1755,6 +1799,41 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                             f"ISOLATED_NATIVE_REAL_TUI_CAUGHT_UP native={native_cursor} "
                             f"host={host_cursor}", flush=True,
                         )
+                if native_engine_restart_to is not None:
+                    handles = (session_id, second_session_id)
+                    before = capture_engine_restart_workers(executable, profile, handles)
+                    # Stop only the owned disposable Native process, not its
+                    # Host or workers. This is a process restart, not a
+                    # graceful-close UX test.
+                    native_process.terminate()
+                    native_process.wait(timeout=15)
+                    if host.poll() is not None:
+                        raise SmokeError("Native process exit terminated its Host")
+                    verify_engine_restart_workers(before, capture_engine_restart_workers(executable, profile, handles))
+                    replace_isolated_engine_preference(engine_path, native_engine_preference, native_engine_restart_to)
+                    restart_log = root / "isolated-native-restart.stderr.log"
+                    with restart_log.open("xb") as stderr:
+                        native_process = subprocess.Popen(
+                            [str(native_app), str(workspace.resolve())], cwd=workspace,
+                            env=native_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=stderr, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                        expected_native = native_engine_restart_to == "ghostty"
+                        wait_ghostty_primary(native_process, restart_log, expected_native=expected_native,
+                                             timeout=max(30, startup_timeout))
+                        result = exercise_visible_ghostty_marker(
+                            executable, profile, native_process, restart_log, session_id,
+                            "GHOSTTY_PROBE_" + run_marker, "ENGINE_RESTART", expected_native=expected_native,
+                        )
+                        after = capture_engine_restart_workers(executable, profile, handles)
+                        verify_engine_restart_workers(before, after)
+                        if host.poll() is not None:
+                            raise SmokeError("Isolated Host did not survive Native restart")
+                        if engine_path.read_bytes() != (native_engine_restart_to + "\n").encode("ascii"):
+                            raise SmokeError("Restarted Native rewrote the saved preference")
+                        print(f"ISOLATED_NATIVE_ENGINE_RESTART {native_engine_preference}->{native_engine_restart_to} "
+                              f"host={host.pid} original_workers=2 cursor={result[0]} native={result[1]}", flush=True)
+                        checks.append("Native process restart selected the changed saved engine and preserved both original Host workers")
             return checks
         except Exception as error:
             diagnostics = "".join(host_diagnostics)[-900:].replace(token, "[redacted]").strip()
@@ -1875,6 +1954,8 @@ if __name__ == "__main__":
                         help="force and require Alacritty in a Ghostty-capable candidate, with real PTY markers")
     parser.add_argument("--native-engine-preference", choices=("automatic", "ghostty", "alacritty"),
                         help="seed an isolated device-local engine setting and verify without environment overrides")
+    parser.add_argument("--native-engine-restart-to", choices=("ghostty", "alacritty"),
+                        help="restart only the owned Native process with a different saved engine on the original Host PTYs")
     parser.add_argument("--native-windows-input", action="store_true",
                         help="opt-in real Win32 mouse and key input to foreground disposable Ghostty window only")
     parser.add_argument("--native-zhuyin", action="store_true",
@@ -1989,6 +2070,7 @@ if __name__ == "__main__":
             native_ghostty_default=args.native_ghostty_default,
             native_ghostty_fallback=args.native_ghostty_fallback,
             native_engine_preference=args.native_engine_preference,
+            native_engine_restart_to=args.native_engine_restart_to,
             native_windows_input=args.native_windows_input,
             native_zhuyin=args.native_zhuyin,
             native_keyboard_only=args.native_keyboard_only,

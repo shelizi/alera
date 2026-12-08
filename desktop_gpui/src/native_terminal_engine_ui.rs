@@ -27,6 +27,11 @@ impl TerminalEngineUi {
     pub(super) fn startup_policy(&self) -> GhosttyBackendPolicy {
         self.startup
     }
+
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    pub(super) fn smoke_state(&self) -> (Option<TerminalEnginePreference>, GhosttyBackendPolicy, bool, &'static str) {
+        (self.saved, self.startup, self.busy, self.status)
+    }
 }
 
 impl Workbench {
@@ -71,7 +76,9 @@ impl Workbench {
                 .text_color(rgb(TEXT)).child(tr(locale, "Terminal Engine")))
             .child(div().text_xs().text_color(rgb(MUTED))
                 .child(tr(locale, "Choose the Native terminal engine for the next app launch.")))
-            .child(div().flex().flex_wrap().gap_2()
+            .child(crate::native_git_compare_viewport::compare_toolbar_row(
+                "terminal-engine-setting", &["automatic", "ghostty", "alacritty"],
+            ).flex().flex_wrap().gap_2()
                 .children(TerminalEnginePreference::ALL.into_iter().enumerate().map(|(index, choice)| {
                     let available = choice != TerminalEnginePreference::Ghostty || GhosttyBackendPolicy::ghostty_available();
                     native_components::choice_button(("terminal-engine-choice", index),

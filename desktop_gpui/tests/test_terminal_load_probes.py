@@ -18,6 +18,8 @@ from terminal_stream_isolated_smoke import (
     return_from_unicode_shell,
     validate_native_engine_preference,
     seed_native_engine_preference,
+    replace_isolated_engine_preference,
+    verify_engine_restart_workers,
     native_visible_cursors_from_diagnostic,
     native_primary_cursor_from_diagnostic,
     paced_load_command,
@@ -35,6 +37,27 @@ from terminal_stream_isolated_smoke import (
 
 
 class IsolatedTerminalLoadProbeTests(unittest.TestCase):
+    def test_engine_restart_preserves_worker_identity_and_monotonic_cursors(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = seed_native_engine_preference(Path(tmp), "ghostty")
+            with self.assertRaises(SmokeError):
+                replace_isolated_engine_preference(path, "alacritty", "ghostty")
+            self.assertEqual(path.read_bytes(), b"ghostty\n")
+            replace_isolated_engine_preference(path, "ghostty", "alacritty")
+            self.assertEqual(path.read_bytes(), b"alacritty\n")
+            self.assertFalse(path.with_suffix(".restart.tmp").exists())
+        before = {"first": ((11, 12), 25), "second": ((21, 22), 50)}
+        verify_engine_restart_workers(before, {"first": ((11, 12), 30), "second": ((21, 22), 50)})
+        for after in (
+            {"first": ((11, 12), 24), "second": ((21, 22), 50)},
+            {"first": ((13, 12), 30), "second": ((21, 22), 50)},
+            {"first": ((11, 14), 30), "second": ((21, 22), 50)},
+            {"first": ((11, 12), 30)},
+        ):
+            with self.subTest(after=after), self.assertRaises(SmokeError):
+                verify_engine_restart_workers(before, after)
+
     def test_saved_engine_gate_requires_matching_backend_and_never_overwrites(self):
         import tempfile
         app = Path("AleraNative.exe")
