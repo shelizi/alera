@@ -122,7 +122,7 @@ impl ServerActor {
             // a client must treat it as optional rather than required.
             "logDirectory": crate::terminal_host::diagnostics::log_directory()
                 .map(|path| path.to_string_lossy().to_string()),
-            "crashReportingEnabled": crate::terminal_host::diagnostics::sentry_reporting::is_enabled(),
+            "crashReportingEnabled": false,
             "configurationCloudSyncEnabled": super::configuration_requests::CLOUD_CONFIGURATION_SYNC_ENABLED,
             "authenticated": true,
             "persistent": self.config.persistent,
