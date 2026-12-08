@@ -188,29 +188,71 @@ def focus_by_window_message(process, workspace, hwnd, point):
 
 
 def click_band(process, workspace, hwnd, point):
-    import win32api
-    import win32con
+    from ctypes import wintypes as W
     import win32gui
     import win32process
 
     foreground_guard(process, workspace, hwnd)
-    # MSS establishes DPI-aware physical coordinates. Never click unless
-    # the real hit window belongs to the disposable process.
-    hit = win32gui.WindowFromPoint(point)
-    if win32process.GetWindowThreadProcessId(hit)[1] != process.pid:
-        raise RuntimeError("Refusing mouse input: fixture band is occluded")
-    original = win32api.GetCursorPos()
-    win32api.SetCursorPos(point)
+    # A paint/MSS point is in physical screen pixels. Use the matching
+    # physical APIs for hit testing, cursor motion and restoration.
+    # Requiring the exact foreground workbench HWND is stricter than PID only.
+    user = ctypes.windll.user32
+    user.WindowFromPhysicalPoint.argtypes = [W.POINT]
+    user.WindowFromPhysicalPoint.restype = W.HWND
+    user.GetPhysicalCursorPos.argtypes = [ctypes.POINTER(W.POINT)]
+    user.GetPhysicalCursorPos.restype = W.BOOL
+    user.SetPhysicalCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+    user.SetPhysicalCursorPos.restype = W.BOOL
+    user.GetThreadDpiAwarenessContext.argtypes = []
+    user.GetThreadDpiAwarenessContext.restype = W.HANDLE
+    user.GetAwarenessFromDpiAwarenessContext.argtypes = [W.HANDLE]
+    user.GetAwarenessFromDpiAwarenessContext.restype = ctypes.c_int
+    awareness = user.GetAwarenessFromDpiAwarenessContext(
+        user.GetThreadDpiAwarenessContext())
+    left, top, width, height = physical_rect(hwnd)
+    if not (left <= point[0] < left + width and top <= point[1] < top + height):
+        raise RuntimeError("Refusing physical mouse input: point outside owned DWM bounds")
+
+    def owns_hit(hit):
+        return bool(hit and hit == hwnd and
+                    win32process.GetWindowThreadProcessId(hit)[1] == process.pid)
+
+    def physical_hit():
+        return owns_hit(user.WindowFromPhysicalPoint(W.POINT(*point)))
+
+    logical_owned = owns_hit(win32gui.WindowFromPoint(point))
+    physical_owned = physical_hit()
+    print(f"ISOLATED_NATIVE_GHOSTTY_HIT dpi_awareness={awareness} "
+          f"logical_owned={int(logical_owned)} physical_owned={int(physical_owned)}", flush=True)
+    if awareness != 2 or not physical_owned:
+        raise RuntimeError("Refusing physical mouse input: unconfirmed physical target")
+
+    def cursor():
+        value = W.POINT()
+        if not user.GetPhysicalCursorPos(ctypes.byref(value)):
+            raise RuntimeError("Physical cursor position unavailable")
+        return value.x, value.y
+
+    original = cursor()
+    if not user.SetPhysicalCursorPos(*point):
+        raise RuntimeError("Refusing click: physical cursor move was rejected")
     try:
         foreground_guard(process, workspace, hwnd)
-        if win32api.GetCursorPos() != point or win32process.GetWindowThreadProcessId(
-                win32gui.WindowFromPoint(point))[1] != process.pid:
+        if cursor() != point or not physical_hit():
             raise RuntimeError("Refusing click: pointer target changed")
-        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        # Batch both mouse events to avoid leaving a held button.
+        packet = input_packet()
+        packets = (type(packet) * 2)()
+        packets[0].type = packets[1].type = 0
+        packets[0].value.mouse.flags = 0x0002
+        packets[1].value.mouse.flags = 0x0004
+        user.SendInput.argtypes = [W.UINT, ctypes.c_void_p, ctypes.c_int]
+        user.SendInput.restype = W.UINT
+        if user.SendInput(2, ctypes.byref(packets), ctypes.sizeof(packet)) != 2:
+            raise RuntimeError("Physical mouse batch was not accepted")
     finally:
-        if win32gui.GetForegroundWindow() == hwnd and win32api.GetCursorPos() == point:
-            win32api.SetCursorPos(original)
+        if win32gui.GetForegroundWindow() == hwnd and cursor() == point and physical_hit():
+            user.SetPhysicalCursorPos(*original)
 
 
 def exact_fixture_ack(output, expected):
@@ -280,6 +322,38 @@ def latest_tsf_profile(lines):
     return "TSF profile unavailable (no fresh diagnostic)"
 
 
+def ime_shape_counts(lines):
+    """Bounded callback classes only, never copy arbitrary log text."""
+    pattern = re.compile(
+        r"Alera GPUI TSF: terminal shape event=(preedit|commit) "
+        r"class=(empty|ascii|bopomofo|han|other)"
+    )
+    result = {}
+    for line in lines:
+        match = pattern.fullmatch(line.strip())
+        if match:
+            key = "_".join(match.groups())
+            result[key] = result.get(key, 0) + 1
+    return result
+
+
+def native_message_counts(lines):
+    """Count only fixed HWND-boundary event classes, never arbitrary data."""
+    pattern = re.compile(
+        r"Alera GPUI TSF: native-message class=("
+        r"keydown-(?:process|packet|other)|char-(?:ascii|han|bopomofo|other)|"
+        r"ime-(?:start|end|char|context-active|context-inactive|"
+        r"composition-(?:preedit|result|both|other)))"
+    )
+    result = {}
+    for line in lines:
+        match = pattern.fullmatch(line.strip())
+        if match:
+            key = match.group(1)
+            result[key] = result.get(key, 0) + 1
+    return result
+
+
 def query_fixture_ime_mode(process, workspace, hwnd):
     """Best-effort, read-only IMM compatibility query of the owned window.
 
@@ -343,7 +417,9 @@ def wait_native_ime_event(process, workspace, hwnd, diagnostic_path, start_line,
         encoding="utf-8", errors="replace").splitlines()[start_line:]
     counts = ime_callback_counts(fresh)
     detail = " ".join(f"{key}={value}" for key, value in counts.items())
-    raise RuntimeError(f"No actual focused Terminal IME {event} callback; input test stopped; {detail}; {latest_tsf_profile(fresh)}")
+    shapes = " ".join(f"{key}={value}" for key, value in sorted(ime_shape_counts(fresh).items())) or "unavailable"
+    messages = " ".join(f"{key}={value}" for key, value in sorted(native_message_counts(fresh).items())) or "unavailable"
+    raise RuntimeError(f"No actual focused Terminal IME {event} callback; input test stopped; {detail}; shapes: {shapes}; native_messages: {messages}; {latest_tsf_profile(fresh)}")
 
 
 # Set-1 hardware positions for the standard Bopomofo layout. Unlike
@@ -369,8 +445,18 @@ def exercise_zhuyin_candidate(checked_cli, executable, profile, process,
     layout = layout_api(thread_id)
     if layout is None or layout & 0xffff != 0x0404:
         raise RuntimeError("ZHuyin test requires an already-active Taiwan keyboard layout; no layout change attempted")
-    mode = query_fixture_ime_mode(process, workspace, hwnd)
+    # A/B the external diagnostic separately from real IME acceptance.
+    # The same-thread TSF callback still reports its native mode.
+    mode = ("external-query-omitted" if
+            os.environ.get("ALERA_GPUI_SMOKE_SKIP_EXTERNAL_IME_QUERY") == "1"
+            else query_fixture_ime_mode(process, workspace, hwnd))
     print("ISOLATED_NATIVE_IME_CONTEXT taiwan_layout=1 mode=" + mode, flush=True)
+    # The observer must be installed in this private run to distinguish an
+    # absent OS event from missing instrumentation in an older executable.
+    lines = diagnostic_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    observed = any(line.strip() == "Alera GPUI TSF: native-message observer=installed"
+                   for line in lines)
+    print(f"ISOLATED_NATIVE_IME_MESSAGE_OBSERVER installed={int(observed)}", flush=True)
     # A candidate produced by the OS (preedit plus non-empty result) is
     # required. An ordinary Unicode SendInput packet cannot pass this gate.
     def line_count():
@@ -458,9 +544,9 @@ def exercise_input(checked_cli, wait_ghostty_primary, executable, profile,
             time.sleep(0.1)
         if point is None:
             pixel_point = color_band(camera, hwnd, diagnostic=True)
-            # The packaged Release binary deliberately omits the debug-only
-            # cell trace. Its unique, real painted fixture band is an
-            # independent physical hit measurement; never use an estimate.
+            # Older packaged binaries omit the opt-in painted-cell trace.
+            # Their unique real painted fixture band is an independent
+            # physical hit measurement; never use an estimate.
             if (Path(process.args[0]).name.lower() == "aleranative.exe"
                     and pixel_point is not None):
                 foreground_guard(process, workspace, hwnd)

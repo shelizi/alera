@@ -1345,8 +1345,9 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                         native_env["ALERA_GPUI_ISOLATED_GHOSTTY_MARKER"] = "GHOSTTY_PROBE_" + run_marker
                     if native_windows_input:
                         native_env["ALERA_GPUI_ISOLATED_INPUT_MARKER"] = "GHOSTTY_INPUT_READY_" + run_marker
-                        if native_zhuyin:
-                            native_env["ALERA_GPUI_TSF_TRACE"] = "1"
+                        # All isolated native input runs explicitly opt in to
+                        # exact cell geometry, including optimized preview.
+                        native_env["ALERA_GPUI_TSF_TRACE"] = "1"
                     native_process = subprocess.Popen(
                         [str(native_app), str(workspace.resolve())],
                         cwd=workspace,
@@ -1691,6 +1692,29 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                 stop_only_isolated_worker(executable, worker_pid)
 
 
+def validate_native_focus_mode(windows_input, zhuyin, keyboard_only,
+                               window_message, physical):
+    """Choose one explicit focus path for actual IME; never keyboard-only."""
+    if window_message and physical:
+        return "Choose only one native focus mode"
+    if (window_message or physical) and not windows_input:
+        return "Explicit native focus requires --native-windows-input"
+    if physical and keyboard_only:
+        return "Physical focus requires the exact painted cell"
+    if zhuyin and (not windows_input or keyboard_only
+                   or not (window_message or physical)):
+        return "--native-zhuyin requires --native-windows-input and one explicit focus mode with exact painted cell"
+    return None
+
+
+def validate_native_zhuyin_image(zhuyin, native_app):
+    """Release acceptance must use the shipped image identity."""
+    if zhuyin and (native_app is None or native_app.name.lower() != "aleranative.exe"):
+        return ("--native-zhuyin requires a disposable, hash-verified AleraNative.exe "
+                "(shipped basename); use native_gpui_ime_smoke.py for filename A/B diagnostics")
+    return None
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path, help="compiled Alera CLI (experimental)")
@@ -1729,6 +1753,8 @@ if __name__ == "__main__":
                         help="require actual Windows IME preedit and exact Zhuyin candidate in existing Taiwan input layout")
     parser.add_argument("--native-keyboard-only", action="store_true",
                         help="allow keyboard-only acceptance when the exact painted mouse target cannot be established")
+    parser.add_argument("--native-physical-focus", action="store_true",
+                        help="explicitly use the guarded physical mouse at the exact painted cell for Zhuyin A/B testing")
     parser.add_argument("--native-window-message-focus", action="store_true",
                         help="focus the exact painted cell by a scoped HWND message instead of a global mouse click")
     parser.add_argument("--native-codex", type=Path,
@@ -1753,10 +1779,14 @@ if __name__ == "__main__":
         parser.error("--native-ghostty-fallback requires a candidate --native-app and cannot mix native/load/host-restart/pager gates")
     if args.native_ghostty_default and not args.native_ghostty:
         parser.error("--native-ghostty-default requires --native-ghostty")
-    if args.native_window_message_focus and not args.native_windows_input:
-        parser.error('--native-window-message-focus requires --native-windows-input')
-    if args.native_zhuyin and (not args.native_windows_input or args.native_keyboard_only or not args.native_window_message_focus):
-        parser.error('--native-zhuyin requires --native-windows-input and --native-window-message-focus with exact painted cell')
+    focus_error = validate_native_focus_mode(
+        args.native_windows_input, args.native_zhuyin, args.native_keyboard_only,
+        args.native_window_message_focus, args.native_physical_focus)
+    if focus_error:
+        parser.error(focus_error)
+    image_error = validate_native_zhuyin_image(args.native_zhuyin, args.native_app)
+    if image_error:
+        parser.error(image_error)
     if args.native_keyboard_only and not args.native_windows_input:
         parser.error('--native-keyboard-only requires --native-windows-input')
     if args.native_windows_input and not (args.native_ghostty and args.require_interactive_desktop):
