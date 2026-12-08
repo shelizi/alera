@@ -20,6 +20,7 @@ from terminal_stream_isolated_smoke import (
     seed_native_engine_preference,
     replace_isolated_engine_preference,
     verify_engine_restart_workers,
+    RestartDiagnosticLog,
     native_visible_cursors_from_diagnostic,
     native_primary_cursor_from_diagnostic,
     paced_load_command,
@@ -37,6 +38,23 @@ from terminal_stream_isolated_smoke import (
 
 
 class IsolatedTerminalLoadProbeTests(unittest.TestCase):
+    def test_restart_diagnostic_pipe_never_retains_disk_handle_after_close(self):
+        import io
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "restart.log"
+            log = RestartDiagnosticLog(path)
+            first = io.BytesIO(b"first\nsecond\n")
+            log.collect(first)
+            self.assertTrue(first.closed)
+            self.assertEqual(path.read_bytes(), b"first\nsecond\n")
+            log.close()
+            path.unlink()
+            late = io.BytesIO(b"late descendant output\n")
+            log.collect(late)
+            self.assertTrue(late.closed)
+            self.assertFalse(path.exists())
+
     def test_engine_restart_preserves_worker_identity_and_monotonic_cursors(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

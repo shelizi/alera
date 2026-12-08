@@ -1161,6 +1161,33 @@ def verify_engine_restart_workers(before, after):
         raise SmokeError("Native restart replaced an original worker/shell or rewound its output cursor")
 
 
+class RestartDiagnosticLog:
+    """Drain the disposable child's pipe without inheriting a disk handle."""
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+        self.closed = False
+        with path.open("xb"):
+            pass
+
+    def collect(self, pipe):
+        try:
+            for line in iter(pipe.readline, b""):
+                with self.lock:
+                    if self.closed:
+                        break
+                    with self.path.open("ab") as output:
+                        output.write(line)
+        finally:
+            pipe.close()
+
+    def close(self):
+        # Synchronize with any active append. A descendant may retain the
+        # pipe, but can never retain or reopen the diagnostic file.
+        with self.lock:
+            self.closed = True
+
+
 def run_smoke(executable, native_app=None, hold_seconds=25,
               native_reconnect=False, native_host_restart=False,
               native_split_gate=False, native_load_seconds=0, native_load_style="plain",
@@ -1228,6 +1255,7 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
         stream = None
         control = None
         native_process = None
+        restart_diagnostics = None
         try:
             # Local Release/IME validation can run beside other optimized
             # Cargo builds on the same disk. Only extend the startup bound;
@@ -1812,28 +1840,30 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                     verify_engine_restart_workers(before, capture_engine_restart_workers(executable, profile, handles))
                     replace_isolated_engine_preference(engine_path, native_engine_preference, native_engine_restart_to)
                     restart_log = root / "isolated-native-restart.stderr.log"
-                    with restart_log.open("xb") as stderr:
-                        native_process = subprocess.Popen(
-                            [str(native_app), str(workspace.resolve())], cwd=workspace,
-                            env=native_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=stderr, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                        )
-                        expected_native = native_engine_restart_to == "ghostty"
-                        wait_ghostty_primary(native_process, restart_log, expected_native=expected_native,
-                                             timeout=max(30, startup_timeout))
-                        result = exercise_visible_ghostty_marker(
-                            executable, profile, native_process, restart_log, session_id,
-                            "GHOSTTY_PROBE_" + run_marker, "ENGINE_RESTART", expected_native=expected_native,
-                        )
-                        after = capture_engine_restart_workers(executable, profile, handles)
-                        verify_engine_restart_workers(before, after)
-                        if host.poll() is not None:
-                            raise SmokeError("Isolated Host did not survive Native restart")
-                        if engine_path.read_bytes() != (native_engine_restart_to + "\n").encode("ascii"):
-                            raise SmokeError("Restarted Native rewrote the saved preference")
-                        print(f"ISOLATED_NATIVE_ENGINE_RESTART {native_engine_preference}->{native_engine_restart_to} "
-                              f"host={host.pid} original_workers=2 cursor={result[0]} native={result[1]}", flush=True)
-                        checks.append("Native process restart selected the changed saved engine and preserved both original Host workers")
+                    restart_diagnostics = RestartDiagnosticLog(restart_log)
+                    native_process = subprocess.Popen(
+                        [str(native_app), str(workspace.resolve())], cwd=workspace,
+                        env=native_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                    threading.Thread(target=restart_diagnostics.collect,
+                                     args=(native_process.stderr,), daemon=True).start()
+                    expected_native = native_engine_restart_to == "ghostty"
+                    wait_ghostty_primary(native_process, restart_log, expected_native=expected_native,
+                                         timeout=max(30, startup_timeout))
+                    result = exercise_visible_ghostty_marker(
+                        executable, profile, native_process, restart_log, session_id,
+                        "GHOSTTY_PROBE_" + run_marker, "ENGINE_RESTART", expected_native=expected_native,
+                    )
+                    after = capture_engine_restart_workers(executable, profile, handles)
+                    verify_engine_restart_workers(before, after)
+                    if host.poll() is not None:
+                        raise SmokeError("Isolated Host did not survive Native restart")
+                    if engine_path.read_bytes() != (native_engine_restart_to + "\n").encode("ascii"):
+                        raise SmokeError("Restarted Native rewrote the saved preference")
+                    print(f"ISOLATED_NATIVE_ENGINE_RESTART {native_engine_preference}->{native_engine_restart_to} "
+                          f"host={host.pid} original_workers=2 cursor={result[0]} native={result[1]}", flush=True)
+                    checks.append("Native process restart selected the changed saved engine and preserved both original Host workers")
             return checks
         except Exception as error:
             diagnostics = "".join(host_diagnostics)[-900:].replace(token, "[redacted]").strip()
@@ -1842,6 +1872,8 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                 f"isolated_host_stderr={diagnostics or '(none)'}"
             ) from error
         finally:
+            if restart_diagnostics is not None:
+                restart_diagnostics.close()
             if gate_path is not None:
                 gate_path.unlink(missing_ok=True)
             if native_process is not None and native_process.poll() is None:

@@ -1033,3 +1033,32 @@ check that startup did not rewrite the saved file. To prove the Ghostty
 opt-in independently of the compiled default, use an experiment build
 without ghostty-vt-default-preview. For rollback use a default-preview
 build. No official executable or installation was switched.
+
+### Phase 21: painted engine settings and same-Host restart acceptance
+
+The isolated debug Workbench now passes all seven steps of the engine
+settings GUI suite. It scrolls the actual catalog viewport before clicking
+the painted controls. Alacritty, Automatic and Ghostty were selected using
+real button events, not by directly calling the save handler. The existing
+Ghostty parser, PTY identity, cursor 11 and output stayed unchanged.
+A stale click was rejected and read back the other writer's saved value;
+the subsequent retry succeeded. The legacy settings file and fixture Git
+index remained unchanged. No Host input was emitted.
+
+Two separate real Windows Host runs each passed 15/15 contracts: saved
+Ghostty to Alacritty (cursor 7639, native=0, frames=0), and saved Alacritty
+to Ghostty (cursor 7089, native=1, frames=17). In each run the same Host
+and both original worker/shell identities survived a process restart, with
+nondecreasing authoritative Host cursors and fresh visible primary output.
+The restart changes only the disposable preference file after the owned
+Native process exits; this is not a graceful-close or two-visible-pane
+render acceptance. Both diagnostic environment overrides were removed.
+The 50 Python regressions passed. A first run had succeeded at engine
+switching but failed temporary log cleanup due to a Windows inherited
+stderr handle; the pipe collector removes that disk-handle inheritance,
+and the complete reruns exited successfully.
+
+These tests used a feature-enabled debug candidate and compatible isolated
+Host CLI, not a new shipping package. The compiled default remained the
+preview default. The ordinary non-Ghostty build and explicit opt-in
+without the preview default are separate build gates.
