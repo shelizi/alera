@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache_provider.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:logging/logging.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -25,6 +26,11 @@ part 'host_connection_controller.g.dart';
 const Duration _runtimeRestartReconnectDelay = Duration(milliseconds: 300);
 const Duration _connectionCleanupTimeout = Duration(seconds: 2);
 
+// Reuse the lightweight authenticated status RPC; no new wire protocol.
+final hostConnectionProbeIntervalProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 15),
+);
+
 /// Owns the WebSocket connection to one paired runtime host. The client is
 /// connected and authenticated before it is exposed. Transport failures recover
 /// while the app is in the foreground, and leaving every host surface disposes
@@ -37,6 +43,7 @@ class HostConnectionController extends _$HostConnectionController {
   StreamSubscription<(Object, StackTrace?)>? _closeSub;
   Timer? _retryTimer;
   Timer? _healthyTimer;
+  Timer? _probeTimer;
   ConnectionAttempt? _openingAttempt;
   Completer<void>? _buildAttempt;
   Future<void>? _connectionAttempt;
@@ -113,11 +120,14 @@ class HostConnectionController extends _$HostConnectionController {
     }
     try {
       final result = await client.restartRuntime(force: force);
-      await _closeSub?.cancel();
+      if (_disposed || !identical(_client, client)) return result;
+      _cancelProbeTimer();
+      final closeSub = _closeSub;
       _closeSub = null;
       _client = null;
       _terminalReplayCache?.invalidateSource(client, retire: true);
       state = const AsyncLoading<MobileRuntimeClient>();
+      await _cancelCloseSubscription(closeSub);
       unawaited(_recoverAfterRuntimeRestart(client));
       return result;
     } on RuntimeRestartBusyException {
@@ -143,7 +153,7 @@ class HostConnectionController extends _$HostConnectionController {
       );
     }
     await Future.pause(_runtimeRestartReconnectDelay);
-    if (!_disposed) {
+    if (!_disposed && _client == null) {
       await reconnectNow();
     }
   }
@@ -166,6 +176,7 @@ class HostConnectionController extends _$HostConnectionController {
       await client.dispose();
       return;
     }
+    _cancelProbeTimer();
     final previousClient = _client;
     _client = null;
     final previousCloseSub = _closeSub;
@@ -208,6 +219,7 @@ class HostConnectionController extends _$HostConnectionController {
       cancelOnError: false,
     );
     _closeSub = closeSub;
+    _armProbeTimer(client);
   }
 
   void _handleClientEnded(
@@ -222,6 +234,7 @@ class HostConnectionController extends _$HostConnectionController {
     _terminalReplayCache?.invalidateSource(client, retire: true);
     final closeSub = _closeSub;
     _healthyTimer?.cancel();
+    _cancelProbeTimer();
     _closeSub = null;
     unawaited(_cancelCloseSubscription(closeSub));
     // Failure delivery is synchronous; finish it before closing its stream.
@@ -239,8 +252,10 @@ class HostConnectionController extends _$HostConnectionController {
     AppLifecycleState? previous,
     AppLifecycleState next,
   ) {
+    if (_lifecycleState == next) return;
     _lifecycleState = next;
     _lifecycleEpoch += 1;
+    _cancelProbeTimer();
     if (next != AppLifecycleState.resumed) {
       if (next == AppLifecycleState.paused) _openingAttempt?.cancel();
       _retryTimer?.cancel();
@@ -260,23 +275,49 @@ class HostConnectionController extends _$HostConnectionController {
     unawaited(_probe(client));
   }
 
+  void _cancelProbeTimer() {
+    _probeTimer?.cancel();
+    _probeTimer = null;
+  }
+
+  bool _ownsForegroundClient(MobileRuntimeClient client, int epoch) =>
+      !_disposed &&
+      identical(_client, client) &&
+      epoch == _lifecycleEpoch &&
+      _lifecycleState == AppLifecycleState.resumed;
+
+  void _armProbeTimer(MobileRuntimeClient client) {
+    final epoch = _lifecycleEpoch;
+    if (!_ownsForegroundClient(client, epoch)) return;
+    _cancelProbeTimer();
+    final interval = ref.read(hostConnectionProbeIntervalProvider);
+    // Rearm only after completion; a slow probe cannot queue up ticks.
+    _probeTimer = Timer(interval, () {
+      _probeTimer = null;
+      if (_ownsForegroundClient(client, epoch)) {
+        unawaited(_probe(client));
+      }
+    });
+  }
+
   Future<void> _probe(MobileRuntimeClient client) async {
     final epoch = _lifecycleEpoch;
+    if (!_ownsForegroundClient(client, epoch)) return;
+    _cancelProbeTimer();
     try {
       await client.probeConnection();
     } on Object catch (error, stackTrace) {
-      if (_disposed ||
-          !identical(_client, client) ||
-          epoch != _lifecycleEpoch ||
-          _lifecycleState != AppLifecycleState.resumed) {
+      if (!_ownsForegroundClient(client, epoch)) {
         return;
       }
       _logger.warning(
-        'foreground probe failed for host $hostId; reconnecting',
+        'connection health probe failed for host $hostId; reconnecting',
         error,
         stackTrace,
       );
       await _runReconnect();
+    } finally {
+      if (_ownsForegroundClient(client, epoch)) _armProbeTimer(client);
     }
   }
 
@@ -330,6 +371,7 @@ class HostConnectionController extends _$HostConnectionController {
   }
 
   Future<void> _performReconnect() async {
+    _cancelProbeTimer();
     _retryTimer?.cancel();
     _retryTimer = null;
     final previousClient = _client;
@@ -344,7 +386,8 @@ class HostConnectionController extends _$HostConnectionController {
       _terminalReplayCache?.invalidateSource(previousClient, retire: true);
       await previousClient.dispose();
     }
-    if (_disposed) {
+    // The app may have backgrounded while closing the old transport.
+    if (_disposed || _lifecycleState != AppLifecycleState.resumed) {
       return;
     }
     try {
@@ -384,6 +427,7 @@ class HostConnectionController extends _$HostConnectionController {
     _disposed = true;
     _openingAttempt?.cancel();
     _healthyTimer?.cancel();
+    _cancelProbeTimer();
     _retryTimer?.cancel();
     _retryTimer = null;
     final closeSub = _closeSub;

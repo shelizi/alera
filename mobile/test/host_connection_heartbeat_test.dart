@@ -1,0 +1,163 @@
+import 'dart:async';
+
+import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
+import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
+import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
+import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/controlled_app_lifecycle.dart';
+import 'support/direct_runtime_gateway.dart';
+import 'support/memory_cloud_account_repository.dart';
+import 'support/memory_host_repository.dart';
+
+const _interval = Duration(milliseconds: 100);
+const _host = 'heartbeat-host';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('A silent open socket is detected and replaced', () async {
+    var ignored = 0;
+    final gateway = await DirectRuntimeGateway.start(
+      response: (request, number) {
+        if (request['type'] == 'mobile.status.get' && number == 1) {
+          ignored++;
+          return null;
+        }
+        return <String, Object?>{};
+      },
+    );
+    final container = await _container(gateway);
+    final provider = hostConnectionControllerProvider(_host);
+    final original = await container.read(provider.future);
+    await _until(() => ignored == 1);
+    expect(gateway.sockets, hasLength(1));
+    expect(original.isConnectionUsable, isTrue);
+    await _until(() {
+      final state = container.read(provider);
+      return !state.isLoading &&
+          state.hasValue &&
+          !identical(state.requireValue, original);
+    });
+    expect(ignored, 1);
+    expect(gateway.sockets, hasLength(2));
+    expect(original.isConnectionUsable, isFalse);
+    expect(container.read(provider).requireValue.isConnectionUsable, isTrue);
+  });
+
+  test('Healthy foreground probes do not replace the client', () async {
+    var probes = 0;
+    final gateway = await DirectRuntimeGateway.start(
+      response: (request, _) {
+        if (request['type'] == 'mobile.status.get') probes++;
+        return <String, Object?>{};
+      },
+    );
+    final container = await _container(gateway);
+    final provider = hostConnectionControllerProvider(_host);
+    final original = await container.read(provider.future);
+    await _until(() => probes >= 2);
+    expect(gateway.sockets, hasLength(1));
+    expect(container.read(provider).requireValue, same(original));
+    expect(original.isConnectionUsable, isTrue);
+  });
+
+  test('Background cancels heartbeat and resume probes immediately', () async {
+    var probes = 0;
+    final gateway = await DirectRuntimeGateway.start(
+      response: (request, _) {
+        if (request['type'] == 'mobile.status.get') probes++;
+        return <String, Object?>{};
+      },
+    );
+    final lifecycle = ControlledAppLifecycle(AppLifecycleState.resumed);
+    final container = await _container(gateway, lifecycle: lifecycle);
+    final provider = hostConnectionControllerProvider(_host);
+    final original = await container.read(provider.future);
+    await _until(() => probes >= 1);
+    lifecycle.setLifecycleState(AppLifecycleState.paused);
+    final pausedCount = probes;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    expect(probes, pausedCount);
+    lifecycle.setLifecycleState(AppLifecycleState.resumed);
+    await _until(() => probes > pausedCount);
+    expect(container.read(provider).requireValue, same(original));
+    expect(gateway.sockets, hasLength(1));
+  });
+
+  test('Manual reconnect retires an in-flight heartbeat', () async {
+    final pending = Completer<void>();
+    final gateway = await DirectRuntimeGateway.start(
+      response: (request, number) {
+        if (request['type'] == 'mobile.status.get' && number == 1) {
+          if (!pending.isCompleted) pending.complete();
+          return null;
+        }
+        return <String, Object?>{};
+      },
+    );
+    final container = await _container(gateway);
+    final provider = hostConnectionControllerProvider(_host);
+    final original = await container.read(provider.future);
+    await pending.future.timeout(const Duration(seconds: 5));
+    await container.read(provider.notifier).reconnectNow();
+    final replacement = container.read(provider).requireValue;
+    expect(replacement, isNot(same(original)));
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    expect(gateway.sockets, hasLength(2));
+    expect(container.read(provider).requireValue, same(replacement));
+    expect(replacement.isConnectionUsable, isTrue);
+  });
+}
+
+Future<ProviderContainer> _container(
+  DirectRuntimeGateway gateway, {
+  ControlledAppLifecycle? lifecycle,
+}) async {
+  addTearDown(gateway.dispose);
+  final repository = MemoryHostRepository();
+  await repository.savePairedHost(
+    PairedHostProfile(
+      id: _host,
+      displayName: 'Heartbeat Host',
+      endpoint: gateway.endpoint,
+      runtimeId: _host,
+      deviceId: 'heartbeat-device',
+      pairedAt: DateTime.now().toUtc(),
+    ),
+    'test-token',
+  );
+  final container = ProviderContainer(
+    overrides: [
+      hostRepositoryProvider.overrideWithValue(repository),
+      cloudAccountRepositoryProvider.overrideWithValue(
+        MemoryCloudAccountRepository(),
+      ),
+      appLifecycleControllerProvider.overrideWith(
+        () => lifecycle ?? ControlledAppLifecycle(AppLifecycleState.resumed),
+      ),
+      hostConnectionProbeIntervalProvider.overrideWithValue(_interval),
+    ],
+  );
+  addTearDown(container.dispose);
+  final listener = container.listen(
+    hostConnectionControllerProvider(_host),
+    (_, _) {},
+  );
+  addTearDown(listener.close);
+  return container;
+}
+
+Future<void> _until(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 10));
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      throw TimeoutException('Condition was not reached.');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
