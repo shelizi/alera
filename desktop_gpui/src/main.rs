@@ -192,11 +192,13 @@ use alera_gpui_desktop::session::{
 };
 use alera_gpui_desktop::sidebar_manual_order::{order_project_groups, SidebarOrderPrefs, SidebarSortContext};
 use alera_gpui_desktop::terminal::{
-    encode_terminal_key, raw_key_reply_may_drain,
+    encode_terminal_key, encode_terminal_key_event_on_screen, encode_terminal_key_release_on_screen, raw_key_reply_may_drain,
+    terminal_focus_payload, TerminalKeyReleaseGate,
     resolve_registered_host_workspace_path, select_registered_host_workspace,
-    terminal_clipboard_payload, terminal_key_dispatch,
+    terminal_clipboard_payload_on_screen, terminal_key_dispatch,
     TerminalAutoResizeGate, TerminalClipboardShortcut, TerminalCreateFlow, TerminalCreateTick,
     TerminalDock, TerminalKeyDispatch, TerminalLineSelection, TerminalPollCadence,
+    terminal_pointer_route, terminal_preview_pointer_route, TerminalPointerAction, TerminalPointerButton, TerminalPointerCapture, TerminalPointerRoute, TerminalPointerSample,
     TerminalPollGate, TerminalResizeOutcome, TerminalSession, TerminalTabContextTarget, TerminalViewMode,
 };
 use alera_gpui_desktop::terminal_panes::{TerminalPaneLayout, TerminalSplitDirection};
@@ -1576,12 +1578,17 @@ struct Workbench {
     terminal_key_queue: VecDeque<String>,
     terminal_key_queue_target: Option<TerminalTabContextTarget>,
     terminal_key_sending: bool,
+    terminal_key_release_gate: TerminalKeyReleaseGate,
+    terminal_focus_lease: Option<(PaneSlot, TerminalTabContextTarget, u64)>,
     terminal_auto_resize: TerminalAutoResizeGate,
     terminal_viewport_observations: native_terminal_grid_ui::ViewportObservations,
     // Outstanding legacy main-window resize calls must finish before the
     // same Host handle can move to the independent observed viewport.
     main_terminal_resize_inflight: Vec<String>,
     terminal_line_selection: Option<TerminalLineSelection>,
+    terminal_pointer_capture: Option<(PaneSlot, TerminalPointerCapture)>,
+    terminal_drag_edge_pane: Option<PaneSlot>,
+    terminal_drag_edge_clock: native_terminal_grid_ui::DragEdgeScrollClock,
     terminal_create_flow: TerminalCreateFlow,
     // One-shot intent for Workspace selection, not a keep-alive PTY policy.
     initial_terminal_pending: bool,
@@ -1626,6 +1633,19 @@ impl Workbench {
         self.terminal_input.update(cx, |input, cx| input.clear(cx));
         self.secondary_terminal_input
             .update(cx, |input, cx| input.clear(cx));
+    }
+
+    /// Keep the old Host owner until provisional text and pending input finish.
+    fn terminal_handoff_busy(&self,cx:&App)->bool {
+        self.terminal_input.read(cx).composing()||self.secondary_terminal_input.read(cx).composing()
+            ||self.terminal_key_sending||!self.terminal_key_queue.is_empty()||self.terminal_pointer_capture.is_some()
+    }
+
+    fn allow_terminal_handoff(&mut self,cx:&mut Context<Self>)->bool {
+        if !self.terminal_handoff_busy(cx){return true;}
+        self.terminals.status="Finish Terminal input before switching tabs or panes".into();
+        cx.notify();
+        false
     }
 
     /// Returns true when this was a multi-selection gesture, which must not
@@ -9891,6 +9911,13 @@ impl Workbench {
     }
 
     fn select_terminal(&mut self, handle: String, cx: &mut Context<Self>) {
+        if self.terminal_handoff_busy(cx) {
+            // A repeat click on the same live tab must not erase preedit.
+            let same_live=self.terminals.active_tab.and_then(|i|self.terminals.context_target_at(i))
+                .is_some_and(|t|t.handle==handle&&self.terminals.context_target_is_live(&t));
+            if !same_live {self.allow_terminal_handoff(cx);}
+            return;
+        }
         if let Some(target) = self.detached_host_window.as_ref()
             .filter(|entry| entry.placement.target.handle == handle)
             .map(|entry| entry.placement.target.clone()) {
@@ -10079,8 +10106,193 @@ impl Workbench {
         } else if pane == PaneSlot::Primary {
             self.terminals.active_tab
         } else {
-            None
+            self.terminal_panes.interactive_secondary_index(&self.terminals, None)
         }
+    }
+
+    fn is_legacy_terminal_preview(&self,pane:PaneSlot)->bool{
+        pane==PaneSlot::Secondary&&!self.mixed_panes.has_secondary()&&self.detached_host_window.is_none()
+    }
+
+    /// Every rendered preview callback captures its exact Host identity.
+    /// The legacy focus swap or a recycled tab invalidates old hit regions.
+    fn legacy_preview_target_is_current(&self,target:&TerminalTabContextTarget)->bool{
+        self.center_view==CenterView::Terminal
+            &&!self.mixed_panes.has_secondary()&&self.detached_host_window.is_none()
+            &&self.terminal_panes.interactive_secondary_index(&self.terminals,Some(target)).is_some()
+    }
+
+    fn legacy_preview_frame_is_current(&self,target:&TerminalTabContextTarget,stamp:(u64,usize,(u16,u16)))->bool{
+        self.legacy_preview_target_is_current(target)
+            && self.terminals.index_for_context(target).and_then(|i|self.terminals.tabs.get(i))
+                .is_some_and(|tab|tab.screen.search_revision()==stamp.0
+                    &&tab.screen.scrollback_offset()==stamp.1&&tab.screen.dimensions()==stamp.2)
+    }
+
+    fn finish_legacy_preview_gesture(&mut self,target:&TerminalTabContextTarget,cx:&mut Context<Self>){
+        if self.legacy_preview_target_is_current(target)&&self.terminal_line_selection.as_ref().is_some_and(|s|s.belongs_to_target(target)){
+            self.finish_terminal_line_selection(cx);
+        }
+    }
+
+    fn terminal_pointer_down(&mut self,pane:PaneSlot,sample:TerminalPointerSample,clicks:usize,modifiers:gpui::Modifiers,cx:&mut Context<Self>){
+        self.terminal_pointer_press(pane,sample,clicks,modifiers,TerminalPointerButton::Left,cx);
+    }
+
+    fn terminal_pointer_press(&mut self,pane:PaneSlot,sample:TerminalPointerSample,clicks:usize,modifiers:gpui::Modifiers,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
+        self.terminal_drag_edge_pane=None;
+        if let Some(selection)=self.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
+        // GPUI supplies one pressed button per motion; don't replace a live
+        // capture with a second button and leave the TUI's first one stuck.
+        let stale=self.terminal_pointer_capture.as_ref().is_some_and(|(_,capture)|{
+            self.terminals.index_for_context(&capture.target).and_then(|i|self.terminals.tabs.get(i))
+                .is_none_or(|tab|!capture.matches_screen(&capture.target,&tab.screen))
+                ||!self.terminals.observed_screen_ready(&capture.target)
+        });
+        if stale{self.terminal_pointer_capture=None;}
+        if self.terminal_pointer_capture.is_some(){return true;}
+        let Some(index)=self.terminal_index_in_pane(pane)else{return false;};
+        let Some(target)=self.terminals.context_target_at(index)else{return false;};
+        let Some(tab)=self.terminals.tabs.get(index)else{return false;};
+        let route=if self.is_legacy_terminal_preview(pane){
+            terminal_preview_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonPress(button),modifiers.control,modifiers.alt,true)
+        }else{
+            terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonPress(button),modifiers.shift,modifiers.control,modifiers.alt,true)
+        };
+        match route {
+            TerminalPointerRoute::Local if button==TerminalPointerButton::Left=>{
+                if clicks==2{self.begin_terminal_word_selection_for_pane(pane,usize::from(sample.row),sample.column,cx);}
+                else{
+                    self.terminal_line_selection=TerminalLineSelection::begin_pointer(target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
+                    cx.notify();
+                }
+                true
+            }
+            TerminalPointerRoute::Local=>false,
+            TerminalPointerRoute::Report(payload)=>{
+                self.terminal_line_selection=None;
+                let epoch=tab.screen.ghostty_input_epoch();
+                if let Some(epoch)=epoch.filter(|_|self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target)
+                    &&self.terminal_key_queue.len()<512&&self.terminal_key_queue.iter().map(String::len).sum::<usize>()+payload.len()<=4096){
+                    if self.enqueue_terminal_text_for_pane(pane,payload,cx){
+                        self.terminal_pointer_capture=Some((pane,TerminalPointerCapture{target,epoch,sample,button,control:modifiers.control,alt:modifiers.alt}));
+                    }
+                }
+                cx.notify();true
+            }
+            TerminalPointerRoute::Consumed|TerminalPointerRoute::Unsupported=>{
+                self.terminal_line_selection=None;
+                if matches!(route,TerminalPointerRoute::Unsupported){self.terminals.status="Terminal mouse protocol cannot be sent through UTF-8 input".into();}
+                cx.notify();true
+            }
+        }
+    }
+
+    fn terminal_pointer_move(&mut self,pane:PaneSlot,sample:TerminalPointerSample,button:Option<TerminalPointerButton>,modifiers:gpui::Modifiers,cx:&mut Context<Self>){
+        self.terminal_drag_edge_pane=None;
+        if let Some(selection)=self.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
+        let Some(index)=self.terminal_index_in_pane(pane)else{return;};
+        let Some(target)=self.terminals.context_target_at(index)else{return;};
+        let Some(tab)=self.terminals.tabs.get(index)else{return;};
+        if let Some((origin,capture))=self.terminal_pointer_capture.as_mut(){
+            if *origin!=pane||!capture.matches_screen(&target,&tab.screen)||button!=Some(capture.button){return;}
+            capture.sample=sample;
+            let route=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonMotion(capture.button),false,capture.control,capture.alt,true);
+            if let TerminalPointerRoute::Report(payload)=route{
+                if self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
+            }
+        }else if button==Some(TerminalPointerButton::Left){
+            if let Some(selection)=self.terminal_line_selection.as_mut(){
+                let changed=selection.extend_pointer(&target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column);
+                if selection.update_drag_edge(&target,tab.next_cursor,&tab.screen,sample){
+                    self.terminal_drag_edge_pane=Some(pane);
+                    self.terminal_drag_edge_clock.arm(cx,|view|&mut view.terminal_drag_edge_clock,Self::tick_terminal_drag_edge);
+                }
+                if changed{cx.notify();}
+            }
+        }else if button.is_none()&&!self.terminal_line_selection.as_ref().is_some_and(|s|s.is_dragging())
+            &&self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target){
+            if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::Motion,modifiers.shift,modifiers.control,modifiers.alt,false){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
+        }
+    }
+
+    fn tick_terminal_drag_edge(&mut self,cx:&mut Context<Self>)->bool{
+        let Some(pane)=self.terminal_drag_edge_pane else{return false;};
+        let result=(||{
+            if self.center_view!=CenterView::Terminal||self.terminal_pointer_capture.is_some(){return None;}
+            let index=self.terminal_index_in_pane(pane)?;
+            let target=self.terminals.context_target_at(index)?;
+            let tab=self.terminals.tabs.get_mut(index)?;
+            let selection=self.terminal_line_selection.as_mut()?;
+            Some(selection.tick_drag_edge(&target,tab.next_cursor,&mut tab.screen))
+        })().unwrap_or(false);
+        if result{cx.notify();}else{self.terminal_drag_edge_pane=None;}
+        result
+    }
+
+    fn terminal_pointer_wheel(&mut self,pane:PaneSlot,sample:TerminalPointerSample,lines:i32,modifiers:gpui::Modifiers,cx:&mut Context<Self>)->bool{
+        if lines==0{return false;}
+        let Some(index)=self.terminal_index_in_pane(pane) else{return false;};
+        let Some(target)=self.terminals.context_target_at(index) else{return false;};
+        let Some(tab)=self.terminals.tabs.get(index) else{return false;};
+        let action=if lines>0{TerminalPointerAction::WheelUp}else{TerminalPointerAction::WheelDown};
+        let route=if self.is_legacy_terminal_preview(pane){
+            terminal_preview_pointer_route(&tab.screen,sample,action,modifiers.control,modifiers.alt,false)
+        }else{
+            terminal_pointer_route(&tab.screen,sample,action,modifiers.shift,modifiers.control,modifiers.alt,self.terminal_pointer_capture.is_some())
+        };
+        match route {
+            TerminalPointerRoute::Report(payload)=>{
+                if self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target){
+                    self.enqueue_terminal_text_for_pane(pane,payload,cx);
+                }
+                true
+            }
+            TerminalPointerRoute::Consumed|TerminalPointerRoute::Unsupported=>true,
+            TerminalPointerRoute::Local=>{
+                if tab.screen.alternate_screen()||self.terminal_pointer_capture.is_some(){return false;}
+                let tab=&mut self.terminals.tabs[index];
+                let Some(changed)=tab.screen.scroll_ghostty_history_lines(lines) else{return false;};
+                if changed {
+                    let keep=self.terminal_line_selection.as_mut().is_some_and(|selection|{
+                        selection.is_native_pointer()&&selection.is_dragging()
+                            && selection.extend_pointer(&target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column)
+                    });
+                    if !keep&&self.terminal_line_selection.as_ref().is_some_and(|selection|selection.belongs_to_target(&target)){
+                        self.terminal_line_selection=None;
+                    }
+                    cx.notify();
+                }
+                true
+            }
+        }
+    }
+
+    fn terminal_pointer_up(&mut self,pane:PaneSlot,sample:Option<TerminalPointerSample>,cx:&mut Context<Self>){
+        self.terminal_pointer_release(pane,sample,TerminalPointerButton::Left,cx);
+    }
+
+    fn terminal_pointer_release(&mut self,pane:PaneSlot,sample:Option<TerminalPointerSample>,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
+        if self.terminal_pointer_capture.as_ref().is_some_and(|(origin,capture)|*origin==pane&&capture.button==button){
+            let (_,capture)=self.terminal_pointer_capture.take().unwrap();
+            if let Some(index)=self.terminal_index_in_pane(pane).filter(|i|self.terminals.context_target_at(*i).as_ref()==Some(&capture.target)){
+                let tab=&self.terminals.tabs[index];
+                if self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&capture.target)&&capture.matches_screen(&capture.target,&tab.screen){
+                    if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample.unwrap_or(capture.sample),TerminalPointerAction::ButtonRelease(button),false,capture.control,capture.alt,false){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
+                }
+            }
+            return true;
+        }
+        if button!=TerminalPointerButton::Left{return false;}
+        // A mouse-up outside the original pane must not finish or copy a
+        // different pane's selection. Its own mouse-up/out handler owns it.
+        if let Some(selection)=self.terminal_line_selection.as_ref(){
+            let matches=self.terminal_index_in_pane(pane).and_then(|i|self.terminals.context_target_at(i)).is_some_and(|target|selection.belongs_to_target(&target));
+            if !matches{return false;}
+        }
+        if let Some(sample)=sample{self.terminal_pointer_move(pane,sample,Some(button),gpui::Modifiers::default(),cx);}
+        self.finish_terminal_line_selection(cx);
+        true
     }
 
     fn begin_terminal_line_selection(&mut self, row: usize, cx: &mut Context<Self>) {
@@ -10102,15 +10314,8 @@ impl Workbench {
             self.terminal_line_selection = None;
             return;
         };
-        self.terminal_line_selection = TerminalLineSelection::begin(
-            target,
-            tab.next_cursor,
-            tab.screen
-                .styled_rows()
-                .into_iter()
-                .map(|row| row.text)
-                .collect(),
-            row,
+        self.terminal_line_selection = TerminalLineSelection::begin_on_screen(
+            target, tab.next_cursor, &tab.screen, row,
         );
         cx.notify();
     }
@@ -10137,6 +10342,7 @@ impl Workbench {
     }
 
     fn finish_terminal_line_selection(&mut self, cx: &mut Context<Self>) {
+        self.terminal_drag_edge_pane=None;
         let mut completed = false;
         if let Some(selection) = self.terminal_line_selection.as_mut() {
             if selection.is_dragging() {
@@ -10243,7 +10449,7 @@ impl Workbench {
             self.terminals.view_mode == TerminalViewMode::Screen
                 && s.is_current_on_screen(&target, tab.next_cursor,&tab.screen)
         }) {
-            selection.selected_text()
+            selection.selected_text_on_screen(&target,tab.next_cursor,&tab.screen).unwrap_or_default()
         } else if selected_only {
             self.terminals.status =
                 "Select VT rows first; old selection cannot copy after Host output changes".into();
@@ -10387,32 +10593,74 @@ impl Workbench {
         event: &gpui::KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(encoded) = encode_terminal_key(
-            &event.keystroke.key,
-            event.keystroke.key_char.as_deref(),
-            event.keystroke.modifiers.control,
-            event.keystroke.modifiers.alt,
-            event.keystroke.modifiers.platform,
-        ) else {
-            return false;
-        };
-        let raw_ascii = !event.keystroke.modifiers.control
-            && !event.keystroke.modifiers.alt
-            && !event.keystroke.modifiers.platform
-            && encoded.len() == 1
-            && (encoded.as_bytes()[0].is_ascii_graphic() || encoded == " ");
-        let sent = self.enqueue_terminal_text_for_pane(pane, encoded.clone(), cx);
-        if sent && raw_ascii {
-            // A subsequent Windows TextInput callback may duplicate this
-            // exact KeyDown. Do not suppress TextInput unless KeyDown really
-            // reached the selected Host input queue.
-            let input = match pane {
-                PaneSlot::Primary => &self.terminal_input,
-                PaneSlot::Secondary => &self.secondary_terminal_input,
-            };
-            input.update(cx, |input, _| input.note_terminal_ascii_key(&encoded));
+        let Some((target,encoded)) = self.terminal_index_in_pane(pane).and_then(|index| {
+            let target=self.terminals.context_target_at(index)?;
+            let encoded=encode_terminal_key_event_on_screen(
+                &self.terminals.tabs.get(index)?.screen,
+                &event.keystroke.key,event.keystroke.key_char.as_deref(),
+                event.keystroke.modifiers.control,event.keystroke.modifiers.shift,
+                event.keystroke.modifiers.alt,event.keystroke.modifiers.platform,event.is_held,
+            )?;
+            Some((target,encoded))
+        }) else{return false;};
+        let can_record=self.terminals.observed_screen_ready(&target)
+            && self.terminal_key_queue.len()<512
+            && self.terminal_key_queue.iter().map(String::len).sum::<usize>()+encoded.payload.len()<=4096;
+        let sent=self.enqueue_terminal_text_for_pane(pane,encoded.payload,cx);
+        if sent {
+            if let Some(epoch)=encoded.release_epoch.filter(|_|can_record){
+                self.terminal_key_release_gate.record(&target,epoch,&event.keystroke.key);
+            }
+            if let Some(ascii)=encoded.ascii_commit{
+                let input=match pane{PaneSlot::Primary=>&self.terminal_input,PaneSlot::Secondary=>&self.secondary_terminal_input};
+                input.update(cx,|input,_|input.note_terminal_ascii_key(&ascii));
+            }
         }
         sent
+    }
+
+    fn send_terminal_key_release(&mut self,pane:PaneSlot,event:&gpui::KeyUpEvent,window:&Window,cx:&mut Context<Self>)->bool{
+        let input=match pane{PaneSlot::Primary=>&self.terminal_input,PaneSlot::Secondary=>&self.secondary_terminal_input};
+        if !window.is_window_active()||!input.read(cx).focus_handle(cx).is_focused(window)||input.read(cx).composing(){
+            self.terminal_key_release_gate.clear();return false;
+        }
+        let Some(index)=self.terminal_index_in_pane(pane) else{return false;};
+        let Some(target)=self.terminals.context_target_at(index) else{return false;};
+        let Some(tab)=self.terminals.tabs.get(index) else{return false;};
+        let Some(epoch)=tab.screen.ghostty_input_epoch() else{self.terminal_key_release_gate.clear();return false;};
+        if !self.terminal_key_release_gate.take(&target,epoch,&event.keystroke.key){return false;}
+        if self.terminals.active_tab!=Some(index)||!self.terminals.observed_screen_ready(&target){return true;}
+        let mods=event.keystroke.modifiers;
+        if let Some(payload)=encode_terminal_key_release_on_screen(&tab.screen,&event.keystroke.key,mods.control,mods.shift,mods.alt,mods.platform,epoch){
+            self.enqueue_terminal_text_for_pane(pane,payload,cx);
+        }
+        true
+    }
+
+    fn terminal_focus_changed(&mut self,pane:PaneSlot,focused:bool,cx:&mut Context<Self>){
+        self.terminal_key_release_gate.clear();
+        if !focused&&self.terminal_drag_edge_pane==Some(pane){
+            self.terminal_drag_edge_pane=None;
+            if let Some(selection)=self.terminal_line_selection.as_mut(){selection.finish();}
+        }
+        if !focused {if let Some(button)=self.terminal_pointer_capture.as_ref().filter(|(p,_)|*p==pane).map(|(_,c)|c.button){self.terminal_pointer_release(pane,None,button,cx);}}
+        if focused {
+            let Some(index)=self.terminal_index_in_pane(pane) else{return;};
+            let Some(target)=self.terminals.context_target_at(index) else{return;};
+            let Some(tab)=self.terminals.tabs.get(index) else{return;};
+            let Some(epoch)=tab.screen.ghostty_input_epoch() else{return;};
+            if self.terminals.active_tab!=Some(index)||!self.terminals.observed_screen_ready(&target){return;}
+            if self.terminal_focus_lease.as_ref().is_some_and(|(p,t,e)|*p==pane&&t==&target&&*e==epoch){return;}
+            if let Some(payload)=terminal_focus_payload(&tab.screen,true){
+                if self.enqueue_terminal_text_for_pane(pane,payload,cx){self.terminal_focus_lease=Some((pane,target,epoch));}
+            }
+        }else if self.terminal_focus_lease.as_ref().is_some_and(|(p,_,_)|*p==pane){
+            let (_,target,epoch)=self.terminal_focus_lease.take().unwrap();
+            let Some(index)=self.terminals.index_for_context(&target) else{return;};
+            let Some(tab)=self.terminals.tabs.get(index) else{return;};
+            if self.terminals.active_tab!=Some(index)||!self.terminals.observed_screen_ready(&target)||tab.screen.ghostty_input_epoch()!=Some(epoch){return;}
+            if let Some(payload)=terminal_focus_payload(&tab.screen,false){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
+        }
     }
 
     /// Do not let both native pane surfaces forward keys via the shared
@@ -10506,18 +10754,13 @@ impl Workbench {
             }
             TerminalKeyDispatch::Clipboard(TerminalClipboardShortcut::Paste) => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    // Respect the active Alacritty TUI's bracketed paste mode.
-                    let bracketed = self
-                        .terminals
-                        .active()
-                        .is_some_and(|tab| tab.screen.bracketed_paste());
-                    if let Some(payload) = terminal_clipboard_payload(&text, bracketed) {
-                        self.enqueue_terminal_text_for_pane(pane, payload, cx);
-                    } else {
-                        self.terminals.status =
-                            "Clipboard text empty, NUL-containing or exceeds 4 KiB Host limit"
-                                .into();
-                        cx.notify();
+                    let result = self.terminal_index_in_pane(pane).and_then(|index| {
+                        Some(terminal_clipboard_payload_on_screen(&self.terminals.tabs.get(index)?.screen, &text))
+                    });
+                    match result {
+                        Some(Ok(payload)) => { self.enqueue_terminal_text_for_pane(pane, payload, cx); }
+                        Some(Err(message)) => { self.terminals.status = message.into(); cx.notify(); }
+                        None => {}
                     }
                 }
                 return true;
@@ -11835,6 +12078,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.mixed_panes.active_in(self.mixed_panes.focused_pane())!=Some(id)
+            && !self.allow_terminal_handoff(cx) {
+            window.prevent_default();
+            return;
+        }
         if let WorkbenchTabIdentity::Host(target) = id {
             if self.host_tab_is_detached(target) {
                 self.focus_detached_host_triple(&target.handle, target.workspace_id(), target.tab_id(), cx);
@@ -11936,35 +12184,29 @@ impl Workbench {
 
     /// Pointer focus on the primary terminal must select that pane's
     /// authenticated Host target before raw keys enter TerminalDock.
-    fn focus_primary_mixed_terminal(&mut self, cx: &mut Context<Self>) {
-        if !self.mixed_panes.has_secondary() {
-            return;
-        }
-        let Some(WorkbenchTabIdentity::Host(target)) =
-            self.mixed_panes.active_in(PaneSlot::Primary).cloned()
-        else {
-            return;
-        };
-        if !self.terminals.context_target_is_live(&target) {
-            return;
-        }
-        let Some(index) = self.terminals.index_for_context(&target) else {
-            return;
-        };
-        self.mixed_panes.focus_pane(PaneSlot::Primary);
-        if self.terminals.active_tab != Some(index) {
-            self.terminal_key_queue.clear();
-            self.terminal_key_queue_target = None;
+    fn focus_mixed_terminal_pane(&mut self,pane:PaneSlot,cx:&mut Context<Self>)->bool {
+        if !self.mixed_panes.has_secondary(){return pane==PaneSlot::Primary;}
+        let Some(WorkbenchTabIdentity::Host(target))=self.mixed_panes.active_in(pane).cloned()else{return false;};
+        if !self.terminals.context_target_is_live(&target){return false;}
+        let Some(index)=self.terminals.index_for_context(&target)else{return false;};
+        let changed=self.terminals.active_tab!=Some(index)||self.mixed_panes.focused_pane()!=pane;
+        if changed&&!self.allow_terminal_handoff(cx){return false;}
+        self.mixed_panes.focus_pane(pane);
+        if changed {
+            self.terminal_key_release_gate.clear();
+            self.terminal_focus_lease=None;
+            self.terminal_key_queue_target=None;
             self.clear_terminal_text_inputs(cx);
         }
         self.terminals.activate(index);
-        self.explorer_preview_active = false;
-        self.active_git_compare_tab = None;
-        self.active_branch_range_tab = None;
-        self.center_view = CenterView::Terminal;
+        self.explorer_preview_active=false;
+        self.active_git_compare_tab=None;
+        self.active_branch_range_tab=None;
+        self.center_view=CenterView::Terminal;
         self.refresh_terminal_output(cx);
         self.save_mixed_pane_layout(cx);
         cx.notify();
+        true
     }
 
     /// One review covers the exact requested tabs, including Close Others
@@ -12441,6 +12683,11 @@ impl Workbench {
     }
 
     fn toggle_terminal_split(&mut self, cx: &mut Context<Self>) {
+        if self.mixed_panes.has_secondary() {
+            self.terminals.status="Close the Workbench split before opening a legacy Terminal preview".into();
+            cx.notify();
+            return;
+        }
         if self.detached_host_window.is_some() {
             // The legacy Terminal-only split chooses arbitrary Dock entries.
             // Mixed Workbench splits already exclude detached identities.
@@ -12449,6 +12696,10 @@ impl Workbench {
             return;
         }
         if self.terminal_panes.secondary.is_some() {
+            if let Some(target)=self.terminal_panes.secondary_index(&self.terminals).and_then(|i|self.terminals.context_target_at(i)){
+                if self.terminal_line_selection.as_ref().is_some_and(|s|s.belongs_to_target(&target)){self.terminal_line_selection=None;}
+            }
+            if self.terminal_drag_edge_pane==Some(PaneSlot::Secondary){self.terminal_drag_edge_pane=None;}
             self.terminal_panes.close_secondary();
             self.terminals.status =
                 "Second terminal preview pane closed; Host sessions remain alive".into();
@@ -12463,18 +12714,27 @@ impl Workbench {
         cx.notify();
     }
 
-    fn switch_terminal_split_focus(&mut self, cx: &mut Context<Self>) {
-        if self.detached_host_window.is_some() {
-            return;
+    fn switch_terminal_split_focus(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.detached_host_window.is_some()||self.mixed_panes.has_secondary(){
+            return false;
         }
-        if self.terminal_panes.switch_focus(&mut self.terminals) {
-            self.terminal_key_queue.clear();
-            self.terminal_key_queue_target = None;
+        // Preserve the existing focus-swap semantics. Never move a queued
+        // key, an IME composition or an unreleased TUI button to another PTY.
+        if !self.allow_terminal_handoff(cx){return false;}
+        let switched=self.terminal_panes.switch_focus(&mut self.terminals);
+        if switched {
+            self.terminal_drag_edge_pane=None;
+            if let Some(selection)=self.terminal_line_selection.as_mut(){selection.finish();}
+            self.terminal_key_release_gate.clear();
+            self.terminal_focus_lease=None;
+            self.clear_terminal_text_inputs(cx);
+            self.terminal_key_queue_target=None;
             self.save_terminal_layout();
             self.refresh_terminal_output(cx);
             self.refresh_terminal_split_output(cx);
         }
         cx.notify();
+        switched
     }
 
     fn refresh_terminal_split_output(&mut self, cx: &mut Context<Self>) {
@@ -13240,6 +13500,31 @@ impl Workbench {
                     self.terminal_stream.is_some(), isolated_update_count,
                     parsed_bytes, queued, active, pending,
                 );
+
+            }
+        }
+        // The local optimized candidate can prove that a real themed
+        // native frame reached the grid, not merely that the DLL loaded.
+        // Release acceptance requires an explicit bounded fixture marker
+        // and emits only numeric counters and a Boolean marker match.
+        #[cfg(all(feature="ghostty-vt-experiment",any(debug_assertions,feature="ghostty-vt-default-preview")))]
+        if std::env::var_os("ALERA_GPUI_ISOLATED_STREAM_DIAGNOSTICS").is_some() {
+            use std::sync::atomic::{AtomicU64,Ordering};
+            static LAST_GHOSTTY_REPORT:AtomicU64=AtomicU64::new(0);
+            let marker=std::env::var("ALERA_GPUI_ISOLATED_GHOSTTY_MARKER").ok().filter(|s|s.starts_with("GHOSTTY_PROBE_")&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'));
+            if cfg!(debug_assertions)||marker.is_some(){
+                let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+                if LAST_GHOSTTY_REPORT.fetch_max(now,Ordering::Relaxed)<now{
+                    if let Some(index)=self.terminal_index_in_pane(PaneSlot::Primary){
+                        if let Some(tab)=self.terminals.tabs.get(index){
+                            let ready=self.terminals.context_target_at(index).is_some_and(|target|self.terminals.observed_screen_ready(&target));
+                            let frames=tab.screen.ghostty_projected_frames();
+                            let visible_marker=marker.as_ref().is_some_and(|s|tab.screen.contents().contains(s));
+                            let native=tab.screen.ghostty_input_epoch().is_some();
+                            eprintln!("GPUI_GHOSTTY_DIAG cursor={} native={} ready={} frames={} marker={} alternate={}",tab.next_cursor.unwrap_or(0),u8::from(native),u8::from(ready),frames,u8::from(visible_marker),u8::from(tab.screen.alternate_screen()));
+                        }
+                    }
+                }
             }
         }
         if repaint {
@@ -13984,12 +14269,16 @@ impl Render for Workbench {
         let terminal_secondary_output = self
             .terminal_panes
             .secondary_index(&self.terminals)
-            .filter(|index| self.detached_index() != Some(*index))
+            .filter(|_| !mixed_has_secondary && self.detached_host_window.is_none())
             .and_then(|index| self.terminals.tabs.get(index).zip(self.terminals.context_target_at(index)))
             .map(|(tab, target)| {
                 (
                     tab.title.clone(),
-                    target,
+                    target.clone(),
+                    (tab.screen.search_revision(),tab.screen.scrollback_offset(),tab.screen.dimensions()),
+                    self.terminal_line_selection.as_ref().filter(|selection|selection.is_current_on_screen(&target,tab.next_cursor,&tab.screen))
+                        .map(|selection|(0..usize::from(tab.screen.dimensions().0)).map(|row|(selection.includes_row(row),selection.word_columns(row))).collect::<Vec<_>>())
+                        .unwrap_or_default(),
                     match self.terminals.view_mode {
                         TerminalViewMode::Screen => {
                             Some(tab.screen.styled_rows_with_cursor(&terminal_theme, secondary_cursor, self.native_settings.terminal_show_code_block_copy_button))
@@ -14017,8 +14306,8 @@ impl Render for Workbench {
         };
         let current_primary_host =
             primary_terminal_index.and_then(|index| self.terminals.context_target_at(index));
-        let terminal_search_primary_row = self.terminal_search_highlight_row(PaneSlot::Primary);
-        let terminal_search_secondary_row = self.terminal_search_highlight_row(PaneSlot::Secondary);
+        let terminal_search_primary_row = self.terminal_search_highlight_row(PaneSlot::Primary, cx);
+        let terminal_search_secondary_row = self.terminal_search_highlight_row(PaneSlot::Secondary, cx);
         let terminal_selected_rows = current_primary_host
             .as_ref()
             .zip(primary_terminal)
@@ -14149,7 +14438,7 @@ impl Render for Workbench {
             .filter(|(target, tab)| primary_fit_visible && tab.running && self.terminals.context_target_is_live(target))
             .map(|(target, _)| target.clone());
         let inner_fit_target = self.terminal_panes.secondary_index(&self.terminals)
-            .filter(|index| self.detached_index() != Some(*index))
+            .filter(|_| !mixed_has_secondary && self.detached_host_window.is_none())
             .and_then(|index| self.terminals.tabs.get(index).filter(|tab| tab.running)
                 .and_then(|_| self.terminals.context_target_at(index)))
             .filter(|target| primary_fit_visible && self.terminals.context_target_is_live(target));
@@ -17151,28 +17440,34 @@ impl Render for Workbench {
                                                 this.drop_sidebar_path(drag, PaneSlot::Primary, false, window, cx);
                                             }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
-                                                if !this.terminal_input.read(cx).focus_handle(cx).is_focused(window) {
-                                                    this.clear_terminal_text_inputs(cx);
+                                                if !this.focus_mixed_terminal_pane(PaneSlot::Primary,cx){
+                                                    window.prevent_default();cx.stop_propagation();return;
                                                 }
-                                                this.focus_primary_mixed_terminal(cx);
                                                 let focus = this.terminal_input.read(cx).focus_handle(cx);
                                                 window.focus(&focus, cx);
                                             }))
                                             .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
-                                                this.finish_terminal_line_selection(cx);
+                                                this.terminal_pointer_up(PaneSlot::Primary,None,cx);
                                                 // On Windows GPUI the pointer's default focus
                                                 // may win after MouseDown. Reassert the hidden
                                                 // IME sink once the click/selection completes.
-                                                let focus = this.terminal_input.read(cx).focus_handle(cx);
-                                                window.focus(&focus, cx);
+                                                if !this.mixed_panes.has_secondary()||this.mixed_panes.focused_pane()==PaneSlot::Primary{
+                                                    let focus=this.terminal_input.read(cx).focus_handle(cx);
+                                                    window.focus(&focus,cx);
+                                                }
                                             }))
                                             .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                this.finish_terminal_line_selection(cx);
+                                                this.terminal_pointer_up(PaneSlot::Primary,None,cx);
                                             }))
+                                            .on_mouse_up_out(gpui::MouseButton::Middle,cx.listener(|this,_,_,cx|{this.terminal_pointer_release(PaneSlot::Primary,None,TerminalPointerButton::Middle,cx);}))
+                                            .on_mouse_up_out(gpui::MouseButton::Right,cx.listener(|this,_,_,cx|{this.terminal_pointer_release(PaneSlot::Primary,None,TerminalPointerButton::Right,cx);}))
                                             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                                                 if this.send_terminal_key_for_pane(PaneSlot::Primary, event, cx) {
                                                     cx.stop_propagation();
                                                 }
+                                            }))
+                                            .on_key_up(cx.listener(|this,event:&gpui::KeyUpEvent,window,cx|{
+                                                if this.send_terminal_key_release(PaneSlot::Primary,event,window,cx){cx.stop_propagation();}
                                             }))
                                             .flex_1()
                                             .min_h_0()
@@ -17197,6 +17492,13 @@ impl Render for Workbench {
                                                     let selected=line_selected || terminal_search_primary_row==Some(row_index);
                                                     let hit=native_terminal_grid_ui::RowHit::default();
                                                     let mouse_hit=hit.clone();
+                                                    let move_hit=hit.clone();
+                                                    let up_hit=hit.clone();
+                                                    let wheel_hit=hit.clone();
+                                                    let right_hit=hit.clone();
+                                                    let middle_hit=hit.clone();
+                                                    let right_up=hit.clone();
+                                                    let middle_up=hit.clone();
                                                     let columns=row.columns;
                                                     div()
                                                         .id(("terminal-colored-row", row_index))
@@ -17208,17 +17510,48 @@ impl Render for Workbench {
                                                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, event:&gpui::MouseDownEvent, window, cx| {
                                                             // Text rows consume the pointer event; explicitly
                                                             // restore the Terminal IME sink, not the old Explorer.
-                                                            this.focus_primary_mixed_terminal(cx);
+                                                            if !this.focus_mixed_terminal_pane(PaneSlot::Primary,cx){
+                                                                window.prevent_default();cx.stop_propagation();return;
+                                                            }
                                                             let focus = this.terminal_input.read(cx).focus_handle(cx);
                                                             window.focus(&focus, cx);
-                                                            if event.click_count==2 {
-                                                                if let Some(column)=mouse_hit.column(event.position,terminal_cell_width_px,columns){
-                                                                    this.begin_terminal_word_selection_for_pane(PaneSlot::Primary,row_index,column,cx);
-                                                                }
-                                                            }else{this.begin_terminal_line_selection(row_index,cx);}
+                                                            if let Some(sample)=mouse_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                this.terminal_pointer_down(PaneSlot::Primary,sample,event.click_count,event.modifiers,cx);
+                                                            }else if event.click_count!=2{this.begin_terminal_line_selection(row_index,cx);}
                                                         }))
-                                                        .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                                                            this.extend_terminal_line_selection(row_index, cx);
+                                                        .on_mouse_down(gpui::MouseButton::Right,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
+                                                            if window.is_window_active(){if let Some(sample)=right_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                if this.terminal_pointer_press(PaneSlot::Primary,sample,event.click_count,event.modifiers,TerminalPointerButton::Right,cx){cx.stop_propagation();}
+                                                            }}
+                                                        }))
+                                                        .on_mouse_up(gpui::MouseButton::Right,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                            let sample=right_up.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                            if this.terminal_pointer_release(PaneSlot::Primary,sample,TerminalPointerButton::Right,cx){cx.stop_propagation();}
+                                                        }))
+                                                        .on_mouse_down(gpui::MouseButton::Middle,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
+                                                            if window.is_window_active(){if let Some(sample)=middle_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                if this.terminal_pointer_press(PaneSlot::Primary,sample,event.click_count,event.modifiers,TerminalPointerButton::Middle,cx){cx.stop_propagation();}
+                                                            }}
+                                                        }))
+                                                        .on_mouse_up(gpui::MouseButton::Middle,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                            let sample=middle_up.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                            if this.terminal_pointer_release(PaneSlot::Primary,sample,TerminalPointerButton::Middle,cx){cx.stop_propagation();}
+                                                        }))
+                                                        .on_mouse_move(cx.listener(move|this,event:&gpui::MouseMoveEvent,window,cx|{
+                                                            if window.is_window_active(){if let Some(sample)=move_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                let button=match event.pressed_button{Some(gpui::MouseButton::Left)=>Some(TerminalPointerButton::Left),Some(gpui::MouseButton::Right)=>Some(TerminalPointerButton::Right),Some(gpui::MouseButton::Middle)=>Some(TerminalPointerButton::Middle),None=>None,_=>return};
+                                                                this.terminal_pointer_move(PaneSlot::Primary,sample,button,event.modifiers,cx);
+                                                            }}
+                                                        }))
+                                                        .on_scroll_wheel(cx.listener(move|this,event:&gpui::ScrollWheelEvent,window,cx|{
+                                                            if let Some(sample)=wheel_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                let lines=native_terminal_grid_ui::wheel_lines(event,terminal_row_height_px);
+                                                                if this.terminal_pointer_wheel(PaneSlot::Primary,sample,lines,event.modifiers,cx){cx.stop_propagation();}
+                                                            }
+                                                        }))
+                                                        .on_mouse_up(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                            let sample=up_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                            this.terminal_pointer_up(PaneSlot::Primary,sample,cx);
                                                         }))
                                                         .child(
                                                             native_terminal_grid_ui::row_with_hit(
@@ -17243,17 +17576,24 @@ impl Render for Workbench {
                                                 this.drop_sidebar_path(drag, PaneSlot::Primary, false, window, cx);
                                             }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
-                                                this.focus_primary_mixed_terminal(cx);
+                                                if !this.focus_mixed_terminal_pane(PaneSlot::Primary,cx){
+                                                    window.prevent_default();cx.stop_propagation();return;
+                                                }
                                                 window.focus(&this.terminal_input.read(cx).focus_handle(cx), cx);
                                             }))
                                             .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
-                                                let focus = this.terminal_input.read(cx).focus_handle(cx);
-                                                window.focus(&focus, cx);
+                                                if !this.mixed_panes.has_secondary()||this.mixed_panes.focused_pane()==PaneSlot::Primary{
+                                                    let focus=this.terminal_input.read(cx).focus_handle(cx);
+                                                    window.focus(&focus,cx);
+                                                }
                                             }))
                                             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                                                 if this.send_terminal_key_for_pane(PaneSlot::Primary, event, cx) {
                                                     cx.stop_propagation();
                                                 }
+                                            }))
+                                            .on_key_up(cx.listener(|this,event:&gpui::KeyUpEvent,window,cx|{
+                                                if this.send_terminal_key_release(PaneSlot::Primary,event,window,cx){cx.stop_propagation();}
                                             }))
                                             .flex_1()
                                             .min_h_0()
@@ -17268,7 +17608,13 @@ impl Render for Workbench {
                                             .child(terminal_input)
                                             .child(self.render_terminal_transcript(primary_transcript_target, "primary-transcript", cx))
                                             })
-                                            .child(if let Some((title, transcript_target, styled_rows)) = terminal_secondary_output {
+                                            .child(if let Some((title, transcript_target, preview_stamp, preview_selected_rows, styled_rows)) = terminal_secondary_output {
+                                                let focus_target=transcript_target.clone();
+                                                let copy_target=transcript_target.clone();
+                                                let drop_target=transcript_target.clone();
+                                                let release_target=transcript_target.clone();
+                                                let padding_release_target=transcript_target.clone();
+                                                let padding_move_target=transcript_target.clone();
                                                 div()
                                                     .id("terminal-secondary-preview")
                                                     .flex_1()
@@ -17280,7 +17626,7 @@ impl Render for Workbench {
                                                     .when(terminal_split_horizontal, |pane| pane.border_l_1())
                                                     .when(!terminal_split_horizontal, |pane| pane.border_t_1())
                                                     .border_color(rgb(BORDER))
-                                                    .child(div()
+                                                    .child(native_git_compare_viewport::compare_toolbar_row("legacy-preview", &["focus","copy"])
                                                         .id("terminal-secondary-focus")
                                                         .h(px(TERMINAL_INNER_SPLIT_HEADER_HEIGHT))
                                                         // PTY rows reserve this exact 28px: prevent
@@ -17292,17 +17638,31 @@ impl Render for Workbench {
                                                         .px_2()
                                                         .bg(rgb(PANEL))
                                                         .text_sm()
-                                                        .cursor_pointer()
-                                                        .child(div().min_w_0().truncate().child(format!(
+                                                        .child(div().id("terminal-secondary-focus-label").flex_1().min_w_0().truncate().cursor_pointer().child(format!(
                                                             "{}: {title} · {}",
                                                             tr(self.settings_menu_locale, "Second pane"),
                                                             tr(self.settings_menu_locale, "Click to focus"),
-                                                        )))
-                                                        .on_click(cx.listener(|this, _, _, cx| {
-                                                            this.switch_terminal_split_focus(cx);
-                                                        }))
-                                                        .on_drop(cx.listener(|this, drag: &TerminalTabDrag, _, cx| {
-                                                            if drag.workspace_generation != this.workspace_generation {
+                                                        )).on_click(cx.listener(move|this,_,window,cx|{
+                                                            if this.legacy_preview_target_is_current(&focus_target)&&this.switch_terminal_split_focus(cx){
+                                                                window.focus(&this.terminal_input.read(cx).focus_handle(cx),cx);
+                                                            }
+                                                        })))
+                                                        .when(styled_rows.is_some(),|header|header.child(
+                                                            div().id("terminal-secondary-copy").flex_shrink_0().px_1().cursor_pointer()
+                                                                .text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,"Copy selected rows"))
+                                                                .on_click(cx.listener(move|this,_,_,cx|{
+                                                                    if this.legacy_preview_target_is_current(&copy_target){
+                                                                        this.copy_terminal_text_for_pane(PaneSlot::Secondary,true,cx);
+                                                                    }
+                                                                    cx.stop_propagation();
+                                                                }))
+                                                        ))
+                                                        .on_drop(cx.listener(move|this, drag: &TerminalTabDrag, _, cx| {
+                                                            if !this.legacy_preview_target_is_current(&drop_target)
+                                                                ||this.terminal_pointer_capture.is_some()
+                                                                ||this.terminal_key_sending||!this.terminal_key_queue.is_empty()
+                                                                ||this.terminal_input.read(cx).composing()||this.secondary_terminal_input.read(cx).composing()
+                                                                ||drag.workspace_generation != this.workspace_generation {
                                                                 return;
                                                             }
                                                             if !drag.target.as_ref().is_some_and(|target| {
@@ -17312,6 +17672,11 @@ impl Render for Workbench {
                                                                 return;
                                                             }
                                                             if this.terminal_panes.drop_tab_on_secondary(&mut this.terminals, &drag.handle) {
+                                                                this.terminal_drag_edge_pane=None;
+                                                                this.terminal_line_selection=None;
+                                                                this.terminal_key_release_gate.clear();
+                                                                this.terminal_focus_lease=None;
+                                                                this.clear_terminal_text_inputs(cx);
                                                                 this.terminal_key_queue.clear();
                                                                 this.terminal_key_queue_target = None;
                                                                 this.save_terminal_layout();
@@ -17322,6 +17687,21 @@ impl Render for Workbench {
                                                         })))
                                                     .child(div()
                                                         .id("terminal-secondary-scroll")
+                                                        // The mouse may be released in padding rather
+                                                        // than on a text row. Complete only this gesture.
+                                                        .on_mouse_up(gpui::MouseButton::Left,cx.listener(move|this,_,_,cx|{
+                                                            this.finish_legacy_preview_gesture(&padding_release_target,cx);
+                                                        }))
+                                                        .on_mouse_move(cx.listener(move|this,_,_,_cx|{
+                                                            if this.legacy_preview_target_is_current(&padding_move_target)
+                                                                &&this.terminal_drag_edge_pane==Some(PaneSlot::Secondary){
+                                                                this.terminal_drag_edge_pane=None;
+                                                                if let Some(selection)=this.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
+                                                            }
+                                                        }))
+                                                        .on_mouse_up_out(gpui::MouseButton::Left,cx.listener(move|this,_,_,cx|{
+                                                            this.finish_legacy_preview_gesture(&release_target,cx);
+                                                        }))
                                                         .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
                                                             this.drop_sidebar_path(drag, PaneSlot::Primary, true, window, cx);
                                                         }))
@@ -17346,17 +17726,65 @@ impl Render for Workbench {
                                                                 .flex_col()
                                                                 .whitespace_nowrap()
                                                                 .children(rows.into_iter().enumerate().map(|(row_index, row)| {
+                                                                    let (line_selected,word)=preview_selected_rows.get(row_index).cloned().unwrap_or_default();
+                                                                    let selected=line_selected;
+                                                                    let hit=native_terminal_grid_ui::RowHit::default();
+                                                                    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+                                                                    native_git_graph_workbench_smoke::record_legacy_preview_row(row_index,hit.clone(),terminal_cell_width_px,terminal_row_height_px);
+                                                                    let down_hit=hit.clone();
+                                                                    let move_hit=hit.clone();
+                                                                    let up_hit=hit.clone();
+                                                                    let wheel_hit=hit.clone();
+                                                                    let down_target=transcript_target.clone();
+                                                                    let move_target=transcript_target.clone();
+                                                                    let up_target=transcript_target.clone();
+                                                                    let wheel_target=transcript_target.clone();
+                                                                    let columns=row.columns;
                                                                     div()
                                                                         .id(("terminal-secondary-colored-row", row_index))
                                                                         .whitespace_nowrap()
                                                                         .flex_shrink_0()
                                                                         .h(px(terminal_font_size * terminal_line_height))
                                                                         .line_height(px(terminal_font_size * terminal_line_height))
-                                                                        .bg(rgb(terminal_theme_bg))
+                                                                        .bg(rgb(if selected{terminal_theme_selection}else{terminal_theme_bg}))
+                                                                        .on_mouse_down(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
+                                                                            if window.is_window_active()&&this.legacy_preview_frame_is_current(&down_target,preview_stamp){
+                                                                                if let Some(sample)=down_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                                    this.terminal_pointer_down(PaneSlot::Secondary,sample,event.click_count,event.modifiers,cx);
+                                                                                    cx.stop_propagation();
+                                                                                }
+                                                                            }
+                                                                        }))
+                                                                        .on_mouse_move(cx.listener(move|this,event:&gpui::MouseMoveEvent,window,cx|{
+                                                                            if window.is_window_active()&&event.pressed_button==Some(gpui::MouseButton::Left)
+                                                                                &&this.legacy_preview_frame_is_current(&move_target,preview_stamp){
+                                                                                if let Some(sample)=move_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                                    this.terminal_pointer_move(PaneSlot::Secondary,sample,Some(TerminalPointerButton::Left),event.modifiers,cx);
+                                                                                    cx.stop_propagation();
+                                                                                }
+                                                                            }
+                                                                        }))
+                                                                        .on_mouse_up(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                                            if this.legacy_preview_target_is_current(&up_target){
+                                                                                if this.legacy_preview_frame_is_current(&up_target,preview_stamp){
+                                                                                    let sample=up_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                                                    this.terminal_pointer_up(PaneSlot::Secondary,sample,cx);
+                                                                                }else{this.finish_legacy_preview_gesture(&up_target,cx);}
+                                                                                cx.stop_propagation();
+                                                                            }
+                                                                        }))
+                                                                        .on_scroll_wheel(cx.listener(move|this,event:&gpui::ScrollWheelEvent,window,cx|{
+                                                                            if this.legacy_preview_frame_is_current(&wheel_target,preview_stamp){
+                                                                                if let Some(sample)=wheel_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                                    let lines=native_terminal_grid_ui::wheel_lines(event,terminal_row_height_px);
+                                                                                    if this.terminal_pointer_wheel(PaneSlot::Secondary,sample,lines,event.modifiers,cx){cx.stop_propagation();}
+                                                                                }
+                                                                            }
+                                                                        }))
                                                                         .child(
-                                                                            native_terminal_grid_ui::row(
+                                                                            native_terminal_grid_ui::row_with_hit(
                                                                                 row, terminal_cell_width_px, terminal_row_height_px,
-                                                                                terminal_font_size, terminal_theme_bg, false, terminal_appearance,
+                                                                                terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),word.map(|range|(range,terminal_theme_selection)),
                                                                             ),
                                                                         )
                                                                 }))
@@ -17595,33 +18023,21 @@ impl Render for Workbench {
                                                         this.drop_sidebar_path(drag, PaneSlot::Secondary, false, window, cx);
                                                     }))
                                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                                                        if !this.secondary_terminal_input.read(cx).focus_handle(cx).is_focused(window) {
-                                                            this.clear_terminal_text_inputs(cx);
+                                                        if !mixed_secondary_host.as_ref().is_some_and(|t|this.mixed_panes.active_in(PaneSlot::Secondary)==Some(&WorkbenchTabIdentity::Host(t.clone()))&&this.terminals.context_target_is_live(t))
+                                                            ||!this.focus_mixed_terminal_pane(PaneSlot::Secondary,cx){
+                                                            window.prevent_default();cx.stop_propagation();return;
                                                         }
-                                                        if let Some(target) = mixed_secondary_host.as_ref() {
-                                                            if this.terminals.context_target_is_live(target) {
-                                                                if let Some(index) = this.terminals.index_for_context(target) {
-                                                                if this.terminals.active_tab != Some(index) {
-                                                                    this.terminal_key_queue.clear();
-                                                                    this.terminal_key_queue_target = None;
-                                                                    this.clear_terminal_text_inputs(cx);
-                                                                }
-                                                                this.mixed_panes.focus_pane(PaneSlot::Secondary);
-                                                                this.terminals.activate(index);
-                                                                this.center_view = CenterView::Terminal;
-                                                                this.refresh_terminal_output(cx);
-                                                                this.save_mixed_pane_layout(cx);
-                                                                window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx), cx);
-                                                                cx.notify();
-                                                                }
-                                                            }
-                                                        }
+                                                        window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx),cx);
                                                     }))
                                                     .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                                        this.terminal_pointer_up(PaneSlot::Secondary,None,cx);
                                                         if this.mixed_panes.focused_pane() == PaneSlot::Secondary {
                                                             window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx), cx);
                                                         }
                                                     }))
+                                                    .on_mouse_up_out(gpui::MouseButton::Left,cx.listener(|this,_,_,cx|this.terminal_pointer_up(PaneSlot::Secondary,None,cx)))
+                                                    .on_mouse_up_out(gpui::MouseButton::Middle,cx.listener(|this,_,_,cx|{this.terminal_pointer_release(PaneSlot::Secondary,None,TerminalPointerButton::Middle,cx);}))
+                                                    .on_mouse_up_out(gpui::MouseButton::Right,cx.listener(|this,_,_,cx|{this.terminal_pointer_release(PaneSlot::Secondary,None,TerminalPointerButton::Right,cx);}))
                                                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
                                                         let authorized = mixed_secondary_key_target.as_ref().is_some_and(|target| {
                                                             this.terminals.context_target_is_live(target)
@@ -17630,6 +18046,9 @@ impl Render for Workbench {
                                                         if authorized && this.send_terminal_key_for_pane(PaneSlot::Secondary, event, cx) {
                                                             cx.stop_propagation();
                                                         }
+                                                    }))
+                                                    .on_key_up(cx.listener(|this,event:&gpui::KeyUpEvent,window,cx|{
+                                                        if this.send_terminal_key_release(PaneSlot::Secondary,event,window,cx){cx.stop_propagation();}
                                                     }))
                                                     .when(mixed_secondary_transcript_target.is_none(), |pane| pane.overflow_x_scroll().overflow_y_scroll())
                                                     .when(mixed_secondary_transcript_target.is_some(), |pane| pane.flex().flex_col().overflow_hidden())
@@ -17656,6 +18075,13 @@ impl Render for Workbench {
                                                                 let selected=line_selected || terminal_search_secondary_row==Some(index);
                                                                 let hit=native_terminal_grid_ui::RowHit::default();
                                                                 let mouse_hit=hit.clone();
+                                                                let move_hit=hit.clone();
+                                                                let up_hit=hit.clone();
+                                                                let wheel_hit=hit.clone();
+                                                                let right_hit=hit.clone();
+                                                                let middle_hit=hit.clone();
+                                                                let right_up=hit.clone();
+                                                                let middle_up=hit.clone();
                                                                 let columns=row.columns;
                                                                 div()
                                                                     .id(("mixed-secondary-colored-row", index))
@@ -17665,29 +18091,47 @@ impl Render for Workbench {
                                                                     .line_height(px(terminal_font_size * terminal_line_height))
                                                                     .bg(rgb(if selected { terminal_theme_selection } else { terminal_theme_bg }))
                                                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, event:&gpui::MouseDownEvent, window, cx| {
-                                                                        if let Some(WorkbenchTabIdentity::Host(target)) =
-                                                                            this.mixed_panes.active_in(PaneSlot::Secondary).cloned()
-                                                                        {
-                                                                            if this.terminals.context_target_is_live(&target) {
-                                                                                if let Some(tab_index) = this.terminals.index_for_context(&target) {
-                                                                                    this.mixed_panes.focus_pane(PaneSlot::Secondary);
-                                                                                    this.terminals.activate(tab_index);
-                                                                                    this.center_view = CenterView::Terminal;
-                                                                                    window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx), cx);
-                                                                                    if event.click_count==2 {
-                                                                                        if let Some(column)=mouse_hit.column(event.position,terminal_cell_width_px,columns){
-                                                                                            this.begin_terminal_word_selection_for_pane(PaneSlot::Secondary,index,column,cx);
-                                                                                        }
-                                                                                    }else{this.begin_terminal_line_selection_for_pane(PaneSlot::Secondary,index,cx);}
-                                                                                }
-                                                                            }
+                                                                        if !this.focus_mixed_terminal_pane(PaneSlot::Secondary,cx){
+                                                                            window.prevent_default();cx.stop_propagation();return;
+                                                                        }
+                                                                        window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx),cx);
+                                                                        if let Some(sample)=mouse_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                            this.terminal_pointer_down(PaneSlot::Secondary,sample,event.click_count,event.modifiers,cx);
+                                                                        }else if event.click_count!=2{this.begin_terminal_line_selection_for_pane(PaneSlot::Secondary,index,cx);}
+                                                                    }))
+                                                                    .on_mouse_down(gpui::MouseButton::Right,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
+                                                                        if window.is_window_active(){if let Some(sample)=right_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                            if this.terminal_pointer_press(PaneSlot::Secondary,sample,event.click_count,event.modifiers,TerminalPointerButton::Right,cx){cx.stop_propagation();}
+                                                                        }}
+                                                                    }))
+                                                                    .on_mouse_up(gpui::MouseButton::Right,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                                        let sample=right_up.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                                        if this.terminal_pointer_release(PaneSlot::Secondary,sample,TerminalPointerButton::Right,cx){cx.stop_propagation();}
+                                                                    }))
+                                                                    .on_mouse_down(gpui::MouseButton::Middle,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
+                                                                        if window.is_window_active(){if let Some(sample)=middle_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                            if this.terminal_pointer_press(PaneSlot::Secondary,sample,event.click_count,event.modifiers,TerminalPointerButton::Middle,cx){cx.stop_propagation();}
+                                                                        }}
+                                                                    }))
+                                                                    .on_mouse_up(gpui::MouseButton::Middle,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                                        let sample=middle_up.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                                        if this.terminal_pointer_release(PaneSlot::Secondary,sample,TerminalPointerButton::Middle,cx){cx.stop_propagation();}
+                                                                    }))
+                                                                    .on_mouse_move(cx.listener(move|this,event:&gpui::MouseMoveEvent,window,cx|{
+                                                                        if window.is_window_active(){if let Some(sample)=move_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                            let button=match event.pressed_button{Some(gpui::MouseButton::Left)=>Some(TerminalPointerButton::Left),Some(gpui::MouseButton::Right)=>Some(TerminalPointerButton::Right),Some(gpui::MouseButton::Middle)=>Some(TerminalPointerButton::Middle),None=>None,_=>return};
+                                                                            this.terminal_pointer_move(PaneSlot::Secondary,sample,button,event.modifiers,cx);
+                                                                        }}
+                                                                    }))
+                                                                    .on_scroll_wheel(cx.listener(move|this,event:&gpui::ScrollWheelEvent,window,cx|{
+                                                                        if let Some(sample)=wheel_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                            let lines=native_terminal_grid_ui::wheel_lines(event,terminal_row_height_px);
+                                                                            if this.terminal_pointer_wheel(PaneSlot::Secondary,sample,lines,event.modifiers,cx){cx.stop_propagation();}
                                                                         }
                                                                     }))
-                                                                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                                                                        this.extend_terminal_line_selection(index, cx);
-                                                                    }))
-                                                                    .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                                        this.finish_terminal_line_selection(cx);
+                                                                    .on_mouse_up(gpui::MouseButton::Left, cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx| {
+                                                                        let sample=up_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                                        this.terminal_pointer_up(PaneSlot::Secondary,sample,cx);
                                                                     }))
                                                                     .child(
                                                                         native_terminal_grid_ui::row_with_hit(
@@ -18988,7 +19432,7 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             };
-            if graph_smoke {
+            if graph_smoke && !matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) {
                 options.show = false;
                 options.focus = false;
             }
@@ -19026,7 +19470,7 @@ fn main() {
                                 // Host until its native input has committed while
                                 // still owning the actual window keyboard focus.
                                 let has_os_focus =
-                                    input.read(cx).focus_handle(cx).is_focused(window);
+                                    window.is_window_active()&&input.read(cx).focus_handle(cx).is_focused(window);
                                 let committed =
                                     input.update(cx, |input, _| input.take_terminal_committed());
                                 for text in committed {
@@ -19045,7 +19489,7 @@ fn main() {
                             window,
                             |view: &mut Workbench, input, window, cx| {
                                 let has_os_focus =
-                                    input.read(cx).focus_handle(cx).is_focused(window);
+                                    window.is_window_active()&&input.read(cx).focus_handle(cx).is_focused(window);
                                 let committed =
                                     input.update(cx, |input, _| input.take_terminal_committed());
                                 for text in committed {
@@ -19812,10 +20256,15 @@ fn main() {
                             terminal_key_queue: VecDeque::new(),
                             terminal_key_queue_target: None,
                             terminal_key_sending: false,
+                            terminal_key_release_gate: Default::default(),
+                            terminal_focus_lease: None,
                             terminal_auto_resize: TerminalAutoResizeGate::default(),
                             terminal_viewport_observations: Default::default(),
                             main_terminal_resize_inflight: Vec::new(),
                             terminal_line_selection: None,
+                            terminal_pointer_capture: None,
+                            terminal_drag_edge_pane: None,
+                            terminal_drag_edge_clock: Default::default(),
                             terminal_create_flow: TerminalCreateFlow::default(),
                             initial_terminal_pending: open_initial_terminal,
                             terminal_create_journal: None,
@@ -19889,17 +20338,25 @@ fn main() {
                     view.update(cx, |view, cx| {
                         // Each GPUI input surface shares one Windows HWND; a
                         // logical focus switch does not emit WM_KILLFOCUS.
-                        for input in [
-                            view.terminal_input.clone(),
-                            view.secondary_terminal_input.clone(),
+                        for (pane,input) in [
+                            (PaneSlot::Primary,view.terminal_input.clone()),
+                            (PaneSlot::Secondary,view.secondary_terminal_input.clone()),
                         ] {
                             let focus = input.read(cx).focus_handle(cx);
-                            cx.on_blur(&focus, window, |view, _, cx| {
-                                let result = win_ime::cancel_focused_composition();
-                                if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some() {
-                                    eprintln!("Alera GPUI TSF: blur cancel={result:?}");
+                            cx.on_focus_in(&focus,window,move|view,window,cx|{
+                                if window.is_window_active(){view.terminal_focus_changed(pane,true,cx);}
+                            }).detach();
+                            cx.on_blur(&focus, window, move|view, _, cx| {
+                                view.terminal_focus_changed(pane,false,cx);
+                                let input=match pane{PaneSlot::Primary=>&view.terminal_input,PaneSlot::Secondary=>&view.secondary_terminal_input};
+                                if input.read(cx).composing(){
+                                    let result=win_ime::cancel_focused_composition();
+                                    if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some(){
+                                        eprintln!("Alera GPUI TSF: blur cancel={result:?}");
+                                    }
                                 }
-                                view.clear_terminal_text_inputs(cx);
+                                // A late blur for A must not clear B's new preedit.
+                                input.update(cx,|input,cx|input.clear(cx));
                             })
                             .detach();
                         }
@@ -19999,6 +20456,7 @@ fn main() {
                         match _handle.update(cx, |_, window, cx| {
                             native_components::clear_review_probes();
                             native_git_graph_workbench_smoke::clear_sidebar_badges();
+                            native_git_graph_workbench_smoke::clear_legacy_preview_rows();
                             window.draw(cx).clear(cx);
                             #[cfg(windows)]
                             if native_preview_smoke {
@@ -20019,7 +20477,7 @@ fn main() {
                     let _ = cx.update(|cx| cx.quit());
                 }).detach();
             }
-            if !graph_smoke { cx.activate(true); }
+            if !graph_smoke || matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) { cx.activate(true); }
         });
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     if graph_smoke {

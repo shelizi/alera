@@ -110,6 +110,14 @@ foreach($e in $m.files){
     if(-not (Test-Path -LiteralPath $p -PathType Leaf)){throw "Missing input: $($e.path)"}
     if((Get-Item -LiteralPath $p).Length -ne [long]$e.size -or (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ne $e.sha256){throw "Input hash mismatch: $($e.path)"}
 }
+$kitMetadata=Get-Content -LiteralPath (Join-Path $root 'kit-manifest.json') -Raw | ConvertFrom-Json
+if($null -ne $kitMetadata.PSObject.Properties['ghosttyVt']){
+    foreach($file in @('ghostty-vt.dll','ghostty-vt.pdb','ghostty-vt-LICENSE.txt')){
+        $records=@($m.files | Where-Object {$_.path -ceq $file})
+        if($records.Count -ne 1){throw "Ghostty runtime is not covered by kit hashes: $file"}
+    }
+    if($kitMetadata.ghosttyVt.dllSha256 -ne ($m.files | Where-Object {$_.path -ceq 'ghostty-vt.dll'}).sha256){throw 'Ghostty DLL manifest mismatch'}
+}
 Write-Host 'KIT_HASHES_OK'
 if($VerifyOnly){return}
 $link=Resolve-NativeLinker $Linker $WindowsSdkRoot $WindowsSdkVersion

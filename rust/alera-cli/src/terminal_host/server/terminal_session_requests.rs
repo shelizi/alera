@@ -207,7 +207,7 @@ impl ServerActor {
             ));
         }
         self.note_terminal_human_takeover(client_id, &tab_id).await;
-        self.attach_running_terminal(client_id, &session_id, Some(lease), resume_cursor, None)
+        self.attach_running_terminal(client_id, &session_id, Some(lease), resume_cursor, None, None).await
     }
 
     /// Classic Flutter and Native GPUI share one durable automation takeover
@@ -259,13 +259,14 @@ impl ServerActor {
 
     /// Shared live-PTY attach contract for Classic and Native. Every delta is
     /// delivered on the Host output lane; snapshots use the response lane.
-    fn attach_running_terminal(
+    async fn attach_running_terminal(
         &mut self,
         client_id: u64,
         session_id: &str,
         view_lease_id: Option<&str>,
         resume_cursor: Option<u64>,
         snapshot_prefix: Option<&Value>,
+        snapshot_mode: Option<&str>,
     ) -> HostResult<Value> {
         self.flush_all_output(session_id);
         if let Some(cursor) = resume_cursor {
@@ -307,6 +308,7 @@ impl ServerActor {
             }
         }
         let session = self.sessions.get_mut(session_id).expect("live PTY checked");
+        session.release_portable_history(client_id,view_lease_id,false);
         session.attach(client_id);
         if let Some(view) = view_lease_id {
             session.register_view_lease(client_id, view);
@@ -314,6 +316,21 @@ impl ServerActor {
             session.mark_unscoped_attachment(client_id);
         }
         let restore_bytes = self.config.restore_snapshot_bytes as usize;
+        if snapshot_mode == Some("pagedRawV1") {
+            return session.mobile_paged_attachment_payload(client_id, restore_bytes);
+        }
+        // A completed complex snapshot is already verified and bounded;
+        // do not scan the entire raw recording again on a warm attach.
+        if snapshot_mode == Some("portablePagedV1") {
+            if let Some(checkpoint) = session.mobile_portable_checkpoint(client_id,view_lease_id,restore_bytes) {
+                return Ok(checkpoint);
+            }
+        }
+        if matches!(snapshot_mode, Some("linePagedV1" | "portablePagedV1")) {
+            if let Some(checkpoint) = session.mobile_line_checkpoint(restore_bytes) {
+                return Ok(checkpoint);
+            }
+        }
         Ok(if snapshot_prefix.is_some() {
             session.attachment_payload_with_snapshot_prefix(restore_bytes, snapshot_prefix)
         } else {
@@ -405,6 +422,10 @@ impl ServerActor {
         let tab_id = require_string(payload, "tabId")?;
         let working_directory = require_string(payload, "workingDirectory")?;
         let resume_cursor = payload.get("resumeCursor").and_then(Value::as_u64);
+        let snapshot_mode = payload.get("snapshotMode").and_then(Value::as_str)
+            .filter(|mode| matches!(*mode, "pagedRawV1" | "linePagedV1" | "portablePagedV1")
+                && self.is_mobile_client(client_id) && resume_cursor.is_none()
+                && payload.get("snapshotPrefix").is_none());
         let view_lease_id = payload.get("viewLeaseId").and_then(Value::as_str);
         if payload.get("viewLeaseId").is_some()
             && !view_lease_id.is_some_and(|id| !id.trim().is_empty() && id.len() <= 128)
@@ -448,7 +469,8 @@ impl ServerActor {
                     view_lease_id,
                     resume_cursor,
                     payload.get("snapshotPrefix"),
-                );
+                    snapshot_mode,
+                ).await;
             }
         }
         // Do not remint a shell if an authenticated worker outlived Host.
@@ -472,7 +494,8 @@ impl ServerActor {
                 view_lease_id,
                 resume_cursor,
                 payload.get("snapshotPrefix"),
-            );
+                snapshot_mode,
+            ).await;
         }
         let mut launch = TerminalHostLaunch::from_json(&Value::Object(
             require_object(payload.get("launch"), "launch")?.clone(),

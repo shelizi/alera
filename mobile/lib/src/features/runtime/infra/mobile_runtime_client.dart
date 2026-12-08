@@ -11,6 +11,10 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portable_checkpoint.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
@@ -62,6 +66,9 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_
 export 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portable_checkpoint.dart';
 
 part 'mobile_runtime_client_host_tools.dart';
 part 'mobile_runtime_client_lifecycle.dart';

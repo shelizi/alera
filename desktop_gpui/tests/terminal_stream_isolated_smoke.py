@@ -284,6 +284,15 @@ def host_rpc(control, verb, payload):
     raise SmokeError("Temporary Host did not answer control request")
 
 
+def fixture_bootstrap_timeouts(candidate, override=None):
+    """Bound only isolated initialization, not stream/IME response gates."""
+    if override is not None:
+        if not 5 <= override <= 120:
+            raise ValueError("Host startup timeout must be between 5 and 120")
+        return override, max(20, override)
+    return (90, 90) if candidate else (25, 20)
+
+
 def wait_host_control(path, process, timeout=25):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -949,12 +958,65 @@ def await_isolated_split_inspection(native_process, gate, timeout=75):
     raise SmokeError("Timed out waiting for isolated GPUI split inspection")
 
 
+def wait_ghostty_primary(native_process, diagnostic_path, *, cursor=0,
+                          marker=False, timeout=30, expected_native=True):
+    """Require the expected backend, never mere process liveness.
+
+    Counts only themed native grid projections; plain diagnostic reads do not
+    increment that counter. Cursor and marker are scoped to the visible pane.
+    The debug probe logs no terminal text, tokens or session identities.
+    """
+    deadline = time.monotonic() + timeout
+    last = None
+    pattern = re.compile(
+        r"GPUI_GHOSTTY_DIAG cursor=(\d+) native=([01]) ready=([01]) "
+        r"frames=(\d+) marker=([01]) alternate=([01])"
+    )
+    while time.monotonic() < deadline:
+        if native_process.poll() is not None:
+            raise SmokeError("Isolated GPUI exited before Ghostty projection acceptance")
+        lines = diagnostic_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        matches = [pattern.fullmatch(line.strip()) for line in lines
+                   if line.startswith("GPUI_GHOSTTY_DIAG ")]
+        valid = [match for match in matches if match is not None]
+        if valid:
+            last = tuple(map(int, valid[-1].groups()))
+            current, native, ready, frames, visible_marker, alternate = last
+            backend_matches = (native == 1 and frames > 0) if expected_native else (native == 0 and frames == 0)
+            if current >= cursor and ready == 1 and backend_matches and (
+                    not marker or visible_marker == 1):
+                return last
+        time.sleep(0.2)
+    raise SmokeError(
+        f"Expected backend acceptance failed (native={expected_native}, minimum cursor={cursor}, "
+        f"marker={marker}, last={last}); no unexpected backend accepted"
+    )
+
+
+def exercise_visible_ghostty_marker(executable, profile, native_process,
+                                   diagnostic_path, session_id, marker, label, *, expected_native=True):
+    # Advance the real PTY output cursor. Even if the prior marker remains
+    # visible, it cannot satisfy a new output-cursor threshold.
+    initial = checked_cli(executable, profile, "terminal", "--no-start",
+                          "read", "--handle", session_id)
+    cursor = int(initial.get("nextCursor", 0))
+    checked_cli(executable, profile, "terminal", "--no-start", "write",
+                "--handle", session_id, "--text", "echo " + marker,
+                "--enter", timeout=12)
+    result = wait_ghostty_primary(native_process, diagnostic_path,
+                                   cursor=cursor + 1, marker=True, expected_native=expected_native)
+    print(f"ISOLATED_NATIVE_GHOSTTY_{label} cursor={result[0]} "
+          f"native={result[1]} ready={result[2]} frames={result[3]} "
+          f"marker={result[4]}", flush=True)
+    return result
+
+
 def run_smoke(executable, native_app=None, hold_seconds=25,
               native_reconnect=False, native_host_restart=False,
               native_split_gate=False, native_load_seconds=0, native_load_style="plain",
               native_load_target="both", native_real_tui_pager=None,
               native_real_tui_target="primary", native_real_tui_rounds=6,
-              unicode_shell_gate=False):
+              unicode_shell_gate=False, native_ghostty=False, native_windows_input=False, native_keyboard_only=False, native_window_message_focus=False, native_agent_paths=(), native_ghostty_default=False, native_ghostty_fallback=False, native_zhuyin=False, host_startup_timeout=None):
     validate_real_tui_target(native_real_tui_target, native_real_tui_pager is not None,
                              native_host_restart, native_split_gate)
     run_marker = uuid.uuid4().hex[:14]
@@ -1008,7 +1070,15 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
         control = None
         native_process = None
         try:
-            control = wait_host_control(control_file, host)
+            # Local Release/IME validation can run beside other optimized
+            # Cargo builds on the same disk. Only extend the startup bound;
+            # all readiness, backend and exact text checks stay strict.
+            startup_timeout, setup_cli_timeout = fixture_bootstrap_timeouts(
+                native_ghostty_default or native_ghostty_fallback or native_zhuyin,
+                host_startup_timeout,
+            )
+            control = wait_host_control(control_file, host, timeout=startup_timeout)
+            print("ISOLATED_HOST_CONTROL_READY", flush=True)
             project_id = "project-" + run_marker
             workspace_id = "workspace-" + run_marker
             checked_cli(
@@ -1024,7 +1094,9 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                 str(workspace),
                 "--kind",
                 "folder",
+                timeout=setup_cli_timeout,
             )
+            print("ISOLATED_PROJECT_REGISTERED", flush=True)
             checked_cli(
                 executable,
                 profile,
@@ -1040,7 +1112,12 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                 str(workspace),
                 "--kind",
                 "main",
+                timeout=setup_cli_timeout,
             )
+            print("ISOLATED_WORKSPACE_REGISTERED", flush=True)
+            # Never retry a mutating create on timeout: the Host may have
+            # accepted it before the CLI deadline. The owned Host tree is
+            # disposed in finally instead of creating a duplicate PTY.
             created = checked_cli(
                 executable,
                 profile,
@@ -1049,8 +1126,10 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                 "create",
                 "--workspace-id",
                 workspace_id,
+                timeout=setup_cli_timeout,
             )
             session_id = created["attachment"]["sessionId"]
+            print("ISOLATED_PRIMARY_PTY_CREATED", flush=True)
             tab_id = created["tab"]["id"]
             checks.append("isolated Host PTY created")
 
@@ -1153,8 +1232,10 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
             second = checked_cli(
                 executable, profile, "terminal", "--no-start", "create",
                 "--workspace-id", workspace_id,
+                timeout=setup_cli_timeout,
             )
             second_session_id = second["attachment"]["sessionId"]
+            print("ISOLATED_SECONDARY_PTY_CREATED", flush=True)
             second_identity = {
                 "sessionId": second_session_id,
                 "workspaceId": workspace_id,
@@ -1246,10 +1327,26 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                         "APPDATA": str(native_home / "AppData" / "Roaming"),
                         "LOCALAPPDATA": str(native_home / "AppData" / "Local"),
                     }
-                    if native_load_seconds or native_real_tui_pager is not None:
+                    if native_load_seconds or native_real_tui_pager is not None or native_ghostty or native_ghostty_fallback:
                         # Compile-time debug-only, opt-in cursor and queue
                         # counters; never logs PTY text or Host credentials.
                         native_env["ALERA_GPUI_ISOLATED_STREAM_DIAGNOSTICS"] = "1"
+                    if native_ghostty or native_ghostty_fallback:
+                        if native_ghostty_fallback:
+                            native_env["ALERA_GPUI_GHOSTTY_VISIBLE"] = "0"
+                            native_env.pop("ALERA_GPUI_GHOSTTY_MIRROR", None)
+                        elif native_ghostty_default:
+                            # Exercise the compiled startup default, not an
+                            # override inherited from the test runner.
+                            native_env.pop("ALERA_GPUI_GHOSTTY_VISIBLE", None)
+                            native_env.pop("ALERA_GPUI_GHOSTTY_MIRROR", None)
+                        else:
+                            native_env["ALERA_GPUI_GHOSTTY_VISIBLE"] = "1"
+                        native_env["ALERA_GPUI_ISOLATED_GHOSTTY_MARKER"] = "GHOSTTY_PROBE_" + run_marker
+                    if native_windows_input:
+                        native_env["ALERA_GPUI_ISOLATED_INPUT_MARKER"] = "GHOSTTY_INPUT_READY_" + run_marker
+                        if native_zhuyin:
+                            native_env["ALERA_GPUI_TSF_TRACE"] = "1"
                     native_process = subprocess.Popen(
                         [str(native_app), str(workspace.resolve())],
                         cwd=workspace,
@@ -1264,6 +1361,43 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                         f"workspace={workspace} seconds={hold_seconds}",
                         flush=True,
                     )
+                    if native_ghostty or native_ghostty_fallback:
+                        # Slow application loading is separate from the
+                        # strict fresh-marker/reconnect response deadlines.
+                        wait_ghostty_primary(
+                            native_process, native_stderr_path,
+                            expected_native=native_ghostty, timeout=max(30, startup_timeout),
+                        )
+                        exercise_visible_ghostty_marker(
+                            executable, profile, native_process, native_stderr_path,
+                            session_id, "GHOSTTY_PROBE_" + run_marker, "INITIAL",
+                            expected_native=native_ghostty,
+                        )
+                        checks.append("visible Ghostty native grid projected real isolated PTY output"
+                                      if native_ghostty else "explicit Alacritty fallback displayed real isolated PTY output")
+                    if native_agent_paths:
+                        from native_ghostty_agent_probe import exercise_agent
+                        for name, agent_path in native_agent_paths:
+                            try:
+                                checks.append(exercise_agent(
+                                    checked_cli, wait_ghostty_primary, executable, profile,
+                                    native_process, native_stderr_path, session_id,
+                                    workspace, name, agent_path,
+                                ))
+                            except RuntimeError as error:
+                                raise SmokeError(str(error)) from error
+                    if native_windows_input:
+                        from native_ghostty_input_probe import exercise_input
+                        try:
+                            checks.extend(exercise_input(
+                                checked_cli, wait_ghostty_primary, executable, profile,
+                                native_process, native_stderr_path, session_id, second_session_id,
+                                workspace, run_marker, keyboard_only=native_keyboard_only,
+                                window_message_focus=native_window_message_focus,
+                                zhuyin=native_zhuyin,
+                            ))
+                        except RuntimeError as error:
+                            raise SmokeError(str(error)) from error
                     if native_reconnect:
                         old_pid, new_pid = interrupt_only_native_private_stream(
                             native_process, executable, profile
@@ -1282,6 +1416,14 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                             f"ISOLATED_NATIVE_STREAM_RECONNECTED old={old_pid} new={new_pid}",
                             flush=True,
                         )
+                        if native_ghostty or native_ghostty_fallback:
+                            exercise_visible_ghostty_marker(
+                                executable, profile, native_process, native_stderr_path,
+                                session_id, "GHOSTTY_PROBE_" + run_marker, "RECONNECTED",
+                                expected_native=native_ghostty,
+                            )
+                            checks.append("visible Ghostty projected fresh PTY output after private stream reconnect"
+                                          if native_ghostty else "explicit Alacritty fallback displayed fresh output after private stream reconnect")
                     if native_host_restart:
                         if native_split_gate:
                             gate_path = Path(__file__).resolve().parents[2] / (
@@ -1313,7 +1455,7 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                         threading.Thread(
                             target=collect_host_stderr, args=(host,), daemon=True
                         ).start()
-                        control = wait_host_control(control_file, host)
+                        control = wait_host_control(control_file, host, timeout=startup_timeout)
                         # This is intentionally a strict E2E check: Native
                         # must not need an external createOrAttach that could
                         # mint an unexpected Shell. It may only reobserve
@@ -1389,6 +1531,19 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                             checks.append(
                                 "background second-PTY TUI output completed while first terminal remained interactive"
                             )
+                    if native_ghostty and native_load_seconds and native_load_target == "both":
+                        primary = checked_cli(executable, profile, "terminal", "--no-start",
+                                              "read", "--handle", session_id)
+                        result = wait_ghostty_primary(native_process, native_stderr_path,
+                                                       cursor=int(primary.get("nextCursor", 0)))
+                        if native_load_style == "ansi":
+                            # Require the actual visible native screen to have
+                            # observed alternate-screen mode during the load.
+                            log = native_stderr_path.read_text(encoding="utf-8", errors="replace")
+                            if not re.search(r"GPUI_GHOSTTY_DIAG cursor=\d+ native=1 ready=1 frames=[1-9]\d* marker=[01] alternate=1", log):
+                                raise SmokeError("Visible Ghostty never projected the alternate-screen load")
+                        print(f"ISOLATED_NATIVE_GHOSTTY_LOAD cursor={result[0]} frames={result[3]}", flush=True)
+                        checks.append("visible Ghostty caught up to real primary PTY after sustained output")
                     if native_real_tui_pager is not None:
                         if native_real_tui_target == "both":
                             wait_for_native_dual_tui_panes(
@@ -1404,10 +1559,16 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                                 "two concurrently running real less pagers navigated independently and restored both Shells"
                             )
                         else:
-                            exercise_native_real_tui(
+                            pager_cursor = exercise_native_real_tui(
                                 executable, profile, native_process, session_id,
                                 workspace, run_marker, native_real_tui_pager,
                             )
+                            if native_ghostty:
+                                result = wait_ghostty_primary(
+                                    native_process, native_stderr_path, cursor=pager_cursor,
+                                )
+                                print(f"ISOLATED_NATIVE_GHOSTTY_PAGER cursor={result[0]} frames={result[3]}", flush=True)
+                                checks.append("visible Ghostty projected the real pager return to the original Shell")
                             checks.append(
                                 "real full-screen pager repainted top/end/top and returned to same Host Shell"
                             )
@@ -1556,14 +1717,61 @@ if __name__ == "__main__":
                         help="fail before creating a Host if Win32 cursor input is unavailable; does not assert IME success")
     parser.add_argument("--unicode-shell-gate", action="store_true",
                         help="opt-in strict UTF-8 PowerShell CJK ingress/egress and second-PTY isolation")
+    parser.add_argument("--native-ghostty", action="store_true",
+                        help="require actual visible Ghostty projections and real PTY marker, no Alacritty fallback")
+    parser.add_argument("--native-ghostty-default", action="store_true",
+                        help="with --native-ghostty, remove both env overrides and require the compiled candidate default")
+    parser.add_argument("--native-ghostty-fallback", action="store_true",
+                        help="force and require Alacritty in a Ghostty-capable candidate, with real PTY markers")
+    parser.add_argument("--native-windows-input", action="store_true",
+                        help="opt-in real Win32 mouse and key input to foreground disposable Ghostty window only")
+    parser.add_argument("--native-zhuyin", action="store_true",
+                        help="require actual Windows IME preedit and exact Zhuyin candidate in existing Taiwan input layout")
+    parser.add_argument("--native-keyboard-only", action="store_true",
+                        help="allow keyboard-only acceptance when the exact painted mouse target cannot be established")
+    parser.add_argument("--native-window-message-focus", action="store_true",
+                        help="focus the exact painted cell by a scoped HWND message instead of a global mouse click")
+    parser.add_argument("--native-codex", type=Path,
+                        help="opt-in isolated installed Codex startup/exit TUI (no model request)")
+    parser.add_argument("--native-claude", type=Path,
+                        help="opt-in isolated installed Claude Code startup/exit TUI (no model request)")
+    parser.add_argument("--host-startup-timeout", type=int, default=None,
+                        help="bounded isolated Host and setup CLI timeout (5..120 seconds; local candidate defaults to 90)")
     parser.add_argument("--hold-seconds", type=int, default=25)
     args = parser.parse_args()
     if not args.cli.is_file() or (args.native_app is not None and not args.native_app.is_file()):
         parser.error("CLI and optional Native app paths must be existing executable files")
+    if args.host_startup_timeout is not None and not 5 <= args.host_startup_timeout <= 120:
+        parser.error("--host-startup-timeout must be between 5 and 120")
     if not 1 <= args.hold_seconds <= 180:
         parser.error("--hold-seconds must be between 1 and 180")
     if (args.native_reconnect or args.native_host_restart) and args.native_app is None:
         parser.error("Native fault injection requires --native-app")
+    if args.native_ghostty_fallback and (args.native_ghostty or args.native_app is None
+                                         or args.native_host_restart or args.native_load_seconds
+                                         or args.native_real_tui_pager is not None):
+        parser.error("--native-ghostty-fallback requires a candidate --native-app and cannot mix native/load/host-restart/pager gates")
+    if args.native_ghostty_default and not args.native_ghostty:
+        parser.error("--native-ghostty-default requires --native-ghostty")
+    if args.native_window_message_focus and not args.native_windows_input:
+        parser.error('--native-window-message-focus requires --native-windows-input')
+    if args.native_zhuyin and (not args.native_windows_input or args.native_keyboard_only or not args.native_window_message_focus):
+        parser.error('--native-zhuyin requires --native-windows-input and --native-window-message-focus with exact painted cell')
+    if args.native_keyboard_only and not args.native_windows_input:
+        parser.error('--native-keyboard-only requires --native-windows-input')
+    if args.native_windows_input and not (args.native_ghostty and args.require_interactive_desktop):
+        parser.error("--native-windows-input requires --native-ghostty and --require-interactive-desktop")
+    native_agent_paths = tuple((name, path.resolve()) for name, path in
+                               (("codex", args.native_codex), ("claude", args.native_claude))
+                               if path is not None)
+    if native_agent_paths and not (args.native_app and args.native_ghostty):
+        parser.error("Agent TUI acceptance requires --native-app and --native-ghostty")
+    for name, path in native_agent_paths:
+        allowed = ("codex.cmd", "codex.exe") if name == "codex" else ("claude.exe",)
+        if not path.is_file() or path.name.lower() not in allowed:
+            parser.error("Expected installed " + name + " executable")
+    if args.native_ghostty and args.native_app is None:
+        parser.error("--native-ghostty requires --native-app built with Ghostty diagnostics (Debug or local default-preview Release)")
     if args.require_interactive_desktop:
         if args.native_app is None:
             parser.error("--require-interactive-desktop needs --native-app")
@@ -1602,6 +1810,7 @@ if __name__ == "__main__":
             args.cli.resolve(), native_app=args.native_app.resolve()
             if args.native_app is not None else None,
             hold_seconds=args.hold_seconds,
+            host_startup_timeout=args.host_startup_timeout,
             native_reconnect=args.native_reconnect,
             native_host_restart=args.native_host_restart,
             native_split_gate=args.native_split_gate,
@@ -1613,6 +1822,14 @@ if __name__ == "__main__":
             native_real_tui_target=args.native_real_tui_target,
             native_real_tui_rounds=args.native_real_tui_rounds,
             unicode_shell_gate=args.unicode_shell_gate,
+            native_ghostty=args.native_ghostty,
+            native_ghostty_default=args.native_ghostty_default,
+            native_ghostty_fallback=args.native_ghostty_fallback,
+            native_windows_input=args.native_windows_input,
+            native_zhuyin=args.native_zhuyin,
+            native_keyboard_only=args.native_keyboard_only,
+            native_window_message_focus=args.native_window_message_focus,
+            native_agent_paths=native_agent_paths,
         )
     except (SmokeError, OSError, KeyError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"FAIL: isolated Terminal stream smoke: {error}", file=sys.stderr)

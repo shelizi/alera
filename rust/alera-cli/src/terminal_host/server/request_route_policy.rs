@@ -398,7 +398,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.agentContext.summarize"
         | "mobile.agentHistory.resume" => MOBILE_CONFLICT,
         "mobile.agentContext.get" | "mobile.agentHistory.access" | "mobile.agentHistory.search" | "mobile.agentHistory.preview" | "mobile.agentHistory.locate" => MOBILE,
-        "mobile.desktopNavigation.windows" | "mobile.desktopNavigation.status" => MOBILE,
+        "mobile.desktopNavigation.windows" | "mobile.desktopNavigation.status" | "terminal.historyPage" => MOBILE,
         "mobile.desktopNavigation.request" => MOBILE_CONFLICT,
 
         // Desktop-local routes remain local; authenticated mobile uses its

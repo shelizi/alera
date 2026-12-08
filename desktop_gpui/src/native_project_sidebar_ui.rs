@@ -154,22 +154,18 @@ impl Workbench {
         {
             return;
         }
+        // A path drop cannot replace a native composition or drain another
+        // Host's pending keys. Use the same exact pane handoff as a click.
+        if !self.allow_terminal_handoff(cx) {
+            return;
+        }
         if inner_split {
-            self.switch_terminal_split_focus(cx);
+            if !self.switch_terminal_split_focus(cx) {
+                return;
+            }
         } else if self.mixed_panes.has_secondary() {
-            if pane == PaneSlot::Primary {
-                self.focus_primary_mixed_terminal(cx);
-            } else {
-                if self.terminals.active_tab != Some(index) {
-                    self.terminal_key_queue.clear();
-                    self.terminal_key_queue_target = None;
-                    self.clear_terminal_text_inputs(cx);
-                }
-                self.mixed_panes.focus_pane(PaneSlot::Secondary);
-                self.terminals.activate(index);
-                self.center_view = CenterView::Terminal;
-                self.refresh_terminal_output(cx);
-                self.save_mixed_pane_layout(cx);
+            if !self.focus_mixed_terminal_pane(pane,cx) {
+                return;
             }
         }
         if self.terminals.active_tab != Some(index)
@@ -177,11 +173,13 @@ impl Workbench {
         {
             return;
         }
-        let bracketed = self
-            .terminals
-            .active()
-            .is_some_and(|tab| tab.screen.bracketed_paste());
-        if let Some(payload) = terminal_clipboard_payload(&text, bracketed) {
+        let result = self.terminals.active().map(|tab| terminal_clipboard_payload_on_screen(&tab.screen, &text));
+        if let Some(Err(message)) = result.as_ref() {
+            self.terminals.status = (*message).into();
+            cx.notify();
+            return;
+        }
+        if let Some(Ok(payload)) = result {
             let input_pane = if inner_split { PaneSlot::Primary } else { pane };
             if self.enqueue_terminal_text_for_pane(input_pane, payload, cx) {
                 let focus = match input_pane {

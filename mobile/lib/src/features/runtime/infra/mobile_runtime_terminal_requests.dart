@@ -8,6 +8,7 @@ mixin MobileRuntimeTerminalRequests
         MobileVerifiedAgentInterruptClient,
         MobileVerifiedAgentSteerClient,
         MobileScopedTerminalViewLeaseClient,
+        MobileTerminalHistoryPageClient,
         MobileTerminalCacheControl {
   // Retain up to eight smaller candidates within the old 8 MiB byte budget.
   // Attach recency determines eviction; unsolicited output does not promote
@@ -16,7 +17,17 @@ mixin MobileRuntimeTerminalRequests
   static const _maxTerminalSnapshotBytes = 4 * 1024 * 1024;
   static const _maxTerminalSnapshots = 8;
   static const _maxTerminalCacheBytes = 8 * 1024 * 1024;
+  bool get _supportsLargeTerminalSnapshots =>
+      runtimeCapabilities.contains(mobileTerminalSnapshotPrefixCapability) &&
+      runtimeCapabilities.contains(mobileTerminalLargeSnapshotPrefixCapability);
+  int get _terminalSnapshotByteLimit => _supportsLargeTerminalSnapshots
+      ? mobileTerminalLargeSnapshotMaxBytes
+      : _maxTerminalSnapshotBytes;
+  int get _terminalSnapshotTotalLimit => _supportsLargeTerminalSnapshots
+      ? mobileTerminalLargeSnapshotTotalBytes
+      : _maxTerminalCacheBytes;
   int _terminalSnapshotEpoch = 0;
+  Object _terminalHistoryScope = Object();
   int _terminalSnapshotRetentionEpoch = 0;
 
   @override
@@ -27,6 +38,7 @@ mixin MobileRuntimeTerminalRequests
 
   void _clearTerminalSnapshotCache() {
     _terminalSnapshotEpoch++;
+    _terminalHistoryScope = Object();
     discardTerminalSnapshotCache();
   }
 
@@ -36,7 +48,7 @@ mixin MobileRuntimeTerminalRequests
       bytes += cached.retainedBytes;
     }
     while (_terminalSnapshotCache.length > _maxTerminalSnapshots ||
-        bytes > _maxTerminalCacheBytes) {
+        bytes > _terminalSnapshotTotalLimit) {
       bytes -= _terminalSnapshotCache
           .remove(_terminalSnapshotCache.keys.first)!
           .retainedBytes;
@@ -45,6 +57,54 @@ mixin MobileRuntimeTerminalRequests
 
   bool get isConnectionUsable;
   Set<String> get runtimeCapabilities;
+
+  @override
+  bool get supportsTerminalHistoryPages =>
+      runtimeCapabilities.contains(mobileTerminalHistoryPageCapability);
+
+  @override
+  Future<MobileRawTerminalHistoryPage> readTerminalHistoryPage({
+    required String workspaceId,
+    required String tabId,
+    required String sessionId,
+    MobileRawTerminalHistoryPage? previous,
+    int limitBytes = MobileRawTerminalHistoryPage.defaultPageBytes,
+  }) async {
+    if (!supportsTerminalHistoryPages || !isConnectionUsable) {
+      throw StateError('Terminal history pages unavailable');
+    }
+    if (limitBytes < 1 ||
+        limitBytes > MobileRawTerminalHistoryPage.maxPageBytes ||
+        (previous != null &&
+            (previous.workspaceId != workspaceId ||
+                previous.tabId != tabId ||
+                previous.sessionId != sessionId ||
+                !identical(previous.connectionScope, _terminalHistoryScope)))) {
+      throw ArgumentError('Invalid terminal history page scope');
+    }
+    final epoch = _terminalSnapshotEpoch;
+    final payload = await requestMap('terminal.historyPage', {
+      'workspaceId': workspaceId,
+      'tabId': tabId,
+      'sessionId': sessionId,
+      'limitBytes': limitBytes,
+      if (previous != null) 'window': previous.window.toJson(),
+      if (previous != null) 'beforeCursor': previous.startCursor,
+    });
+    if (!isConnectionUsable || epoch != _terminalSnapshotEpoch) {
+      throw StateError('Terminal history attachment scope changed');
+    }
+    return MobileRawTerminalHistoryPage.fromReply(
+      payload,
+      workspaceId: workspaceId,
+      tabId: tabId,
+      sessionId: sessionId,
+      expectedWindow: previous?.window,
+      beforeCursor: previous?.startCursor,
+      limitBytes: limitBytes,
+      connectionScope: _terminalHistoryScope,
+    );
+  }
 
   /// Track bytes already delivered to this transport, without another output
   /// listener. A gap, duplicate or stale event can only cause a rejected
@@ -62,7 +122,7 @@ mixin MobileRuntimeTerminalRequests
       var grew = false;
       for (final cached in _terminalSnapshotCache.values) {
         if (cached.sessionId == event.sessionId &&
-            cached.appendCandidate(event.data, _maxTerminalSnapshotBytes)) {
+            cached.appendCandidate(event.data, _terminalSnapshotByteLimit)) {
           grew = true;
         }
       }
@@ -81,7 +141,7 @@ mixin MobileRuntimeTerminalRequests
       if (cols == null ||
           rows == null ||
           event.data.isEmpty ||
-          event.data.length > _maxTerminalSnapshotBytes) {
+          event.data.length > _terminalSnapshotByteLimit) {
         _terminalSnapshotCache.remove(tabId);
       } else {
         _terminalSnapshotCache[tabId] = _CachedTerminalSnapshot(
@@ -137,8 +197,9 @@ mixin MobileRuntimeTerminalRequests
 
   Future<MobileTerminalSession> _attachWithSnapshotPrefix(
     String tabId,
-    Map<String, Object?> fields,
-  ) async {
+    Map<String, Object?> fields, {
+    bool allowCheckpoint = true,
+  }) async {
     final supported = runtimeCapabilities.contains(
       mobileTerminalSnapshotPrefixCapability,
     );
@@ -151,14 +212,42 @@ mixin MobileRuntimeTerminalRequests
     final cached = supported
         ? _terminalSnapshotCache.remove(tabId)?.freezeCandidate()
         : null;
-    final proof = cached == null ? null : await cached.proof();
+    final limit = _terminalSnapshotByteLimit;
+    final proof = cached == null || cached.bytes.length > limit
+        ? null
+        : await cached.proof(large: _supportsLargeTerminalSnapshots);
     if (!isConnectionUsable || epoch != _terminalSnapshotEpoch) {
       throw StateError('Terminal attachment scope changed during proof.');
     }
+    final canCheckpoint =
+        allowCheckpoint &&
+        proof == null &&
+        !fields.containsKey('cols') &&
+        !fields.containsKey('rows') &&
+        runtimeCapabilities.contains(mobileTerminalOrderedAttachCapability);
+    final requestPortable =
+        canCheckpoint &&
+        !kIsWeb &&
+        runtimeCapabilities.contains(
+          mobileTerminalPortableCheckpointCapability,
+        );
+    final requestLineCheckpoint =
+        canCheckpoint &&
+        (requestPortable ||
+            runtimeCapabilities.contains(
+              mobileTerminalLineCheckpointCapability,
+            ));
     final (payload, handoff) = await _requestAttachmentAtReply(
       'terminal.attach',
       tabId,
-      <String, Object?>{...fields, 'snapshotPrefix': ?proof},
+      <String, Object?>{
+        ...fields,
+        'snapshotPrefix': ?proof,
+        if (requestPortable)
+          'snapshotMode': 'portablePagedV1'
+        else if (requestLineCheckpoint)
+          'snapshotMode': 'linePagedV1',
+      },
     );
     final rawAttachment = payload.mapValue('attachment');
     final reused = rawAttachment['snapshotReusedBytes'];
@@ -167,6 +256,117 @@ mixin MobileRuntimeTerminalRequests
         throw StateError('Terminal attachment authentication changed.');
       }
       final session = _sessionWithHandoff(payload, handoff);
+      if (rawAttachment['snapshotMode'] == 'portablePagedV1') {
+        if (!requestPortable ||
+            handoff == null ||
+            reused != null ||
+            session.tab.id != tabId ||
+            session.attachment.created ||
+            rawAttachment['delta'] != false) {
+          throw const FormatException('Unexpected portable checkpoint');
+        }
+        final attachment = session.attachment;
+        final source = _terminalHistoryScope;
+        final history = await MobileTerminalPortableHistory.open(
+          rawAttachment.mapValue('portableCheckpoint'),
+          cols: attachment.snapshotCols,
+          rows: attachment.snapshotRows,
+          outputCursor: rawAttachment['outputCursor'],
+          deltaBytes: attachment.snapshot.length,
+          read: (windowId, before) async {
+            if (!isConnectionUsable ||
+                !identical(source, _terminalHistoryScope)) {
+              throw StateError('Terminal checkpoint connection changed');
+            }
+            final page = await requestMap('terminal.historyPage', {
+              'encoding': 'portableCellsV1',
+              'sessionId': attachment.sessionId,
+              'workspaceId': session.tab.workspaceId,
+              'tabId': tabId,
+              'windowId': windowId,
+              'beforeRow': before,
+            });
+            if (!isConnectionUsable ||
+                !identical(source, _terminalHistoryScope) ||
+                page['sessionId'] != attachment.sessionId ||
+                page['workspaceId'] != session.tab.workspaceId ||
+                page['tabId'] != tabId) {
+              throw StateError('Terminal checkpoint scope changed');
+            }
+            return page;
+          },
+        );
+        if (!isConnectionUsable || epoch != _terminalSnapshotEpoch) {
+          throw StateError('Terminal checkpoint authentication changed');
+        }
+        return MobileTerminalSession(
+          tab: session.tab,
+          outputHandoff: handoff,
+          attachment: MobileTerminalAttachment(
+            sessionId: attachment.sessionId,
+            created: false,
+            running: attachment.running,
+            snapshot: attachment.snapshot,
+            snapshotCols: attachment.snapshotCols,
+            snapshotRows: attachment.snapshotRows,
+            portableHistory: history,
+          ),
+        );
+      }
+      if (rawAttachment['snapshotMode'] == 'linePagedV1') {
+        if (!requestLineCheckpoint ||
+            handoff == null ||
+            reused != null ||
+            session.tab.id != tabId ||
+            session.attachment.created ||
+            rawAttachment['delta'] != false) {
+          throw const FormatException('Unexpected line checkpoint');
+        }
+        final attachment = session.attachment;
+        final source = _terminalHistoryScope;
+        final history = MobileTerminalLineHistory.fromReply(
+          rawAttachment.mapValue('lineHistory'),
+          snapshot: attachment.snapshot,
+          cols: attachment.snapshotCols,
+          rows: attachment.snapshotRows,
+          read: (window, before) async {
+            if (!isConnectionUsable ||
+                !identical(source, _terminalHistoryScope)) {
+              throw StateError('Terminal history connection changed');
+            }
+            final page = await requestMap('terminal.historyPage', {
+              'encoding': 'isolatedLinesV1',
+              'sessionId': attachment.sessionId,
+              'tabId': tabId,
+              'workspaceId': session.tab.workspaceId,
+              'window': window,
+              'beforeCursor': before,
+            });
+            if (!isConnectionUsable ||
+                !identical(source, _terminalHistoryScope) ||
+                page['sessionId'] != attachment.sessionId ||
+                page['tabId'] != tabId ||
+                page['workspaceId'] != session.tab.workspaceId) {
+              throw StateError('Terminal history scope changed');
+            }
+            return page;
+          },
+        );
+        // A partial recording must NEVER enter the complete raw-prefix cache.
+        return MobileTerminalSession(
+          tab: session.tab,
+          outputHandoff: handoff,
+          attachment: MobileTerminalAttachment(
+            sessionId: attachment.sessionId,
+            created: false,
+            running: attachment.running,
+            snapshot: attachment.snapshot,
+            snapshotCols: attachment.snapshotCols,
+            snapshotRows: attachment.snapshotRows,
+            lineHistory: history,
+          ),
+        );
+      }
       if (reused != null) {
         final attachment = session.attachment;
         if (cached == null ||
@@ -179,7 +379,7 @@ mixin MobileRuntimeTerminalRequests
             attachment.created ||
             rawAttachment['delta'] != false ||
             rawAttachment['snapshotBase64'] is! String ||
-            reused + attachment.snapshot.length > _maxTerminalSnapshotBytes) {
+            reused + attachment.snapshot.length > limit) {
           throw const FormatException(
             'Invalid terminal snapshot prefix response.',
           );
@@ -209,6 +409,15 @@ mixin MobileRuntimeTerminalRequests
           retentionEpoch == _terminalSnapshotRetentionEpoch) {
         _terminalSnapshotCache.remove(tabId);
       }
+      // A rejected portable state must never be treated as a blank terminal.
+      // Reattach once without the optional checkpoint; the new ordered
+      // snapshot covers output queued during validation of the old reply.
+      if (requestPortable &&
+          rawAttachment['snapshotMode'] == 'portablePagedV1' &&
+          epoch == _terminalSnapshotEpoch &&
+          isConnectionUsable) {
+        return _attachWithSnapshotPrefix(tabId, fields, allowCheckpoint: false);
+      }
       rethrow;
     }
   }
@@ -236,7 +445,7 @@ mixin MobileRuntimeTerminalRequests
         !isConnectionUsable ||
         session.tab.id != tabId ||
         snapshot.isEmpty ||
-        snapshot.length > _maxTerminalSnapshotBytes ||
+        snapshot.length > _terminalSnapshotByteLimit ||
         cols == null ||
         rows == null) {
       // Reconstruction must remain correct even if the connection closed
@@ -649,11 +858,12 @@ class _CachedTerminalSnapshot {
     );
   }
 
-  Future<Map<String, Object?>> proof() async => {
+  Future<Map<String, Object?>> proof({bool large = false}) async => {
     'sessionId': sessionId,
     'cols': cols,
     'rows': rows,
     'bytes': bytes.length,
     'sha256': await bytes.digest(),
+    if (large) 'largeSnapshotV1': true,
   };
 }

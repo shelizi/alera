@@ -81,6 +81,10 @@ impl ServerActor {
             None => {}
         }
         let route_policy = request_route_policy(request_type);
+        if request_type=="terminal.attach"
+            && self.try_start_portable_attach(client_id,request_id,payload).await? {
+            return Ok(true);
+        }
         if matches!(request_type, "mobile.agentHistory.search" | "mobile.agentHistory.preview" | "mobile.agentHistory.locate") {
             self.require_auth(client_id)?;
             self.require_request_allowed(client_id, request_type)?;

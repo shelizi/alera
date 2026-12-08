@@ -879,6 +879,20 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 self.attach_mobile_terminal(client_id, payload).await
             }
+            "terminal.historyPage" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                let session_id = require_string_key(payload, "sessionId")?;
+                let session = self.sessions.get(&session_id)
+                    .ok_or_else(|| HostError::state("Terminal history attachment is unavailable"))?;
+                if payload.get("encoding").and_then(Value::as_str) == Some("portableCellsV1") {
+                    session.mobile_portable_history_page(client_id, self.config.restore_snapshot_bytes as usize, payload)
+                } else if payload.get("encoding").and_then(Value::as_str) == Some("isolatedLinesV1") {
+                    session.mobile_line_history_page(client_id, self.config.restore_snapshot_bytes as usize, payload)
+                } else {
+                    session.mobile_history_page(client_id, self.config.restore_snapshot_bytes as usize, payload)
+                }
+            }
             "terminal.restart" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, "terminal.restart")?;

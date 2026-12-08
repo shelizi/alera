@@ -502,6 +502,40 @@ fn step(index: usize, model: &Entity<Harness>, window: &mut Window, cx: &mut App
         85 => {
             check(!right.read(cx).smoke_text_action_pending(), "Tab switch cancels Text Action")?;
         }
+        86 => {
+            window.focus(&right.read(cx).focus_handle(cx), cx);
+            key(window, cx, "ctrl-h");
+        }
+        87 => {
+            let query = right.read(cx).smoke_find_input(false);
+            let replacement = right.read(cx).smoke_find_input(true);
+            query.update(cx, |input, cx| input.set_query("fixture", cx));
+            replacement.update(cx, |input, cx| input.set_query("keep replacement", cx));
+        }
+        88 => {
+            let doc = right.read(cx).document();
+            let before = (doc.content().to_owned(), doc.selection(), doc.history_depth());
+            check(right.update(cx, |editor, cx| editor.smoke_clear_find(window, cx)),
+                "Clear button accepts a committed native search query")?;
+            let doc = right.read(cx).document();
+            check((doc.content().to_owned(), doc.selection(), doc.history_depth()) == before,
+                "Clear search does not edit document, selection or Undo history")?;
+        }
+        89 => {
+            let query = right.read(cx).smoke_find_input(false);
+            let replacement = right.read(cx).smoke_find_input(true);
+            check(query.read(cx).query().is_empty()
+                && query.read(cx).focus_handle(cx).is_focused(window)
+                && replacement.read(cx).query() == "keep replacement"
+                && right.read(cx).smoke_find_state(cx) == (true, true, 0, false),
+                "Clear search retains Replace row, resets results and returns native focus")?;
+            key(window, cx, "escape");
+        }
+        90 => {
+            check(!right.read(cx).smoke_find_state(cx).0
+                && right.read(cx).focus_handle(cx).is_focused(window),
+                "Escape restores editor focus after clearing search")?;
+        }
         _ => return Err("unexpected fixture step".into()),
     }
     Ok(())
@@ -573,7 +607,7 @@ fn main() {
         }).expect("create isolated hidden editor window");
         handle.update(cx, |_, window, _| window.resize(size(px(1000.), px(600.)))).unwrap();
         cx.spawn(async move |cx| {
-            let end = if scroll { SCROLL_ROWS.len() } else { 85 };
+            let end = if scroll { SCROLL_ROWS.len() } else { 90 };
             for index in 0..=end {
                 cx.background_executor().timer(Duration::from_millis(100)).await;
                 match handle.update(cx, |_, window, cx| if scroll { scroll_step(index, &model, window, cx) } else { step(index, &model, window, cx) }) {

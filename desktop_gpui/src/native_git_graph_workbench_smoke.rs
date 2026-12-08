@@ -7,6 +7,9 @@ use gpui_kit::base::ScrollbarHandle;
 use native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner};
 
 use crate::native_components::review_action;
+include!("native_ghostty_legacy_preview_smoke.rs");
+include!("native_ghostty_ime_smoke.rs");
+include!("native_terminal_search_smoke.rs");
 
 // Actual painted badge bounds from the shared production renderer. These
 // probes are only present in the isolated debug smoke build.
@@ -2780,6 +2783,40 @@ impl Scenario {
                 return Ok(true);
             }
             return Ok(false);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("terminal-search-ui") {
+            match advance_terminal_search_ui(self.step, fixture, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 100 { return Err(format!("terminal search UI step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("terminal search UI step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= 16);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("ghostty-ime") {
+            #[cfg(feature="ghostty-vt-experiment")]
+            {
+                match advance_ghostty_ime(self.step,fixture,entity,window,cx){
+                    Ok(true)=>{self.step+=1;self.waited=0;}
+                    Ok(false)=>{self.waited+=1;if self.waited>100{return Err(format!("Ghostty IME step {} timed out; active={}",self.step,window.is_window_active()));}}
+                    Err(error)=>return Err(format!("Ghostty IME step {}: {error}",self.step)),
+                }
+                return Ok(self.step>=11);
+            }
+            #[cfg(not(feature="ghostty-vt-experiment"))]
+            return Err("IME smoke requires Ghostty feature".into());
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("ghostty-legacy-preview") {
+            #[cfg(feature="ghostty-vt-experiment")]
+            {
+                match advance_ghostty_legacy_preview(self.step,fixture,entity,window,cx){
+                    Ok(true)=>{self.step+=1;self.waited=0;}
+                    Ok(false)=>{self.waited+=1;if self.waited>100{return Err(format!("legacy Ghostty preview step {} timed out; active={}",self.step,window.is_window_active()));}}
+                    Err(error)=>return Err(format!("legacy Ghostty preview step {}: {error}",self.step)),
+                }
+                return Ok(self.step>=8);
+            }
+            #[cfg(not(feature="ghostty-vt-experiment"))]
+            return Err("legacy preview smoke requires Ghostty feature".into());
         }
         if self.transcript_suite {
             match advance_transcript_workbench(self.step, fixture, entity, window, cx) {

@@ -1,5 +1,10 @@
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart'
+    show
+        mobileTerminalLargeSnapshotMaxBytes,
+        mobileTerminalLargeSnapshotTotalBytes;
 import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
+import 'package:alera_mobile/src/features/terminal/domain/mobile_lazy_terminal.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
 import 'package:xterm2/xterm.dart';
 
@@ -15,6 +20,14 @@ class MobileTerminalReplayCache extends ChangeNotifier {
   static const maxCellsPerEntry = 200000;
   static const maxTotalSnapshotBytes = 1024 * 1024;
   static const maxTotalCellUnits = 400000;
+  // Independent large-entry tier: two ordinary large tabs can alternate
+  // without evicting each other. Count deferred cells, not just visible rows.
+  static const maxLargeSnapshotBytes = mobileTerminalLargeSnapshotMaxBytes;
+  static const maxLargeEntries = 2;
+  static const maxLargeCellUnits = 2 * 1024 * 1024;
+  static const maxTotalLargeSnapshotBytes =
+      mobileTerminalLargeSnapshotTotalBytes;
+  static const maxTotalLargeCellUnits = 3 * 1024 * 1024;
 
   final _entries = <Object, _ReplayCacheSlot>{};
   final _retiredSources = Expando<bool>();
@@ -96,6 +109,20 @@ class MobileTerminalReplayCache extends ChangeNotifier {
   static MobileTerminalReplayHistory? capture(List<int> bytes) =>
       isReplaySafe(bytes) ? MobileTerminalReplayHistory._capture(bytes) : null;
 
+  /// Large cold scans run in the parser worker, never a second main-isolate
+  /// pass. The proof is accepted only for its complete exact input.
+  static MobileTerminalReplayHistory? captureWorkerProof(
+    TerminalSnapshotBytes bytes,
+    Terminal terminal,
+  ) {
+    if (bytes.length <= maxSnapshotBytes ||
+        bytes.length > maxLargeSnapshotBytes ||
+        terminal is! MobileLazyTerminal ||
+        !terminal.takeVerifiedReplayPrefix(bytes.length))
+      return null;
+    return MobileTerminalReplayHistory._capture(bytes);
+  }
+
   /// Retire an old entry or transfer its emulator after confirming identity,
   /// geometry and the exact byte prefix. The already scanned prefix never
   /// needs another ANSI/UTF-8 safety scan or copy on a hit.
@@ -116,7 +143,7 @@ class MobileTerminalReplayCache extends ChangeNotifier {
         cols == null ||
         rows == null ||
         snapshot.isEmpty ||
-        snapshot.length > maxSnapshotBytes) {
+        snapshot.length > maxLargeSnapshotBytes) {
       entry?.terminal.dispose();
       return (retained: null, history: null);
     }
@@ -129,7 +156,9 @@ class MobileTerminalReplayCache extends ChangeNotifier {
         entry.snapshot._matchesPrefix(snapshot)) {
       // A complete cached prefix ends at ground state. A fresh scanner can
       // therefore start at its exact boundary, without a temporary slice.
-      final scanner = TerminalReplaySafetyScanner();
+      final scanner = TerminalReplaySafetyScanner(
+        allowHistoricalEffects: entry.snapshot.length > maxSnapshotBytes,
+      );
       if (scanner.add(snapshot, start: entry.snapshot.length) &&
           scanner.isComplete) {
         return (
@@ -154,11 +183,21 @@ class MobileTerminalReplayCache extends ChangeNotifier {
         _retiredSources[entry.source] == true ||
         entry.terminal.viewWidth != entry.cols ||
         entry.terminal.viewHeight != entry.rows ||
-        entry.snapshot.length > maxSnapshotBytes) {
+        entry.snapshot.length > maxLargeSnapshotBytes ||
+        entry.terminal.synchronizedUpdateMode) {
       return false;
     }
-    final cellUnits = _measureCellUnits(entry.terminal);
-    if (cellUnits == null || cellUnits > maxTotalCellUnits) return false;
+    final large =
+        entry.snapshot.length > maxSnapshotBytes ||
+        (entry.terminal is MobileLazyTerminal &&
+            (entry.terminal as MobileLazyTerminal).hasDeferredHistory);
+    final cellUnits = _measureCellUnits(
+      entry.terminal,
+      maxCells: large ? maxLargeCellUnits : maxCellsPerEntry,
+    );
+    if (cellUnits == null ||
+        cellUnits > (large ? maxLargeCellUnits : maxTotalCellUnits))
+      return false;
     final old = _remove(tabId);
     old?.terminal.dispose();
     entry.terminal.onOutput = null;
@@ -169,18 +208,43 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     entry.terminal.onClipboardStore = (_, _) {};
     entry.terminal.onClipboardQuery = (_) => null;
     entry.terminal.clearListeners();
-    _entries[tabId] = _ReplayCacheSlot(entry, cellUnits);
+    _entries[tabId] = _ReplayCacheSlot(entry, cellUnits, large);
     _retainedBytes += entry.snapshot.length;
     _retainedCellUnits += cellUnits;
-    while (_entries.length > maxEntries ||
-        _retainedBytes > maxTotalSnapshotBytes ||
-        _retainedCellUnits > maxTotalCellUnits) {
+    _trimTier(false, maxEntries, maxTotalSnapshotBytes, maxTotalCellUnits);
+    _trimTier(
+      true,
+      maxLargeEntries,
+      maxTotalLargeSnapshotBytes,
+      maxTotalLargeCellUnits,
+    );
+    while (_entries.length > maxEntries) {
       _remove(_entries.keys.first)!.terminal.dispose();
     }
     return true;
   }
 
-  static int? _measureCellUnits(Terminal terminal) {
+  void _trimTier(bool large, int maxCount, int maxBytes, int maxUnits) {
+    final keys = <Object>[];
+    var bytes = 0;
+    var units = 0;
+    for (final item in _entries.entries) {
+      if (item.value.large != large) continue;
+      keys.add(item.key);
+      bytes += item.value.entry.snapshot.length;
+      units += item.value.cellUnits;
+    }
+    var i = 0;
+    while (keys.length - i > maxCount || bytes > maxBytes || units > maxUnits) {
+      final key = keys[i++];
+      final slot = _entries[key]!;
+      bytes -= slot.entry.snapshot.length;
+      units -= slot.cellUnits;
+      _remove(key)!.terminal.dispose();
+    }
+  }
+
+  static int? _measureCellUnits(Terminal terminal, {required int maxCells}) {
     var cells = 0;
     var ringUnits = 0;
     for (final buffer in [terminal.mainBuffer, terminal.altBuffer]) {
@@ -192,8 +256,12 @@ class MobileTerminalReplayCache extends ChangeNotifier {
         final line = buffer.lines[i];
         final allocated = line.data.length ~/ 4;
         cells += allocated > line.length ? allocated : line.length;
-        if (cells > maxCellsPerEntry) return null;
+        if (cells > maxCells) return null;
       }
+    }
+    if (terminal is MobileLazyTerminal) {
+      cells += terminal.deferredCellUnits(maxCells - cells);
+      if (cells > maxCells) return null;
     }
     return cells + ringUnits;
   }
@@ -274,9 +342,10 @@ class MobileTerminalReplayCache extends ChangeNotifier {
 }
 
 class _ReplayCacheSlot {
-  const _ReplayCacheSlot(this.entry, this.cellUnits);
+  const _ReplayCacheSlot(this.entry, this.cellUnits, this.large);
   final MobileTerminalReplayEntry entry;
   final int cellUnits;
+  final bool large;
 }
 
 class MobileTerminalReplayEntry {
@@ -393,7 +462,7 @@ class MobileTerminalReplayHistory {
   MobileTerminalReplayHistory _appendRange(List<int> bytes, int start) {
     final added = bytes.length - start;
     if (added == 0) return this;
-    if (added > MobileTerminalReplayCache.maxSnapshotBytes - length) {
+    if (added > MobileTerminalReplayCache.maxLargeSnapshotBytes - length) {
       throw StateError('Terminal replay history exceeds its byte budget.');
     }
     // The confirmed transport bytes already own an immutable full snapshot.

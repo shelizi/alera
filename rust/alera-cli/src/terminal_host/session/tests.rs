@@ -54,7 +54,7 @@ impl Write for RecordingWriter {
     }
 }
 
-fn test_session() -> Session {
+pub(super) fn test_session() -> Session {
     Session {
         #[cfg(unix)]
         child_reaper: Arc::default(),
@@ -93,6 +93,9 @@ fn test_session() -> Session {
         checkpoint_gen: 0,
         checkpoint_armed: false,
         last_queued_checkpoint: None,
+        portable_history: None,
+        portable_prepare: None,
+        portable_geometry_revision: 0,
         output_batch: Vec::new(),
         output_batch_gen: 0,
         output_batch_armed: false,
@@ -211,6 +214,186 @@ fn snapshot_encoding_matches_legacy_aligned_tail_across_ring_wrap() {
         }
     }
     assert_eq!(session.buffer.to_bytes(), original);
+}
+
+#[test]
+fn mobile_history_pages_attachment_only_encodes_latest_page() {
+    use crate::terminal_host::protocol::decode_bytes;
+    let mut session = test_session();
+    session.set_max_bytes(1024 * 1024);
+    session.attach(7);
+    let history = b"older output\r\n".repeat(50000);
+    session.append_output(&history);
+    let full = session.attachment_payload(false, 1024 * 1024);
+    let paged = session.mobile_paged_attachment_payload(7, 1024 * 1024).unwrap();
+    assert!(paged.get("snapshotBase64").is_none());
+    assert_eq!(paged["snapshotMode"], "pagedRawV1");
+    for key in ["sessionId", "created", "running", "driver", "delta",
+        "outputCursor", "snapshotCols", "snapshotRows"] {
+        assert_eq!(paged[key], full[key]);
+    }
+    let page = &paged["historyPage"];
+    assert_eq!(page["endCursor"], full["outputCursor"]);
+    let latest = decode_bytes(page.get("dataBase64")).unwrap();
+    assert_eq!(latest.len(), 65536);
+    assert_eq!(latest, history[history.len() - 65536..]);
+    assert!(session.mobile_paged_attachment_payload(8, 1024 * 1024).is_err());
+}
+
+#[test]
+fn mobile_history_pages_reconstruct_exact_frozen_tail() {
+    use crate::terminal_host::protocol::decode_bytes;
+    let mut session = test_session();
+    session.set_max_bytes(1024 * 1024);
+    session.attach(7);
+    let history = b"old \x1b[31m\xe4\xb8\xad\x1b[0m\r\n".repeat(30000);
+    session.append_output(&history);
+    let req = json!({
+        "sessionId": "session-1", "workspaceId": "workspace-1",
+        "tabId": "tab-1", "limitBytes": 65536
+    });
+    let first = session.mobile_history_page(7, 1024 * 1024, &req).unwrap();
+    assert_eq!(first["encoding"], "rawPtyBytes");
+    let window = first["window"].clone();
+    let mut cursor = first["startCursor"].as_u64().unwrap();
+    assert_eq!(first["endCursor"], history.len());
+    let newest = decode_bytes(first.get("dataBase64")).unwrap();
+    assert_eq!(newest.len(), 65536);
+    let mut pages = vec![newest];
+    // Live output must not shift the frozen window's page boundaries.
+    session.append_output(b"new live bytes");
+    while cursor > 0 {
+        let mut page_req = req.clone();
+        page_req["window"] = window.clone();
+        page_req["beforeCursor"] = json!(cursor);
+        let page = session.mobile_history_page(7, 1024 * 1024, &page_req).unwrap();
+        assert_eq!(page["window"], window);
+        assert_eq!(page["endCursor"], cursor);
+        cursor = page["startCursor"].as_u64().unwrap();
+        pages.push(decode_bytes(page.get("dataBase64")).unwrap());
+    }
+    let rebuilt: Vec<u8> = pages.into_iter().rev().flatten().collect();
+    assert_eq!(rebuilt, history);
+}
+
+#[test]
+fn mobile_history_pages_reject_wrong_scope_and_expired_window() {
+    let mut session = test_session();
+    session.set_max_bytes(256);
+    session.attach(7);
+    session.append_output(b"0123456789".repeat(20).as_slice());
+    let req = json!({
+        "sessionId": "session-1", "workspaceId": "workspace-1",
+        "tabId": "tab-1", "limitBytes": 12
+    });
+    assert!(session.mobile_history_page(8, 256, &req).is_err());
+    for (key, value) in [
+        ("tabId", json!("other")), ("workspaceId", json!("other")),
+        ("sessionId", json!("other")), ("limitBytes", json!(0)),
+        ("limitBytes", json!(131073)), ("beforeCursor", json!(1)),
+    ] {
+        let mut invalid = req.clone();
+        invalid[key] = value;
+        assert!(session.mobile_history_page(7, 256, &invalid).is_err());
+    }
+    let first = session.mobile_history_page(7, 256, &req).unwrap();
+    let mut earlier = req.clone();
+    earlier["window"] = first["window"].clone();
+    earlier["beforeCursor"] = first["startCursor"].clone();
+    assert!(session.mobile_history_page(7, 256, &earlier).is_ok());
+    let mut other_instance = earlier.clone();
+    other_instance["window"]["instanceId"] = json!(session.instance_id() + 1);
+    assert!(session.mobile_history_page(7, 256, &other_instance).is_err());
+    session.current_dims = (81, 24);
+    assert!(session.mobile_history_page(7, 256, &earlier).is_err());
+    session.current_dims = (80, 24);
+    session.append_output(&[b'x'; 256]);
+    assert!(session.mobile_history_page(7, 256, &earlier).is_err());
+    session.detach(7);
+    assert!(session.mobile_history_page(7, 256, &req).is_err());
+}
+
+#[test]
+fn mobile_history_pages_cross_wrapped_ring_without_copying_full_history() {
+    use crate::terminal_host::protocol::decode_bytes;
+    let mut session = test_session();
+    session.set_max_bytes(31);
+    session.attach(7);
+    session.append_output(b"0123456789012345678901234567890");
+    session.append_output(b"ABCDEFGHIJKLMNO");
+    let full = session.buffer.tail(31);
+    let mut req = json!({
+        "sessionId": "session-1", "workspaceId": "workspace-1",
+        "tabId": "tab-1", "limitBytes": 31
+    });
+    let page = session.mobile_history_page(7, 31, &req).unwrap();
+    assert_eq!(decode_bytes(page.get("dataBase64")).unwrap(), full);
+    assert_eq!(page["hasEarlier"], false);
+    req["window"] = page["window"].clone();
+    req["beforeCursor"] = page["startCursor"].clone();
+    let empty = session.mobile_history_page(7, 31, &req).unwrap();
+    assert_eq!(empty["dataBase64"], "");
+    assert_eq!(empty["startCursor"], empty["endCursor"]);
+}
+
+#[test]
+fn mobile_line_checkpoint_pages_are_exact_and_survive_live_resize() {
+    use crate::terminal_host::protocol::decode_bytes;
+    let mut session = test_session();
+    session.set_max_bytes(1024 * 1024);
+    session.attach(7);
+    let history = (0..10000).map(|i| format!("\x1b[31mrow-{i:05} {}\x1b[0m\r\n", "x".repeat(45))).collect::<String>();
+    session.append_output(history.as_bytes());
+    let attachment = session.mobile_line_checkpoint(1024 * 1024).unwrap();
+    let newest = decode_bytes(attachment.get("snapshotBase64")).unwrap();
+    assert!(newest.len() < 32 * 1024);
+    let window = attachment["lineHistory"].clone();
+    let mut cursor = window["beforeCursor"].as_u64().unwrap();
+    assert_eq!(window["endCursor"], history.len());
+    session.current_dims = (42, 32);
+    session.append_output(b"live output");
+    let mut pages = vec![newest];
+    while cursor > window["startCursor"].as_u64().unwrap() {
+        let payload = json!({
+            "sessionId": "session-1", "workspaceId": "workspace-1", "tabId": "tab-1",
+            "window": window, "beforeCursor": cursor
+        });
+        assert!(session.mobile_line_history_page(8, 1024 * 1024, &payload).is_err());
+        assert!(session.mobile_line_history_page(7, 128, &payload).is_err());
+        let page = session.mobile_line_history_page(7, 1024 * 1024, &payload).unwrap();
+        assert_eq!(page["endCursor"], cursor);
+        assert!(page["rowCount"].as_u64().unwrap() <= 500);
+        cursor = page["startCursor"].as_u64().unwrap();
+        pages.push(decode_bytes(page.get("dataBase64")).unwrap());
+    }
+    assert_eq!(pages.into_iter().rev().flatten().collect::<Vec<u8>>(), history.as_bytes());
+    session.append_output(b"\x1b[?1049h");
+    assert!(session.mobile_line_checkpoint(1024 * 1024).is_none());
+}
+
+#[test]
+fn mobile_large_snapshot_prefix_requires_opt_in_and_exact_digest() {
+    use crate::terminal_host::protocol::decode_bytes;
+    use sha2::{Digest, Sha256};
+    let mut session = test_session();
+    session.set_max_bytes(10 * 1024 * 1024);
+    let old = b"x".repeat(6 * 1024 * 1024);
+    session.append_output(&old);
+    let suffix = b"new\r\n";
+    session.append_output(suffix);
+    let mut proof = json!({
+        "sessionId": "session-1", "cols": 80, "rows": 24,
+        "bytes": old.len(), "sha256": hex::encode(Sha256::digest(&old)),
+    });
+    let legacy = session.attachment_payload_with_snapshot_prefix(10 * 1024 * 1024, Some(&proof));
+    assert!(legacy.get("snapshotReusedBytes").is_none());
+    proof["largeSnapshotV1"] = json!(true);
+    let extended = session.attachment_payload_with_snapshot_prefix(10 * 1024 * 1024, Some(&proof));
+    assert_eq!(extended["snapshotReusedBytes"], old.len());
+    assert_eq!(decode_bytes(extended.get("snapshotBase64")).unwrap(), suffix);
+    proof["sha256"] = json!("0".repeat(64));
+    let invalid = session.attachment_payload_with_snapshot_prefix(10 * 1024 * 1024, Some(&proof));
+    assert!(invalid.get("snapshotReusedBytes").is_none());
 }
 
 #[test]

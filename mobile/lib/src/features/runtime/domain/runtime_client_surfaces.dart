@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/features/runtime/domain/workspace_section_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -189,8 +190,30 @@ const String terminalRestartCapability = 'terminalRestartV1';
 const String terminalNamedViewLeaseCapability = 'terminalNamedViewLeaseV1';
 const String mobileTerminalSnapshotPrefixCapability =
     'mobileTerminalSnapshotPrefixV1';
+const String mobileTerminalLargeSnapshotPrefixCapability =
+    'mobileTerminalLargeSnapshotPrefixV1';
+const int mobileTerminalLargeSnapshotMaxBytes = 10 * 1024 * 1024;
+const int mobileTerminalLargeSnapshotTotalBytes = 16 * 1024 * 1024;
 const String mobileTerminalOrderedAttachCapability =
     'mobileTerminalOrderedAttachV1';
+const String mobileTerminalHistoryPageCapability =
+    'mobileTerminalHistoryPageV1';
+const String mobileTerminalLineCheckpointCapability =
+    'mobileTerminalLineCheckpointV1';
+const String mobileTerminalPortableCheckpointCapability =
+    'mobileTerminalPortableCheckpointV1';
+
+/// Optional bounded history transport. A raw page is not a screen snapshot.
+abstract interface class MobileTerminalHistoryPageClient {
+  bool get supportsTerminalHistoryPages;
+  Future<MobileRawTerminalHistoryPage> readTerminalHistoryPage({
+    required String workspaceId,
+    required String tabId,
+    required String sessionId,
+    MobileRawTerminalHistoryPage? previous,
+    int limitBytes = MobileRawTerminalHistoryPage.defaultPageBytes,
+  });
+}
 
 const String runtimeHostRestartCapability = 'runtimeHostRestartV1';
 const String mobileTerminalTitlesCapability = 'mobileTerminalTitlesV1';

@@ -139,6 +139,12 @@ add_custom_target(alera_cli_sidecar ALL
 endif()
 add_dependencies(${BINARY_NAME} alera_cli_sidecar)
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/../tool/release/terminal_checkpoint_worker.cmake")
+alera_add_terminal_checkpoint_worker("${CMAKE_CURRENT_SOURCE_DIR}/.."
+  "${FLUTTER_MANAGED_DIR}/ephemeral/generated_config.cmake"
+  "${CMAKE_CURRENT_BINARY_DIR}/terminal-checkpoint")
+add_dependencies(${BINARY_NAME} alera_terminal_checkpoint_worker)
+
 # Classic and GPUI share the Rust preview handler/worker. This tiny separate
 # crate keeps Office COM dependencies out of Flutter's mobile and CLI crates.
 set(ALERA_PREVIEW_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../native_preview")
@@ -198,6 +204,10 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
 install(PROGRAMS "${ALERA_CLI_STAGED}"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/resources/alera"
+  COMPONENT Runtime)
+
+install(PROGRAMS "${ALERA_TERMINAL_CHECKPOINT_OUTPUT}"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/resources/alera"
   COMPONENT Runtime)
 
