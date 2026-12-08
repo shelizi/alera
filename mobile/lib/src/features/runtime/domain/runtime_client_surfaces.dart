@@ -419,14 +419,24 @@ const String mobileWorkspaceGitFullContextCapability =
     'mobileWorkspaceGitFullContextV1';
 const String mobileWorkspaceDirectoryBrowseCapability =
     'mobileWorkspaceDirectoryBrowseV1';
+const String mobileWorkspaceDirectoryViewCapability = 'mobileWorkspaceDirectoryViewV1';
+const String mobileWorkspaceImagePreviewCapability = 'mobileWorkspaceImagePreviewV1';
+const String mobileWorkspaceMediaPreviewCapability = 'mobileWorkspaceMediaPreviewV1';
 const String mobileWorkspaceTextEditCapability = 'mobileWorkspaceTextEditV1';
 const String mobileWorkspaceTextCreateCapability =
     'mobileWorkspaceTextCreateV1';
 const String mobileWorkspaceDirectoryCreateCapability =
     'mobileWorkspaceDirectoryCreateV1';
+const String mobileWorkspaceRegularRenameCapability = 'mobileWorkspaceRegularRenameV1';
+const String mobileWorkspaceRegularMoveCapability = 'mobileWorkspaceRegularMoveV1';
+const String mobileWorkspaceRegularCopyCapability = 'mobileWorkspaceRegularCopyV1';
+const String mobileWorkspaceDirectoryRelocateCapability = 'mobileWorkspaceDirectoryRelocateV1';
+const String mobileWorkspaceDirectoryCopyCapability = 'mobileWorkspaceDirectoryCopyV1';
 const String mobileWorkspaceTextRenameCapability =
     'mobileWorkspaceTextRenameV1';
 const String mobileWorkspaceTextTrashCapability = 'mobileWorkspaceTextTrashV1';
+const String mobileWorkspaceNativeTrashCapability = 'mobileWorkspaceNativeTrashV1';
+const String mobileWorkspaceCrossVolumeTrashCapability = 'mobileWorkspaceCrossVolumeTrashV1';
 const String mobileWorkspaceTextMoveCapability = 'mobileWorkspaceTextMoveV1';
 const String mobilePromptFileUploadCapability = 'mobilePromptFileUploadV1';
 const String mobilePromptAttachmentReadCapability =
@@ -560,12 +570,77 @@ abstract interface class MobileCodexWorkspaceClient {
     required String name,
   });
   bool get supportsWorkspaceTextRename;
+  bool get supportsWorkspaceRegularRename;
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularRename({
+    required String workspaceId,
+    required String relativePath,
+    required String newName,
+  });
+  Future<String> renameWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review);
+  bool get supportsWorkspaceDirectoryCopy;
+  Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryCopy({
+    required String workspaceId,
+    required String relativePath,
+  });
+  Future<MobileWorkspaceDirectoryRelocationReview> reviewWorkspaceDirectoryCopy({
+    required MobileWorkspaceDirectoryRelocationReview source,
+    required String destinationDirectory,
+    required String newName,
+  });
+  Future<String> copyWorkspaceDirectory(MobileWorkspaceDirectoryRelocationReview review);
+  bool get supportsWorkspaceDirectoryRelocate;
+  Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryRelocation({
+    required String workspaceId,
+    required String relativePath,
+  });
+  Future<MobileWorkspaceDirectoryRelocationReview> reviewWorkspaceDirectoryRelocation({
+    required MobileWorkspaceDirectoryRelocationReview source,
+    required String destinationDirectory,
+    required String newName,
+  });
+  Future<String> relocateWorkspaceDirectory(MobileWorkspaceDirectoryRelocationReview review);
+  bool get supportsWorkspaceRegularCopy;
+  Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularCopy({
+    required String workspaceId,
+    required String relativePath,
+  });
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularCopy({
+    required MobileWorkspaceRegularMoveSource source,
+    required String destinationDirectory,
+    required String newName,
+  });
+  Future<String> copyWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review);
+  bool get supportsWorkspaceRegularMove;
+  Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularMove({
+    required String workspaceId,
+    required String relativePath,
+  });
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularMove({
+    required MobileWorkspaceRegularMoveSource source,
+    required String destinationDirectory,
+  });
+  Future<String> moveWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review);
   bool get supportsWorkspaceTextMove;
   Future<String> moveWorkspaceText({
     required String workspaceId,
     required String relativePath,
     required String destinationDirectory,
     required String expectedSha256,
+  });
+  bool get supportsWorkspaceNativeTrash;
+  bool get supportsWorkspaceCrossVolumeTrash;
+  Future<MobileWorkspaceNativeTrashReview> reviewWorkspaceNativeTrash({
+    required String workspaceId,
+    required String relativePath,
+    required bool isDirectory,
+  });
+  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(
+    MobileWorkspaceNativeTrashReview review, {bool allowCrossVolume = false});
+  Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId);
+  Future<String> restoreWorkspaceNativeFromTrash({
+    required String workspaceId,
+    required MobileWorkspaceTrashEntry item,
+    bool allowCrossVolume = false,
   });
   bool get supportsWorkspaceTextTrash;
   Future<MobileWorkspaceTrashEntry> moveWorkspaceTextToTrash({
@@ -596,12 +671,14 @@ abstract interface class MobileCodexWorkspaceClient {
     required String text,
   });
   bool get supportsWorkspaceDirectoryBrowse;
+  bool get supportsWorkspaceDirectoryView;
   Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({
     required String workspaceId,
     String relativePath = '',
     int offset = 0,
     int limit = 100,
     bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
   });
   bool get supportsWorkspaceGitStatus;
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(String workspaceId);
@@ -617,6 +694,18 @@ abstract interface class MobileCodexWorkspaceClient {
     int limit = 20,
   });
   Future<void> stopWorkspaceQuickOpen(MobileWorkspaceQuickOpenSession session);
+  bool get supportsWorkspaceImagePreview;
+  bool get supportsWorkspaceMediaPreview;
+  Future<MobileWorkspaceMediaReceipt> previewWorkspaceMedia({
+    required String workspaceId,
+    required MobileWorkspaceDirectoryEntry entry,
+    required int maxEdge,
+  });
+  Future<MobileWorkspaceImageReceipt> previewWorkspaceImage({
+    required String workspaceId,
+    required MobileWorkspaceDirectoryEntry entry,
+    required int maxEdge,
+  });
   Future<MobileWorkspaceFileRange> readWorkspaceFile({
     required String workspaceId,
     required String relativePath,

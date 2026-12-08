@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -11,8 +10,12 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_browser_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'mobile_workspace_entry_details_test.dart' as details_sample;
 
 MobileWorkspaceDirectoryEntry _entry(String path, {bool folder = false}) =>
     MobileWorkspaceDirectoryEntry(
@@ -33,6 +36,16 @@ MobileWorkspaceDirectoryPage _page(
 );
 
 class _Client implements MobileRuntimeClient {
+  @override
+  bool get supportsWorkspaceUpload => false;
+  @override
+  bool get supportsWorkspaceZip => false;
+  @override
+  bool get supportsWorkspaceZipCreate => false;
+  @override
+  bool get supportsWorkspaceEntryDetails => false;
+  @override
+  bool get supportsDesktopNavigation => false;
   final folderReads = <(String, int, bool)>[];
   final fileReads = <String>[];
   Completer<MobileWorkspaceDirectoryPage>? pendingRoot;
@@ -50,6 +63,12 @@ class _Client implements MobileRuntimeClient {
 
   @override
   bool get supportsWorkspaceContentSearch => false;
+  @override
+  bool get supportsWorkspaceDirectoryView => false;
+  @override
+  bool get supportsWorkspaceImagePreview => false;
+  @override
+  bool get supportsWorkspaceMediaPreview => false;
   @override
   bool get supportsWorkspaceTextCreate => false;
   bool createEnabled = false;
@@ -76,9 +95,23 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceTextRename => true;
   @override
+  bool get supportsWorkspaceRegularRename => false;
+  @override
+  bool get supportsWorkspaceRegularMove => false;
+  @override
+  bool get supportsWorkspaceRegularCopy => false;
+  @override
+  bool get supportsWorkspaceDirectoryRelocate => false;
+  @override
+  bool get supportsWorkspaceDirectoryCopy => false;
+  @override
   bool get supportsWorkspaceTextMove => true;
   @override
   bool get supportsWorkspaceTextTrash => false;
+  @override
+  bool get supportsWorkspaceNativeTrash => false;
+  @override
+  bool get supportsWorkspaceCrossVolumeTrash => false;
   @override
   bool get supportsWorkspaceFileDiff => false;
   @override
@@ -97,6 +130,7 @@ class _Client implements MobileRuntimeClient {
     int offset = 0,
     int limit = 100,
     bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
   }) async {
     folderReads.add((relativePath, offset, showHidden));
     if (relativePath.isEmpty && offset == 100) {
@@ -154,6 +188,148 @@ class _Client implements MobileRuntimeClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _ZipClient extends _Client {
+  _ZipClient() {
+    entries
+      ..clear()
+      ..addAll([_entry('src', folder: true), _entry('note.txt')]);
+  }
+
+  final reviewedRoots = <String>[];
+  final archives = <String>[];
+
+  @override
+  bool get supportsWorkspaceZipCreate => true;
+
+  @override
+  Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({
+    required String workspaceId,
+    String relativePath = '',
+    int offset = 0,
+    int limit = 100,
+    bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
+  }) async {
+    folderReads.add((relativePath, offset, showHidden));
+    return _page(relativePath.isEmpty ? entries.toList() : []);
+  }
+
+  @override
+  Future<WorkspaceZipCreateReview> reviewWorkspaceZipCreate({
+    required String workspaceId,
+    required WorkspaceZipCreateSelection selection,
+    required String directory,
+    required String name,
+  }) async {
+    reviewedRoots.addAll(selection.roots.map((entry) => entry.relativePath));
+    return WorkspaceZipCreateReview.parse({
+      'workspaceId': workspaceId,
+      'sourceDirectory': selection.directory,
+      'roots': selection.requestRoots,
+      'showHidden': selection.showHidden,
+      'destination': selection.destination(directory, name),
+      'entries': [
+        for (final entry in selection.roots)
+          {'relativePath': entry.name, 'isDirectory': entry.isDirectory, 'sizeBytes': entry.sizeBytes},
+      ],
+      'entryCount': selection.roots.length,
+      'expandedBytes': selection.roots.fold<int>(0, (sum, entry) => sum + entry.sizeBytes),
+      'token': 'a' * 64,
+    }, workspaceId, selection, directory, name);
+  }
+
+  @override
+  Future<WorkspaceZipCreateReceipt> createWorkspaceZip({
+    required WorkspaceZipCreateReview review,
+  }) async {
+    archives.add(review.destination);
+    entries.add(MobileWorkspaceDirectoryEntry(
+      name: review.name, relativePath: review.destination,
+      isDirectory: false, sizeBytes: 150,
+    ));
+    return WorkspaceZipCreateReceipt(destination: review.destination, sizeBytes: 150, sha256: 'b' * 64);
+  }
+}
+
+class _DetailsClient extends _Client {
+  _DetailsClient() {
+    entries
+      ..clear()
+      ..addAll([_entry('src', folder: true), _entry('note.txt')]);
+  }
+
+  final inspections = <(String, bool, bool)>[];
+  Completer<WorkspaceEntryDetails>? pendingDetails;
+
+  @override
+  bool get supportsWorkspaceEntryDetails => true;
+
+  @override
+  Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({
+    required String workspaceId,
+    String relativePath = '',
+    int offset = 0,
+    int limit = 100,
+    bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
+  }) async {
+    folderReads.add((relativePath, offset, showHidden));
+    return _page(relativePath.isEmpty ? entries.toList() : []);
+  }
+
+  @override
+  Future<WorkspaceEntryDetails> inspectWorkspaceEntryDetails({
+    required String workspaceId,
+    required MobileWorkspaceDirectoryEntry entry,
+    required bool includeHidden,
+    bool calculateContents = false,
+  }) async {
+    expect(workspaceId, 'workspace');
+    inspections.add((entry.relativePath, includeHidden, calculateContents));
+    if (pendingDetails != null) return pendingDetails!.future;
+    return details_sample.parse(entry, details_sample.detailJson(entry,
+      calculate: calculateContents, hidden: includeHidden),
+      calculate: calculateContents, hidden: includeHidden);
+  }
+}
+
+class _DesktopClient extends _DetailsClient {
+  final navigations = <DesktopNavigationTarget>[];
+  int polls = 0;
+  @override
+  bool get supportsDesktopNavigation => true;
+
+  @override
+  Future<List<String>> listDesktopNavigationWindows() async => ['native-123-456'];
+
+  DesktopNavigationReceipt receipt(DesktopNavigationTarget target, String status) =>
+      DesktopNavigationReceipt.parse({
+        'requestId': '01234567-89ab-4def-8123-456789abcdef',
+        'workspaceId': target.workspaceId, 'relativePath': target.relativePath,
+        'windowId': target.windowId, 'action': target.action.wire,
+        'status': status, 'applied': status == 'applied', 'errorCode': null,
+      }, target);
+
+  @override
+  Future<DesktopNavigationReceipt> requestDesktopNavigation({
+    required String workspaceId, required MobileWorkspaceDirectoryEntry entry,
+    required String windowId, required DesktopNavigationAction action,
+    required bool includeHidden,
+  }) async {
+    expect(includeHidden, isFalse);
+    final target = DesktopNavigationTarget(workspaceId: workspaceId,
+      relativePath: entry.relativePath, windowId: windowId, action: action);
+    navigations.add(target);
+    return receipt(target, 'accepted');
+  }
+
+  @override
+  Future<DesktopNavigationReceipt> pollDesktopNavigation(DesktopNavigationReceipt request) async {
+    polls++;
+    return receipt(request.target, 'applied');
+  }
+}
+
 class _Connection extends HostConnectionController {
   _Connection(this.client);
   final _Client client;
@@ -162,6 +338,171 @@ class _Connection extends HostConnectionController {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Explorer desktop navigation sends only the explicitly selected file and no file bytes', (tester) async {
+    final client = _DesktopClient();
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
+        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Actions for note.txt'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Open / reveal on desktop'));
+    await tester.tap(find.text('Open / reveal on desktop'));
+    await tester.pumpAndSettle();
+    expect(client.navigations, isEmpty);
+    expect(find.text('GPUI · native-123-456'), findsOneWidget);
+    await tester.tap(find.text('Send to desktop'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 550));
+    await tester.pumpAndSettle();
+    expect(find.text('Desktop confirmed the file is open.'), findsOneWidget);
+    expect(client.navigations.single.workspaceId, 'workspace');
+    expect(client.navigations.single.relativePath, 'note.txt');
+    expect(client.navigations.single.action, DesktopNavigationAction.open);
+    expect(client.polls, 1);
+    expect(client.fileReads, isEmpty);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('note.txt'), findsOneWidget);
+    expect(client.folderReads, [('', 0, false)]);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('Explorer full path and folder details use metadata only and copy the native Host path', (tester) async {
+    final client = _DetailsClient();
+    final copied = <String>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.25)), child: child!),
+        home: const WorkspaceDirectoryBrowserScreen(hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(client.inspections, isEmpty);
+    await tester.tap(find.byTooltip('Actions for note.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy full Host path'));
+    await tester.pumpAndSettle();
+    expect(copied, [r'D:\Workspace\repo\note.txt']);
+    expect(client.inspections, [('note.txt', false, false)]);
+    await tester.tap(find.byTooltip('Actions for src'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Folder details'));
+    await tester.pumpAndSettle();
+    expect(client.inspections.length, 1);
+    final calculate = find.byKey(const ValueKey('file-details-host-metadata'));
+    await tester.ensureVisible(calculate);
+    await tester.tap(calculate);
+    await tester.pumpAndSettle();
+    expect(find.text('4.0 KiB (4096 bytes)'), findsOneWidget);
+    expect(client.inspections.last, ('src', false, true));
+    final copy = find.byKey(const ValueKey('file-details-copy-full-path'));
+    await tester.ensureVisible(copy);
+    await tester.pumpAndSettle();
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(copied, [r'D:\Workspace\repo\note.txt', r'D:\Workspace\repo\src']);
+    expect(client.inspections.last, ('src', false, false));
+    expect(client.folderReads, [('', 0, false)]);
+    expect(client.fileReads, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('disposing Explorer while resolving a full path never changes the clipboard', (tester) async {
+    final client = _DetailsClient()..pendingDetails = Completer<WorkspaceEntryDetails>();
+    final copied = <String>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
+        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Actions for note.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy full Host path'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(client.inspections.length, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    final file = client.entries.last;
+    client.pendingDetails!.complete(details_sample.parse(file, details_sample.detailJson(file)));
+    await tester.pumpAndSettle();
+    expect(copied, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('Explorer multi-selection creates Host ZIP and refreshes without downloading', (tester) async {
+    final client = _ZipClient();
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.25)), child: child!),
+        home: const WorkspaceDirectoryBrowserScreen(hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Actions for src'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Select items'));
+    await tester.tap(find.text('Select items'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('note.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('directory-batch-zip')));
+    await tester.pumpAndSettle();
+    if (find.text('Review ZIP').evaluate().isEmpty) {
+      await tester.tap(find.text('Create ZIP on Host'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Review ZIP'), findsOneWidget);
+    expect(client.archives, isEmpty);
+    await tester.tap(find.text('Review ZIP'));
+    await tester.pumpAndSettle();
+    expect(client.reviewedRoots.toSet(), {'src', 'note.txt'});
+    expect(client.archives, isEmpty);
+    await tester.tap(find.text('Create ZIP'));
+    await tester.pumpAndSettle();
+    expect(client.archives, ['workspace-selection.zip']);
+    expect(client.fileReads, isEmpty);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('workspace-selection.zip'), findsOneWidget);
+    expect(client.folderReads, [('', 0, false), ('', 0, false)]);
+    expect(tester.takeException(), isNull);
+  });
   test(
     'browse cache is bounded, isolated by source and contains no edit SHA',
     () {

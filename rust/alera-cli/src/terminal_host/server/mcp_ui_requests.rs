@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use alera_core::runtime::WorkspaceStatus;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -38,7 +38,14 @@ pub(super) struct McpUiControlState {
     requests: HashMap<String, McpUiReceipt>,
 }
 
+struct MobileNavigationBinding {
+    owner: u64,
+    action: String,
+    relative_path: String,
+}
+
 struct McpUiReceipt {
+    mobile_navigation: Option<MobileNavigationBinding>,
     session_handle: String,
     target_workspace_id: String,
     expected_project_id: Option<String>,
@@ -130,7 +137,10 @@ impl McpUiControlState {
         self.discovery_clients
             .retain(|_, source| source.as_str() != handle);
         for request in self.requests.values_mut() {
-            if request.session_handle == handle && request.status == "accepted" {
+            if request.mobile_navigation.is_none()
+                && request.session_handle == handle
+                && request.status == "accepted"
+            {
                 request.status = "failed";
                 request.error_code = Some("session_ended");
             }
@@ -144,6 +154,12 @@ impl McpUiControlState {
     pub(super) fn disconnect(&mut self, client_id: u64) {
         self.windows.remove(&client_id);
         self.discovery_clients.remove(&client_id);
+        self.requests.retain(|_, receipt| {
+            receipt
+                .mobile_navigation
+                .as_ref()
+                .is_none_or(|binding| binding.owner != client_id)
+        });
         for receipt in self.requests.values_mut() {
             if receipt.target_client_id == client_id && receipt.status == "accepted" {
                 receipt.status = "failed";
@@ -361,6 +377,7 @@ impl ServerActor {
                 self.mcp_ui.requests.insert(
                     request_id.clone(),
                     McpUiReceipt {
+                        mobile_navigation: None,
                         session_handle,
                         target_workspace_id,
                         expected_project_id,
@@ -388,7 +405,9 @@ impl ServerActor {
                     .mcp_ui
                     .requests
                     .get_mut(&request_id)
-                    .filter(|receipt| receipt.session_handle == handle)
+                    .filter(|receipt| {
+                        receipt.mobile_navigation.is_none() && receipt.session_handle == handle
+                    })
                     .ok_or_else(|| {
                         HostError::state("UI control request does not exist in this session.")
                     })?;
@@ -493,6 +512,216 @@ impl ServerActor {
                 Ok(json!({"acknowledged": true, "status": receipt.status}))
             }
             _ => Err(HostError::state("Unknown Workbench UI operation.")),
+        }
+    }
+
+    /// Paired phones get two fixed navigation actions, never the PTY/MCP
+    /// control capability. Only a live registered local App can acknowledge.
+    pub(super) async fn handle_mobile_desktop_navigation(
+        &mut self,
+        client_id: u64,
+        request_type: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        self.require_auth(client_id)?;
+        if !self.clients.get(&client_id).is_some_and(|client| {
+            client.kind == ClientKind::Mobile && client.mobile_device_id.is_some()
+        }) {
+            return Err(HostError::unauthorized(
+                "Desktop navigation requires an authenticated paired phone.",
+            ));
+        }
+        self.mcp_ui.compact();
+        let object = payload
+            .as_object()
+            .ok_or_else(|| HostError::format("Invalid desktop navigation payload."))?;
+        match request_type {
+            "mobile.desktopNavigation.windows" => {
+                if !object.is_empty() {
+                    return Err(HostError::format("Unexpected navigation arguments."));
+                }
+                let mut windows = self
+                    .mcp_ui
+                    .windows
+                    .iter()
+                    .filter(|(id, _)| self.require_mcp_ui_app(**id).is_ok())
+                    .map(|(_, window)| window.clone())
+                    .collect::<Vec<_>>();
+                windows.sort();
+                if windows.len() > 32 {
+                    return Err(HostError::state("Too many desktop windows."));
+                }
+                Ok(json!({"windows":windows}))
+            }
+            "mobile.desktopNavigation.request" => {
+                const KEYS: &[&str] = &[
+                    "workspaceId",
+                    "relativePath",
+                    "action",
+                    "windowId",
+                    "confirmed",
+                    "includeHidden",
+                ];
+                if object.len() != KEYS.len()
+                    || object.keys().any(|key| !KEYS.contains(&key.as_str()))
+                    || payload.get("confirmed") != Some(&Value::Bool(true))
+                {
+                    return Err(HostError::format(
+                        "Desktop navigation requires exact arguments and explicit confirmation.",
+                    ));
+                }
+                let action = required_short(payload, "action", 40)?;
+                if !matches!(action.as_str(), "open_file" | "reveal_file") {
+                    return Err(HostError::format(
+                        "Only built-in file navigation is allowed.",
+                    ));
+                }
+                let workspace_id = required_short(payload, "workspaceId", 128)?;
+                let relative_path =
+                    validate_relative_path(&required_short(payload, "relativePath", 1024)?)?;
+                let include_hidden = payload
+                    .get("includeHidden")
+                    .and_then(Value::as_bool)
+                    .ok_or_else(|| HostError::format("Missing hidden-file policy."))?;
+                let window_id = required_short(payload, "windowId", 128)?;
+                let target_client_id = self
+                    .mcp_ui
+                    .windows
+                    .iter()
+                    .find(|(_, id)| *id == &window_id)
+                    .map(|(id, _)| *id)
+                    .ok_or_else(|| {
+                        HostError::state("Selected desktop window is no longer connected.")
+                    })?;
+                self.require_mcp_ui_app(target_client_id)?;
+                let pending = self
+                    .mcp_ui
+                    .requests
+                    .values()
+                    .filter(|r| r.status == "accepted")
+                    .count();
+                let mut own = 0usize;
+                let mut total = 0usize;
+                for receipt in self.mcp_ui.requests.values() {
+                    if let Some(binding) = receipt.mobile_navigation.as_ref() {
+                        total += 1;
+                        if binding.owner == client_id {
+                            own += 1;
+                            if receipt.status == "accepted" {
+                                return Err(HostError::state(
+                                    "Another desktop navigation request is still pending.",
+                                ));
+                            }
+                        }
+                    }
+                }
+                if pending >= MAX_PENDING_REQUESTS || own >= 16 || total >= 128 {
+                    return Err(HostError::state(
+                        "Desktop navigation queue is full; try later.",
+                    ));
+                }
+                let workspace =
+                    super::mobile_workspace_file_requests::validate_mobile_desktop_file(
+                        &self.runtime_store,
+                        &workspace_id,
+                        &relative_path,
+                        include_hidden,
+                    )
+                    .await?;
+                // Recheck the durable workspace and window identities before sending.
+                let current = self
+                    .runtime_store
+                    .find_workspace(&workspace_id)
+                    .await
+                    .map_err(|e| HostError::state(e.to_string()))?
+                    .filter(|current| {
+                        current.instance_id == workspace.instance_id
+                            && current.path == workspace.path
+                            && current.project_id == workspace.project_id
+                            && current.status == WorkspaceStatus::Active
+                            && current.archived_at.is_none()
+                    })
+                    .ok_or_else(|| HostError::state("Workspace changed; reopen the file."))?;
+                if self.mcp_ui.windows.get(&target_client_id) != Some(&window_id) {
+                    return Err(HostError::state("Selected desktop window changed."));
+                }
+                self.require_mcp_ui_app(target_client_id)?;
+                let mut arguments = json!({"relativePath":relative_path,"workspaceId":workspace_id,"projectId":current.project_id});
+                if action == "open_file" {
+                    arguments["editor"] = json!("alera");
+                    arguments["openMode"] = json!("reuse");
+                }
+                let request_id = Uuid::new_v4().to_string();
+                let command = event(
+                    "mcpUiCommand",
+                    json!({
+                        "requestId":request_id,"windowId":window_id,"workspaceId":workspace_id,
+                        "action":action,"arguments":arguments,
+                    }),
+                );
+                if !self.try_client_write(target_client_id, command) {
+                    return Err(HostError::state(
+                        "Desktop navigation could not be delivered.",
+                    ));
+                }
+                self.mcp_ui.requests.insert(
+                    request_id.clone(),
+                    McpUiReceipt {
+                        mobile_navigation: Some(MobileNavigationBinding {
+                            owner: client_id,
+                            action: action.clone(),
+                            relative_path: relative_path.clone(),
+                        }),
+                        session_handle: String::new(),
+                        target_workspace_id: workspace_id.clone(),
+                        expected_project_id: None,
+                        existing_workspace_ids: Vec::new(),
+                        is_creation: false,
+                        expected_tab_id: None,
+                        target_client_id,
+                        window_id: window_id.clone(),
+                        created: Instant::now(),
+                        status: "accepted",
+                        tab_id: None,
+                        setting_path: None,
+                        setting_value: None,
+                        error_code: None,
+                    },
+                );
+                Ok(
+                    json!({"requestId":request_id,"workspaceId":workspace_id,"windowId":window_id,
+                    "relativePath":relative_path,"action":action,"status":"accepted","applied":false,"errorCode":null}),
+                )
+            }
+            "mobile.desktopNavigation.status" => {
+                if object.len() != 1 || !object.contains_key("requestId") {
+                    return Err(HostError::format("Only requestId is accepted."));
+                }
+                let request_id = required_short(payload, "requestId", 128)?;
+                let receipt = self
+                    .mcp_ui
+                    .requests
+                    .get_mut(&request_id)
+                    .filter(|r| {
+                        r.mobile_navigation
+                            .as_ref()
+                            .is_some_and(|b| b.owner == client_id)
+                    })
+                    .ok_or_else(|| {
+                        HostError::state(
+                            "Desktop navigation request does not belong to this connection.",
+                        )
+                    })?;
+                let report = receipt.report();
+                let binding = receipt.mobile_navigation.as_ref().unwrap();
+                Ok(
+                    json!({"requestId":request_id,"workspaceId":receipt.target_workspace_id,
+                    "windowId":receipt.window_id,"relativePath":binding.relative_path,
+                    "action":binding.action,"status":report["status"],"applied":report["applied"],
+                    "errorCode":report["errorCode"]}),
+                )
+            }
+            _ => Err(HostError::format("Unknown desktop navigation operation.")),
         }
     }
 
@@ -889,8 +1118,8 @@ fn mcp_setting_value_valid(path: &str, value: &Value) -> bool {
 mod tests {
     use super::*;
     use crate::terminal_host::client::ClientHandle;
-    use crate::terminal_host::server::actor_test_harness::test_actor;
     use crate::terminal_host::server::ClientState;
+    use crate::terminal_host::server::actor_test_harness::test_actor;
     use std::collections::HashMap;
     use tokio::sync::mpsc;
 
@@ -1006,16 +1235,20 @@ mod tests {
                 "{action}: {args}"
             );
         }
-        assert!(validate_ui_arguments(
-            "open_file",
-            Some(&json!({"relativePath":"a.rs","openMode":"execute"}))
-        )
-        .is_err());
-        assert!(validate_ui_arguments(
-            "select_tab",
-            Some(&json!({"workspaceId":"other","tabId":"tab","stdin":"echo unsafe"}))
-        )
-        .is_err());
+        assert!(
+            validate_ui_arguments(
+                "open_file",
+                Some(&json!({"relativePath":"a.rs","openMode":"execute"}))
+            )
+            .is_err()
+        );
+        assert!(
+            validate_ui_arguments(
+                "select_tab",
+                Some(&json!({"workspaceId":"other","tabId":"tab","stdin":"echo unsafe"}))
+            )
+            .is_err()
+        );
         assert!(
             validate_ui_arguments("open_file", Some(&json!({"relativePath":"src/main.rs"})))
                 .is_ok()
@@ -1027,105 +1260,134 @@ mod tests {
         assert!(
             validate_ui_arguments("open_file", Some(&json!({"relativePath":"C:/secret"}))).is_err()
         );
-        assert!(validate_ui_arguments(
-            "compare_branches",
-            Some(&json!({"baseRef":"main","headRef":"feature/one"}))
-        )
-        .is_ok());
-        assert!(validate_ui_arguments(
-            "compare_branches",
-            Some(&json!({"baseRef":"--exec","headRef":"main"}))
-        )
-        .is_err());
+        assert!(
+            validate_ui_arguments(
+                "compare_branches",
+                Some(&json!({"baseRef":"main","headRef":"feature/one"}))
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_ui_arguments(
+                "compare_branches",
+                Some(&json!({"baseRef":"--exec","headRef":"main"}))
+            )
+            .is_err()
+        );
         assert!(
             validate_ui_arguments("open_git_graph", Some(&json!({"allBranches":"yes"}))).is_err()
         );
-        assert!(validate_ui_arguments(
-            "create_workspace",
-            Some(&json!({"sourceBranch":"main","newBranchName":"feature/agent"}))
-        )
-        .is_ok());
-        assert!(validate_ui_arguments(
-            "create_workspace",
-            Some(&json!({"sourceBranch":"--exec","newBranchName":"feature/agent"}))
-        )
-        .is_err());
+        assert!(
+            validate_ui_arguments(
+                "create_workspace",
+                Some(&json!({"sourceBranch":"main","newBranchName":"feature/agent"}))
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_ui_arguments(
+                "create_workspace",
+                Some(&json!({"sourceBranch":"--exec","newBranchName":"feature/agent"}))
+            )
+            .is_err()
+        );
         assert!(validate_ui_arguments("create_workspace",
             Some(&json!({"sourceBranch":"main","newBranchName":"feature/agent","command":"echo unsafe"}))).is_err());
         assert!(validate_ui_arguments("untrusted", Some(&json!({}))).is_err());
-        assert!(validate_ui_arguments(
-            "open_file",
-            Some(&json!({"relativePath":"src/main.rs","shell":"cmd"}))
-        )
-        .is_err());
-        assert!(validate_ui_arguments(
-            "get_setting",
-            Some(&json!({
-                "path":"terminal.fontSize",
-            }))
-        )
-        .is_ok());
-        assert!(validate_ui_arguments(
-            "update_setting",
-            Some(&json!({
-                "path":"terminal.fontSize", "value":16, "expectedValue":13,
-            }))
-        )
-        .is_ok());
-        assert!(validate_ui_arguments(
-            "update_setting",
-            Some(&json!({
-                "path":"terminal.fontSize", "value":100, "expectedValue":13,
-            }))
-        )
-        .is_err());
-        assert!(validate_ui_arguments(
-            "update_setting",
-            Some(&json!({
-                "path":"general.autoGitFetchIntervalMinutes", "value":0, "expectedValue":5,
-            }))
-        )
-        .is_err());
-        assert!(validate_ui_arguments(
-            "update_setting",
-            Some(&json!({
-                "path":"general.confirmProjectRemoval", "value":false,"expectedValue":true,
-            }))
-        )
-        .is_err());
-        assert!(validate_ui_arguments(
-            "get_setting",
-            Some(&json!({
-                "path":"agents.quotas",
-            }))
-        )
-        .is_err());
-        assert!(validate_ui_arguments(
-            "update_setting",
-            Some(&json!({
-                "path":"terminal.fontSize","value":14,"expectedValue":13,"danger":"shell",
-            }))
-        )
-        .is_err());
-        assert!(validate_ui_arguments(
-            "open_settings",
-            Some(&json!({
-                "sectionId":"terminal",
-            }))
-        )
-        .is_ok());
-        assert!(validate_ui_arguments(
-            "open_settings",
-            Some(&json!({
-                "sectionId":"secrets",
-            }))
-        )
-        .is_err());
+        assert!(
+            validate_ui_arguments(
+                "open_file",
+                Some(&json!({"relativePath":"src/main.rs","shell":"cmd"}))
+            )
+            .is_err()
+        );
+        assert!(
+            validate_ui_arguments(
+                "get_setting",
+                Some(&json!({
+                    "path":"terminal.fontSize",
+                }))
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_ui_arguments(
+                "update_setting",
+                Some(&json!({
+                    "path":"terminal.fontSize", "value":16, "expectedValue":13,
+                }))
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_ui_arguments(
+                "update_setting",
+                Some(&json!({
+                    "path":"terminal.fontSize", "value":100, "expectedValue":13,
+                }))
+            )
+            .is_err()
+        );
+        assert!(
+            validate_ui_arguments(
+                "update_setting",
+                Some(&json!({
+                    "path":"general.autoGitFetchIntervalMinutes", "value":0, "expectedValue":5,
+                }))
+            )
+            .is_err()
+        );
+        assert!(
+            validate_ui_arguments(
+                "update_setting",
+                Some(&json!({
+                    "path":"general.confirmProjectRemoval", "value":false,"expectedValue":true,
+                }))
+            )
+            .is_err()
+        );
+        assert!(
+            validate_ui_arguments(
+                "get_setting",
+                Some(&json!({
+                    "path":"agents.quotas",
+                }))
+            )
+            .is_err()
+        );
+        assert!(
+            validate_ui_arguments(
+                "update_setting",
+                Some(&json!({
+                    "path":"terminal.fontSize","value":14,"expectedValue":13,"danger":"shell",
+                }))
+            )
+            .is_err()
+        );
+        assert!(
+            validate_ui_arguments(
+                "open_settings",
+                Some(&json!({
+                    "sectionId":"terminal",
+                }))
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_ui_arguments(
+                "open_settings",
+                Some(&json!({
+                    "sectionId":"secrets",
+                }))
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn receipts_require_real_ui_ack_and_expire() {
         let mut receipt = McpUiReceipt {
+            mobile_navigation: None,
             session_handle: "session".into(),
             target_workspace_id: "workspace".into(),
             expected_project_id: None,
@@ -1158,6 +1420,7 @@ mod tests {
         state.requests.insert(
             "request".into(),
             McpUiReceipt {
+                mobile_navigation: None,
                 session_handle: "handle".into(),
                 target_workspace_id: "workspace".into(),
                 expected_project_id: None,
@@ -1209,10 +1472,12 @@ mod tests {
             )]),
         )
         .await;
-        assert!(actor
-            .handle_mcp_ui_request(2, "uiControl.register", &json!({"windowId":"main"}),)
-            .await
-            .is_err());
+        assert!(
+            actor
+                .handle_mcp_ui_request(2, "uiControl.register", &json!({"windowId":"main"}),)
+                .await
+                .is_err()
+        );
         actor
             .handle_mcp_ui_request(1, "uiControl.register", &json!({"windowId":"main"}))
             .await
@@ -1227,16 +1492,20 @@ mod tests {
         });
         let mut forged = request.clone();
         forged["capability"] = json!("not-host-minted");
-        assert!(actor
-            .handle_mcp_ui_request(2, "uiControl.request", &forged)
-            .await
-            .is_err());
+        assert!(
+            actor
+                .handle_mcp_ui_request(2, "uiControl.request", &forged)
+                .await
+                .is_err()
+        );
         forged["capability"] = request["capability"].clone();
         forged["workspaceId"] = json!("foreign-workspace");
-        assert!(actor
-            .handle_mcp_ui_request(2, "uiControl.request", &forged)
-            .await
-            .is_err());
+        assert!(
+            actor
+                .handle_mcp_ui_request(2, "uiControl.request", &forged)
+                .await
+                .is_err()
+        );
         let accepted = actor
             .handle_mcp_ui_request(2, "uiControl.request", &request)
             .await
@@ -1257,16 +1526,18 @@ mod tests {
             .unwrap();
         assert_eq!(waiting["applied"], false);
         assert_eq!(waiting["status"], "accepted");
-        assert!(actor
-            .handle_mcp_ui_request(
-                2,
-                "uiControl.complete",
-                &json!({
-                    "requestId":request_id, "applied":true
-                })
-            )
-            .await
-            .is_err());
+        assert!(
+            actor
+                .handle_mcp_ui_request(
+                    2,
+                    "uiControl.complete",
+                    &json!({
+                        "requestId":request_id, "applied":true
+                    })
+                )
+                .await
+                .is_err()
+        );
         actor
             .handle_mcp_ui_request(
                 1,
@@ -1283,21 +1554,25 @@ mod tests {
             .unwrap();
         assert_eq!(applied["applied"], true);
         assert_eq!(applied["tabId"], "file-tab");
-        assert!(actor
-            .handle_mcp_ui_request(
-                1,
-                "uiControl.complete",
-                &json!({
-                    "requestId":request_id, "applied":true
-                })
-            )
-            .await
-            .is_err());
+        assert!(
+            actor
+                .handle_mcp_ui_request(
+                    1,
+                    "uiControl.complete",
+                    &json!({
+                        "requestId":request_id, "applied":true
+                    })
+                )
+                .await
+                .is_err()
+        );
         actor.mcp_ui.revoke("handle");
-        assert!(actor
-            .handle_mcp_ui_request(2, "uiControl.status", &status)
-            .await
-            .is_err());
+        assert!(
+            actor
+                .handle_mcp_ui_request(2, "uiControl.status", &status)
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
@@ -1339,10 +1614,12 @@ mod tests {
             "action":"open_git_graph",
             "arguments":{},
         });
-        assert!(actor
-            .handle_mcp_ui_request(30, "uiControl.request", &request)
-            .await
-            .is_err());
+        assert!(
+            actor
+                .handle_mcp_ui_request(30, "uiControl.request", &request)
+                .await
+                .is_err()
+        );
         actor
             .handle_mcp_ui_request(10, "uiControl.register", &json!({"windowId":"first"}))
             .await
@@ -1351,15 +1628,19 @@ mod tests {
             .handle_mcp_ui_request(20, "uiControl.register", &json!({"windowId":"second"}))
             .await
             .unwrap();
-        assert!(actor
-            .handle_mcp_ui_request(30, "uiControl.request", &request)
-            .await
-            .is_err());
+        assert!(
+            actor
+                .handle_mcp_ui_request(30, "uiControl.request", &request)
+                .await
+                .is_err()
+        );
         request["windowId"] = json!("missing");
-        assert!(actor
-            .handle_mcp_ui_request(30, "uiControl.request", &request)
-            .await
-            .is_err());
+        assert!(
+            actor
+                .handle_mcp_ui_request(30, "uiControl.request", &request)
+                .await
+                .is_err()
+        );
         request["windowId"] = json!("second");
         let accepted = actor
             .handle_mcp_ui_request(30, "uiControl.request", &request)

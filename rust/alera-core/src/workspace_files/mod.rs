@@ -10,7 +10,18 @@ use uuid::Uuid;
 
 pub mod desktop_listing;
 mod mime;
+mod image_preview;
+pub use image_preview::{preview_workspace_image, WorkspaceImagePreview, MAX_PREVIEW_SOURCE_BYTES};
+mod media_preview;
+mod upload;
+pub use upload::{WorkspaceUploadReview, MAX_WORKSPACE_UPLOAD_BYTES, review_workspace_upload, publish_workspace_upload};
+pub use media_preview::{preview_workspace_media, WorkspaceMediaTools, WorkspaceMediaInfo, WorkspaceMediaFrame, MAX_MEDIA_SOURCE_BYTES};
 mod move_file;
+mod relocate_directory;
+pub use relocate_directory::{WorkspaceEntryDetails, WorkspaceFolderContents, MAX_FOLDER_DETAILS_ENTRIES, MAX_FOLDER_DETAILS_DEPTH, inspect_workspace_entry_details};
+pub use relocate_directory::{WorkspaceZipCreateRoot, WorkspaceZipCreateReview, WorkspaceZipCreateReceipt, MAX_ZIP_CREATE_ROOTS, review_workspace_zip_create, create_workspace_zip};
+pub use relocate_directory::{WorkspaceZipEntry, WorkspaceZipInventory, WorkspaceZipReview, MAX_ZIP_SOURCE_BYTES, MAX_ZIP_EXPANDED_BYTES, MAX_ZIP_ENTRIES, inspect_workspace_zip, review_workspace_zip, extract_workspace_zip};
+mod rename_regular;
 mod prompts;
 mod quick_open;
 pub mod top_matches;
@@ -19,6 +30,22 @@ mod worktree_boundaries;
 
 use mime::{mime_type_for_path, path_has_binary_preview_mime};
 pub use move_file::move_workspace_text_from_root;
+pub use relocate_directory::{
+    DirectoryRelocationReview, MAX_REMOTE_DIRECTORY_RELOCATE_ENTRIES,
+    review_directory_relocation_source, review_directory_relocation, relocate_directory_from_root,
+    DirectoryCopyReview, MAX_REMOTE_DIRECTORY_COPY_BYTES,
+    review_directory_copy_source, review_directory_copy, copy_directory_from_root,
+    NativeTrashEntry, NativeTrashReview, NativeTrashRoot, MAX_NATIVE_TRASH_RECORDS, MAX_NATIVE_TRASH_BYTES,
+    open_workspace_native_trash, review_native_trash_source, move_workspace_native_to_trash,
+    list_workspace_native_trash, restore_workspace_native_from_trash,
+    move_workspace_native_to_trash_with_cross_volume, restore_workspace_native_from_trash_with_cross_volume,
+};
+pub use rename_regular::{
+    MAX_REMOTE_REGULAR_RENAME_BYTES, RegularRenameReview, review_regular_file_rename,
+    rename_regular_file_from_root, review_regular_file_source, review_regular_file_move,
+    move_regular_file_from_root, review_regular_copy_source, review_regular_file_copy,
+    copy_regular_file_from_root,
+};
 
 pub use prompts::{list_codex_saved_prompts, CodexSavedPrompt, CodexSavedPromptScope};
 pub use quick_open::{
@@ -45,6 +72,69 @@ pub struct WorkspaceDirectoryEntry {
     pub relative_path: String,
     pub is_directory: bool,
     pub size_bytes: u64,
+    /// Optional filesystem modification time, milliseconds since Unix epoch.
+    pub modified_at_ms: Option<u64>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkspaceDirectorySort {
+    #[default]
+    Name,
+    Size,
+    Extension,
+    Modified,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkspaceDirectoryKind {
+    #[default]
+    All,
+    Folders,
+    Files,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkspaceDirectoryView {
+    pub sort: WorkspaceDirectorySort,
+    pub descending: bool,
+    pub folders_first: bool,
+    pub kind: WorkspaceDirectoryKind,
+    pub name_contains: String,
+    pub extension: String,
+}
+
+impl Default for WorkspaceDirectoryView {
+    fn default() -> Self {
+        Self {
+            sort: WorkspaceDirectorySort::Name,
+            descending: false,
+            folders_first: true,
+            kind: WorkspaceDirectoryKind::All,
+            name_contains: String::new(),
+            extension: String::new(),
+        }
+    }
+}
+
+impl WorkspaceDirectoryView {
+    pub fn validate(&self) -> Result<(), WorkspaceFileError> {
+        if self.name_contains.len() > 256 || self.extension.len() > 64
+            || self.name_contains.chars().any(|c| c.is_control() || c == '/' || c == '\\')
+            || self.extension.chars().any(|c| !(c.is_alphanumeric() || c == '_' || c == '-' || c == '.'))
+            || self.extension.starts_with('.') || self.extension.ends_with('.')
+            || self.extension.contains("..")
+            || (!self.extension.is_empty() && self.kind == WorkspaceDirectoryKind::Folders)
+        {
+            return Err(WorkspaceFileError::new(
+                WorkspaceFileErrorKind::InvalidPath,
+                "Invalid directory sort or filter",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -307,6 +397,22 @@ pub fn list_workspace_directory_from_root(
     limit: usize,
     include_hidden: bool,
 ) -> Result<WorkspaceDirectoryPage, WorkspaceFileError> {
+    list_workspace_directory_view_from_root(
+        root, relative_directory, offset, limit, include_hidden, &WorkspaceDirectoryView::default(),
+    )
+}
+
+/// Sort and filter the complete bounded directory before taking a page.
+/// Keep the legacy entry ordering unchanged for the default view.
+pub fn list_workspace_directory_view_from_root(
+    root: &WorkspaceFileRoot,
+    relative_directory: &str,
+    offset: usize,
+    limit: usize,
+    include_hidden: bool,
+    view: &WorkspaceDirectoryView,
+) -> Result<WorkspaceDirectoryPage, WorkspaceFileError> {
+    view.validate()?;
     if limit == 0 || limit > MAX_REMOTE_DIRECTORY_PAGE_ENTRIES {
         return Err(WorkspaceFileError::new(
             WorkspaceFileErrorKind::InvalidPath,
@@ -338,6 +444,13 @@ pub fn list_workspace_directory_from_root(
         }
     }
     let mut entries = Vec::new();
+    let mut scanned = 0usize;
+    let name_filter = view.name_contains.to_lowercase();
+    let extension_filter = if view.extension.is_empty() {
+        String::new()
+    } else {
+        format!(".{}", view.extension.to_lowercase())
+    };
     for result in directory
         .read_dir(".")
         .map_err(|err| WorkspaceFileError::from_io(err, relative_directory))?
@@ -357,33 +470,72 @@ pub fn list_workspace_directory_from_root(
         if file_type.is_symlink() || (!file_type.is_dir() && !file_type.is_file()) {
             continue;
         }
-        let size_bytes = if file_type.is_file() {
-            entry
-                .metadata()
-                .map_err(|err| WorkspaceFileError::from_io(err, &name))?
-                .len()
-        } else {
-            0
-        };
-        entries.push(WorkspaceDirectoryEntry {
-            name,
-            relative_path: child.to_string_lossy().replace('\\', "/"),
-            is_directory: file_type.is_dir(),
-            size_bytes,
-        });
-        if entries.len() > MAX_REMOTE_DIRECTORY_SCAN_ENTRIES {
+        // Keep the original scan bound even when a filter matches few rows.
+        scanned += 1;
+        if scanned > MAX_REMOTE_DIRECTORY_SCAN_ENTRIES {
             return Err(WorkspaceFileError::new(
                 WorkspaceFileErrorKind::Unsupported,
                 "Directory has too many entries to browse on mobile",
             ));
         }
+        let is_directory = file_type.is_dir();
+        let folded = name.to_lowercase();
+        if (view.kind == WorkspaceDirectoryKind::Folders && !is_directory)
+            || (view.kind == WorkspaceDirectoryKind::Files && is_directory)
+            || (!name_filter.is_empty() && !folded.contains(&name_filter))
+            || (!extension_filter.is_empty()
+                && (is_directory || !folded.ends_with(&extension_filter)
+                    || folded.len() == extension_filter.len()))
+        {
+            continue;
+        }
+        let metadata = entry.metadata()
+            .map_err(|err| WorkspaceFileError::from_io(err, &name))?;
+        let size_bytes = if is_directory { 0 } else { metadata.len() };
+        let modified_at_ms = metadata.modified().ok()
+            .and_then(|value| value.into_std().duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|value| u64::try_from(value.as_millis()).ok());
+        entries.push(WorkspaceDirectoryEntry {
+            name,
+            relative_path: child.to_string_lossy().replace('\\', "/"),
+            is_directory,
+            size_bytes,
+            modified_at_ms,
+        });
     }
-    entries.sort_by(|a, b| {
-        b.is_directory
-            .cmp(&a.is_directory)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.name.cmp(&b.name))
+    // Compute sort keys only once per entry. Name remains a deterministic
+    // secondary key (with exact spelling as the final tie-break).
+    let mut keyed: Vec<_> = entries.into_iter().map(|entry| {
+        let name = entry.name.to_lowercase();
+        let extension = if entry.is_directory {
+            String::new()
+        } else {
+            Path::new(&entry.name).extension().and_then(|ext| ext.to_str())
+                .unwrap_or_default().to_lowercase()
+        };
+        (entry, name, extension)
+    }).collect();
+    keyed.sort_by(|(a, an, ae), (b, bn, be)| {
+        use std::cmp::Ordering;
+        if view.folders_first {
+            let group = b.is_directory.cmp(&a.is_directory);
+            if group != Ordering::Equal { return group; }
+        }
+        // Unknown modification times are always last within the group.
+        if view.sort == WorkspaceDirectorySort::Modified {
+            let known = b.modified_at_ms.is_some().cmp(&a.modified_at_ms.is_some());
+            if known != Ordering::Equal { return known; }
+        }
+        let primary = match view.sort {
+            WorkspaceDirectorySort::Name => an.cmp(bn),
+            WorkspaceDirectorySort::Size => a.size_bytes.cmp(&b.size_bytes),
+            WorkspaceDirectorySort::Extension => ae.cmp(be),
+            WorkspaceDirectorySort::Modified => a.modified_at_ms.cmp(&b.modified_at_ms),
+        };
+        let order = primary.then_with(|| an.cmp(bn)).then_with(|| a.name.cmp(&b.name));
+        if view.descending { order.reverse() } else { order }
     });
+    let entries: Vec<_> = keyed.into_iter().map(|(entry, _, _)| entry).collect();
     if offset > entries.len() {
         return Err(WorkspaceFileError::new(
             WorkspaceFileErrorKind::InvalidPath,
@@ -1025,6 +1177,11 @@ pub fn is_protected_workspace_path(path: &Path) -> bool {
     path.components().any(|component| {
         matches!(component, Component::Normal(value) if value.to_str().is_some_and(|value| {
             matches!(value.to_ascii_lowercase().as_str(), ".git" | ".hg" | ".svn")
+                || [".alera-mobile-dir-copy-", ".alera-mobile-recovery-", ".alera-mobile-upload-", ".alera-mobile-zip-"].iter().any(|prefix| {
+                    let lower = value.to_ascii_lowercase();
+                    lower.strip_prefix(*prefix).and_then(|value| value.strip_suffix(".tmp"))
+                        .is_some_and(|id| Uuid::parse_str(id).is_ok())
+                })
         }))
     })
 }
@@ -1286,6 +1443,82 @@ mod tests {
         assert!(list_workspace_directory_from_root(&root, "../", 0, 2, true).is_err());
         assert!(list_workspace_directory_from_root(&root, ".git", 0, 2, true).is_err());
         assert!(list_workspace_directory_from_root(&root, "", 0, 201, false).is_err());
+    }
+
+    #[test]
+    fn directory_view_sorts_all_entries_before_paging_and_filters_hidden_and_protected_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("docs")).unwrap();
+        fs::create_dir(temp.path().join(".git")).unwrap();
+        for (name, size, time) in [
+            ("a.txt", 2, 1000), ("b.PNG", 8, 2000), ("z.txt", 12, 1500),
+            ("archive.tar.gz", 5, 3000), (".hidden.txt", 99, 4000),
+        ] {
+            fs::write(temp.path().join(name), vec![0; size]).unwrap();
+            fs::OpenOptions::new().write(true).open(temp.path().join(name)).unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(time)).unwrap();
+        }
+        let root = open_workspace_file_root(&temp.path().to_string_lossy()).unwrap();
+        let view = WorkspaceDirectoryView {
+            sort: WorkspaceDirectorySort::Size, descending: true, ..Default::default()
+        };
+        let names = |view: &WorkspaceDirectoryView, offset, limit, hidden| {
+            let page = list_workspace_directory_view_from_root(&root, "", offset, limit, hidden, view).unwrap();
+            (page.entries.iter().map(|entry| entry.name.clone()).collect::<Vec<_>>(), page.has_more)
+        };
+        assert_eq!(names(&view, 0, 2, false), (vec!["docs".into(), "z.txt".into()], true));
+        assert_eq!(names(&view, 2, 2, false), (vec!["b.PNG".into(), "archive.tar.gz".into()], true));
+        assert_eq!(names(&view, 4, 2, false), (vec!["a.txt".into()], false));
+        let view = WorkspaceDirectoryView {
+            kind: WorkspaceDirectoryKind::Files, sort: WorkspaceDirectorySort::Modified,
+            descending: true, folders_first: false, ..Default::default()
+        };
+        assert_eq!(names(&view, 0, 10, false).0, ["archive.tar.gz", "b.PNG", "z.txt", "a.txt"]);
+        let view = WorkspaceDirectoryView {
+            sort: WorkspaceDirectorySort::Extension, folders_first: false,
+            kind: WorkspaceDirectoryKind::Files, ..Default::default()
+        };
+        assert_eq!(names(&view, 0, 10, false).0, ["archive.tar.gz", "b.PNG", "a.txt", "z.txt"]);
+        let view = WorkspaceDirectoryView {
+            name_contains: "TXT".into(), extension: "TXT".into(), ..Default::default()
+        };
+        assert_eq!(names(&view, 0, 1, false), (vec!["a.txt".into()], true));
+        assert_eq!(names(&view, 1, 1, false), (vec!["z.txt".into()], false));
+        assert_eq!(names(&view, 0, 10, true).0, [".hidden.txt", "a.txt", "z.txt"]);
+        let view = WorkspaceDirectoryView {
+            extension: "tar.gz".into(), ..Default::default()
+        };
+        assert_eq!(names(&view, 0, 10, true).0, ["archive.tar.gz"]);
+        let view = WorkspaceDirectoryView {
+            kind: WorkspaceDirectoryKind::Folders, ..Default::default()
+        };
+        assert_eq!(names(&view, 0, 10, true).0, ["docs"]);
+    }
+
+    #[test]
+    fn directory_view_rejects_invalid_options_and_preserves_legacy_defaults() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("a.txt"), b"a").unwrap();
+        let root = open_workspace_file_root(&temp.path().to_string_lossy()).unwrap();
+        for view in [
+            WorkspaceDirectoryView { name_contains: "../".into(), ..Default::default() },
+            WorkspaceDirectoryView { name_contains: "x".repeat(257), ..Default::default() },
+            WorkspaceDirectoryView { extension: ".txt".into(), ..Default::default() },
+            WorkspaceDirectoryView { extension: "x..y".into(), ..Default::default() },
+            WorkspaceDirectoryView { kind: WorkspaceDirectoryKind::Folders, extension: "txt".into(), ..Default::default() },
+        ] {
+            assert!(list_workspace_directory_view_from_root(&root, "", 0, 10, true, &view).is_err());
+        }
+        let default = WorkspaceDirectoryView::default();
+        let encoded = serde_json::to_value(&default).unwrap();
+        assert_eq!(encoded["sort"], "name");
+        assert_eq!(encoded["foldersFirst"], true);
+        assert_eq!(serde_json::from_value::<WorkspaceDirectoryView>(encoded.clone()).unwrap(), default);
+        let mut unexpected = encoded;
+        unexpected["bad"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<WorkspaceDirectoryView>(unexpected).is_err());
+        assert_eq!(list_workspace_directory_from_root(&root, "", 0, 10, false).unwrap(),
+            list_workspace_directory_view_from_root(&root, "", 0, 10, false, &default).unwrap());
     }
 
     #[test]

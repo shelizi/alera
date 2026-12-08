@@ -69,6 +69,7 @@ dependencies:
   sentry_flutter: ^9.28.0
   path: ^1.9.1
   speech_to_text: ^7.4.0
+  video_player: ^2.14.1
 
 dev_dependencies:
   # Pure Dart RPC/model tests can run without Flutter's native-asset compiler.
