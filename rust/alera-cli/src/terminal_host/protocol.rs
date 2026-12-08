@@ -83,6 +83,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_CAPABILITY: &str = "mobileWorkspa
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_SYNC_CAPABILITY: &str = "mobileWorkspaceGitScopeSyncV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_BRANCH_CAPABILITY: &str = "mobileWorkspaceGitScopeRemoteBranchV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_CAPABILITY: &str = "mobileWorkspaceGitScopeStashV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_BATCH_IGNORE_CAPABILITY: &str = "mobileWorkspaceGitScopeStashBatchIgnoreV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY: &str =
     "mobileWorkspaceDirectoryBrowseV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_VIEW_CAPABILITY: &str = "mobileWorkspaceDirectoryViewV1";

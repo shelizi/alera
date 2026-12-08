@@ -360,11 +360,15 @@ class _WorkspaceNestedGitScopeScreenState
 
   Future<void> _discard(
     MobileNestedGitScope scope,
-    MobileWorkspaceGitStatusEntry entry,
-  ) async {
+    MobileWorkspaceGitStatusEntry entry, {
+    bool ignore = false,
+  }) async {
     if (!_canStash(scope) ||
         !identical(scope, _scope) ||
-        !canDiscardNestedGitChange(entry)) {
+        (ignore
+            ? !widget.client.supportsNestedGitStashBatchIgnore ||
+                  !canIgnoreNestedGitChange(entry)
+            : !canDiscardNestedGitChange(entry))) {
       return;
     }
     final epoch = _epoch;
@@ -374,6 +378,7 @@ class _WorkspaceNestedGitScopeScreenState
     });
     var attempted = false;
     var success = false;
+    MobileGitIgnoreResult? ignoreResult;
     try {
       final catalog = await widget.client.loadNestedGitStashes(scope);
       if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
@@ -382,7 +387,9 @@ class _WorkspaceNestedGitScopeScreenState
       }
       final selection = MobileNestedGitStashSelection.select(
         catalog,
-        MobileNestedGitStashAction.discard,
+        ignore
+            ? MobileNestedGitStashAction.ignore
+            : MobileNestedGitStashAction.discard,
         path: entry.relativePath,
       );
       if (selection == null) {
@@ -400,10 +407,14 @@ class _WorkspaceNestedGitScopeScreenState
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Discard unstaged changes?'),
+          title: Text(
+            ignore ? 'Ignore untracked file?' : 'Discard unstaged changes?',
+          ),
           scrollable: true,
           content: Text(
-            '/${scope.gitRoot}\n${entry.relativePath}\n\nRestore this working file from the Git index. Staged changes and all other files stay unchanged. Unstaged edits will be lost.',
+            ignore
+                ? '/${scope.gitRoot}\n${entry.relativePath}\n\nAppend ${review.ignorePattern} to this repository’s .gitignore. The file and index will be preserved.'
+                : '/${scope.gitRoot}\n${entry.relativePath}\n\nRestore this working file from the Git index. Staged changes and all other files stay unchanged. Unstaged edits will be lost.',
           ),
           actions: [
             TextButton(
@@ -411,13 +422,17 @@ class _WorkspaceNestedGitScopeScreenState
               child: const Text('Cancel'),
             ),
             FilledButton(
-              key: const ValueKey('nested-discard-confirm'),
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(context).colorScheme.error,
-                foregroundColor: Theme.of(context).colorScheme.onError,
+              key: ValueKey(
+                ignore ? 'nested-ignore-confirm' : 'nested-discard-confirm',
               ),
+              style: ignore
+                  ? null
+                  : FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                      foregroundColor: Theme.of(context).colorScheme.onError,
+                    ),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Discard'),
+              child: Text(ignore ? 'Ignore' : 'Discard'),
             ),
           ],
         ),
@@ -430,7 +445,11 @@ class _WorkspaceNestedGitScopeScreenState
       }
       attempted = true;
       setState(() => _awaitingInteraction = false);
-      await widget.client.applyNestedGitStash(review);
+      if (ignore) {
+        ignoreResult = await widget.client.applyNestedGitIgnore(review);
+      } else {
+        await widget.client.applyNestedGitStash(review);
+      }
       if (!_current || epoch != _epoch) return;
       success = true;
     } on Object {
@@ -438,7 +457,7 @@ class _WorkspaceNestedGitScopeScreenState
         setState(() {
           _writeUnconfirmed = true;
           _writeNotice = attempted
-              ? 'Discard result unconfirmed. Refresh Git status before retrying.'
+              ? '${ignore ? 'Ignore' : 'Discard'} result unconfirmed. Refresh Git status before retrying.'
               : 'Cannot review this file. Refresh Git status.';
         });
       }
@@ -450,7 +469,19 @@ class _WorkspaceNestedGitScopeScreenState
         });
       }
     }
-    if (success && _current && epoch == _epoch) await _refresh();
+    if (success && _current && epoch == _epoch) {
+      await _refresh();
+      if (mounted && _current && ignoreResult != null) {
+        final result = ignoreResult;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.ignored ? 'File ignored. Contents preserved.' : 'Rule saved, but another ignore rule overrides it. Review .gitignore.',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _openBranches(MobileNestedGitScope scope) async {
@@ -607,6 +638,27 @@ class _WorkspaceNestedGitScopeScreenState
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    if (area == MobileGitDiffArea.untracked &&
+                                        widget
+                                            .client
+                                            .supportsNestedGitStashBatchIgnore &&
+                                        canIgnoreNestedGitChange(entry))
+                                      IconButton(
+                                        key: ValueKey(
+                                          'nested-ignore-${entry.relativePath}',
+                                        ),
+                                        tooltip: 'Ignore untracked file',
+                                        onPressed: _canStash(scope)
+                                            ? () => _discard(
+                                                scope,
+                                                entry,
+                                                ignore: true,
+                                              )
+                                            : null,
+                                        icon: const Icon(
+                                          Icons.visibility_off_outlined,
+                                        ),
+                                      ),
                                     if (area == MobileGitDiffArea.unstaged &&
                                         widget.client.supportsNestedGitStash &&
                                         canDiscardNestedGitChange(entry))

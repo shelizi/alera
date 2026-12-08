@@ -29,6 +29,11 @@ class _WorkspaceNestedGitStashScreenState
   bool _retired = false, _busy = false, _interacting = false, _applying = false;
   String? _error, _notice;
   String _query = '';
+  final Set<String> _selected = {};
+  bool _selecting = false;
+  String? _selectionToken;
+  bool get _batchSupported =>
+      widget.allowWrites && widget.client.supportsNestedGitStashBatchIgnore;
   bool get _current => mounted && !_retired && widget.isCurrent();
 
   @override
@@ -39,6 +44,8 @@ class _WorkspaceNestedGitStashScreenState
       setState(() {
         _retired = true;
         _catalog = null;
+        _selected.clear();
+        _selecting = false;
         _busy = false;
         _applying = false;
         _interacting = false;
@@ -82,7 +89,17 @@ class _WorkspaceNestedGitStashScreenState
       if (!identical(catalog.scope, scope)) {
         throw const FormatException('Unexpected nested stash catalog.');
       }
-      setState(() => _catalog = catalog);
+      setState(() {
+        if (_selectionToken != null && _selectionToken != catalog.token) {
+          if (_selected.isNotEmpty && !keepNotice) {
+            _notice = 'Stash catalog changed. Selection cleared; review again.';
+          }
+          _selected.clear();
+          _selecting = false;
+        }
+        _selectionToken = catalog.token;
+        _catalog = catalog;
+      });
     } on Object {
       if (_current) {
         setState(
@@ -175,6 +192,8 @@ class _WorkspaceNestedGitStashScreenState
     MobileNestedGitStashAction.pop => 'Pop stash',
     MobileNestedGitStashAction.drop => 'Drop stash',
     MobileNestedGitStashAction.discard => 'Discard',
+    MobileNestedGitStashAction.dropBatch => 'Drop selected stashes',
+    MobileNestedGitStashAction.ignore => 'Ignore file',
   };
   String _detail(MobileNestedGitStashAction action) => switch (action) {
     MobileNestedGitStashAction.save => 'Save staged and unstaged tracked changes. Untracked files stay in the working tree.',
@@ -183,12 +202,16 @@ class _WorkspaceNestedGitStashScreenState
     MobileNestedGitStashAction.drop => 'Permanently remove only this stash entry. Working files and the index are preserved.',
     MobileNestedGitStashAction.discard =>
       'Restore the selected working file from the index.',
+    MobileNestedGitStashAction.dropBatch => 'Permanently remove only the selected stash entries, including selections hidden by the search filter. Working files and the Git index stay unchanged.',
+    MobileNestedGitStashAction.ignore =>
+      'Append a literal rule to this repository’s root .gitignore.',
   };
 
   Future<void> _mutate(
     MobileNestedGitStashCatalog catalog,
     MobileNestedGitStashAction action, {
     MobileNestedGitStashItem? item,
+    List<MobileNestedGitStashItem> batch = const [],
   }) async {
     if (!_current ||
         _busy ||
@@ -216,6 +239,7 @@ class _WorkspaceNestedGitStashScreenState
         action,
         item: item,
         message: message,
+        batch: batch,
       );
       if (selection == null) return;
       setState(() => _interacting = false);
@@ -240,6 +264,14 @@ class _WorkspaceNestedGitStashScreenState
                 Text(item.message),
                 SelectableText(item.oid),
               ],
+              if (batch.isNotEmpty) ...[
+                Text('${selection.batch.length} selected stashes'),
+                for (final row in selection.batch) ...[
+                  const SizedBox(height: 8),
+                  Text(row.message),
+                  SelectableText(row.oid),
+                ],
+              ],
               if (message != null && message.isNotEmpty) Text(message),
               const SizedBox(height: 8),
               Text(_detail(action)),
@@ -255,7 +287,9 @@ class _WorkspaceNestedGitStashScreenState
             ),
             FilledButton(
               key: const ValueKey('nested-stash-confirm'),
-              style: action == MobileNestedGitStashAction.drop
+              style:
+                  action == MobileNestedGitStashAction.drop ||
+                      action == MobileNestedGitStashAction.dropBatch
                   ? FilledButton.styleFrom(
                       backgroundColor: Theme.of(context).colorScheme.error,
                       foregroundColor: Theme.of(context).colorScheme.onError,
@@ -263,7 +297,10 @@ class _WorkspaceNestedGitStashScreenState
                   : null,
               onPressed: () => Navigator.pop(context, true),
               child: Text(
-                action == MobileNestedGitStashAction.drop ? 'Drop' : 'Confirm',
+                action == MobileNestedGitStashAction.drop ||
+                        action == MobileNestedGitStashAction.dropBatch
+                    ? 'Drop'
+                    : 'Confirm',
               ),
             ),
           ],
@@ -279,11 +316,19 @@ class _WorkspaceNestedGitStashScreenState
       await widget.client.applyNestedGitStash(review);
       if (!_current) return;
       success = true;
-      setState(() => _notice = '${_label(action)} completed.');
+      setState(() {
+        _selected.clear();
+        _selecting = false;
+        _notice = action == MobileNestedGitStashAction.dropBatch
+            ? 'Dropped ${selection.batch.length} selected stashes.'
+            : '${_label(action)} completed.';
+      });
     } on Object {
       if (_current) {
         setState(() {
           _catalog = null;
+          _selected.clear();
+          _selecting = false;
           _error = _applying
               ? 'Stash result unconfirmed. Changes or conflicts may exist. Refresh before retrying; a failed apply does not automatically remove the stash.'
               : 'Cannot review stash operation. Refresh repository state.';
@@ -330,12 +375,32 @@ class _WorkspaceNestedGitStashScreenState
             )
             .toList() ??
         [];
+    final selectedRows =
+        catalog?.items.where((row) => _selected.contains(row.oid)).toList() ??
+        [];
+    final batchAllowed =
+        _batchSupported && catalog?.canMutate == true && _current && !_busy;
+    final selectableVisible = rows
+        .where((row) => row.trackedOnly && !_selected.contains(row.oid))
+        .toList();
     return PopScope(
       canPop: !_applying,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Nested stashes'),
           actions: [
+            if (_batchSupported)
+              IconButton(
+                key: const ValueKey('nested-stash-select-mode'),
+                tooltip: _selecting ? 'Clear selection' : 'Select stashes',
+                icon: Icon(_selecting ? Icons.close : Icons.checklist),
+                onPressed: batchAllowed
+                    ? () => setState(() {
+                        _selecting = !_selecting;
+                        _selected.clear();
+                      })
+                    : null,
+              ),
             IconButton(
               key: const ValueKey('nested-stash-refresh'),
               tooltip: 'Refresh stashes',
@@ -384,25 +449,26 @@ class _WorkspaceNestedGitStashScreenState
                             const Text(
                               'Resolve current Git operation on desktop.',
                             ),
-                          if (catalog.state.trackedChanges)
+                          if (catalog.state.trackedChanges && !_selecting)
                             const Text(
                               'Tracked changes present. Apply and Pop require a clean tracked working tree.',
                             ),
-                          FilledButton.icon(
-                            key: const ValueKey('nested-stash-save'),
-                            icon: const Icon(Icons.inventory_2_outlined),
-                            label: const Text('Save tracked stash'),
-                            onPressed:
-                                _eligible(
-                                  catalog,
-                                  MobileNestedGitStashAction.save,
-                                )
-                                ? () => _mutate(
+                          if (!_selecting)
+                            FilledButton.icon(
+                              key: const ValueKey('nested-stash-save'),
+                              icon: const Icon(Icons.inventory_2_outlined),
+                              label: const Text('Save tracked stash'),
+                              onPressed:
+                                  _eligible(
                                     catalog,
                                     MobileNestedGitStashAction.save,
                                   )
-                                : null,
-                          ),
+                                  ? () => _mutate(
+                                      catalog,
+                                      MobileNestedGitStashAction.save,
+                                    )
+                                  : null,
+                            ),
                           TextField(
                             key: const ValueKey('nested-stash-search'),
                             enabled: !_busy,
@@ -413,6 +479,53 @@ class _WorkspaceNestedGitStashScreenState
                             onChanged: (value) =>
                                 setState(() => _query = value),
                           ),
+                          if (_selecting) ...[
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${_selected.length} / $maxNestedStashBatch selected',
+                                    key: const ValueKey(
+                                      'nested-stash-selected-count',
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  key: const ValueKey(
+                                    'nested-stash-select-visible',
+                                  ),
+                                  onPressed:
+                                      batchAllowed &&
+                                          selectableVisible.isNotEmpty &&
+                                          _selected.length < maxNestedStashBatch
+                                      ? () => setState(
+                                          () => _selected.addAll(
+                                            selectableVisible
+                                                .take(
+                                                  maxNestedStashBatch -
+                                                      _selected.length,
+                                                )
+                                                .map((row) => row.oid),
+                                          ),
+                                        )
+                                      : null,
+                                  child: const Text('Select visible'),
+                                ),
+                              ],
+                            ),
+                            FilledButton.tonalIcon(
+                              key: const ValueKey('nested-stash-drop-selected'),
+                              onPressed: batchAllowed && selectedRows.isNotEmpty
+                                  ? () => _mutate(
+                                      catalog,
+                                      MobileNestedGitStashAction.dropBatch,
+                                      batch: selectedRows,
+                                    )
+                                  : null,
+                              icon: const Icon(Icons.delete_outline),
+                              label: const Text('Review selected drop'),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -431,6 +544,30 @@ class _WorkspaceNestedGitStashScreenState
                                 final item = rows[index];
                                 return ListTile(
                                   key: ValueKey('nested-stash-${item.oid}'),
+                                  leading: _selecting
+                                      ? Checkbox(
+                                          key: ValueKey(
+                                            'nested-stash-select-${item.oid}',
+                                          ),
+                                          value: _selected.contains(item.oid),
+                                          onChanged:
+                                              batchAllowed &&
+                                                  item.trackedOnly &&
+                                                  (_selected.contains(
+                                                        item.oid,
+                                                      ) ||
+                                                      _selected.length <
+                                                          maxNestedStashBatch)
+                                              ? (value) => setState(() {
+                                                  if (value == true) {
+                                                    _selected.add(item.oid);
+                                                  } else {
+                                                    _selected.remove(item.oid);
+                                                  }
+                                                })
+                                              : null,
+                                        )
+                                      : null,
                                   title: Text(
                                     item.message,
                                     maxLines: 2,
@@ -444,43 +581,44 @@ class _WorkspaceNestedGitStashScreenState
                                   onTap: !_busy && item.trackedOnly
                                       ? () => _preview(catalog, item)
                                       : null,
-                                  trailing:
-                                      PopupMenuButton<
-                                        MobileNestedGitStashAction
-                                      >(
-                                        key: ValueKey(
-                                          'nested-stash-actions-${item.oid}',
-                                        ),
-                                        tooltip: 'Stash actions',
-                                        enabled:
-                                            !_busy &&
-                                            widget.allowWrites &&
-                                            item.trackedOnly,
-                                        onSelected: (action) => _mutate(
-                                          catalog,
-                                          action,
-                                          item: item,
-                                        ),
-                                        itemBuilder: (_) => [
-                                          for (final action in [
-                                            MobileNestedGitStashAction.apply,
-                                            MobileNestedGitStashAction.pop,
-                                            MobileNestedGitStashAction.drop,
-                                          ])
-                                            PopupMenuItem(
-                                              key: ValueKey(
-                                                'nested-stash-${action.name}-${item.oid}',
+                                  trailing: _selecting
+                                      ? null
+                                      : PopupMenuButton<
+                                          MobileNestedGitStashAction
+                                        >(
+                                          key: ValueKey(
+                                            'nested-stash-actions-${item.oid}',
+                                          ),
+                                          tooltip: 'Stash actions',
+                                          enabled:
+                                              !_busy &&
+                                              widget.allowWrites &&
+                                              item.trackedOnly,
+                                          onSelected: (action) => _mutate(
+                                            catalog,
+                                            action,
+                                            item: item,
+                                          ),
+                                          itemBuilder: (_) => [
+                                            for (final action in [
+                                              MobileNestedGitStashAction.apply,
+                                              MobileNestedGitStashAction.pop,
+                                              MobileNestedGitStashAction.drop,
+                                            ])
+                                              PopupMenuItem(
+                                                key: ValueKey(
+                                                  'nested-stash-${action.name}-${item.oid}',
+                                                ),
+                                                value: action,
+                                                enabled: _eligible(
+                                                  catalog,
+                                                  action,
+                                                  item: item,
+                                                ),
+                                                child: Text(_label(action)),
                                               ),
-                                              value: action,
-                                              enabled: _eligible(
-                                                catalog,
-                                                action,
-                                                item: item,
-                                              ),
-                                              child: Text(_label(action)),
-                                            ),
-                                        ],
-                                      ),
+                                          ],
+                                        ),
                                 );
                               },
                             ),

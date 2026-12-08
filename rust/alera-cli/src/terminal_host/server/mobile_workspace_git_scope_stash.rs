@@ -294,6 +294,8 @@ fn selected(catalog: &Value, payload: &Value) -> HostResult<Oid> {
 struct Plan {
     action: String,
     oid: Option<Oid>,
+    drop_oids: Vec<Oid>,
+    ignore: Option<(String, String)>,
     message: Option<String>,
     paths: BTreeSet<String>,
     fingerprint: Value,
@@ -317,6 +319,8 @@ fn prepare(
     let action = require_string_key(payload, "action")?;
     let mut oid = None;
     let mut message = None;
+    let mut drop_oids = Vec::new();
+    let mut ignore = None;
     let paths = match action.as_str() {
         "save" if payload["stashOid"].is_null() && payload["relativePath"].is_null() => {
             let text = payload["message"].as_str().ok_or_else(unavailable)?;
@@ -344,6 +348,72 @@ fn prepare(
             }
             stash_paths(repo, id, (action != "drop").then_some(head))?
         }
+        "dropBatch"
+            if payload["stashOid"].is_null()
+                && payload["message"].is_null()
+                && payload["relativePath"].is_null() =>
+        {
+            let raw = payload["stashOids"]
+                .as_array()
+                .filter(|items| !items.is_empty() && items.len() <= 50)
+                .ok_or_else(unavailable)?;
+            let mut seen = HashSet::new();
+            for item in raw {
+                let id = history::oid(item.as_str().ok_or_else(unavailable)?)?;
+                if !seen.insert(id)
+                    || !state["items"].as_array().is_some_and(|rows| {
+                        rows.iter()
+                            .any(|row| &row["oid"] == item && row["trackedOnly"] == true)
+                    })
+                {
+                    return Err(reject("Select distinct listed tracked-only stashes."));
+                }
+                drop_oids.push(id);
+            }
+            let expected = state["items"]
+                .as_array()
+                .ok_or_else(unavailable)?
+                .iter()
+                .filter_map(|row| history::oid(row["oid"].as_str()?).ok())
+                .filter(|id| seen.contains(id))
+                .collect::<Vec<_>>();
+            if expected != drop_oids {
+                return Err(unavailable());
+            }
+            let mut paths = BTreeSet::new();
+            for id in &drop_oids {
+                paths.extend(stash_paths(repo, *id, None)?);
+                if paths.len() > MAX_PATHS {
+                    return Err(reject("Review at most 200 changed paths per batch."));
+                }
+            }
+            paths
+        }
+        "ignore" if payload["stashOid"].is_null() && payload["message"].is_null() => {
+            let path = require_string_key(payload, "relativePath")?;
+            if !portable_path(&path)
+                || repo.status_file(Path::new(&path)).map_err(git_error)? != Status::WT_NEW
+                || !root
+                    .validate_regular_path(&path)
+                    .map_err(workspace_file_error)?
+            {
+                return Err(reject("Only a regular untracked file can be ignored."));
+            }
+            boundary(&path)?;
+            boundary(".gitignore")?;
+            root.validate_regular_path(".gitignore")
+                .map_err(workspace_file_error)?;
+            write::regular_git_entries(repo, &index, ".gitignore")?;
+            let file_root = open_workspace_file_root(&root.canonical_path().to_string_lossy())
+                .map_err(workspace_file_error)?;
+            if file_root.canonical_path() != root.canonical_path() {
+                return Err(unavailable());
+            }
+            let reviewed =
+                super::super::mobile_workspace_git_ignore::review(&file_root, &path, "nested")?;
+            ignore = Some((reviewed.pattern, reviewed.token));
+            BTreeSet::from([path])
+        }
         "discard" if payload["stashOid"].is_null() && payload["message"].is_null() => {
             let path = require_string_key(payload, "relativePath")?;
             if !portable_path(&path) {
@@ -367,13 +437,38 @@ fn prepare(
         }
         _ => return Err(unavailable()),
     };
-    let files = if action == "drop" {
+    let files = if matches!(action.as_str(), "drop" | "dropBatch") {
         for path in &paths {
             boundary(path)?;
             root.validate_regular_path(path)
                 .map_err(workspace_file_error)?;
         }
         Vec::new()
+    } else if action == "ignore" {
+        let mut files = Vec::new();
+        let path = paths.first().ok_or_else(unavailable)?;
+        let target = root.canonical_path().join(path);
+        let metadata = std::fs::symlink_metadata(&target).map_err(|_| unavailable())?;
+        files.push(json!([
+            path,
+            metadata.len(),
+            format!("{:?}", metadata.modified().map_err(|_| unavailable())?)
+        ]));
+        if root
+            .validate_regular_path(".gitignore")
+            .map_err(workspace_file_error)?
+        {
+            let source = root
+                .review_regular_source(".gitignore")
+                .map_err(workspace_file_error)?;
+            files.push(json!([
+                ".gitignore",
+                source.sha256,
+                source.identity_hash,
+                format!("{:?}", source.modified)
+            ]));
+        }
+        files
     } else {
         file_reviews(
             root,
@@ -384,15 +479,67 @@ fn prepare(
             boundary,
         )?
     };
-    let fingerprint = json!([config_hash(repo)?, files]);
+    let fingerprint = json!([config_hash(repo)?, files, ignore]);
     Ok(Plan {
         action,
         oid,
+        drop_oids,
+        ignore,
         message,
         paths,
         fingerprint,
         index: write::index_fingerprint(&index),
     })
+}
+
+// Verify the entire observed reflog under a single ref lock, then remove
+// selected immutable OIDs in reverse order. On I/O failure, require refresh.
+fn drop_batch(repo: &Repository, state: &Value, selected: &[Oid]) -> HostResult<()> {
+    const STASH: &str = "refs/stash";
+    let expected = state["items"]
+        .as_array()
+        .ok_or_else(unavailable)?
+        .iter()
+        .map(|row| history::oid(row["oid"].as_str().ok_or_else(unavailable)?))
+        .collect::<HostResult<Vec<_>>>()?;
+    let mut tx = repo.transaction().map_err(git_error)?;
+    tx.lock_ref(STASH).map_err(git_error)?;
+    let reference = repo.find_reference(STASH).map_err(git_error)?;
+    if reference.symbolic_target().map_err(git_error)?.is_some()
+        || reference.target() != expected.first().copied()
+    {
+        return Err(unavailable());
+    }
+    let mut log = repo.reflog(STASH).map_err(git_error)?;
+    if log.len() != expected.len()
+        || !log
+            .iter()
+            .map(|entry| entry.id_new())
+            .eq(expected.iter().copied())
+    {
+        return Err(unavailable());
+    }
+    let selected = selected.iter().copied().collect::<HashSet<_>>();
+    if selected.is_empty() || !selected.iter().all(|id| expected.contains(id)) {
+        return Err(unavailable());
+    }
+    for (pos, id) in expected.iter().enumerate().rev() {
+        if selected.contains(id) {
+            log.remove(pos, true).map_err(git_error)?;
+        }
+    }
+    let next = log.get(0).map(|entry| entry.id_new());
+    tx.set_reflog(STASH, log).map_err(git_error)?;
+    if let Some(next) = next {
+        if Some(next) != expected.first().copied() {
+            let sig = git2::Signature::now("Alera", "alera@example.com").map_err(git_error)?;
+            tx.set_target(STASH, next, Some(&sig), "reviewed stash batch drop")
+                .map_err(git_error)?;
+        }
+    } else {
+        tx.remove(STASH).map_err(git_error)?;
+    }
+    tx.commit().map_err(git_error)
 }
 
 pub(in super::super) async fn handle(
@@ -419,6 +566,9 @@ pub(in super::super) async fn handle(
                 "message",
                 "relativePath",
             ]);
+            if payload["action"] == "dropBatch" {
+                keys.push("stashOids");
+            }
             if operation == WorkspaceGitScopeStashApply {
                 keys.extend(["expectedToken", "confirmed"]);
             }
@@ -564,6 +714,7 @@ pub(in super::super) async fn handle(
             return Err(unavailable());
         }
         let mut saved = None;
+        let mut ignore_result = None;
         if applying {
             write::check_token(&payload, &review_token)?;
             let path = root.canonical_path();
@@ -611,6 +762,40 @@ pub(in super::super) async fn handle(
                     git_stash_drop_exact(path, &branch, &head_raw, &oid).map_err(core_error)?;
                     expected_items.retain(|item| item["oid"] != oid);
                 }
+                "dropBatch" => {
+                    drop_batch(&verified, &state, &plan.drop_oids)?;
+                    let removed = plan
+                        .drop_oids
+                        .iter()
+                        .map(|id| id.to_string())
+                        .collect::<HashSet<_>>();
+                    expected_items.retain(|item| {
+                        item["oid"].as_str().is_some_and(|id| !removed.contains(id))
+                    });
+                }
+                "ignore" => {
+                    let file = plan.paths.first().ok_or_else(unavailable)?;
+                    let (pattern, token) = plan.ignore.as_ref().ok_or_else(unavailable)?;
+                    let file_root = open_workspace_file_root(&path.to_string_lossy())
+                        .map_err(workspace_file_error)?;
+                    if file_root.canonical_path() != path {
+                        return Err(unavailable());
+                    }
+                    let result = super::super::mobile_workspace_git_ignore::apply(
+                        &file_root, file, "nested", token,
+                    )?;
+                    if result["pattern"] != *pattern
+                        || !result["added"].is_boolean()
+                        || !result["ignored"].is_boolean()
+                    {
+                        return Err(unavailable());
+                    }
+                    super::super::mobile_workspace_content_index::note_written_path(
+                        workspace_root.canonical_path(),
+                        &format!("{relative}/.gitignore"),
+                    );
+                    ignore_result = Some(result);
+                }
                 "discard" => {
                     let file = plan.paths.first().ok_or_else(unavailable)?;
                     runtime.block_on(sync::run(
@@ -641,8 +826,10 @@ pub(in super::super) async fn handle(
             } else if observed["items"] != json!(expected_items) {
                 return Err(unavailable());
             }
-            if matches!(plan.action.as_str(), "drop" | "discard")
-                && write::index_fingerprint(&regular_index(&after)?) != plan.index
+            if matches!(
+                plan.action.as_str(),
+                "drop" | "dropBatch" | "discard" | "ignore"
+            ) && write::index_fingerprint(&regular_index(&after)?) != plan.index
             {
                 return Err(unavailable());
             }
@@ -666,6 +853,25 @@ pub(in super::super) async fn handle(
         receipt["reviewPaths"] = json!(plan.paths);
         receipt["applied"] = json!(applying);
         receipt["savedOid"] = json!(saved);
+        if plan.action == "dropBatch" {
+            receipt["removedOids"] = if applying {
+                json!(
+                    plan.drop_oids
+                        .iter()
+                        .map(|id| id.to_string())
+                        .collect::<Vec<_>>()
+                )
+            } else {
+                json!([])
+            };
+        }
+        if let Some((pattern, _)) = plan.ignore {
+            receipt["ignorePattern"] = json!(pattern);
+            if let Some(result) = ignore_result {
+                receipt["added"] = result["added"].clone();
+                receipt["ignored"] = result["ignored"].clone();
+            }
+        }
         Ok(receipt)
     })
     .await

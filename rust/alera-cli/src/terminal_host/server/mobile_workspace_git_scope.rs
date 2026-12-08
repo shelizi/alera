@@ -544,6 +544,123 @@ mod tests {
             b"keep\n"
         );
         assert_eq!(inner.head().unwrap().target(), Some(head));
+        // Batch drop pins the whole catalog. Hidden/unselected entries,
+        // the current staged snapshot, and all worktree bytes survive.
+        let save_extra = |message: &'static str| {
+            let store = &store;
+            let anchor = &anchor;
+            async move {
+                let req = review(
+                    store,
+                    request(store, anchor, "save", None, Some(message), None).await,
+                )
+                .await;
+                stash::handle(10, store, WorkspaceGitScopeStashApply, &req)
+                    .await
+                    .unwrap()["savedOid"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            }
+        };
+        let fourth = save_extra("fourth").await;
+        std::fs::write(&file, "fifth stash\n").unwrap();
+        let fifth = save_extra("fifth").await;
+        let mut batch = request(&store, &anchor, "dropBatch", None, None, None).await;
+        batch["stashOids"] = json!([fifth, fourth]);
+        let stale_batch = review(&store, batch.clone()).await;
+        std::fs::write(&file, "sixth stash\n").unwrap();
+        let sixth = save_extra("sixth").await;
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashApply, &stale_batch)
+                .await
+                .is_err()
+        );
+        let apply = review(
+            &store,
+            request(&store, &anchor, "apply", Some(&fourth), None, None).await,
+        )
+        .await;
+        stash::handle(10, &store, WorkspaceGitScopeStashApply, &apply)
+            .await
+            .unwrap();
+        let mut batch = request(&store, &anchor, "dropBatch", None, None, None).await;
+        batch["stashOids"] = json!([sixth, fifth, fourth]);
+        let mut duplicate = batch.clone();
+        duplicate["stashOids"] = json!([sixth, sixth]);
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashReview, &duplicate)
+                .await
+                .is_err()
+        );
+        let mut reordered = batch.clone();
+        reordered["stashOids"] = json!([fourth, fifth, sixth]);
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashReview, &reordered)
+                .await
+                .is_err()
+        );
+        let batch = review(&store, batch).await;
+        let removed = stash::handle(10, &store, WorkspaceGitScopeStashApply, &batch)
+            .await
+            .unwrap();
+        assert_eq!(removed["removedOids"], json!([sixth, fifth, fourth]));
+        let state = list(&store, &anchor).await;
+        assert_eq!(state["items"].as_array().unwrap().len(), 1);
+        assert_eq!(state["items"][0]["oid"], third);
+        assert_eq!(std::fs::read(&file).unwrap(), b"working\n");
+        index.read(true).unwrap();
+        assert_eq!(index.get_path(Path::new("note.txt"), 0).unwrap().id, staged);
+
+        // Literal ignore must be scoped to the nested .gitignore, preserve
+        // BOM/CRLF and never overwrite a concurrently edited rule file.
+        std::fs::create_dir(nested.join("logs")).unwrap();
+        let target = "logs/[temp] #!.txt";
+        std::fs::write(nested.join(target), "keep ignored bytes\n").unwrap();
+        std::fs::write(nested.join("logs/temp.txt"), "keep visible\n").unwrap();
+        let ignore_file = nested.join(".gitignore");
+        std::fs::write(&ignore_file, b"\xef\xbb\xbf# existing\r\n").unwrap();
+        let ignore = request(&store, &anchor, "ignore", None, None, Some(target)).await;
+        let stale_ignore = review(&store, ignore.clone()).await;
+        std::fs::write(&ignore_file, b"\xef\xbb\xbf# newer\r\n").unwrap();
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashApply, &stale_ignore)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read(&ignore_file).unwrap(),
+            b"\xef\xbb\xbf# newer\r\n"
+        );
+        let ignore = review(&store, ignore).await;
+        let result = stash::handle(10, &store, WorkspaceGitScopeStashApply, &ignore)
+            .await
+            .unwrap();
+        assert_eq!(result["ignorePattern"], r"/logs/\[temp\]\ \#\!.txt");
+        assert_eq!(result["added"], true);
+        assert_eq!(result["ignored"], true);
+        assert_eq!(
+            std::fs::read(&ignore_file).unwrap(),
+            b"\xef\xbb\xbf# newer\r\n/logs/\\[temp\\]\\ \\#\\!.txt\r\n"
+        );
+        assert_eq!(
+            std::fs::read(nested.join(target)).unwrap(),
+            b"keep ignored bytes\n"
+        );
+        assert!(
+            !inner
+                .status_should_ignore(Path::new("logs/temp.txt"))
+                .unwrap()
+        );
+        assert!(!workspace.join(".gitignore").exists());
+        let tracked = request(&store, &anchor, "ignore", None, None, Some("note.txt")).await;
+        assert!(
+            stash::handle(10, &store, WorkspaceGitScopeStashReview, &tracked)
+                .await
+                .is_err()
+        );
+        index.read(true).unwrap();
+        assert_eq!(index.get_path(Path::new("note.txt"), 0).unwrap().id, staged);
         // A conflicting pop on a different commit never removes its stash.
         std::fs::write(&file, "competing committed change\n").unwrap();
         index.add_path(Path::new("note.txt")).unwrap();

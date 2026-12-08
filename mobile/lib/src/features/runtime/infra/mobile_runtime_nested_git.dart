@@ -35,6 +35,10 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitScope &&
       runtimeCapabilities.contains(mobileGitScopeStashCapability);
 
+  bool get supportsNestedGitStashBatchIgnore =>
+      supportsNestedGitStash &&
+      runtimeCapabilities.contains(mobileGitScopeStashBatchIgnoreCapability);
+
   Future<MobileNestedGitStashCatalog> loadNestedGitStashes(
     MobileNestedGitScope scope,
   ) async {
@@ -71,7 +75,8 @@ mixin MobileRuntimeNestedGitRequests {
   Future<MobileNestedGitStashReview> reviewNestedGitStash(
     MobileNestedGitStashSelection selection,
   ) async {
-    if (!supportsNestedGitStash) {
+    if (!supportsNestedGitStash ||
+        (selection.action.extended && !supportsNestedGitStashBatchIgnore)) {
       throw UnsupportedError('Update Host for nested stashes.');
     }
     return MobileNestedGitStashReview.parse(
@@ -85,7 +90,10 @@ mixin MobileRuntimeNestedGitRequests {
   }
 
   Future<String?> applyNestedGitStash(MobileNestedGitStashReview review) async {
-    if (!supportsNestedGitStash) {
+    if (!supportsNestedGitStash ||
+        (review.selection.action.extended &&
+            !supportsNestedGitStashBatchIgnore) ||
+        review.selection.action == MobileNestedGitStashAction.ignore) {
       throw UnsupportedError('Update Host for nested stashes.');
     }
     return review.verifyReceipt(
@@ -93,6 +101,22 @@ mixin MobileRuntimeNestedGitRequests {
         'mobile.workspaceGit.scopeStashApply',
         review.applyRequest,
         const Duration(seconds: 210),
+      ),
+    );
+  }
+
+  Future<MobileGitIgnoreResult> applyNestedGitIgnore(
+    MobileNestedGitStashReview review,
+  ) async {
+    if (!supportsNestedGitStashBatchIgnore ||
+        review.selection.action != MobileNestedGitStashAction.ignore) {
+      throw UnsupportedError('Update Host for nested ignore rules.');
+    }
+    return review.verifyIgnoreReceipt(
+      await requestMap(
+        'mobile.workspaceGit.scopeStashApply',
+        review.applyRequest,
+        const Duration(seconds: 60),
       ),
     );
   }

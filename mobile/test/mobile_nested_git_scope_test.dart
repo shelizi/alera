@@ -68,6 +68,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitStash => false;
   @override
+  bool get supportsNestedGitStashBatchIgnore => false;
+  @override
   bool get supportsNestedGitFileHistory => false;
   @override
   Future<MobileNestedGitScope> loadNestedGitScope(
@@ -585,6 +587,8 @@ class _SyncClient extends _RemoteClient {
 
 class _StashClient extends _Client {
   bool staged = true, unstaged = true, failApply = false;
+  bool batchIgnore = false, ignored = false, ignoreEffective = true;
+  String stashToken = _token;
   final rows = <Map<String, Object?>>[
     {'oid': 'e' * 40, 'message': 'Existing tracked stash', 'trackedOnly': true},
     {
@@ -598,6 +602,8 @@ class _StashClient extends _Client {
   final previews = <String>[];
   @override
   bool get supportsNestedGitStash => true;
+  @override
+  bool get supportsNestedGitStashBatchIgnore => batchIgnore;
   @override
   bool get supportsNestedGitWrites => true;
   @override
@@ -619,13 +625,14 @@ class _StashClient extends _Client {
               'unstaged': unstaged,
               'untracked': false,
             },
-          {
-            'relativePath': 'new.txt',
-            'status': 'added',
-            'staged': false,
-            'unstaged': true,
-            'untracked': true,
-          },
+          if (!ignored)
+            {
+              'relativePath': 'new.txt',
+              'status': 'added',
+              'staged': false,
+              'unstaged': true,
+              'untracked': true,
+            },
         ],
       },
       workspaceId,
@@ -635,7 +642,7 @@ class _StashClient extends _Client {
 
   Map<String, Object?> catalogJson(MobileNestedGitScope scope) => {
     ...MobileNestedGitStashCatalog.request(scope),
-    'stashToken': _token,
+    'stashToken': stashToken,
     'branch': scope.branch,
     'headOid': scope.localBranches!.headOid,
     'trackedChanges': staged || unstaged,
@@ -672,7 +679,11 @@ class _StashClient extends _Client {
     return MobileNestedGitStashReview.parse({
       ...selection.request,
       'reviewToken': _token,
-      'reviewPaths': ['note.txt'],
+      'reviewPaths': [selection.path ?? 'note.txt'],
+      if (selection.action == MobileNestedGitStashAction.dropBatch)
+        'removedOids': <String>[],
+      if (selection.action == MobileNestedGitStashAction.ignore)
+        'ignorePattern': nestedLiteralIgnorePattern(selection.path!),
       'applied': false,
       'savedOid': null,
     }, selection);
@@ -702,6 +713,12 @@ class _StashClient extends _Client {
         rows.removeWhere((row) => row['oid'] == selection.item!.oid);
       case MobileNestedGitStashAction.discard:
         unstaged = false;
+      case MobileNestedGitStashAction.dropBatch:
+        rows.removeWhere(
+          (row) => selection.batch.any((item) => item.oid == row['oid']),
+        );
+      case MobileNestedGitStashAction.ignore:
+        throw StateError('Use ignore request');
     }
     return review.verifyReceipt({
       ...selection.request,
@@ -709,6 +726,27 @@ class _StashClient extends _Client {
       'reviewPaths': review.paths,
       'applied': true,
       'savedOid': saved,
+      if (selection.action == MobileNestedGitStashAction.dropBatch)
+        'removedOids': selection.batch.map((item) => item.oid).toList(),
+    });
+  }
+
+  @override
+  Future<MobileGitIgnoreResult> applyNestedGitIgnore(
+    MobileNestedGitStashReview review,
+  ) async {
+    applies.add(review);
+    if (failApply) throw StateError('unknown result');
+    ignored = ignoreEffective;
+    return review.verifyIgnoreReceipt({
+      ...review.selection.request,
+      'reviewToken': review.token,
+      'reviewPaths': review.paths,
+      'applied': true,
+      'savedOid': null,
+      'ignorePattern': review.ignorePattern,
+      'added': true,
+      'ignored': ignored,
     });
   }
 }
@@ -834,6 +872,210 @@ Future<void> _mount(
 }
 
 void main() {
+  test(
+    'nested batch selections use catalog order and exact OID receipts',
+    () async {
+      final client = _StashClient()..batchIgnore = true;
+      client.rows.insert(1, {
+        'oid': 'd' * 40,
+        'message': 'Second tracked stash',
+        'trackedOnly': true,
+      });
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      final catalog = await client.loadNestedGitStashes(scope);
+      final first = catalog.items[0], second = catalog.items[1];
+      final selection = MobileNestedGitStashSelection.select(
+        catalog,
+        MobileNestedGitStashAction.dropBatch,
+        batch: [second, first],
+      )!;
+      expect(selection.request['stashOids'], [first.oid, second.oid]);
+      expect(
+        MobileNestedGitStashSelection.select(
+          catalog,
+          MobileNestedGitStashAction.dropBatch,
+          batch: [first, first],
+        ),
+        isNull,
+      );
+      expect(
+        MobileNestedGitStashSelection.select(
+          catalog,
+          MobileNestedGitStashAction.dropBatch,
+          batch: [catalog.items.last],
+        ),
+        isNull,
+      );
+      final review = await client.reviewNestedGitStash(selection);
+      expect(
+        () => review.verifyReceipt({
+          ...selection.request,
+          'reviewToken': review.token,
+          'reviewPaths': review.paths,
+          'applied': true,
+          'savedOid': null,
+          'removedOids': [first.oid],
+        }),
+        throwsFormatException,
+      );
+      final ignore = MobileNestedGitStashSelection.select(
+        catalog,
+        MobileNestedGitStashAction.ignore,
+        path: 'new.txt',
+      )!;
+      expect(
+        () => MobileNestedGitStashReview.parse({
+          ...ignore.request,
+          'reviewToken': _token,
+          'reviewPaths': ['new.txt'],
+          'applied': false,
+          'savedOid': null,
+          'ignorePattern': '/*.txt',
+        }, ignore),
+        throwsFormatException,
+      );
+      expect(
+        nestedLiteralIgnorePattern('logs/[temp] #!.txt'),
+        r'/logs/\[temp\]\ \#\!.txt',
+      );
+    },
+  );
+
+  testWidgets(
+    'nested batch drop keeps selections hidden by search and previews exact IDs',
+    (tester) async {
+      final client = _StashClient()..batchIgnore = true;
+      client.rows.insert(1, {
+        'oid': 'd' * 40,
+        'message': 'Second tracked stash',
+        'trackedOnly': true,
+      });
+      client.rows.insert(2, {
+        'oid': 'c' * 40,
+        'message': 'Third retained stash',
+        'trackedOnly': true,
+      });
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-stashes')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-stash-select-mode')));
+      await tester.pumpAndSettle();
+      final first = 'e' * 40, second = 'd' * 40;
+      final firstCheckbox = find.byKey(ValueKey('nested-stash-select-$first'));
+      await tester.ensureVisible(firstCheckbox);
+      await tester.tap(firstCheckbox);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-stash-search')),
+        'second',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-stash-select-visible')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 50 selected'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('nested-stash-drop-selected')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2 selected stashes'), findsOneWidget);
+      expect(find.text(first), findsOneWidget);
+      expect(find.text(second), findsOneWidget);
+      expect(client.applies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-stash-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.single.selection.batch.map((item) => item.oid), [
+        first,
+        second,
+      ]);
+      expect(client.rows.map((row) => row['oid']), ['c' * 40, 'f' * 40]);
+      expect(client.staged, isTrue);
+      expect(client.unstaged, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'nested selection is retired on changed catalog and old Host hides controls',
+    (tester) async {
+      final client = _StashClient();
+      await _mount(tester, client, () => true);
+      await tester.tap(find.byKey(const ValueKey('nested-git-stashes')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('nested-stash-select-mode')),
+        findsNothing,
+      );
+      client.batchIgnore = true;
+      await tester.tap(find.byKey(const ValueKey('nested-stash-refresh')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nested-stash-select-mode')));
+      await tester.pumpAndSettle();
+      final checkbox = find.byKey(ValueKey('nested-stash-select-${'e' * 40}'));
+      await tester.ensureVisible(checkbox);
+      await tester.tap(checkbox);
+      await tester.pumpAndSettle();
+      client.stashToken = '9' * 64;
+      await tester.tap(find.byKey(const ValueKey('nested-stash-refresh')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Selection cleared'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('nested-stash-drop-selected')),
+        findsNothing,
+      );
+      expect(client.applies, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'nested literal ignore confirms exact pattern and reports actual result',
+    (tester) async {
+      final client = _StashClient()..batchIgnore = true;
+      await _mount(tester, client, () => true);
+      final action = find.byKey(const ValueKey('nested-ignore-new.txt'));
+      final scrollable = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(action).onPressed, isNotNull);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.text('Ignore untracked file?'), findsOneWidget);
+      expect(find.textContaining('/new.txt'), findsOneWidget);
+      expect(client.applies, isEmpty);
+      client.ignoreEffective = false;
+      await tester.tap(find.byKey(const ValueKey('nested-ignore-confirm')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('another ignore rule overrides it'),
+        findsOneWidget,
+      );
+      expect(client.ignored, isFalse);
+      final refreshed = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      refreshed.position.jumpTo(refreshed.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      client.ignoreEffective = true;
+      await tester.tap(find.byKey(const ValueKey('nested-ignore-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.last.selection.path, 'new.txt');
+      expect(client.ignored, isTrue);
+      expect(client.staged, isTrue);
+      expect(action, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('nested stash receipts bind scope, reviewed paths and OID', () async {
     final client = _StashClient();
     final scope = await client.loadNestedGitScope('ws', 'packages/inner');
