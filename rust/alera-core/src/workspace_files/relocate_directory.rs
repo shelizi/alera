@@ -2,6 +2,10 @@
 use super::*;
 use std::hash::{Hash, Hasher};
 
+#[path = "entry_details.rs"]
+mod entry_details;
+pub use entry_details::{WorkspaceEntryDetails, WorkspaceFolderContents, MAX_FOLDER_DETAILS_ENTRIES, MAX_FOLDER_DETAILS_DEPTH, inspect_workspace_entry_details};
+
 #[path = "zip_extract.rs"]
 mod zip_extract;
 #[path = "zip_create.rs"]

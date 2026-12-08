@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as upload_crypto;
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
 
@@ -54,6 +55,7 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_git_blame.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_compare.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
 
 part 'mobile_runtime_client_host_tools.dart';
 part 'mobile_runtime_client_lifecycle.dart';
@@ -67,6 +69,7 @@ part 'mobile_terminal_output_resync.dart';
 part 'mobile_runtime_codex_workspace_requests.dart';
 part 'mobile_runtime_workspace_upload.dart';
 part 'mobile_runtime_workspace_zip.dart';
+part 'mobile_runtime_workspace_entry_details.dart';
 
 final class const MobileRuntimeConflictException({
   required final String code,
@@ -92,7 +95,8 @@ class MobileRuntimeClient._(
         MobileRuntimeTerminalOutputResync,
         MobileRuntimeCodexWorkspaceRequests,
         MobileRuntimeWorkspaceUploadRequests,
-        MobileRuntimeWorkspaceZipRequests
+        MobileRuntimeWorkspaceZipRequests,
+        MobileRuntimeWorkspaceEntryDetailsRequests
     implements
         MobileTerminalClient,
         MobileWorkspaceClient,

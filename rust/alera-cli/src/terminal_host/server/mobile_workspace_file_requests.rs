@@ -53,6 +53,8 @@ mod mobile_workspace_git_archive;
 mod mobile_workspace_upload;
 #[path = "mobile_workspace_zip.rs"]
 mod mobile_workspace_zip;
+#[path = "mobile_workspace_entry_details.rs"]
+mod mobile_workspace_entry_details;
 #[path = "mobile_workspace_git_history_cache.rs"]
 mod mobile_workspace_git_history_cache;
 #[path = "mobile_workspace_git_file_history.rs"]
@@ -259,6 +261,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceDirectoryList => {
             list_mobile_workspace_directory(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceEntryDetails => {
+            mobile_workspace_entry_details::handle(&runtime_store, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceImagePreview => {
             read_mobile_workspace_image_preview(&runtime_store, payload).await

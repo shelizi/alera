@@ -51,6 +51,7 @@ enum _ExplorerAction {
   createZip,
   details,
   copyPath,
+  copyAbsolutePath,
   copyFile,
   copyRegularFile,
   duplicateRegularFile,
@@ -679,6 +680,8 @@ class _WorkspaceDirectoryBrowserScreenState
                     Icons.copy,
                     'Copy relative path',
                   ),
+                  if (client.supportsWorkspaceEntryDetails && canInspectWorkspaceEntryDetails(entry))
+                    item(_ExplorerAction.copyAbsolutePath, Icons.copy_outlined, 'Copy full Host path'),
                   item(_ExplorerAction.details, Icons.info_outline,
                       entry.isDirectory ? 'Folder details' : 'File details'),
                   if (supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry) && _directImageEntry(entry))
@@ -851,6 +854,8 @@ class _WorkspaceDirectoryBrowserScreenState
               const SnackBar(content: Text('Relative path copied')),
             );
           }
+        case _ExplorerAction.copyAbsolutePath:
+          await _copyAbsolutePath(entry, client, generation);
         case _ExplorerAction.copyFile:
           await _copyTextFile(entry, client, cut: false);
         case _ExplorerAction.copyRegularFile:
@@ -2930,11 +2935,44 @@ class _WorkspaceDirectoryBrowserScreenState
     return loader.request(entry);
   }
 
+  Future<void> _copyAbsolutePath(
+    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
+  ) async {
+    final directory = _directory;
+    final hidden = _showHidden;
+    bool current() => mounted && generation == _generation && _verified &&
+        directory == _directory && hidden == _showHidden && _items.contains(entry) &&
+        identical(client, _source) && identical(client, _currentSource());
+    if (!current() || _copyBusy || _pasteDialogOpen || !client.supportsWorkspaceEntryDetails ||
+        !canInspectWorkspaceEntryDetails(entry)) {
+      return;
+    }
+    setState(() => _copyBusy = true);
+    try {
+      final details = await client.inspectWorkspaceEntryDetails(
+        workspaceId: widget.workspaceId, entry: entry, includeHidden: hidden,
+      );
+      if (!current() || details.relativePath != entry.relativePath ||
+          details.isDirectory != entry.isDirectory || details.includeHidden != hidden ||
+          details.contents != null) {
+        return;
+      }
+      await Clipboard.setData(ClipboardData(text: details.absolutePath));
+      if (current()) _copyNotice('Full Host path copied');
+    } on Object {
+      if (current()) _copyNotice('Host path unavailable. Refresh and try again.');
+    } finally {
+      if (mounted) setState(() => _copyBusy = false);
+    }
+  }
+
   Future<void> _showEntryDetails(
     MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
   ) async {
+    final hidden = _showHidden;
     bool current() => mounted && generation == _generation && _verified &&
-        _items.contains(entry) && identical(client, _source) && identical(client, _currentSource());
+        hidden == _showHidden && _items.contains(entry) &&
+        identical(client, _source) && identical(client, _currentSource());
     if (!current()) return;
     _pasteDialogOpen = true;
     WorkspaceFileDetailsAction? action;
@@ -2943,6 +2981,15 @@ class _WorkspaceDirectoryBrowserScreenState
         context: context,
         builder: (_) => WorkspaceFileDetailsSheet(
           entry: entry,
+          loadHostDetails: client.supportsWorkspaceEntryDetails && canInspectWorkspaceEntryDetails(entry)
+              ? (calculateContents) {
+                  if (!current()) throw StateError('Entry details scope changed.');
+                  return client.inspectWorkspaceEntryDetails(
+                    workspaceId: widget.workspaceId, entry: entry,
+                    includeHidden: hidden, calculateContents: calculateContents,
+                  );
+                } : null,
+          includeHidden: hidden,
           canExport: supportsWorkspaceFileHandoff && (entry.isDirectory
               ? canZipWorkspaceSelection(_directory, [entry], _showHidden)
               : canExportWorkspaceEntry(entry) && _directImageEntry(entry)),
@@ -2983,6 +3030,8 @@ class _WorkspaceDirectoryBrowserScreenState
       case WorkspaceFileDetailsAction.copyPath:
         await Clipboard.setData(ClipboardData(text: entry.relativePath));
         if (mounted) _copyNotice('Relative path copied');
+      case WorkspaceFileDetailsAction.copyAbsolutePath:
+        await _copyAbsolutePath(entry, client, generation);
       case WorkspaceFileDetailsAction.exportFile:
         if (entry.isDirectory) {
           await _openZip([entry], client, generation);
