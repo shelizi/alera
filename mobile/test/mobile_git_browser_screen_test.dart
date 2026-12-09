@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart';
@@ -34,6 +35,9 @@ class _GitClient implements MobileRuntimeClient {
   bool fullContextSupported = false;
   bool branchHistorySupported = false;
   bool pagingSupported = false;
+  bool historySnapshots = false;
+  bool historyChanged = false;
+  final snapshotRequests = <int>[];
   bool deferNextPage = false;
   Completer<MobileWorkspaceGitHistory>? pendingPage;
   final pageRequests = <(MobileGitBranchScope, String?, bool?, int?, int)>[];
@@ -164,6 +168,13 @@ class _GitClient implements MobileRuntimeClient {
       nextCursor: end < total
           ? MobileGitHistoryCursor(offset: end, fingerprint: 'a' * 64)
           : null,
+      snapshot: historySnapshots && end > 0
+          ? MobileGitHistorySnapshot(
+              count: end,
+              rootsFingerprint: 'b' * 64,
+              fingerprint: 'c' * 64,
+            )
+          : null,
       refs: selected == null
           ? const [
               MobileWorkspaceGitRef(
@@ -218,6 +229,39 @@ class _GitClient implements MobileRuntimeClient {
       return (pendingPage = Completer<MobileWorkspaceGitHistory>()).future;
     }
     return pagedHistory(scope, selectedBranch, cursor?.offset ?? 0, limit);
+  }
+
+  @override
+  Future<MobileWorkspaceGitHistory> refreshWorkspaceGitHistorySnapshot(
+    String workspaceId, {
+    required MobileWorkspaceGitHistory previous,
+    int limit = 60,
+  }) async {
+    snapshotRequests.add(previous.commits.length);
+    if (historyChanged) {
+      return pagedHistory(
+        MobileGitBranchScope.values.byName(previous.branchScope),
+        previous.selectedBranch,
+        0,
+        limit,
+      );
+    }
+    return confirmMobileGitHistorySnapshot(
+      previous,
+      MobileWorkspaceGitHistory(
+        branch: previous.branch,
+        branchScope: previous.branchScope,
+        commits: const [],
+        refs: previous.refs,
+        paged: true,
+        truncated: previous.truncated,
+        selectedBranch: previous.selectedBranch,
+        selectedTag: previous.selectedTag,
+        snapshot: previous.snapshot,
+        nextCursor: previous.nextCursor,
+        unchanged: true,
+      ),
+    );
   }
 
   MobileWorkspaceGitHistory scopedHistory(MobileGitBranchScope scope) =>
@@ -544,7 +588,8 @@ void main() {
     (tester) async {
       final client = _GitClient()
         ..branchHistorySupported = true
-        ..pagingSupported = true;
+        ..pagingSupported = true
+        ..historySnapshots = true;
       await _mount(
         tester,
         client,
@@ -579,6 +624,12 @@ void main() {
         maxScrolls: 100,
       );
       expect(find.text('Commit 100'), findsOneWidget);
+      final beforeRefresh = client.pageRequests.length;
+      await tester.tap(find.byTooltip('Refresh Git History'));
+      await tester.pumpAndSettle();
+      expect(client.snapshotRequests, [160]);
+      expect(client.pageRequests.length, beforeRefresh);
+      expect(find.text('Commit 100'), findsOneWidget);
       // User scrolling now requests the next page before its footer.
       await tester.scrollUntilVisible(
         find.text('Commit 160').hitTestable(),
@@ -602,6 +653,18 @@ void main() {
       );
       expect(find.text('Commit 164'), findsOneWidget);
       expect(find.text('Load next 100 commits'), findsNothing);
+      final afterPaging = client.pageRequests.length;
+      await tester.tap(find.byTooltip('Refresh Git History'));
+      await tester.pumpAndSettle();
+      expect(client.snapshotRequests, [160, 165]);
+      expect(client.pageRequests.length, afterPaging);
+      expect(find.text('Commit 164'), findsOneWidget);
+      expect(find.text('Load next 100 commits'), findsNothing);
+      client.historyChanged = true;
+      await tester.tap(find.byTooltip('Refresh Git History'));
+      await tester.pumpAndSettle();
+      expect(client.snapshotRequests, [160, 165, 165]);
+      expect(find.text('Commit 164'), findsNothing);
     },
   );
 
@@ -820,6 +883,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Changed files'), findsOneWidget);
   });
+
+  testWidgets(
+    'historical diff revisit paints only exact cached file and preserves viewer on refresh',
+    (tester) async {
+      final client = _GitClient();
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitRevisionPatchScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          baseCommit: _base,
+          targetCommit: _target,
+          relativePath: 'src/a.dart',
+          changedFiles: _files,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final original = tester.state(find.byType(MobileGitPatchView));
+      client.deferPatches = true;
+      await tester.tap(find.byTooltip('Refresh historical diff'));
+      await tester.pump();
+      expect(find.textContaining('Showing cached diff'), findsOneWidget);
+      expect(tester.state(find.byType(MobileGitPatchView)), same(original));
+      client.pending['src/a.dart']!.complete(client.patch('src/a.dart'));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(MobileGitPatchView)), same(original));
+      expect(find.textContaining('Showing cached diff'), findsNothing);
+      await tester.tap(find.byTooltip('Next changed file'));
+      await tester.pump();
+      expect(find.byType(MobileGitPatchView), findsNothing);
+      client.pending['src/b.dart']!.complete(client.patch('src/b.dart'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Previous changed file'));
+      await tester.pump();
+      expect(find.textContaining('Showing cached diff'), findsOneWidget);
+      expect(
+        find.textContaining('patch for src/a.dart', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('patch for src/b.dart', findRichText: true),
+        findsNothing,
+      );
+      client.pending['src/a.dart']!.completeError(
+        StateError('Ref no longer reachable'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileGitPatchView), findsNothing);
+      expect(find.textContaining('Cannot read Git patch'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'late and mismatched responses never appear under another file title',

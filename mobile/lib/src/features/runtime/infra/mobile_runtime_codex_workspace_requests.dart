@@ -2087,6 +2087,8 @@ mixin MobileRuntimeCodexWorkspaceRequests
     final loaded = offset + result.commits.length;
     if (!result.paged ||
         result.branchScope != 'all' ||
+        result.unchanged ||
+        (result.snapshot != null && result.snapshot!.count != loaded) ||
         result.selectedBranch != null ||
         !tag.matches(result.selectedTag) ||
         result.commits.length > limit ||
@@ -2246,6 +2248,8 @@ mixin MobileRuntimeCodexWorkspaceRequests
     final loaded = offset + result.commits.length;
     if (!result.paged ||
         result.branchScope != scope.wireName ||
+        result.unchanged ||
+        (result.snapshot != null && result.snapshot!.count != loaded) ||
         result.selectedTag != null ||
         !sameMobileGitBranch(selectedBranch, result.selectedBranch) ||
         result.commits.length > limit ||
@@ -2260,6 +2264,65 @@ mixin MobileRuntimeCodexWorkspaceRequests
             result.nextCursor == null &&
             loaded < 1000)) {
       throw StateError('Host did not confirm the requested Git history page.');
+    }
+    return result;
+  }
+
+  /// A snapshot is advertised by the Host on an ordinary paged read. Older
+  /// Hosts never advertise it and therefore keep using their original RPC.
+  Future<MobileWorkspaceGitHistory> refreshWorkspaceGitHistorySnapshot(
+    String workspaceId, {
+    required MobileWorkspaceGitHistory previous,
+    int limit = 60,
+  }) async {
+    final known = previous.snapshot;
+    final scope = MobileGitBranchScope.values.byName(previous.branchScope);
+    final tag = previous.selectedTag;
+    if (!supportsWorkspaceGitHistoryPaging ||
+        (tag != null && !supportsWorkspaceGitTagHistory) ||
+        known == null ||
+        !previous.paged ||
+        previous.unchanged ||
+        known.count != previous.commits.length ||
+        limit < 1 ||
+        limit > 100) {
+      throw ArgumentError('Invalid Git history refresh snapshot.');
+    }
+    final result = MobileWorkspaceGitHistory.fromJson(
+      await requestMap('mobile.workspaceGit.history', {
+        'workspaceId': workspaceId,
+        'limit': limit,
+        'branchScope': scope.wireName,
+        'paged': true,
+        if (previous.selectedBranch != null)
+          'selectedBranch': previous.selectedBranch!.toJson(),
+        if (tag != null) 'selectedTag': tag.toJson(),
+        'knownSnapshot': known.toJson(),
+      }),
+    );
+    if (!result.paged ||
+        result.branchScope != scope.wireName ||
+        !sameMobileGitBranch(previous.selectedBranch, result.selectedBranch) ||
+        !sameMobileGitTag(tag, result.selectedTag)) {
+      throw StateError('Host did not confirm the requested Git history scope.');
+    }
+    if (result.unchanged) {
+      return confirmMobileGitHistorySnapshot(previous, result);
+    }
+    // Changed roots, legacy Hosts and repositories ineligible for snapshot
+    // verification all return an ordinary authoritative first page.
+    final loaded = result.commits.length;
+    if (loaded > limit ||
+        (result.snapshot != null && result.snapshot!.count != loaded) ||
+        result.commits.map((commit) => commit.id).toSet().length != loaded ||
+        (tag != null &&
+            (loaded == 0 || result.commits.first.id != tag.commitOid)) ||
+        (result.nextCursor != null &&
+            (result.truncated != true ||
+                result.nextCursor!.offset != loaded ||
+                loaded == 0)) ||
+        (result.truncated == true && result.nextCursor == null)) {
+      throw StateError('Host returned an invalid refreshed Git history page.');
     }
     return result;
   }

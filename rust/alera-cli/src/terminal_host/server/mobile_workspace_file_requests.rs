@@ -1626,6 +1626,32 @@ struct MobileGitHistoryPage {
     cursor: Option<MobileGitHistoryCursor>,
     selected_branch: Option<MobileGitSelectedBranch>,
     selected_tag: Option<MobileGitSelectedTag>,
+    known_snapshot: Option<MobileGitHistorySnapshot>,
+}
+
+/// An entire loaded prefix, including the final page, not a paging cursor.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MobileGitHistorySnapshot {
+    count: usize,
+    roots_fingerprint: String,
+    fingerprint: String,
+}
+
+impl MobileGitHistorySnapshot {
+    fn valid(&self) -> bool {
+        (1..=MAX_MOBILE_GIT_HISTORY_TOTAL).contains(&self.count)
+            && [&self.roots_fingerprint, &self.fingerprint].iter().all(|hash|
+                hash.len() == 64 && hash.bytes().all(|byte|
+                    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+    }
+
+    fn new(roots_fingerprint: String, prefix: &Sha256, count: usize, truncated: bool) -> Self {
+        let mut digest = prefix.clone();
+        digest.update(b"mobile-git-history-snapshot-v1");
+        digest.update([u8::from(truncated)]);
+        Self { count, roots_fingerprint, fingerprint: hex::encode(digest.finalize()) }
+    }
 }
 
 impl MobileGitHistoryPage {
@@ -1674,11 +1700,19 @@ impl MobileGitHistoryPage {
         if selected_tag.is_some() && (!enabled || scope != MobileGitBranchScope::All || selected_branch.is_some()) {
             return Err(HostError::format("Tag history requires a paged, exclusive tag selection"));
         }
+        let known_snapshot: Option<MobileGitHistorySnapshot> = payload.get("knownSnapshot")
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose().map_err(|_| HostError::format("Invalid Git history snapshot"))?;
+        if known_snapshot.as_ref().is_some_and(|snapshot|
+            !enabled || cursor.is_some() || !snapshot.valid()) {
+            return Err(HostError::format("Invalid Git history snapshot"));
+        }
         Ok(Self {
             enabled,
             cursor,
             selected_branch,
             selected_tag,
+            known_snapshot,
         })
     }
 }
@@ -1931,15 +1965,42 @@ fn workspace_git_history_page(
     } else {
         limit
     };
-    let required = offset + limit + 1;
-    let cache_key = (page.enabled && mobile_workspace_git_history_cache::eligible(&repo))
-        .then(|| fingerprint.clone().finalize().into());
+    let roots_digest = fingerprint.clone().finalize();
+    let roots_fingerprint = hex::encode(roots_digest);
+    let snapshot_eligible = page.enabled && mobile_workspace_git_history_cache::eligible(&repo);
+    // Changed traversal roots immediately fall back to the normal first page.
+    let known = page.known_snapshot.as_ref().filter(|snapshot|
+        snapshot_eligible && snapshot.roots_fingerprint == roots_fingerprint);
+    let required = (offset + limit + 1).max(known.map_or(0, |snapshot| snapshot.count + 1));
+    let cache_key = snapshot_eligible.then(|| roots_digest.into());
     let ids = mobile_workspace_git_history_cache::history_ids(
-        cache_key,
+        // A revalidation proves the currently available prefix, rather than
+        // treating a prior OID cache entry as an authoritative receipt.
+        if known.is_some() { None } else { cache_key },
         required,
         offset > 0,
         walk,
     )?;
+    if let Some(known) = known {
+        if ids.len() >= known.count {
+            let mut prefix = fingerprint.clone();
+            for id in &ids[..known.count] {
+                prefix.update(id.as_bytes());
+            }
+            let truncated = ids.len() > known.count;
+            let current = MobileGitHistorySnapshot::new(roots_fingerprint.clone(), &prefix, known.count, truncated);
+            if &current == known {
+                response["snapshot"] = json!(current);
+                response["unchanged"] = json!(true);
+                response["truncated"] = json!(truncated);
+                if truncated && known.count < MAX_MOBILE_GIT_HISTORY_TOTAL {
+                    response["nextCursor"] = json!({"offset":known.count,
+                        "fingerprint":hex::encode(prefix.finalize())});
+                }
+                return Ok(response);
+            }
+        }
+    }
     if ids.len() < offset {
         return Err(HostError::state("Git history changed. Refresh before loading more."));
     }
@@ -1981,6 +2042,10 @@ fn workspace_git_history_page(
     let loaded = offset + commits.len();
     response["commits"] = json!(commits);
     response["truncated"] = json!(truncated);
+    if snapshot_eligible && loaded > 0 {
+        response["snapshot"] = json!(MobileGitHistorySnapshot::new(
+            roots_fingerprint, &fingerprint, loaded, truncated));
+    }
     if page.enabled && truncated && loaded < MAX_MOBILE_GIT_HISTORY_TOTAL {
         response["nextCursor"] =
             json!({"offset":loaded, "fingerprint":hex::encode(fingerprint.finalize())});
@@ -2914,6 +2979,47 @@ mod tests {
         assert_eq!(last["truncated"], false);
         assert!(last["nextCursor"].is_null());
         assert_eq!(first["commits"][59]["parents"][0], last["commits"][0]["id"]);
+        // Both partial and terminal histories can be revalidated without
+        // sending any commit objects back to the phone.
+        assert_eq!(first["snapshot"]["count"], 60);
+        assert_eq!(last["snapshot"]["count"], 105);
+        for page in [&first, &last] {
+            let verify = MobileGitHistoryPage::from_payload(
+                &json!({"paged":true,"selectedBranch":selection,"knownSnapshot":page["snapshot"]}),
+                scope,
+            ).unwrap();
+            let confirmed = workspace_git_history_page(&root, 60, scope, &[], &verify).unwrap();
+            assert_eq!(confirmed["unchanged"], true);
+            assert_eq!(confirmed["snapshot"], page["snapshot"]);
+            assert_eq!(confirmed["nextCursor"], page["nextCursor"]);
+            assert_eq!(confirmed["truncated"], page["truncated"]);
+            assert!(confirmed["commits"].as_array().unwrap().is_empty());
+        }
+        let verify = MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"selectedBranch":selection,"knownSnapshot":last["snapshot"]}),
+            scope,
+        ).unwrap();
+        let mut bad_proof = last["snapshot"].clone();
+        bad_proof["fingerprint"] = json!("0".repeat(64));
+        let wrong_proof = MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"selectedBranch":selection,"knownSnapshot":bad_proof}),
+            scope,
+        ).unwrap();
+        let fallback = workspace_git_history_page(&root, 60, scope, &[], &wrong_proof).unwrap();
+        assert!(fallback["unchanged"].is_null());
+        assert_eq!(fallback["commits"], first["commits"]);
+        assert!(MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"cursor":first["nextCursor"],"knownSnapshot":last["snapshot"]}), scope
+        ).is_err());
+        bad_proof["count"] = json!(1001);
+        assert!(MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"knownSnapshot":bad_proof}), scope
+        ).is_err());
+        let before_bytes = serde_json::to_vec(&first).unwrap().len() + serde_json::to_vec(&last).unwrap().len();
+        let confirmed = workspace_git_history_page(&root, 60, scope, &[], &verify).unwrap();
+        let after_bytes = serde_json::to_vec(&confirmed).unwrap().len();
+        eprintln!("History 105 commits: full pages {before_bytes} bytes; conditional confirmation {after_bytes} bytes");
+        assert!(after_bytes * 10 < before_bytes);
         let changed = repo
             .commit(
                 None,
@@ -2926,6 +3032,11 @@ mod tests {
             .unwrap();
         repo.reference("refs/remotes/origin/topic", changed, true, "test")
             .unwrap();
+        let refreshed = workspace_git_history_page(&root, 60, scope, &[], &verify).unwrap();
+        assert!(refreshed["unchanged"].is_null());
+        assert_eq!(refreshed["commits"].as_array().unwrap().len(), 60);
+        assert_eq!(refreshed["commits"][0]["id"], changed.to_string());
+        assert_ne!(refreshed["snapshot"]["rootsFingerprint"], last["snapshot"]["rootsFingerprint"]);
         assert!(workspace_git_history_page(&root, 100, scope, &[], &next).is_err());
         let wrong = MobileGitHistoryPage::from_payload(
             &json!({"paged":true,"selectedBranch":{"name":"origin/topic","remote":false}}),

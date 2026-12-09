@@ -97,6 +97,15 @@ class MobileGitReadCache {
   }
 
   static int? _cost(Object value) {
+    if (value is MobileWorkspaceGitRevisionPatch) {
+      if (value.patch.length > 256 * 1024) return null;
+      return 256 +
+          value.patch.length +
+          value.relativePath.length +
+          (value.baseCommit?.length ?? 0) +
+          value.targetCommit.length +
+          (value.selectedTag?.name.length ?? 0);
+    }
     if (value is MobileWorkspaceGitStatus) {
       if (value.items.length > 200) return null;
       return value.items.fold<int>(
@@ -194,6 +203,7 @@ MobileWorkspaceGitHistory reuseMobileGitHistoryRows(
     selectedBranch: fresh.selectedBranch,
     selectedTag: fresh.selectedTag,
     nextCursor: fresh.nextCursor,
+    snapshot: fresh.snapshot,
     detachedHead: fresh.detachedHead,
     checkoutSupported: fresh.checkoutSupported,
   );

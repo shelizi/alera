@@ -353,11 +353,20 @@ class _WorkspaceGitHistoryScreenState
         _displayKey = key;
         _displaySource = client;
       }
+      final previous = _displayHistory;
       final result = await _readCache.load<MobileWorkspaceGitHistory>(
         key,
         client,
         () async {
-          final history = selectedTag != null
+          final history =
+              previous?.snapshot != null &&
+                  client.supportsWorkspaceGitHistoryPaging
+              ? await client.refreshWorkspaceGitHistorySnapshot(
+                  widget.workspaceId,
+                  previous: previous!,
+                  limit: limit,
+                )
+              : selectedTag != null
               ? await client.loadWorkspaceGitTagHistoryPage(
                   widget.workspaceId,
                   tag: selectedTag,
@@ -380,12 +389,13 @@ class _WorkspaceGitHistoryScreenState
                   scope: scope,
                   limit: limit,
                 );
-          if (history.branchScope != scope.wireName ||
+          if (history.unchanged ||
+              history.branchScope != scope.wireName ||
               !sameMobileGitBranch(selectedBranch, history.selectedBranch) ||
               !sameMobileGitTag(selectedTag, history.selectedTag)) {
             throw StateError('Git history scope changed.');
           }
-          return history;
+          return reuseMobileGitHistoryRows(previous, history);
         },
         joinInitial: initial,
       );
@@ -408,7 +418,6 @@ class _WorkspaceGitHistoryScreenState
       _displayKey = key;
       _displaySource = client;
       _historyReady = true;
-      _readCache.remember(key, client, fresh);
       return fresh;
     } on Object catch (error, trace) {
       _logger.warning('Could not load mobile Git history', error, trace);
