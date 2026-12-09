@@ -328,6 +328,22 @@ pub(super) fn row_with_hit(
             let byte=row.text.find(&marker)?;
             row.cells.iter().find(|cell|cell.range.contains(&byte)).map(|cell|cell.column)
         });
+    // Debug-only, explicitly isolated fixture: inspect the row model and
+    // the clipped paint operation without logging any PTY text.
+    #[cfg(all(feature="ghostty-vt-experiment",debug_assertions))]
+    let dual_input_probe=if std::env::var_os("ALERA_GPUI_ISOLATED_DUAL_INPUT_PAINT").as_deref()==Some(std::ffi::OsStr::new("1"))
+        && std::env::var_os("ALERA_GPUI_ISOLATED_DUAL_GHOSTTY").is_some()
+        && std::env::var_os("ALERA_GPUI_ISOLATED_STREAM_DIAGNOSTICS").is_some()
+    {
+        row.text.find("MMMMMMMMMMMMMMMM").and_then(|byte|{
+            let cell=row.cells.iter().find(|cell|cell.range.contains(&byte))?;
+            let span=row.spans.iter().find(|span|span.range.contains(&byte))?;
+            let color=span.style.bg;
+            let expected=[0x11e789,0xe54fad,0x2fa6ef].contains(&color);
+            eprintln!("GPUI_GHOSTTY_DUAL_INPUT_ROW column={} bg={color:06x} expected={} selected={}",cell.column,u8::from(expected),u8::from(selected));
+            Some((cell.column,color,selected))
+        })
+    }else{None};
     let grid=canvas(
         move |bounds, window, _| {
             if let Some(hit)=&hit { *hit.0.borrow_mut()=Some(bounds); }
@@ -350,6 +366,14 @@ pub(super) fn row_with_hit(
                     let scale=window.scale_factor();
                     eprintln!("GPUI_GHOSTTY_INPUT_HIT x={} y={} scale={}",f32::from(probe.x),f32::from(probe.y),scale);
                 }
+            }
+            #[cfg(all(feature="ghostty-vt-experiment",debug_assertions))]
+            if let Some((column,color,selected))=dual_input_probe{
+                let probe=point(x(column)+px(cell_width/2.0),y+h/2.0);
+                let clip=window.content_mask().bounds;
+                let visible=probe.x>=clip.left()&&probe.x<clip.right()&&probe.y>=clip.top()&&probe.y<clip.bottom();
+                let covered=draws.iter().any(|draw|matches!(draw,Draw::Background{start,end,color:bg} if *start<=column&&column<*end&&*bg==color));
+                eprintln!("GPUI_GHOSTTY_DUAL_INPUT_PAINT bg={color:06x} selected={} visible={} background_draw={} x={} y={} scale={}",u8::from(selected),u8::from(visible),u8::from(covered),f32::from(probe.x),f32::from(probe.y),window.scale_factor());
             }
             for draw in &draws {
                 if let Draw::Background { start, end, color } = *draw {

@@ -10,6 +10,7 @@ use crate::native_components::review_action;
 include!("native_ghostty_legacy_preview_smoke.rs");
 include!("native_ghostty_ime_smoke.rs");
 include!("native_terminal_search_smoke.rs");
+include!("native_terminal_engine_smoke.rs");
 
 // Actual painted badge bounds from the shared production renderer. These
 // probes are only present in the isolated debug smoke build.
@@ -2783,6 +2784,14 @@ impl Scenario {
                 return Ok(true);
             }
             return Ok(false);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("terminal-engine-settings") {
+            match advance_terminal_engine_settings(self.step, fixture, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 150 { return Err(format!("terminal engine settings step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("terminal engine settings step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= 7);
         }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("terminal-search-ui") {
             match advance_terminal_search_ui(self.step, fixture, entity, window, cx) {

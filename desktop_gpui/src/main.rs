@@ -48,6 +48,7 @@ mod native_semantic_navigation_ui;
 mod native_external_editor_ui;
 mod native_powershell_ui;
 mod native_settings_ui;
+mod native_terminal_engine_ui;
 mod native_workspace_directory_ui;
 #[path = "../../rust/src/api/keep_alive.rs"]
 mod keep_alive_backend;
@@ -1364,6 +1365,7 @@ struct Workbench {
     mcp_workspace_create_request: u64,
     native_settings_store: Option<NativeSettingsStore>,
     native_settings: NativeSettings,
+    terminal_engine_ui: native_terminal_engine_ui::TerminalEngineUi,
     native_settings_error: Option<String>,
     keep_alive_busy: bool,
     keep_alive_active: bool,
@@ -7818,7 +7820,10 @@ impl Workbench {
         self.cancel_local_dictation(cx);
         self.terminal_tool = None;
         self.composer_drafts.clear();
-        self.terminals = TerminalDock::for_workspace(self.workspace_generation);
+        self.terminals = TerminalDock::for_workspace_with_backend(
+            self.workspace_generation,
+            self.terminal_engine_ui.startup_policy(),
+        );
         self.initial_terminal_pending = true;
         self.terminals
             .set_scrollback_lines(self.native_settings.terminal_scrollback_lines as usize);
@@ -13524,6 +13529,35 @@ impl Workbench {
                             let visible_marker=marker.as_ref().is_some_and(|s|tab.screen.contents().contains(s));
                             let native=tab.screen.ghostty_input_epoch().is_some();
                             eprintln!("GPUI_GHOSTTY_DIAG cursor={} native={} ready={} frames={} marker={} alternate={}",tab.next_cursor.unwrap_or(0),u8::from(native),u8::from(ready),frames,u8::from(visible_marker),u8::from(tab.screen.alternate_screen()));
+                        }
+                    }
+                    // Explicit debug-only split fixture. Both counters come
+                    // from distinct pane-owned, themed grid projections.
+                    // Never report a hidden Tab as a second viewport or log
+                    // the actual PTY content or Host identity.
+                    #[cfg(debug_assertions)]
+                    if std::env::var_os("ALERA_GPUI_ISOLATED_DUAL_GHOSTTY").is_some()
+                        && self.center_view == CenterView::Terminal && self.mixed_panes.has_secondary()
+                    {
+                        if let (Some(a), Some(b), Some(marker)) = (
+                            self.terminal_index_in_pane(PaneSlot::Primary),
+                            self.terminal_index_in_pane(PaneSlot::Secondary),
+                            marker.as_ref(),
+                        ) {
+                            if a != b {
+                                let pane = |index: usize, own: &str, other: &str| {
+                                    let tab = &self.terminals.tabs[index];
+                                    let ready = self.terminals.context_target_at(index)
+                                        .is_some_and(|target| self.terminals.observed_screen_ready(&target));
+                                    let contents = tab.screen.contents();
+                                    (tab.next_cursor.unwrap_or(0), tab.screen.ghostty_input_epoch().is_some(),
+                                        ready, tab.screen.ghostty_projected_frames(), contents.contains(own),
+                                        contents.contains(other), tab.screen.alternate_screen())
+                                };
+                                let first = format!("{marker}_P0");
+                                let second = format!("{marker}_P1");
+                                eprintln!("GPUI_GHOSTTY_DUAL primary={:?} secondary={:?}", pane(a, first.as_str(), second.as_str()), pane(b, second.as_str(), first.as_str()));
+                            }
                         }
                     }
                 }
@@ -19354,6 +19388,11 @@ fn main() {
     };
 
     let initial_native_scrollback_lines = native_settings.terminal_scrollback_lines as usize;
+    let terminal_engine_ui = native_terminal_engine_ui::TerminalEngineUi::new(
+        session_store.as_ref().map(|store|
+            alera_gpui_desktop::terminal_engine_preference::TerminalEngineStore::new(store.state_dir())),
+    );
+    let initial_terminal_backend = terminal_engine_ui.startup_policy();
     trace_native_startup(startup_started, "settings_and_cli_discovered");
 
     gpui_kit::application()
@@ -20025,6 +20064,7 @@ fn main() {
                             mcp_workspace_create_request: 0,
                             native_settings_store,
                             native_settings,
+                            terminal_engine_ui,
                             native_settings_error,
                             keep_alive_busy: false,
                             keep_alive_active: false,
@@ -20244,7 +20284,7 @@ fn main() {
                             global_agent_create_ack_armed: false,
                             global_agent_create_status: String::new(),
                             terminals: {
-                                let mut dock = TerminalDock::for_workspace(0);
+                                let mut dock = TerminalDock::for_workspace_with_backend(0, initial_terminal_backend);
                                 dock.set_scrollback_lines(initial_native_scrollback_lines);
                                 dock
                             },

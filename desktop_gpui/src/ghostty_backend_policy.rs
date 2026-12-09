@@ -1,9 +1,10 @@
 //! Startup engine choice, independent of the native DLL and GPUI.
 //! Only a fresh authoritative Host snapshot may start the chosen engine.
 use std::ffi::OsStr;
+use crate::terminal_engine_preference::TerminalEnginePreference;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum GhosttyBackendPolicy {
+pub enum GhosttyBackendPolicy {
     Alacritty,
     Mirror,
     Visible,
@@ -35,10 +36,48 @@ impl GhosttyBackendPolicy {
     }
 
     pub(crate) fn from_environment() -> Self {
+        Self::from_preference(TerminalEnginePreference::Automatic)
+    }
+
+    pub fn ghostty_available() -> bool {
+        cfg!(feature = "ghostty-vt-experiment")
+    }
+
+    pub fn environment_override_active() -> bool {
+        std::env::var_os("ALERA_GPUI_GHOSTTY_VISIBLE").is_some()
+            || std::env::var_os("ALERA_GPUI_GHOSTTY_MIRROR").is_some()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Visible => "Ghostty",
+            Self::Alacritty => "Alacritty",
+            Self::Mirror => "Alacritty (Ghostty mirror)",
+        }
+    }
+
+    fn resolve_preference(
+        available: bool, default_visible: bool, preference: TerminalEnginePreference,
+        visible: Option<&OsStr>, mirror: Option<&OsStr>,
+    ) -> Self {
+        if !available { return Self::Alacritty; }
+        if visible.is_some() || mirror.is_some() {
+            return Self::resolve(default_visible, visible, mirror);
+        }
+        match preference {
+            TerminalEnginePreference::Automatic => Self::resolve(default_visible, None, None),
+            TerminalEnginePreference::Ghostty => Self::Visible,
+            TerminalEnginePreference::Alacritty => Self::Alacritty,
+        }
+    }
+
+    pub fn from_preference(preference: TerminalEnginePreference) -> Self {
         let visible = std::env::var_os("ALERA_GPUI_GHOSTTY_VISIBLE");
         let mirror = std::env::var_os("ALERA_GPUI_GHOSTTY_MIRROR");
-        Self::resolve(
+        Self::resolve_preference(
+            Self::ghostty_available(),
             cfg!(feature = "ghostty-vt-default-preview"),
+            preference,
             visible.as_deref(),
             mirror.as_deref(),
         )
@@ -65,6 +104,26 @@ mod tests {
     #[test]
     fn ordinary_build_stays_on_alacritty() {
         assert_eq!(resolve(false, None, None), Alacritty);
+    }
+
+    #[test]
+    fn persisted_preference_respects_feature_and_override_precedence() {
+        use crate::terminal_engine_preference::TerminalEnginePreference as Preference;
+        for default in [false, true] {
+            for preference in Preference::ALL {
+                let chosen = GhosttyBackendPolicy::resolve_preference(true, default, preference, None, None);
+                let expected = match preference {
+                    Preference::Automatic => resolve(default, None, None),
+                    Preference::Alacritty => Alacritty,
+                    Preference::Ghostty => Visible,
+                };
+                assert_eq!(chosen, expected);
+                assert_eq!(GhosttyBackendPolicy::resolve_preference(false, default, preference, Some(OsStr::new("1")), None), Alacritty);
+                assert_eq!(GhosttyBackendPolicy::resolve_preference(true, default, preference, Some(OsStr::new("0")), None), Alacritty);
+                assert_eq!(GhosttyBackendPolicy::resolve_preference(true, default, preference, Some(OsStr::new("1")), None), Visible);
+                assert_eq!(GhosttyBackendPolicy::resolve_preference(true, default, preference, None, Some(OsStr::new("1"))), Mirror);
+            }
+        }
     }
 
     #[test]
