@@ -49,6 +49,7 @@ class MobileNestedGitScope {
     this.parentHeadOidForUnstage,
     this.parentHeadGitlinkOidForUnstage,
     this.submoduleCheckoutSupported,
+    this.linkedLocalBranches,
   );
   final String workspaceId;
   final String gitRoot;
@@ -62,6 +63,11 @@ class MobileNestedGitScope {
   final bool linkedIndexSupported, linkedCommitSupported;
   final String? parentHeadOidForUnstage, parentHeadGitlinkOidForUnstage;
   final bool submoduleCheckoutSupported;
+
+  /// Display-only shared refs; never used as a mutation anchor.
+  final MobileNestedGitBranchCatalog? linkedLocalBranches;
+  MobileNestedGitBranchCatalog? get displayBranches =>
+      readOnly ? linkedLocalBranches : localBranches;
   bool get readOnly => kind != MobileNestedGitKind.independent;
   bool get canStage =>
       readOnly ? linkedIndexSupported : branch != null && !detachedHead;
@@ -187,6 +193,17 @@ class MobileNestedGitScope {
             (raw['detachedHead'] == true) != (branch == null))) {
       throw const FormatException('Invalid linked Git checkout identity.');
     }
+    final linkedLocalBranches = raw['linkedLocalBranches'] == null
+        ? null
+        : MobileNestedGitBranchCatalog.parse(
+            raw['linkedLocalBranches'],
+            branch,
+          );
+    if (linkedLocalBranches != null &&
+        (kind == MobileNestedGitKind.independent ||
+            linkedLocalBranches.headOid != localBranches?.headOid)) {
+      throw const FormatException('Invalid linked Git branch catalog.');
+    }
     if (checkout &&
         (!linkedIndex ||
             localBranches?.headOid == null ||
@@ -217,6 +234,7 @@ class MobileNestedGitScope {
           ? null
           : (parentUnstage as Map)['parentHeadGitlinkOid'] as String,
       checkout,
+      linkedLocalBranches,
     );
   }
 

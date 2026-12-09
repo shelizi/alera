@@ -258,6 +258,18 @@ pub(super) async fn handle(
                     status["localBranches"] = catalog;
                 }
             }
+            // Keep the legacy checkout identity projection separate from
+            // the optional, display-only inventory of shared local refs.
+            if linked {
+                if let Ok(catalog) = local_branch_catalog(repo) {
+                    if catalog["branch"] == status["branch"]
+                        && catalog["headOid"] == status["localBranches"]["headOid"]
+                        && !catalog["headOid"].is_null()
+                    {
+                        status["linkedLocalBranches"] = catalog;
+                    }
+                }
+            }
         }
         let mut response = if let Some(file) = file {
             let combined = format!("{relative_root}/{file}");
@@ -308,6 +320,12 @@ pub(super) async fn handle(
         if let Some(token)=inspection_token {
             if inspection::token(&workspace,&fresh,&relative_root,&observed)?!=token{
                 return Err(HostError::state("Linked Git scope changed; refresh."));
+            }
+            if response.get("linkedLocalBranches").is_some()
+                && local_branch_catalog(&observed.repo).ok().as_ref()
+                    != response.get("linkedLocalBranches")
+            {
+                response.as_object_mut().expect("scope response").remove("linkedLocalBranches");
             }
             response["inspectionToken"]=json!(token);
         }
@@ -2878,6 +2896,15 @@ mod tests {
             assert_eq!(status["localBranches"]["headOid"], head.to_string());
             assert_eq!(
                 status["localBranches"]["items"].as_array().unwrap().len(),
+                usize::from(branch.is_some())
+            );
+            let catalog = &status["linkedLocalBranches"];
+            assert_eq!(catalog["headOid"], head.to_string());
+            assert_eq!(catalog["branch"], json!(branch));
+            let local_refs = catalog["items"].as_array().unwrap();
+            assert!(local_refs.iter().any(|item| item["current"] == false));
+            assert_eq!(
+                local_refs.iter().filter(|item| item["current"] == true).count(),
                 usize::from(branch.is_some())
             );
             if kind == "submodule" {

@@ -757,7 +757,7 @@ class _WorkspaceNestedGitScopeScreenState
     if (!_current ||
         _busy ||
         !identical(scope, _scope) ||
-        scope.localBranches == null) {
+        scope.displayBranches == null) {
       return;
     }
     await Navigator.of(context).push<void>(
@@ -1079,7 +1079,7 @@ class _WorkspaceNestedGitScopeScreenState
                         ],
                       ],
                     ),
-                  if (scope?.localBranches != null && scope?.readOnly == false)
+                  if (scope?.displayBranches != null)
                     OutlinedButton.icon(
                       key: const ValueKey('nested-git-branches'),
                       onPressed: _current && !_busy
@@ -1178,7 +1178,9 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
   late MobileNestedGitScope _scope;
   bool get _current => mounted && !_retired && widget.isCurrent();
   bool get _writeSupported =>
-      widget.allowWrites && widget.client.supportsNestedGitBranchWrites;
+      !_scope.readOnly &&
+      widget.allowWrites &&
+      widget.client.supportsNestedGitBranchWrites;
   bool get _canWrite =>
       _current &&
       !_busy &&
@@ -1221,7 +1223,9 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
     if (!_current) return;
     if (scope.workspaceId != widget.scope.workspaceId ||
         scope.gitRoot != widget.scope.gitRoot ||
-        scope.localBranches == null) {
+        scope.kind != widget.scope.kind ||
+        scope.metadataOwner != widget.scope.metadataOwner ||
+        scope.displayBranches == null) {
       throw const FormatException('Nested branch catalog changed');
     }
     setState(() {
@@ -1374,7 +1378,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final catalog = _scope.localBranches!;
+    final catalog = _scope.displayBranches!;
     final items =
         catalog.items
             .where(
@@ -1423,7 +1427,8 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                         ),
                         if (catalog.truncated)
                           const Text('First 512 branches only.'),
-                        if (_scope.items.isNotEmpty || _scope.truncated)
+                        if (_writeSupported &&
+                            (_scope.items.isNotEmpty || _scope.truncated))
                           const Text(
                             'Commit pending changes before switching branches.',
                           ),

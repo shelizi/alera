@@ -419,8 +419,12 @@ class _HistoryClient extends _Client {
 }
 
 class _LinkedReadClient extends _HistoryClient {
-  _LinkedReadClient({this.submodule = false, this.recordedMatches = false});
-  final bool submodule, recordedMatches;
+  _LinkedReadClient({
+    this.submodule = false,
+    this.recordedMatches = false,
+    this.includeLinkedBranches = false,
+  });
+  final bool submodule, recordedMatches, includeLinkedBranches;
   @override
   bool get supportsNestedGitLinkedRead => true;
   @override
@@ -445,6 +449,17 @@ class _LinkedReadClient extends _HistoryClient {
     'inspectionToken': '8' * 64,
     'branch': submodule ? null : 'linked/mobile',
     'detachedHead': submodule,
+    if (includeLinkedBranches)
+      'linkedLocalBranches': {
+        'branch': submodule ? null : 'linked/mobile',
+        'headOid': _head,
+        'truncated': false,
+        'items': [
+          if (!submodule)
+            {'name': 'linked/mobile', 'oid': _head, 'current': true},
+          {'name': 'topic/feature', 'oid': _commit, 'current': false},
+        ],
+      },
     'localBranches': {
       'branch': submodule ? null : 'linked/mobile',
       'headOid': _head,
@@ -4717,6 +4732,86 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test(
+    'linked display catalog preserves checkout identity and write guards',
+    () async {
+      final legacy = await _LinkedReadClient().loadNestedGitScope(
+        'ws',
+        'packages/inner',
+      );
+      expect(legacy.displayBranches, isNull);
+      for (final submodule in [false, true]) {
+        final client = _LinkedReadClient(
+          submodule: submodule,
+          includeLinkedBranches: true,
+        );
+        final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+        expect(scope.localBranches!.items.length, submodule ? 0 : 1);
+        final source = scope.displayBranches!.items.last;
+        expect(source.name, 'topic/feature');
+        expect(
+          validNestedBranchAction(
+            scope,
+            source,
+            MobileNestedGitBranchAction.checkout,
+            null,
+          ),
+          isFalse,
+        );
+        final raw = client.linkedJson('packages/inner');
+        (raw['linkedLocalBranches'] as Map)['headOid'] = _commit;
+        expect(
+          () => MobileNestedGitScope.parse(raw, 'ws', 'packages/inner'),
+          throwsFormatException,
+        );
+      }
+    },
+  );
+
+  for (final submodule in [false, true]) {
+    testWidgets(
+      'linked branch list is searchable without mutation controls (submodule=$submodule)',
+      (tester) async {
+        final client = _LinkedReadClient(
+          submodule: submodule,
+          includeLinkedBranches: true,
+        );
+        await _mount(tester, client, () => true);
+        final entry = find.byKey(const ValueKey('nested-git-branches'));
+        await tester.ensureVisible(entry);
+        await tester.tap(entry);
+        await tester.pumpAndSettle();
+        expect(find.text('Local branches · Read-only'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('nested-branch-topic/feature')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('nested-branch-linked/mobile')),
+          submodule ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.byType(PopupMenuButton<MobileNestedGitBranchAction>),
+          findsNothing,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('nested-branch-search')),
+          'feature',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('nested-branch-linked/mobile')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('nested-branch-topic/feature')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   test('nested branch catalog validates current identity and old Host compatibility', () {
     final old = MobileNestedGitScope.parse(scopeJson(), 'ws', 'packages/inner');
