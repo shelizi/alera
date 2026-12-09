@@ -6,7 +6,7 @@ part 'terminal_providers.g.dart';
 
 /// The terminal surface of the host connection. Tests override this with a
 /// fake so tab and session controllers can run without a live gateway.
-@riverpod
+@Riverpod(retry: disableHostProjectionRetry)
 Future<MobileTerminalClient> terminalClient(Ref ref, String hostId) {
   return watchHostConnection(ref, hostId);
 }

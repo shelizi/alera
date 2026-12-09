@@ -2,7 +2,7 @@ import { Miniflare } from 'miniflare';
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
 import { generateKeyPairSync, createPrivateKey, createPublicKey, sign, randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -123,11 +123,13 @@ const mf = new Miniflare({
   },
 });
 const children = [];
-function launch(command, args, cwd) {
+function launch(command, args, cwd, options = {}) {
   const child = spawn(command, args, {
+    ...options,
     cwd,
     env: {
       ...process.env,
+      ...options.env,
       ALERA_RELAY_TEST_ORIGIN: originUrl,
       ALERA_RELAY_TEST_SECONDS: String(seconds),
     },
@@ -145,42 +147,57 @@ function launch(command, args, cwd) {
   child.finished.catch(() => {});
   return child;
 }
+
+function launchFlutter(args, cwd) {
+  const command = process.env.FLUTTER_BIN ?? (process.platform === 'win32' ? 'flutter.bat' : 'flutter');
+  if (process.platform !== 'win32') return launch(command, args, cwd);
+  const resolved = path.isAbsolute(command)
+    ? command
+    : execFileSync('where.exe', [command], { cwd, encoding: 'utf8' })
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find((line) => /\.(exe|bat|cmd)$/i.test(line));
+  if (!resolved) throw new Error('Could not resolve the Windows Flutter launcher');
+  if (!/\.(bat|cmd)$/i.test(resolved)) return launch(resolved, args, cwd);
+  // Node cannot spawn a Windows batch file directly. Resolve the complete
+  // path so Flutter's %~dp0 locates its own SDK, not the fixture directory.
+  return launch(
+    process.env.ComSpec ?? 'cmd.exe',
+    [
+      '/d',
+      '/s',
+      '/v:off',
+      '/c',
+      '""%ALERA_RELAY_FLUTTER_BIN%" ' + args.map((arg) => '"' + arg + '"').join(' ') + '"',
+    ],
+    cwd,
+    {
+      windowsVerbatimArguments: true,
+      env: { ALERA_RELAY_FLUTTER_BIN: resolved },
+    },
+  );
+}
 try {
   edgeUrl = (await mf.ready).origin;
   console.log(`Relay integration: Rust + Dart + workerd, ${seconds}s`);
-  await launch(
-    'cargo',
-    [
-      'test',
-      '--manifest-path',
-      'rust/Cargo.toml',
-      '--locked',
-      '-p',
-      'alera-cli',
-      '--bin',
-      'alera',
-      '--no-run',
-    ],
-    root,
-  ).finished;
-  const rust = launch(
-    'cargo',
-    [
-      'test',
-      '--manifest-path',
-      'rust/Cargo.toml',
-      '--locked',
-      '-p',
-      'alera-cli',
-      '--bin',
-      'alera',
-      'relay_cross_language_fixture',
-      '--',
-      '--ignored',
-      '--nocapture',
-    ],
-    root,
-  );
+  const runtimeBin = process.env.ALERA_RELAY_RUNTIME_TEST_BIN;
+  const cargoArgs = [
+    'test',
+    '--manifest-path',
+    'rust/Cargo.toml',
+    '--locked',
+    '-p',
+    'alera-cli',
+    '--bin',
+    'alera',
+  ];
+  if (!runtimeBin) {
+    await launch('cargo', [...cargoArgs, '--no-run'], root).finished;
+  }
+  const runtimeArgs = ['relay_cross_language_fixture', '--ignored', '--nocapture'];
+  const rust = runtimeBin
+    ? launch(path.resolve(runtimeBin), runtimeArgs, root)
+    : launch('cargo', [...cargoArgs, runtimeArgs[0], '--', ...runtimeArgs.slice(1)], root);
   await Promise.race([
     new Promise((resolve) =>
       rust.stdout.on('data', (data) => {
@@ -195,8 +212,7 @@ try {
       timer.unref();
     }),
   ]);
-  const flutter = launch(
-    process.env.FLUTTER_BIN ?? 'flutter',
+  const flutter = launchFlutter(
     [
       'test',
       '--reporter',

@@ -29,6 +29,13 @@ class MobileTerminalReplayCache extends ChangeNotifier {
       mobileTerminalLargeSnapshotTotalBytes;
   static const maxTotalLargeCellUnits = 3 * 1024 * 1024;
 
+  /// The extra mounted warm view uses the same conservative cell accounting
+  /// as the detached large parser cache (including both screen buffers).
+  static bool fitsWarmViewBudget(Terminal terminal) {
+    final units = _measureCellUnits(terminal, maxCells: maxLargeCellUnits);
+    return units != null && units <= maxLargeCellUnits;
+  }
+
   final _entries = <Object, _ReplayCacheSlot>{};
   final _retiredSources = Expando<bool>();
   int _retainedBytes = 0;
