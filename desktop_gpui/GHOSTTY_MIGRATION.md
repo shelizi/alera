@@ -1186,3 +1186,11 @@ not establish a renderer regression. No installed executable was
 changed. A merge-tree precheck of the committed feature branch against
 main found no textual conflicts; this is not an integrated build or
 approval to change the shipping default.
+
+The final strict pixel-only retry
+(ghostty-phase41-strict-dual-pixel-retest) again passed the dual ANSI
+load, independent native projections, exact SGR colors and clipped
+background draw evidence, but failed the desktop pixel/physical HWND
+gate. The user explicitly deferred this gate for the current merge.
+The test remains available, strict, and reported as unverified; do not
+interpret the merge as pixel acceptance or a change of shipping default.
