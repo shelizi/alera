@@ -4,3 +4,13 @@ _version: 2
   zh-TW: "在檔案總管中顯示"
   zh-CN: "在文件资源管理器中显示"
   ja: "エクスプローラーで表示"
+"Use As Source Control Root":
+  en: "Use As Source Control Root"
+  zh-TW: "設為原始檔控制根目錄"
+  zh-CN: "设为源代码管理根目录"
+  ja: "ソース管理のルートとして使用"
+"Clear Source Control Root":
+  en: "Clear Source Control Root"
+  zh-TW: "清除原始檔控制根目錄"
+  zh-CN: "清除源代码管理根目录"
+  ja: "ソース管理のルートを解除"

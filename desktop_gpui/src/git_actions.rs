@@ -370,7 +370,81 @@ pub struct GitActions {
     root: PathBuf,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScopedRemoteAction {
+    Fetch,
+    Pull,
+    Push,
+    Sync,
+    Publish,
+}
+
 impl GitActions {
+    /// Explicitly identify Git metadata to prevent parent discovery if a
+    /// nested repository disappears before the system Git process starts.
+    fn exact_remote_git(&self, args: &[&str]) -> Result<String, String> {
+        let current = Self::open(&self.root)?;
+        let metadata = dunce::canonicalize(self.repo.path()).map_err(|_| "Git metadata directory is unavailable")?;
+        if dunce::canonicalize(current.repo.path()).ok().as_ref() != Some(&metadata) {
+            return Err("Git repository metadata changed".into());
+        }
+        let metadata = metadata.to_str().ok_or("Git metadata path is not Unicode")?;
+        let root = self.root.to_str().ok_or("Git worktree path is not Unicode")?;
+        let mut exact = vec!["--git-dir", metadata, "--work-tree", root];
+        exact.extend_from_slice(args);
+        git_in_dir(&self.root, &exact).map_err(|_| "Git remote command failed".into())
+    }
+
+    pub fn run_scoped_remote(&self, action: ScopedRemoteAction, expected_branch: &str, expected_upstream: Option<&str>) -> Result<String, String> {
+        let live = crate::git_inspect::GitSnapshot::load_scoped(&crate::git_inspect::GitSourceControlScope::new(&self.root, None)?)?;
+        if live.branch != expected_branch || live.upstream.as_ref().map(|state| state.name.as_str()) != expected_upstream {
+            return Err("Branch or upstream changed; refresh Source Control".into());
+        }
+        if action == ScopedRemoteAction::Fetch {
+            let config = self.repo.config().map_err(|_| "Cannot read Git configuration")?;
+            let configured = config.get_string(&format!("branch.{}.remote", live.branch)).ok();
+            let remote = if let Some(remote) = configured {
+                if !valid_graph_remote_name(&remote) || self.repo.find_remote(&remote).is_err() {
+                    return Err("Configured upstream remote is unavailable or unsupported".into());
+                }
+                remote
+            } else {
+                let names = self.repo.remotes().map_err(|_| "Cannot enumerate Git remotes")?;
+                let names = names.iter().flatten().flatten().collect::<Vec<_>>();
+                if names.contains(&"origin") { "origin".to_owned() }
+                else if names.len() == 1 && valid_graph_remote_name(names[0]) { names[0].to_owned() }
+                else { return Err("Configure an unambiguous Git remote before Fetch".into()); }
+            };
+            self.fetch_named_remote(&remote)?;
+            return Ok(format!("Fetched {remote}; working tree unchanged"));
+        }
+        if matches!(action, ScopedRemoteAction::Pull | ScopedRemoteAction::Sync) && self.repo.state() != git2::RepositoryState::Clean {
+            return Err("Finish the current Git operation before Pull or Sync".into());
+        }
+        if action == ScopedRemoteAction::Publish {
+            if live.upstream_configured || !live.has_head_commit { return Err("Branch is already tracked or has no commit".into()); }
+            return self.publish_current_branch();
+        }
+        let (branch, remote, upstream) = self.current_tracking()?;
+        let tracking = format!("{remote}/{upstream}");
+        if branch != expected_branch || expected_upstream != Some(tracking.as_str()) {
+            return Err("Configured upstream changed; refresh Source Control".into());
+        }
+        match action {
+            ScopedRemoteAction::Pull => self.pull_ff_only(),
+            ScopedRemoteAction::Push => self.push_current_upstream(),
+            ScopedRemoteAction::Sync => {
+                self.pull_ff_only()?;
+                if self.current_tracking().ok() != Some((branch, remote, upstream)) {
+                    return Err("Pull succeeded, but upstream changed; Push not attempted".into());
+                }
+                self.push_current_upstream().map_err(|error| format!("Pull succeeded, but Push failed: {error}"))?;
+                Ok("Synced upstream with fast-forward Pull and non-force Push".into())
+            }
+            _ => unreachable!(),
+        }
+    }
+
     fn exact_graph_ref(&self, reference: &str, expected: &str) -> Result<Oid, String> {
         if !(reference.starts_with("refs/heads/") || reference.starts_with("refs/tags/") || reference.starts_with("refs/remotes/"))
             || !git2::Reference::is_valid_name(reference) || expected.len() != 40
@@ -2030,8 +2104,7 @@ impl GitActions {
         let (current, remote, upstream) = self.current_tracking()?;
         self.require_clean_worktree()?;
         let refspec = format!("refs/heads/{upstream}");
-        git_in_dir(
-            &self.root,
+        self.exact_remote_git(
             &["pull", "--ff-only", "--no-rebase", "--", &remote, &refspec],
         )
         .map_err(|_| "Fast-forward Pull failed; check upstream access and branch divergence. Inspect Git status before retrying".to_string())?;
@@ -2076,15 +2149,14 @@ impl GitActions {
         let target = format!("refs/heads/{branch}");
         // Do not update an existing remote branch under a Publish action.
         // Ask the remote rather than trusting potentially stale local refs.
-        let existing = git_in_dir(
-            &self.root,
+        let existing = self.exact_remote_git(
             &["-c", "credential.interactive=never", "ls-remote", "--heads", "--", remote, &target],
         ).map_err(|_| "Cannot verify remote branch availability; check remote access and retry".to_string())?;
         if !existing.trim().is_empty() {
             return Err("Remote branch already exists; Publish refused to update it. Set upstream separately".into());
         }
         let refspec = format!("{target}:{target}");
-        git_in_dir(&self.root, &["push", "--porcelain", "--set-upstream", "--", remote, &refspec])
+        self.exact_remote_git(&["push", "--porcelain", "--set-upstream", "--", remote, &refspec])
             .map_err(|_| "Publish failed; no force push attempted. Check remote permissions and branch status".to_string())?;
         Ok(format!("Published {branch} to {remote}/{branch} without force; upstream configured"))
     }
@@ -2115,8 +2187,7 @@ impl GitActions {
             );
         }
         let refspec = format!("refs/heads/{current}:refs/heads/{upstream}");
-        git_in_dir(
-            &self.root,
+        self.exact_remote_git(
             &["push", "--porcelain", "--", &remote, &refspec],
         )
         .map_err(|_| "Normal Push failed; no force attempted. Check upstream status, server permissions and Git credential helper".to_string())?;
@@ -2158,16 +2229,14 @@ impl GitActions {
         if root != workspace || !root.is_dir() {
             return Err("Reviewed workspace root changed".into());
         }
-        let mut expected = root;
-        if let Some(relative) = relative {
-            let path = Path::new(relative);
-            if path.as_os_str().is_empty() || path.components().any(|part| !matches!(part, Component::Normal(_))) {
-                return Err("Invalid reviewed repository path".into());
-            }
-            for part in path.components() { expected.push(part.as_os_str()); }
-        }
-        // open() verifies canonical path equality AND exact Git workdir.
-        Self::open(&expected)
+        let scope = crate::git_inspect::GitSourceControlScope::new(&root, relative.map(Path::new))?;
+        Self::open_scoped(&scope)
+    }
+
+    /// Use the same validated repository boundary for status and mutation.
+    pub fn open_scoped(scope: &crate::git_inspect::GitSourceControlScope) -> Result<Self, String> {
+        let repo = scope.open_repository()?;
+        Ok(Self { repo, root: scope.repository_root().to_path_buf() })
     }
 
     pub fn open(workspace: &Path) -> Result<Self, String> {
@@ -3060,6 +3129,17 @@ impl GitActions {
     }
 
     pub fn switch_branch(&self, branch: &str) -> Result<(), String> {
+        self.switch_branch_impl(branch, None)
+    }
+
+    pub fn switch_reviewed_branch(&self, branch: &str, expected_oid: &str) -> Result<(), String> {
+        self.switch_branch_impl(branch, Some(expected_oid))
+    }
+
+    fn switch_branch_impl(&self, branch: &str, expected_oid: Option<&str>) -> Result<(), String> {
+        if expected_oid.is_some() && self.repo.state() != git2::RepositoryState::Clean {
+            return Err("Finish the current Git operation before switching branches".into());
+        }
         if !valid_branch(branch) {
             return Err("Invalid local branch name".into());
         }
@@ -3098,6 +3178,12 @@ impl GitActions {
             .get()
             .peel_to_commit()
             .map_err(|error| error.to_string())?;
+        if let Some(expected) = expected_oid {
+            let reviewed = self.exact_graph_ref(&format!("refs/heads/{branch}"), expected)?;
+            if target.id() != reviewed {
+                return Err("Branch tip changed after selection; refresh Source Control".into());
+            }
+        }
         let mut checkout = CheckoutBuilder::new();
         checkout.safe().recreate_missing(false);
         self.repo
@@ -3292,16 +3378,19 @@ impl GitActions {
                             .ok_or("No configured Git remote".to_string())
                     })
             })?;
+        self.fetch_named_remote(&remote_name)
+    }
+
+    fn fetch_named_remote(&self, remote_name: &str) -> Result<(), String> {
         // -- separates even a remote whose configured name resembles an
         // option. Do not pass Git stderr to the UI: URLs may embed secrets.
-        git_in_dir(
-            &self.root,
+        self.exact_remote_git(
             &[
                 "-c",
                 "credential.interactive=never",
                 "fetch",
                 "--",
-                &remote_name,
+                remote_name,
             ],
         )
         .map(|_| ())
@@ -6294,6 +6383,70 @@ mod tests {
             actions.repo.head().unwrap().peel_to_commit().unwrap().id(),
             ours
         );
+    }
+
+    #[test]
+    fn source_control_scope_remote_actions_use_only_child_tracking_repository() {
+        let (_work, parent_remote, parent, parent_branch) = bare_remote_fixture();
+        let parent_oid = parent.repo.head().unwrap().target().unwrap();
+        let nested = parent.root.join("child");
+        fs::create_dir(&nested).unwrap();
+        let child = Repository::init(&nested).unwrap();
+        child.config().unwrap().set_bool("core.autocrlf", false).unwrap();
+        fs::write(nested.join("a.txt"), "child baseline").unwrap();
+        let mut index = child.index().unwrap();
+        index.add_path(Path::new("a.txt")).unwrap();
+        index.write().unwrap();
+        let tree = child.find_tree(index.write_tree().unwrap()).unwrap();
+        let signature = Signature::now("Fixture", "fixture@example.invalid").unwrap();
+        let base = child.commit(Some("HEAD"), &signature, &signature, "child base", &tree, &[]).unwrap();
+        let branch = child.head().unwrap().shorthand().unwrap().to_owned();
+        let child_remote = tempfile::tempdir().unwrap();
+        let bare = Repository::init_bare(child_remote.path()).unwrap();
+        bare.set_head(&format!("refs/heads/{branch}")).unwrap();
+        child.remote("child-remote", child_remote.path().to_str().unwrap()).unwrap();
+        let scope = crate::git_inspect::GitSourceControlScope::new(&parent.root, Some(Path::new("child"))).unwrap();
+        let writer = GitActions::open_scoped(&scope).unwrap();
+        writer.run_scoped_remote(ScopedRemoteAction::Publish, &branch, None).unwrap();
+        let tracking = format!("child-remote/{branch}");
+        assert_eq!(bare.find_reference(&format!("refs/heads/{branch}")).unwrap().target(), Some(base));
+        // A competing origin must not override the configured upstream.
+        child.remote("origin", parent_remote.path().to_str().unwrap()).unwrap();
+        let clone = tempfile::tempdir().unwrap();
+        let clone_path = clone.path().join("checkout");
+        git_in_dir(clone.path(), &["clone", child_remote.path().to_str().unwrap(), clone_path.to_str().unwrap()]).unwrap();
+        let peer = GitActions::open(&dunce::canonicalize(&clone_path).unwrap()).unwrap();
+        peer.repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
+        let next = fixture_commit(&peer, "peer.txt", "peer", "child upstream");
+        peer.push_current_upstream().unwrap();
+        writer.run_scoped_remote(ScopedRemoteAction::Fetch, &branch, Some(&tracking)).unwrap();
+        assert_eq!(child.find_reference(&format!("refs/remotes/{tracking}")).unwrap().target(), Some(next));
+        assert!(child.find_reference(&format!("refs/remotes/origin/{parent_branch}")).is_err());
+        assert!(writer.run_scoped_remote(ScopedRemoteAction::Pull, &branch, Some("wrong/upstream")).is_err());
+        fs::write(nested.join("untracked.txt"), "private").unwrap();
+        assert!(writer.run_scoped_remote(ScopedRemoteAction::Pull, &branch, Some(&tracking)).is_err());
+        fs::remove_file(nested.join("untracked.txt")).unwrap();
+        writer.run_scoped_remote(ScopedRemoteAction::Pull, &branch, Some(&tracking)).unwrap();
+        assert_eq!(child.head().unwrap().target(), Some(next));
+        assert_eq!(fs::read_to_string(nested.join("peer.txt")).unwrap(), "peer");
+        // Production opens a fresh scoped writer for each operation.
+        // Do not reuse the index cached before the external Git pull.
+        let writer = GitActions::open_scoped(&scope).unwrap();
+        writer.require_clean_worktree().unwrap();
+        let pushed = fixture_commit(&writer, "child.txt", "local", "child local");
+        assert!(writer.repo.find_commit(pushed).unwrap().tree().unwrap().get_path(Path::new("peer.txt")).is_ok());
+        writer.require_clean_worktree().unwrap();
+        writer.run_scoped_remote(ScopedRemoteAction::Push, &branch, Some(&tracking)).unwrap();
+        assert_eq!(bare.find_reference(&format!("refs/heads/{branch}")).unwrap().target(), Some(pushed));
+        let writer = GitActions::open_scoped(&scope).unwrap();
+        let synced = fixture_commit(&writer, "child.txt", "sync", "child sync");
+        writer.require_clean_worktree().unwrap();
+        writer.run_scoped_remote(ScopedRemoteAction::Sync, &branch, Some(&tracking)).unwrap();
+        assert_eq!(bare.find_reference(&format!("refs/heads/{branch}")).unwrap().target(), Some(synced));
+        let other = Repository::open_bare(parent_remote.path()).unwrap();
+        assert_eq!(other.find_reference(&format!("refs/heads/{parent_branch}")).unwrap().target(), Some(parent_oid));
+        assert_eq!(parent.repo.head().unwrap().target(), Some(parent_oid));
+        assert_eq!(fs::read_to_string(parent.root.join("a.txt")).unwrap(), "before");
     }
 
     #[test]

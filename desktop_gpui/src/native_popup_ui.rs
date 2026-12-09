@@ -412,6 +412,26 @@ impl Workbench {
                 .upgrade()
                 .map(|entity| entity.read(cx).settings_menu_locale)
                 .unwrap_or_else(|| UiLocale::from_preference("system"));
+            if let Some(entity) = owner.upgrade() {
+                let view = entity.read(cx);
+                let generation = view.workspace_generation;
+                if let Some(folder) = path.as_ref().filter(|p| p.is_dir() && p.as_path() != view.model.root()) {
+                    let clear = view.scoped_git.scope.as_ref().is_some_and(|scope| scope.repository_root() == folder.as_path());
+                    let folder = folder.clone();
+                    let scope_owner = owner.clone();
+                    menu = menu.item(PopupMenuItem::new(tr(locale, if clear { "Clear Source Control Root" } else { "Use As Source Control Root" }))
+                        .on_click(move |_, _, cx| {
+                            let _ = scope_owner.update(cx, |view, cx| {
+                                if view.workspace_generation != generation { return; }
+                                if clear {
+                                    if view.scoped_git.scope.as_ref().is_some_and(|scope| scope.repository_root() == folder.as_path()) {
+                                        view.clear_scoped_git_root(cx);
+                                    }
+                                } else { view.choose_scoped_git_root(folder.clone(), generation, cx); }
+                            });
+                        })).separator();
+                }
+            }
             for action in Self::explorer_actions_for_path(path.as_deref()) {
                 let owner = owner.clone();
                 let path = path.clone();

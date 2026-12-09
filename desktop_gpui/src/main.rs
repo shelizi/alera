@@ -24,6 +24,7 @@ mod native_git_graph_sidebar_ui;
 mod native_git_ref_menu_ui;
 mod native_git_commit_ops_ui;
 mod native_git_stash_ui;
+mod native_git_scoped_ui;
 mod native_git_working_boundary_ui;
 use native_git_commit_ops_ui::GraphCommitTarget;
 use native_git_ref_menu_ui::GraphRefTarget;
@@ -1142,6 +1143,7 @@ struct Workbench {
     review_browser_url: Option<String>,
     review_browser_error: Option<String>,
     git_snapshot: Option<GitSnapshot>,
+    scoped_git: native_git_scoped_ui::ScopedGitUi,
     git_local_branches: Vec<String>,
     git_graph_selected_commit: Option<String>,
     git_graph_range_anchor: Option<native_git_graph_rows_ui::GraphRangeAnchor>,
@@ -3271,6 +3273,7 @@ impl Workbench {
         action: GitFolderMenuAction,
         cx: &mut Context<Self>,
     ) {
+        if self.scoped_git.active() { return; }
         // The menu can outlive a filter/section transition; never operate
         // on an invisible Git folder or infer a different target.
         let mut options = self.git_sidebar_options.clone();
@@ -3322,6 +3325,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.scoped_git.active() { return; }
         // Recompute the current visible set at click time. A menu opened
         // before collapsing a folder or changing the filter cannot operate
         // on a now-hidden or stale row, even when it remains in selection.
@@ -4523,6 +4527,11 @@ impl Workbench {
                 return;
             }
         }
+        if self.scoped_git.active() {
+            self.model.set_status("Clear the nested Source Control root before running workspace-root Git actions");
+            cx.notify();
+            return;
+        }
         if self.git_loading || self.git_action_busy {
             self.git_action_status = "Finish refreshing or running Git before another action".into();
             cx.notify();
@@ -4778,6 +4787,11 @@ impl Workbench {
     }
 
     fn run_git_action(&mut self, action: GitUiAction, cx: &mut Context<Self>) {
+        if self.scoped_git.active() {
+            self.model.set_status("Clear the nested Source Control root before running workspace-root Git actions");
+            cx.notify();
+            return;
+        }
         if self.git_action_busy {
             self.git_action_status = "Finish the current Git operation first".into();
             cx.notify();
@@ -5717,6 +5731,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
+            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.set_git_file_clipboard(None, ExplorerClipboardMode::Copy, cx);
@@ -5730,6 +5745,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
+            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.set_git_file_clipboard(None, ExplorerClipboardMode::Cut, cx);
@@ -5743,6 +5759,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
+            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.paste_git_at_selection(cx);
@@ -7661,6 +7678,7 @@ impl Workbench {
         self.references_error = None;
         self.references_truncated = false;
         self.git_snapshot = None;
+        self.scoped_git.reset();
         self.git_local_branches.clear();
         self.git_graph_selected_commit = None;
         self.git_graph_range_anchor = None;
@@ -7858,6 +7876,7 @@ impl Workbench {
         self.refresh_mcp_host_workspaces(cx);
         self.refresh_project_tree(cx);
         self.refresh_worktrees(cx);
+        self.restore_scoped_git_root(cx);
         self.start_git_watch(cx);
         self.refresh_git(cx);
         self.refresh_shared_git_favorites(cx);
@@ -14679,7 +14698,7 @@ impl Render for Workbench {
             self.git_history_error.clone().unwrap_or_else(|| "No commits yet".into())
         };
         let (sidebar_history_view, _) =
-            if self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && git_graph_open {
+            if self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active() && git_graph_open {
                 self.render_sidebar_git_history(&git_graph_current_query, git_graph_full_search_active, (context_width - 16.).max(0.), cx)
             } else {
                 (None, None)
@@ -15824,7 +15843,8 @@ impl Render for Workbench {
                                     .child(div().px_3().py_3().text_xs().text_color(rgb(MUTED))
                                         .child("In-app PR listing, review, comments and creation require the Native forge provider controller and are not connected yet.")),
                             ))
-                            .when(self.right_sidebar_view == RightSidebarView::Git, |sidebar| sidebar.child(
+                            .when(self.right_sidebar_view == RightSidebarView::Git && self.scoped_git.active(), |sidebar| sidebar.child(self.render_scoped_git_sidebar(cx)))
+                            .when(self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active(), |sidebar| sidebar.child(
                                 div()
                                     .id("right-git-panel")
                                     .flex_1()
@@ -19832,6 +19852,7 @@ fn main() {
                             review_browser_url: initial_review_url,
                             review_browser_error: None,
                             git_snapshot: None,
+                            scoped_git: native_git_scoped_ui::ScopedGitUi::default(),
                             git_local_branches: Vec::new(),
                             git_graph_selected_commit: None,
                             git_graph_range_anchor: None,
@@ -20384,6 +20405,7 @@ fn main() {
                         // All visible form controls now own their composition
                         // cancellation through the standard Input / Textarea adapter.
                         if graph_smoke { return; }
+                        view.restore_scoped_git_root(cx);
                         view.restore_keep_alive(cx);
                         view.start_terminal_polling(window.window_handle(), cx);
                         view.start_pull_request_monitor(cx);

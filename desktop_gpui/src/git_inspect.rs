@@ -182,9 +182,117 @@ pub struct GitSnapshot {
     pub repository_root: PathBuf,
 }
 
+/// Classic's explicitly selected Source Control root is a Git worktree,
+/// not merely a directory filter on its enclosing repository. Keep the
+/// workspace identity and the repository-relative path space separate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopedLocalBranch {
+    pub name: String,
+    pub oid: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSourceControlScope {
+    workspace: PathBuf,
+    relative_root: Option<PathBuf>,
+    repository_root: PathBuf,
+}
+
+impl GitSourceControlScope {
+    pub fn new(workspace: &Path, relative_root: Option<&Path>) -> Result<Self, String> {
+        let workspace = dunce::canonicalize(workspace).map_err(|error| error.to_string())?;
+        if !workspace.is_dir() {
+            return Err("Source Control workspace is unavailable".into());
+        }
+        if relative_root.is_some_and(|path| !safe_relative(path)) {
+            return Err("Invalid relative Source Control root".into());
+        }
+        let repository_root = relative_root.map_or_else(|| workspace.clone(), |path| workspace.join(path));
+        let scope = Self {
+            workspace,
+            relative_root: relative_root.map(Path::to_path_buf),
+            repository_root,
+        };
+        scope.open_repository()?;
+        Ok(scope)
+    }
+
+    pub fn repository_root(&self) -> &Path {
+        &self.repository_root
+    }
+
+    /// Reopen on each operation. A missing nested .git must never cause a
+    /// read or write to fall back to the enclosing repository.
+    pub(crate) fn open_repository(&self) -> Result<git2::Repository, String> {
+        if dunce::canonicalize(&self.workspace).ok().as_ref() != Some(&self.workspace) {
+            return Err("Source Control workspace identity changed".into());
+        }
+        let mut current = self.workspace.clone();
+        if let Some(relative) = &self.relative_root {
+            for component in relative.components() {
+                current.push(component.as_os_str());
+                let metadata = fs::symlink_metadata(&current).map_err(|error| error.to_string())?;
+                if !metadata.is_dir() || metadata.file_type().is_symlink()
+                    || dunce::canonicalize(&current).ok().as_ref() != Some(&current)
+                {
+                    return Err("Source Control root is not an exact workspace directory".into());
+                }
+            }
+        }
+        let repo = git2::Repository::discover(&self.repository_root).map_err(|error| error.to_string())?;
+        let actual = repo.workdir().ok_or("Source Control root has no Git worktree")?;
+        let actual = dunce::canonicalize(actual).map_err(|error| error.to_string())?;
+        if actual != self.repository_root {
+            return Err("Selected folder is not an exact Git worktree root".into());
+        }
+        Ok(repo)
+    }
+
+    /// Lexical conversion also supports deleted Git files. Filesystem
+    /// operations still require their existing exact-target validation.
+    pub fn to_workspace_relative(&self, source: &Path) -> Option<PathBuf> {
+        if !source.as_os_str().is_empty() && !safe_relative(source) {
+            return None;
+        }
+        Some(self.relative_root.as_deref().unwrap_or_else(|| Path::new("")).join(source))
+    }
+
+    pub fn to_source_relative(&self, workspace_path: &Path) -> Option<PathBuf> {
+        if !workspace_path.as_os_str().is_empty() && !safe_relative(workspace_path) {
+            return None;
+        }
+        match &self.relative_root {
+            Some(root) => workspace_path.strip_prefix(root).ok().map(Path::to_path_buf),
+            None => Some(workspace_path.to_path_buf()),
+        }
+    }
+
+    pub fn local_branch_names(&self) -> Result<Vec<String>, String> {
+        branch_names(&self.open_repository()?)
+    }
+
+    /// Capture exact local branch identities for the scoped checkout picker.
+    pub fn local_branch_targets(&self) -> Result<Vec<ScopedLocalBranch>, String> {
+        let repo = self.open_repository()?;
+        let mut branches = Vec::new();
+        for entry in repo.branches(Some(git2::BranchType::Local)).map_err(|e| e.to_string())? {
+            let (branch, _) = entry.map_err(|e| e.to_string())?;
+            if let (Some(name), Some(oid)) = (branch.name().map_err(|e| e.to_string())?, branch.get().target()) {
+                branches.push(ScopedLocalBranch { name: name.to_owned(), oid: oid.to_string() });
+            }
+        }
+        branches.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(branches)
+    }
+}
+
 /// Read local ref names independently of the paged commit graph.
 pub fn local_branch_names(workspace: &Path) -> Result<Vec<String>, String> {
     let repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+    branch_names(&repo)
+}
+
+fn branch_names(repo: &git2::Repository) -> Result<Vec<String>, String> {
     if repo.is_bare() {
         return Err("A bare repository has no editable working tree".into());
     }
@@ -202,7 +310,15 @@ pub fn local_branch_names(workspace: &Path) -> Result<Vec<String>, String> {
 
 impl GitSnapshot {
     pub fn load(workspace: &Path) -> Result<Self, String> {
-        let mut repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+        let repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+        Self::load_repository(repo)
+    }
+
+    pub fn load_scoped(scope: &GitSourceControlScope) -> Result<Self, String> {
+        Self::load_repository(scope.open_repository()?)
+    }
+
+    fn load_repository(mut repo: git2::Repository) -> Result<Self, String> {
         let workdir = repo
             .workdir()
             .ok_or("A bare repository has no editable working tree")?;
@@ -657,10 +773,18 @@ pub fn read_file_diff_for_area(
     relative: &Path,
     area: GitChangeArea,
 ) -> Result<String, String> {
+    let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
+    read_repository_file_diff(&repo, relative, area)
+}
+
+pub fn read_scoped_file_diff(scope: &GitSourceControlScope, relative: &Path, area: GitChangeArea) -> Result<String, String> {
+    read_repository_file_diff(&scope.open_repository()?, relative, area)
+}
+
+fn read_repository_file_diff(repo: &git2::Repository, relative: &Path, area: GitChangeArea) -> Result<String, String> {
     if !safe_relative(relative) {
         return Err("Unsafe Git path".into());
     }
-    let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
     let root = repo.workdir().ok_or("No Git working tree")?;
     let status = repo
         .status_file(relative)
@@ -1163,6 +1287,127 @@ fn append_diff(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_control_scope_reads_and_stages_only_the_selected_repository() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = git2::Repository::init(temp.path()).unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let nested = root.join("packages/child");
+        fs::create_dir_all(&nested).unwrap();
+        let child = git2::Repository::init(&nested).unwrap();
+        for (repo, path, branch) in [(&parent, root.as_path(), "parent-only"), (&child, nested.as_path(), "child-only")] {
+            fs::write(path.join("same.txt"), "base\n").unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("same.txt")).unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+            let oid = repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+            repo.branch(branch, &repo.find_commit(oid).unwrap(), false).unwrap();
+            fs::write(path.join("same.txt"), branch).unwrap();
+        }
+        let scope = GitSourceControlScope::new(&root, Some(Path::new("packages/child"))).unwrap();
+        let snapshot = GitSnapshot::load_scoped(&scope).unwrap();
+        assert_eq!(snapshot.repository_root, nested);
+        assert!(snapshot.visible_rows("").iter().any(|row| row.relative == Path::new("same.txt")));
+        let branches = scope.local_branch_names().unwrap();
+        assert!(branches.contains(&"child-only".to_owned()));
+        assert!(!branches.contains(&"parent-only".to_owned()));
+        assert_eq!(scope.to_workspace_relative(Path::new("deleted.txt")), Some(PathBuf::from("packages/child/deleted.txt")));
+        assert_eq!(scope.to_source_relative(Path::new("packages/child/deleted.txt")), Some(PathBuf::from("deleted.txt")));
+        assert_eq!(scope.to_source_relative(Path::new("packages/child")), Some(PathBuf::new()));
+        assert!(scope.to_source_relative(Path::new("packages/child-other/same.txt")).is_none());
+        assert!(scope.to_workspace_relative(Path::new("../same.txt")).is_none());
+        assert!(scope.to_source_relative(Path::new("packages/child/../same.txt")).is_none());
+        let writer = crate::git_actions::GitActions::open_scoped(&scope).unwrap();
+        let patch = read_scoped_file_diff(&scope, Path::new("same.txt"), GitChangeArea::Changes).unwrap();
+        assert!(patch.contains("child-only"));
+        assert!(!patch.contains("parent-only"));
+        writer.stage_file(Path::new("same.txt")).unwrap();
+        assert!(child.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::INDEX_MODIFIED));
+        assert!(!parent.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::INDEX_MODIFIED));
+        assert!(parent.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::WT_MODIFIED));
+        let staged = read_scoped_file_diff(&scope, Path::new("same.txt"), GitChangeArea::Staged).unwrap();
+        assert!(staged.contains("child-only"));
+        writer.unstage_file(Path::new("same.txt")).unwrap();
+        assert!(!child.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::INDEX_MODIFIED));
+        writer.stage_file(Path::new("same.txt")).unwrap();
+        child.config().unwrap().set_str("user.name", "Test").unwrap();
+        child.config().unwrap().set_str("user.email", "test@example.invalid").unwrap();
+        let parent_head = parent.head().unwrap().target();
+        let child_head = child.head().unwrap().target();
+        writer.commit("scoped commit").unwrap();
+        assert_ne!(child.head().unwrap().target(), child_head);
+        assert_eq!(parent.head().unwrap().target(), parent_head);
+    }
+
+    #[test]
+    fn source_control_scope_switches_only_reviewed_clean_child_branches() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let parent = git2::Repository::init(&root).unwrap();
+        let child_path = root.join("nested");
+        fs::create_dir(&child_path).unwrap();
+        let child = git2::Repository::init(&child_path).unwrap();
+        for (repo, path, content) in [(&parent, root.as_path(), "parent"), (&child, child_path.as_path(), "child")] {
+            fs::write(path.join("same.txt"), content).unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("same.txt")).unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+            let base = repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+            repo.branch("shared-topic", &repo.find_commit(base).unwrap(), false).unwrap();
+        }
+        let scope = GitSourceControlScope::new(&root, Some(Path::new("nested"))).unwrap();
+        let target = scope.local_branch_targets().unwrap().into_iter().find(|b| b.name == "shared-topic").unwrap();
+        let parent_head = parent.head().unwrap().target();
+        let parent_branch = parent.head().unwrap().shorthand().unwrap().to_owned();
+        let child_branch = child.head().unwrap().shorthand().unwrap().to_owned();
+        let writer = crate::git_actions::GitActions::open_scoped(&scope).unwrap();
+        // A parent branch with the same name is not a valid child target.
+        let wrong_oid = parent.find_branch("shared-topic", git2::BranchType::Local).unwrap().get().target().unwrap().to_string();
+        assert_ne!(wrong_oid, target.oid);
+        assert!(writer.switch_reviewed_branch(&target.name, &wrong_oid).is_err());
+        fs::write(child_path.join("same.txt"), "dirty").unwrap();
+        assert!(writer.switch_reviewed_branch(&target.name, &target.oid).is_err());
+        assert_eq!(child.head().unwrap().shorthand().unwrap(), child_branch.as_str());
+        fs::write(child_path.join("same.txt"), "child").unwrap();
+        let manager = crate::worktree_manager::WorktreeManager::discover(&child_path).unwrap();
+        let linked = manager.create_existing(&target.name).unwrap();
+        let refused = writer.switch_reviewed_branch(&target.name, &target.oid);
+        manager.remove(&linked, true).unwrap();
+        assert!(refused.unwrap_err().contains("another worktree"));
+        writer.switch_reviewed_branch(&target.name, &target.oid).unwrap();
+        assert_eq!(child.head().unwrap().shorthand().unwrap(), target.name.as_str());
+        assert_eq!(parent.head().unwrap().target(), parent_head);
+        assert_eq!(parent.head().unwrap().shorthand().unwrap(), parent_branch.as_str());
+        assert_eq!(fs::read_to_string(root.join("same.txt")).unwrap(), "parent");
+        assert_eq!(fs::read_to_string(child_path.join("same.txt")).unwrap(), "child");
+    }
+
+    #[test]
+    fn source_control_scope_rejects_parent_fallback_and_stale_nested_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = git2::Repository::init(temp.path()).unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        fs::create_dir_all(root.join("ordinary")).unwrap();
+        assert!(GitSourceControlScope::new(&root, Some(Path::new("ordinary"))).is_err());
+        assert!(GitSourceControlScope::new(&root, Some(Path::new("../outside"))).is_err());
+        assert!(GitSourceControlScope::new(&root, Some(Path::new(""))).is_err());
+        assert_eq!(GitSourceControlScope::new(&root, None).unwrap().repository_root(), root);
+        let nested = root.join("nested");
+        fs::create_dir(&nested).unwrap();
+        drop(git2::Repository::init(&nested).unwrap());
+        let scope = GitSourceControlScope::new(&root, Some(Path::new("nested"))).unwrap();
+        drop(parent);
+        fs::rename(nested.join(".git"), nested.join(".git-saved")).unwrap();
+        assert!(GitSnapshot::load_scoped(&scope).is_err());
+        assert!(scope.local_branch_names().is_err());
+        assert!(read_scoped_file_diff(&scope, Path::new("same.txt"), GitChangeArea::Changes).is_err());
+        assert!(crate::git_actions::GitActions::open_scoped(&scope).is_err());
+    }
 
     #[test]
     fn deleted_file_history_filter_is_lexical_and_cannot_escape_workspace() {
