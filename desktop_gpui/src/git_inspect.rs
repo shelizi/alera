@@ -111,6 +111,49 @@ pub struct ScopedChangeSelection {
     anchor: Option<GitChangeRow>,
 }
 
+/// A search revision is independent of the repository/worker ticket: editing
+/// a search invalidates stale row actions, not a running operation's completion.
+#[derive(Debug, Default)]
+pub struct ScopedChangeFilter {
+    query: String,
+    revision: u64,
+}
+
+impl ScopedChangeFilter {
+    pub fn update(&mut self, query: String, selection: &mut ScopedChangeSelection) -> bool {
+        if self.query == query {
+            return false;
+        }
+        self.query = query;
+        self.revision = self.revision.wrapping_add(1);
+        selection.clear();
+        true
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn active(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
+
+    pub fn rows(&self, snapshot: &GitSnapshot) -> Vec<GitChangeRow> {
+        snapshot.visible_rows(&self.query)
+    }
+
+    pub fn contains(&self, snapshot: &GitSnapshot, row: &GitChangeRow, revision: u64) -> bool {
+        self.revision == revision && self.rows(snapshot).contains(row)
+    }
+
+    /// A filtered group never silently becomes the whole repository or changes
+    /// membership between rendering and button activation.
+    pub fn group_is_current(&self, snapshot: &GitSnapshot, area: GitChangeArea, reviewed: &[GitChangeRow], revision: u64) -> bool {
+        !snapshot.truncated && self.revision == revision && !reviewed.is_empty()
+            && self.rows(snapshot).into_iter().filter(|row| row.area == area).eq(reviewed.iter().cloned())
+    }
+}
+
 impl ScopedChangeSelection {
     pub fn clear(&mut self) {
         self.rows.clear();
@@ -1394,6 +1437,60 @@ mod tests {
         assert!(!selection.select(stale, &rows, false, false));
         selection.clear();
         assert!(selection.eligible(&rows, true).is_empty());
+    }
+
+    #[test]
+    fn scoped_filter_preserves_full_status_and_invalidates_old_selection_and_actions() {
+        use git2::Status;
+        let change = |path: &str, status| GitChange { relative: path.into(), label: "M", status };
+        let snapshot = GitSnapshot {
+            branch: "main".into(), upstream: None, upstream_configured: false,
+            has_stashes: false, has_head_commit: true,
+            changed_files: vec![
+                change("Src/Alpha.rs", Status::WT_MODIFIED),
+                change("Src/文件.rs", Status::WT_MODIFIED | Status::INDEX_MODIFIED),
+                change("test/other.rs", Status::WT_MODIFIED),
+                change("notes.txt", Status::WT_NEW),
+                change("hidden-conflict.txt", Status::CONFLICTED),
+            ],
+            truncated: false, repository_root: PathBuf::from("child"),
+        };
+        let mut filter = ScopedChangeFilter::default();
+        let mut selection = ScopedChangeSelection::default();
+        let all = filter.rows(&snapshot);
+        let revision = filter.revision();
+        let other = all.iter().find(|r| r.relative == Path::new("test/other.rs")).unwrap().clone();
+        assert!(selection.select(other.clone(), &all, false, false));
+        assert!(!filter.update(String::new(), &mut selection));
+        assert!(selection.contains(&other));
+        assert!(filter.update(" sRc/ ".into(), &mut selection));
+        let filtered = filter.rows(&snapshot);
+        assert_eq!(filtered.len(), 3);
+        assert!(filtered.iter().all(|row| row.relative.starts_with("Src")));
+        assert!(!selection.contains(&other));
+        assert!(!filter.contains(&snapshot, &other, filter.revision()));
+        let matching: Vec<_> = filtered.iter().filter(|row| row.area == GitChangeArea::Changes).cloned().collect();
+        assert!(filter.group_is_current(&snapshot, GitChangeArea::Changes, &matching, filter.revision()));
+        assert!(!filter.group_is_current(&snapshot, GitChangeArea::Changes, &matching, revision));
+        assert!(selection.select(matching[0].clone(), &filtered, false, false));
+        assert!(selection.select(matching[1].clone(), &filtered, false, true));
+        assert_eq!(selection.eligible(&filtered, true), matching);
+        let prior = filter.revision();
+        assert!(filter.update("文件".into(), &mut selection));
+        assert_eq!(filter.rows(&snapshot).len(), 2);
+        assert!(!filter.group_is_current(&snapshot, GitChangeArea::Changes, &matching, prior));
+        assert!(selection.eligible(&filter.rows(&snapshot), true).is_empty());
+        assert!(filter.update("nothing matches".into(), &mut selection));
+        assert!(filter.rows(&snapshot).is_empty());
+        assert_eq!(snapshot.visible_rows(""), all);
+        assert!(all.iter().any(|row| row.area == GitChangeArea::Conflicts));
+        assert!(all.iter().any(|row| row.area == GitChangeArea::Staged));
+        assert!(filter.update(String::new(), &mut selection));
+        assert_eq!(filter.rows(&snapshot), all);
+        let mut truncated = snapshot.clone();
+        truncated.truncated = true;
+        let group: Vec<_> = all.iter().filter(|r| r.area == GitChangeArea::Changes).cloned().collect();
+        assert!(!filter.group_is_current(&truncated, GitChangeArea::Changes, &group, filter.revision()));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! Classic operation is routed, this panel owns only its reviewed actions;
 //! the workspace-root Source Control panel is never reused with foreign rows.
 use super::*;
-use alera_gpui_desktop::git_inspect::{GitChangeArea, GitChangeRow, GitSourceControlScope, ScopedLocalBranch, ScopedChangeSelection, reviewed_scoped_batch_paths};
+use alera_gpui_desktop::git_inspect::{GitChangeArea, GitChangeRow, GitSourceControlScope, ScopedLocalBranch, ScopedChangeSelection, ScopedChangeFilter, reviewed_scoped_batch_paths};
 use super::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
 use std::rc::Rc;
 use alera_gpui_desktop::git_actions::ScopedRemoteAction;
@@ -20,15 +20,21 @@ pub(super) struct ScopedGitUi {
     status: String,
     patch: Option<(GitChangeRow, Result<String, String>)>,
     selection: ScopedChangeSelection,
+    filter: ScopedChangeFilter,
+    filter_input: Option<Entity<QuickOpenInput>>,
 }
 
 impl ScopedGitUi {
     pub(super) fn active(&self) -> bool { self.scope.is_some() || self.pending.is_some() || self.unavailable.is_some() }
-    pub(super) fn external_row_is_current(&self, scope: &GitSourceControlScope, row: &GitChangeRow, relative: &Path, ticket: u64) -> bool {
+    fn visible_row_is_current(&self, row: &GitChangeRow, ticket: u64, filter_revision: u64) -> bool {
         !self.busy && self.pending.is_none() && self.unavailable.is_none()
-            && self.ticket == ticket && self.scope.as_ref() == Some(scope)
+            && self.ticket == ticket
+            && self.snapshot.as_ref().is_some_and(|snapshot| self.filter.contains(snapshot, row, filter_revision))
+    }
+    pub(super) fn external_row_is_current(&self, scope: &GitSourceControlScope, row: &GitChangeRow, relative: &Path, ticket: u64, filter_revision: u64) -> bool {
+        self.visible_row_is_current(row, ticket, filter_revision)
+            && self.scope.as_ref() == Some(scope)
             && scope.to_workspace_relative(&row.relative).as_deref() == Some(relative)
-            && self.snapshot.as_ref().is_some_and(|snapshot| snapshot.visible_rows("").contains(row))
     }
     pub(super) fn reset(&mut self) {
         let ticket = self.ticket.wrapping_add(1);
@@ -120,6 +126,7 @@ impl Workbench {
                         view.scoped_git.snapshot = Some(snapshot);
                         view.scoped_git.local_branches = branches;
                         view.scoped_git.commit_input = Some(cx.new(|cx| QuickOpenInput::with_placeholder("Commit message", cx)));
+                        view.install_scoped_git_filter(cx);
                         view.scoped_git.patch = None;
                         view.scoped_git.status.clear();
                     }
@@ -130,6 +137,8 @@ impl Workbench {
                             view.scoped_git.snapshot = None;
                             view.scoped_git.local_branches.clear();
                             view.scoped_git.commit_input = None;
+                            view.scoped_git.filter_input = None;
+                            view.scoped_git.filter = ScopedChangeFilter::default();
                         }
                         view.scoped_git.status = format!("Source Control root refused: {error}");
                         view.model.set_status(view.scoped_git.status.clone());
@@ -152,6 +161,21 @@ impl Workbench {
             None => "Restored workspace Source Control root".into(),
         });
         cx.notify();
+    }
+
+    fn install_scoped_git_filter(&mut self, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| QuickOpenInput::with_placeholder("Filter files...", cx));
+        cx.observe(&input, |view: &mut Workbench, input, cx| {
+            let ui = &mut view.scoped_git;
+            if ui.filter_input.as_ref().map(|field| field.entity_id()) != Some(input.entity_id()) { return; }
+            if ui.filter.update(input.read(cx).query().to_owned(), &mut ui.selection) {
+                ui.patch = None;
+            }
+            cx.notify();
+        }).detach();
+        self.scoped_git.filter = ScopedChangeFilter::default();
+        self.scoped_git.selection.clear();
+        self.scoped_git.filter_input = Some(input);
     }
 
     fn refresh_scoped_git(&mut self, cx: &mut Context<Self>) {
@@ -339,33 +363,44 @@ impl Workbench {
         cx.notify();
     }
 
-    fn run_scoped_selected_batch(&mut self, selected: Vec<GitChangeRow>, stage: bool, expected: u64, cx: &mut Context<Self>) {
+    fn run_scoped_selected_batch(&mut self, selected: Vec<GitChangeRow>, stage: bool, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
         if self.scoped_git.ticket != expected || self.scoped_git.busy || self.scoped_git.pending.is_some() { return; }
         let Some(snapshot) = self.scoped_git.snapshot.as_ref() else { return; };
-        if self.scoped_git.selection.eligible(&snapshot.visible_rows(""), stage) != selected {
+        if self.scoped_git.filter.revision() != filter_revision
+            || self.scoped_git.selection.eligible(&self.scoped_git.filter.rows(snapshot), stage) != selected {
             self.scoped_git.status = "Git selection changed; review again".into();
             cx.notify(); return;
         }
         self.run_scoped_git_action(if stage { ScopedAction::Stage(selected) } else { ScopedAction::Unstage(selected) }, expected, cx);
     }
 
-    fn select_scoped_git_row(&mut self, row: GitChangeRow, expected: u64, toggle: bool, shift: bool, cx: &mut Context<Self>) {
-        if self.scoped_git.busy || self.git_action_busy || self.scoped_git.pending.is_some() || self.scoped_git.ticket != expected { return; }
+    fn run_scoped_group_batch(&mut self, area: GitChangeArea, rows: Vec<GitChangeRow>, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
+        if self.scoped_git.ticket != expected || self.scoped_git.busy || self.scoped_git.pending.is_some() { return; }
         let Some(snapshot) = self.scoped_git.snapshot.as_ref() else { return; };
-        if !self.scoped_git.selection.select(row.clone(), &snapshot.visible_rows(""), toggle, shift) { return; }
+        if !self.scoped_git.filter.group_is_current(snapshot, area, &rows, filter_revision) {
+            self.scoped_git.status = "Git filter or group changed; review again".into();
+            cx.notify(); return;
+        }
+        let action = if area.can_stage() { ScopedAction::Stage(rows) } else if area.can_unstage() { ScopedAction::Unstage(rows) } else { return; };
+        self.run_scoped_git_action(action, expected, cx);
+    }
+
+    fn select_scoped_git_row(&mut self, row: GitChangeRow, expected: u64, filter_revision: u64, toggle: bool, shift: bool, cx: &mut Context<Self>) {
+        if self.git_action_busy || !self.scoped_git.visible_row_is_current(&row, expected, filter_revision) { return; }
+        let Some(snapshot) = self.scoped_git.snapshot.as_ref() else { return; };
+        if !self.scoped_git.selection.select(row.clone(), &self.scoped_git.filter.rows(snapshot), toggle, shift) { return; }
         if toggle || shift {
             // Multi-select does not launch a blocking diff request per click.
             self.scoped_git.patch = None;
             cx.notify();
         } else {
-            self.preview_scoped_git_row(row, expected, cx);
+            self.preview_scoped_git_row(row, expected, filter_revision, cx);
         }
     }
 
-    fn preview_scoped_git_row(&mut self, row: GitChangeRow, expected: u64, cx: &mut Context<Self>) {
-        if self.scoped_git.busy || self.scoped_git.pending.is_some() || self.scoped_git.ticket != expected { return; }
+    fn preview_scoped_git_row(&mut self, row: GitChangeRow, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
+        if !self.scoped_git.visible_row_is_current(&row, expected, filter_revision) { return; }
         let Some(scope) = self.scoped_git.scope.clone() else { return; };
-        if !self.scoped_git.snapshot.as_ref().is_some_and(|s| s.visible_rows("").contains(&row)) { return; }
         self.scoped_git.busy = true;
         self.scoped_git.patch = None;
         self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
@@ -379,7 +414,9 @@ impl Workbench {
             owner.update(cx, |view,cx| {
                 if view.workspace_generation != generation || view.scoped_git.ticket != ticket { return; }
                 view.scoped_git.busy = false;
-                view.scoped_git.patch = Some((row,result));
+                if view.scoped_git.filter.revision() == filter_revision {
+                    view.scoped_git.patch = Some((row,result));
+                }
                 cx.notify();
             }).ok();
         }).detach();
@@ -393,8 +430,12 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let root = ui.pending.as_deref().or_else(|| ui.scope.as_ref().map(|s| s.repository_root())).or(ui.unavailable.as_deref()).map(|p| p.display().to_string()).unwrap_or_default();
         let snapshot = ui.snapshot.as_ref();
-        let rows = snapshot.map(|s| s.visible_rows("")).unwrap_or_default();
-        let can_commit = enabled && snapshot.is_some_and(|s| !s.truncated) && rows.iter().any(|r| r.area == GitChangeArea::Staged) && !rows.iter().any(|r| r.area == GitChangeArea::Conflicts);
+        let all_rows = snapshot.map(|s| s.visible_rows("")).unwrap_or_default();
+        let rows = snapshot.map(|s| ui.filter.rows(s)).unwrap_or_default();
+        let filter_revision = ui.filter.revision();
+        let filtering = ui.filter.active();
+        // Repository-wide operations always use the unfiltered snapshot.
+        let can_commit = enabled && snapshot.is_some_and(|s| !s.truncated) && all_rows.iter().any(|r| r.area == GitChangeArea::Staged) && !all_rows.iter().any(|r| r.area == GitChangeArea::Conflicts);
         let mut panel = div().id("scoped-source-control").flex_1().min_h_0().min_w_0().flex().flex_col().overflow_hidden()
             .child(div().p_2().flex().flex_col().gap_1().border_b_1().border_color(rgb(BORDER))
                 .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale,"Source Control")))
@@ -409,7 +450,7 @@ impl Workbench {
                 .when(!ui.status.is_empty(), |body| body.child(div().text_xs().child(ui.status.clone()))));
         if let Some(snapshot) = snapshot {
             let tracked = snapshot.upstream.is_some();
-            let clean = !snapshot.truncated && rows.is_empty();
+            let clean = !snapshot.truncated && all_rows.is_empty();
             let mut remote = div().px_2().py_1().flex().flex_col().gap_1().border_b_1().border_color(rgb(BORDER));
             if let Some(upstream) = &snapshot.upstream {
                 remote = remote.child(div().text_xs().text_color(rgb(MUTED)).truncate().child(format!("{}  ↑{} ↓{}", upstream.name, upstream.ahead, upstream.behind)));
@@ -447,21 +488,32 @@ impl Workbench {
                     }
                 }))));
         }
+        if let Some(input) = ui.filter_input.clone() {
+            panel = panel.child(div().px_2().py_1().flex().flex_col().gap_1()
+                .child(input)
+                .when(filtering, |bar| bar.child(div().flex().items_center().gap_1()
+                    .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).child(format!("{} / {}", rows.len(), all_rows.len())))
+                    .child(native_components::compact_action("scoped-git-clear-filter",tr(locale,"Clear Filter"),true)
+                        .on_click(cx.listener(move |view,_,_,cx| {
+                            if view.scoped_git.ticket != ticket || view.scoped_git.filter.revision() != filter_revision { return; }
+                            if let Some(input) = view.scoped_git.filter_input.clone() { input.update(cx, |input,cx| input.clear(cx)); }
+                        }))))));
+        }
         let stage_selected = ui.selection.eligible(&rows, true);
         let unstage_selected = ui.selection.eligible(&rows, false);
         if rows.iter().any(|row| ui.selection.contains(row)) {
             let mut actions = div().id("scoped-git-selection-actions").px_2().py_1().flex().flex_col().gap_1().border_b_1().border_color(rgb(BORDER));
             if !stage_selected.is_empty() {
                 actions = actions.child(native_components::compact_action("scoped-git-stage-selected", format!("{} ({})", tr(locale, "Stage selected"), stage_selected.len()), enabled)
-                    .on_click(cx.listener(move |view,_,_,cx| view.run_scoped_selected_batch(stage_selected.clone(),true,ticket,cx))));
+                    .on_click(cx.listener(move |view,_,_,cx| view.run_scoped_selected_batch(stage_selected.clone(),true,ticket,filter_revision,cx))));
             }
             if !unstage_selected.is_empty() {
                 actions = actions.child(native_components::compact_action("scoped-git-unstage-selected", format!("{} ({})", tr(locale, "Unstage selected"), unstage_selected.len()), enabled)
-                    .on_click(cx.listener(move |view,_,_,cx| view.run_scoped_selected_batch(unstage_selected.clone(),false,ticket,cx))));
+                    .on_click(cx.listener(move |view,_,_,cx| view.run_scoped_selected_batch(unstage_selected.clone(),false,ticket,filter_revision,cx))));
             }
             actions = actions.child(native_components::compact_action("scoped-git-clear-selection",tr(locale,"Clear Selection"),enabled)
                 .on_click(cx.listener(move |view,_,_,cx| {
-                    if view.scoped_git.ticket == ticket && !view.scoped_git.busy {
+                    if view.scoped_git.ticket == ticket && view.scoped_git.filter.revision() == filter_revision && !view.scoped_git.busy {
                         view.scoped_git.selection.clear(); cx.notify();
                     }
                 })));
@@ -475,11 +527,15 @@ impl Workbench {
                 .child(div().flex_1().min_w_0().truncate().child(format!("{} ({})",tr(locale,area.title()),group.len())));
             if area.can_stage() || area.can_unstage() {
                 let batch = group.iter().map(|row| (**row).clone()).collect::<Vec<_>>();
-                let action = if area.can_stage() { ScopedAction::Stage(batch) } else { ScopedAction::Unstage(batch) };
+                let label = match (area.can_stage(), filtering) {
+                    (true, true) => "Stage Matching",
+                    (false, true) => "Unstage Matching",
+                    (true, false) => "Stage All",
+                    (false, false) => "Unstage All",
+                };
                 header = header.child(native_components::compact_action(format!("scoped-git-{}-all",area.title()),
-                    tr(locale,if area.can_stage(){"Stage All"}else{"Unstage All"}),
-                    enabled && snapshot.is_some_and(|s| !s.truncated))
-                    .on_click(cx.listener(move |view,_,_,cx| view.run_scoped_git_action(action.clone(),ticket,cx))));
+                    tr(locale,label), enabled && snapshot.is_some_and(|s| !s.truncated))
+                    .on_click(cx.listener(move |view,_,_,cx| view.run_scoped_group_batch(area,batch.clone(),ticket,filter_revision,cx))));
             }
             list = list.child(header);
             for (index,row) in group.into_iter().enumerate() {
@@ -487,7 +543,7 @@ impl Workbench {
                 let external_target = ui.scope.as_ref().and_then(|scope| {
                     let relative = scope.to_workspace_relative(&row.relative)?;
                     Some(crate::native_external_editor_ui::SelectedExternalEditorTarget::ScopedGitChange {
-                        scope: scope.clone(), row: row.clone(), relative, ticket,
+                        scope: scope.clone(), row: row.clone(), relative, ticket, filter_revision,
                     })
                 });
                 let label = row.relative.to_string_lossy().into_owned();
@@ -498,18 +554,21 @@ impl Workbench {
                     .child(div().flex_1().min_w_0().truncate().text_xs().cursor_pointer().child(label)
                         .on_mouse_down(gpui::MouseButton::Left,cx.listener(move |view,event:&gpui::MouseDownEvent,_,cx| {
                             let modifiers = event.modifiers;
-                            view.select_scoped_git_row(preview.clone(),ticket,modifiers.control || modifiers.platform,modifiers.shift,cx);
+                            view.select_scoped_git_row(preview.clone(),ticket,filter_revision,modifiers.control || modifiers.platform,modifiers.shift,cx);
                         })))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(row.label));
                 item = item.child(native_components::compact_action(format!("{id}-open"),"Open",enabled).on_click(cx.listener(move |view,_,window,cx| {
-                    if view.scoped_git.ticket != ticket || view.scoped_git.busy { return; }
+                    if !view.scoped_git.visible_row_is_current(&open,ticket,filter_revision) { return; }
                     let relative = view.scoped_git.scope.as_ref().and_then(|scope| scope.to_workspace_relative(&open.relative));
                     if let Some(relative) = relative { let path = view.model.root().join(relative); view.open_explorer_file_in_alera(&path,window,cx); }
                 })));
                 if area.can_stage() || area.can_unstage() {
-                    let action = if area.can_stage() { ScopedAction::Stage(vec![row]) } else { ScopedAction::Unstage(vec![row]) };
                     item = item.child(native_components::compact_action(format!("{id}-action"),tr(locale,if area.can_stage(){"Stage"}else{"Unstage"}),enabled)
-                        .on_click(cx.listener(move |view,_,_,cx| view.run_scoped_git_action(action.clone(),ticket,cx))));
+                        .on_click(cx.listener(move |view,_,_,cx| {
+                            if !view.scoped_git.visible_row_is_current(&row,ticket,filter_revision) { return; }
+                            let action = if area.can_stage() { ScopedAction::Stage(vec![row.clone()]) } else { ScopedAction::Unstage(vec![row.clone()]) };
+                            view.run_scoped_git_action(action,ticket,cx);
+                        })));
                 }
                 if let Some(target) = external_target.filter(|_| enabled) {
                     list = list.child(item.context_menu(Self::kit_selected_external_editor_menu(
@@ -520,7 +579,9 @@ impl Workbench {
                 }
             }
         }
-        if rows.is_empty() && snapshot.is_some() { list = list.child(div().p_2().text_xs().child("No changes")); }
+        if rows.is_empty() && snapshot.is_some() {
+            list = list.child(div().p_2().text_xs().child(tr(locale,if all_rows.is_empty() {"No changes"} else {"No matching changes"})));
+        }
         panel = panel.child(list);
         if let Some((row,result)) = &ui.patch {
             let patch = match result { Ok(text) => text.clone(), Err(error) => error.clone() };
