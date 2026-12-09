@@ -1124,7 +1124,12 @@ void main() {
   ) async {
     final backend = gitHistoryBranchBackend();
     final controller = GitHistorySurfaceTestWorkbenchController(
-      WorkbenchState(projects: <Project>[gitHistoryProject()]),
+      // The worktree-aware facade rejects a branch switch from a stale
+      // workspace. This mounted graph belongs to the active workspace.
+      WorkbenchState(
+        projects: <Project>[gitHistoryProject()],
+        activeWorkspaceId: 'workspace-1',
+      ),
     );
     final toasts = captureAleraToasts();
     await pumpGitHistoryBranchSurface(
