@@ -31,6 +31,7 @@ pub mod explorer_selection;
 pub mod explorer_visibility;
 pub mod file_search;
 pub mod git_actions;
+pub mod git_stash_review;
 pub mod git_branch_compare;
 pub mod git_committed_preview_cache;
 pub mod git_committed_preview_queue;

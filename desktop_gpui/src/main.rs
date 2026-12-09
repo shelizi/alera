@@ -23,6 +23,7 @@ mod native_git_graph_rows_ui;
 mod native_git_graph_sidebar_ui;
 mod native_git_ref_menu_ui;
 mod native_git_commit_ops_ui;
+mod native_git_stash_ui;
 mod native_git_working_boundary_ui;
 use native_git_commit_ops_ui::GraphCommitTarget;
 use native_git_ref_menu_ui::GraphRefTarget;
@@ -416,8 +417,7 @@ enum GitUiAction {
     PullSelected(String),
     PushSelected(String),
     StashSave,
-    StashApply,
-    StashPop,
+    StashReviewed(alera_gpui_desktop::git_stash_review::StashTarget, alera_gpui_desktop::git_stash_review::StashRestoreMode),
     PullFfOnly,
     PushUpstream,
     Sync,
@@ -721,8 +721,6 @@ mod g03_commit_input_tests {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ConfirmGitAction {
     StashSave,
-    StashApply,
-    StashPop,
     PullFfOnly,
     PushUpstream,
     Sync,
@@ -733,8 +731,6 @@ impl ConfirmGitAction {
     fn action(self) -> GitUiAction {
         match self {
             Self::StashSave => GitUiAction::StashSave,
-            Self::StashApply => GitUiAction::StashApply,
-            Self::StashPop => GitUiAction::StashPop,
             Self::PullFfOnly => GitUiAction::PullFfOnly,
             Self::PushUpstream => GitUiAction::PushUpstream,
             Self::Sync => GitUiAction::Sync,
@@ -746,10 +742,6 @@ impl ConfirmGitAction {
         match self {
             Self::StashSave =>
                 "Confirm Stash: move tracked index/worktree changes into a new stash; untracked files stay",
-            Self::StashApply =>
-                "Confirm Apply: restore the newest stash only into a clean worktree; the stash entry will remain",
-            Self::StashPop =>
-                "Confirm Stash Pop: restore the newest stash into a clean worktree and remove that stash only after success",
             Self::PullFfOnly =>
                 "Confirm Pull: fetch configured upstream and fast-forward only; never rebase or create a merge commit",
             Self::PushUpstream =>
@@ -4516,6 +4508,7 @@ impl Workbench {
     fn run_git_source_control_menu_action(
         &mut self,
         action: GitSourceControlMenuAction,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // Cancelling an in-flight AI request must work even during a Git refresh.
@@ -4664,7 +4657,7 @@ impl Workbench {
                 self.confirm_sensitive_git_action(ConfirmGitAction::StashSave, cx);
             }
             GitSourceControlMenuAction::StashApply => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::StashPop, cx);
+                self.open_git_stash_review(window, cx);
             }
         }
     }
@@ -4935,8 +4928,7 @@ impl Workbench {
                             git.push_branch_without_switch(&branch)
                         }
                         GitUiAction::StashSave => git.stash_tracked_changes(),
-                        GitUiAction::StashApply => git.apply_latest_stash(),
-                        GitUiAction::StashPop => git.pop_latest_stash(),
+                        GitUiAction::StashReviewed(target, mode) => alera_gpui_desktop::git_stash_review::restore_reviewed_stash(&root, &target, mode),
                         GitUiAction::PullFfOnly => git.pull_ff_only(),
                         GitUiAction::PushUpstream => git.push_current_upstream(),
                         GitUiAction::Sync => {
@@ -15978,9 +15970,9 @@ impl Render for Workbench {
                                                      .accessibility_label(git_ai_tooltip.clone())
                                                      .tooltip(git_ai_tooltip.clone())
                                                      .disabled(!git_ai_active && !git_ai_can_start)
-                                                     .on_click(cx.listener(|this, _, _, cx| {
+                                                     .on_click(cx.listener(|this, _, window, cx| {
                                                          this.run_git_source_control_menu_action(
-                                                             GitSourceControlMenuAction::AiCommitMessage, cx,
+                                                             GitSourceControlMenuAction::AiCommitMessage, window, cx,
                                                          );
                                                      }))))
                                              .child(div()
@@ -16075,9 +16067,9 @@ impl Render for Workbench {
                                                             let action_owner = owner.clone();
                                                             menu = menu.item(PopupMenuItem::new(tr(locale, label))
                                                                 .disabled(!available)
-                                                                .on_click(move |_, _, cx| {
+                                                                .on_click(move |_, window, cx| {
                                                                     let _ = action_owner.update(cx, |view, cx| {
-                                                                        view.run_git_source_control_menu_action(action, cx);
+                                                                        view.run_git_source_control_menu_action(action, window, cx);
                                                                     });
                                                                 }));
                                                         }
@@ -16194,16 +16186,10 @@ impl Render for Workbench {
                                                     }),
                                                 )
                                                 .item(
-                                                    PopupMenuItem::new(
-                                                        if armed == Some(ConfirmGitAction::StashApply) {
-                                                            "Confirm apply latest stash"
-                                                        } else {
-                                                            "Apply latest stash"
-                                                        }
-                                                    )
-                                                    .on_click(move |_, _, cx| {
+                                                    PopupMenuItem::new("Restore stash…")
+                                                    .on_click(move |_, window, cx| {
                                                         let _ = apply_owner.update(cx, |view, cx| {
-                                                            view.confirm_sensitive_git_action(ConfirmGitAction::StashApply, cx);
+                                                            view.open_git_stash_review(window, cx);
                                                         });
                                                     }),
                                                 )
