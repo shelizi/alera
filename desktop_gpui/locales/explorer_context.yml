@@ -1,6 +1,11 @@
 # Hand-maintained labels for the Native Explorer context menu.
 # Keep keys identical to ExplorerMenuAction::label() in main.rs.
 _version: 2
+"Last Modified":
+  en: "Last Modified"
+  zh-TW: "最後修改時間"
+  zh-CN: "最后修改时间"
+  ja: "最終更新日時"
 "New file…":
   en: "New file…"
   zh-TW: "新增檔案…"

@@ -6,6 +6,7 @@ mod native_agent_quota_ui;
 mod native_center_git_diff_ui;
 mod native_components;
 mod native_file_icons;
+mod native_explorer_tooltip;
 mod native_git_conflict_ui;
 mod native_git_favorites_ui;
 mod native_git_file_compare_ui;
@@ -15152,6 +15153,7 @@ impl Render for Workbench {
                                             let row_icon = explorer_file_icon_element(&label, hit.is_directory, false, 15.0, if selected { TEXT } else { MUTED });
                                             let status_badge = explorer_git_badges.get(&path);
                                             let full_relative = relative.display().to_string();
+                                            let tooltip_path = path.clone();
                                             let parent_label = relative
                                                 .parent()
                                                 .filter(|p| !p.as_os_str().is_empty())
@@ -15161,7 +15163,11 @@ impl Render for Workbench {
                                                 .w_full().min_w_0().px_2().py_0().h(px(28.0)).selected(selected)
                                                 .accessibility_label(full_relative.clone())
                                                 .tooltip(move |window, cx| {
-                                                    gpui_kit::component::tooltip::Tooltip::new(full_relative.clone())
+                                                    let message = native_explorer_tooltip::file_tooltip(
+                                                        &full_relative, &tooltip_path, hit.is_directory,
+                                                        &tr(explorer_locale, "Last Modified"),
+                                                    );
+                                                    gpui_kit::component::tooltip::Tooltip::new(message)
                                                         .build(window, cx)
                                                 })
                                                 .child(div().w_full().min_w_0().flex().items_center().gap_2().child(row_icon)
@@ -15247,11 +15253,18 @@ impl Render for Workbench {
                                             let status_badge = explorer_git_badges.get(&row_path);
                                             let row_icon = explorer_file_icon_element(&item.name, is_directory, item.expanded, 15.0, if selected { TEXT } else { MUTED });
                                             let row_label = item.name;
+                                            let tooltip_path = row_path.clone();
+                                            let tooltip_label = relative.display().to_string();
                                             gpui_kit::component::list::ListItem::new(("explorer-tree-row", i))
                                                 .w_full().min_w_0()
                                                 .pl(px(8.0 + item.depth as f32 * 16.0)).pr_2().py_0().h(px(28.0))
                                                 .selected(selected)
                                                 .accessibility_label(relative.display().to_string())
+                                                .when(!is_directory, |row| row.tooltip(move |window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(native_explorer_tooltip::file_tooltip(
+                                                        &tooltip_label, &tooltip_path, false, &tr(explorer_locale, "Last Modified"),
+                                                    )).build(window, cx)
+                                                }))
                                                 .child(div().w_full().min_w_0().flex().items_center().gap_1()
                                                 .child(if is_directory {
                                                     let arrow_path = relative.clone();
@@ -15349,10 +15362,17 @@ impl Render for Workbench {
                                             let selected = explorer_multi_selection.contains(&file_path);
                                             let status_badge = explorer_git_badges.get(&file_path);
                                             let row_icon = explorer_file_icon_element(&item.name, is_directory, false, 15.0, if selected { TEXT } else { MUTED });
+                                            let tooltip_path = file_path.clone();
+                                            let tooltip_label = file_path.strip_prefix(&workspace_root).unwrap_or(&file_path).display().to_string();
                                             gpui_kit::component::list::ListItem::new(("explorer-flat-row", i))
                                                 .w_full().min_w_0().px_2().py_0().h(px(28.0))
                                                 .selected(selected)
                                                 .accessibility_label(file_path.display().to_string())
+                                                .when(!is_directory, |row| row.tooltip(move |window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(native_explorer_tooltip::file_tooltip(
+                                                        &tooltip_label, &tooltip_path, false, &tr(explorer_locale, "Last Modified"),
+                                                    )).build(window, cx)
+                                                }))
                                                 .child(div().w_full().min_w_0().flex().items_center().gap_2()
                                                     .child(row_icon)
                                                     .child(div().flex_1().min_w_0().truncate().text_sm().child(item.name))
