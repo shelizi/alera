@@ -7,6 +7,8 @@ use std::{
 const MAX_INDEX_BYTES: u64 = 32 * 1024 * 1024;
 #[path = "mobile_workspace_git_scope_gitlink.rs"]
 pub(in super::super) mod gitlink;
+#[path = "mobile_workspace_git_scope_linked_checkout.rs"]
+pub(in super::super) mod branch_checkout;
 fn unavailable() -> HostError {
     state(
         "Linked commits require an exclusively checked-out local branch and ordinary index. Refresh or use desktop.",

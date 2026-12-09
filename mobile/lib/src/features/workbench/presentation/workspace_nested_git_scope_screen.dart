@@ -1338,7 +1338,8 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
               '/${scope.gitRoot}\nCurrent: ${scope.branch ?? "Detached HEAD"}\n'
               'Selected: ${source.name}\nCommit: ${source.oid}\n'
               '${destination == null ? "" : "New: $destination\n"}\n'
-              '${scope.readOnly ? "Create a shared local branch in the verified repository. HEAD, indexes and working files remain unchanged.\n" : "Only this independent repository will change. "}'
+              '${scope.readOnly ? (action == MobileNestedGitBranchAction.checkout ? "Switch only this linked worktree. Other worktree HEADs, indexes and shared branch targets remain unchanged.\n" : "Create a shared local branch in the verified repository. HEAD, indexes and working files remain unchanged.\n") : "Only this independent repository will change. "}'
+              '${review.targetTreeOid == null ? "" : "Changed files (${review.changes.length}):\n${review.changes.map((row) => "${row['status']}: ${row['path']}").join("\n")}\n\n"}'
               'No remote operations or forced checkout.',
             ),
           ),
@@ -1368,7 +1369,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
           _unconfirmed = attempted;
           _notice = attempted
               ? 'Branch result unconfirmed. Refresh before retrying.'
-              : 'Branch review refused. Check for dirty files, protected or unmerged branches, or refresh.';
+              : 'Branch review refused. Check for dirty files, branches occupied by another worktree, protected or unmerged branches, or refresh.';
         });
       }
     } finally {
@@ -1428,14 +1429,17 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                         Text(
                           _writeSupported
                               ? (_scope.readOnly
-                                    ? 'Local branches · Create only'
+                                    ? (_scope.linkedBranchCheckoutSupported
+                                          ? 'Local branches · Linked worktree'
+                                          : 'Local branches · Create only')
                                     : 'Local branches · Independent repository')
                               : 'Local branches · Read-only',
                         ),
                         if (catalog.truncated)
                           const Text('First 512 branches only.'),
                         if (_writeSupported &&
-                            !_scope.readOnly &&
+                            (!_scope.readOnly ||
+                                _scope.linkedBranchCheckoutSupported) &&
                             (_scope.items.isNotEmpty || _scope.truncated))
                           const Text(
                             'Commit pending changes before switching branches.',
@@ -1466,6 +1470,13 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                             itemCount: items.length,
                             itemBuilder: (_, index) {
                               final branch = items[index];
+                              final occupied =
+                                  _scope.linkedBranchCheckoutOccupied?.any(
+                                    (name) =>
+                                        name.toLowerCase() ==
+                                        branch.name.toLowerCase(),
+                                  ) ??
+                                  false;
                               return ListTile(
                                 key: ValueKey('nested-branch-${branch.name}'),
                                 leading: Icon(
@@ -1482,6 +1493,8 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                 subtitle: Text(
                                   branch.current
                                       ? 'Current · ${branch.oid.substring(0, 12)}'
+                                      : occupied
+                                      ? 'Other worktree · ${branch.oid.substring(0, 12)}'
                                       : branch.oid.substring(0, 12),
                                 ),
                                 trailing: !_writeSupported
@@ -1507,7 +1520,9 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                               ),
                                             ),
                                           ),
-                                          if (!_scope.readOnly)
+                                          if (!_scope.readOnly ||
+                                              _scope
+                                                  .linkedBranchCheckoutSupported)
                                             PopupMenuItem(
                                               value: MobileNestedGitBranchAction
                                                   .checkout,

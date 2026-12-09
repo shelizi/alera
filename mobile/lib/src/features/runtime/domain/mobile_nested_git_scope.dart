@@ -51,6 +51,7 @@ class MobileNestedGitScope {
     this.submoduleCheckoutSupported,
     this.linkedLocalBranches,
     this.linkedBranchCreateSupported,
+    this.linkedBranchCheckoutOccupied,
   );
   final String workspaceId;
   final String gitRoot;
@@ -69,6 +70,9 @@ class MobileNestedGitScope {
   /// anchor; the legacy identity catalog remains unchanged.
   final MobileNestedGitBranchCatalog? linkedLocalBranches;
   final bool linkedBranchCreateSupported;
+  final List<String>? linkedBranchCheckoutOccupied;
+  bool get linkedBranchCheckoutSupported =>
+      linkedBranchCheckoutOccupied != null;
   MobileNestedGitBranchCatalog? get displayBranches =>
       readOnly ? linkedLocalBranches : localBranches;
   bool get readOnly => kind != MobileNestedGitKind.independent;
@@ -215,6 +219,28 @@ class MobileNestedGitScope {
                 !linkedIndex))) {
       throw const FormatException('Invalid linked branch creation capability.');
     }
+    final occupied = raw['linkedBranchCheckoutOccupied'];
+    final occupiedBranches = <String>[];
+    if (occupied != null) {
+      if (kind != MobileNestedGitKind.linkedWorktree ||
+          !linkedBranchCreate ||
+          branch is! String ||
+          raw['detachedHead'] != false ||
+          occupied is! List ||
+          occupied.length > 257) {
+        throw const FormatException('Invalid linked checkout capability.');
+      }
+      final seenBranches = <String>{};
+      for (final name in occupied) {
+        if (name is! String ||
+            !_nestedGitBranch(name) ||
+            !seenBranches.add(name) ||
+            name.toLowerCase() == branch.toLowerCase()) {
+          throw const FormatException('Invalid occupied worktree branch.');
+        }
+        occupiedBranches.add(name);
+      }
+    }
     if (checkout &&
         (!linkedIndex ||
             localBranches?.headOid == null ||
@@ -247,6 +273,7 @@ class MobileNestedGitScope {
       checkout,
       linkedLocalBranches,
       linkedBranchCreate,
+      occupied == null ? null : List.unmodifiable(occupiedBranches),
     );
   }
 
@@ -331,8 +358,10 @@ bool validNestedBranchAction(
 ) {
   final catalog = scope.displayBranches;
   if ((scope.readOnly &&
-          (!scope.linkedBranchCreateSupported ||
-              action != MobileNestedGitBranchAction.create)) ||
+          !(action == MobileNestedGitBranchAction.create &&
+                  scope.linkedBranchCreateSupported ||
+              action == MobileNestedGitBranchAction.checkout &&
+                  scope.linkedBranchCheckoutSupported)) ||
       catalog == null ||
       catalog.truncated ||
       (!scope.readOnly && (scope.detachedHead || scope.branch == null)) ||
@@ -350,7 +379,14 @@ bool validNestedBranchAction(
     return destination == null &&
         !source.current &&
         !scope.truncated &&
-        scope.items.isEmpty;
+        scope.items.isEmpty &&
+        (!scope.readOnly ||
+            (scope.branch != null &&
+                !scope.detachedHead &&
+                source.name.toLowerCase() != scope.branch!.toLowerCase() &&
+                !scope.linkedBranchCheckoutOccupied!.any(
+                  (name) => name.toLowerCase() == source.name.toLowerCase(),
+                )));
   }
   if ((action == MobileNestedGitBranchAction.rename ||
           action == MobileNestedGitBranchAction.delete) &&
@@ -381,6 +417,8 @@ class MobileNestedGitBranchReview {
     this.destination,
     this.request,
     this.reviewToken,
+    this.targetTreeOid,
+    this.changes,
   );
   final MobileNestedGitScope scope;
   final MobileNestedGitBranchAction action;
@@ -388,6 +426,32 @@ class MobileNestedGitBranchReview {
   final String? destination;
   final Map<String, Object?> request;
   final String reviewToken;
+  final String? targetTreeOid;
+  final List<Map<String, Object?>> changes;
+
+  static List<Map<String, Object?>> _parseCheckoutChanges(Object? raw) {
+    if (raw is! List || raw.length > maxScopedGitStatusItems) {
+      throw const FormatException('Invalid linked checkout changes.');
+    }
+    final seen = <String>{};
+    return List.unmodifiable(
+      raw.map((row) {
+        if (row is! Map ||
+            row.length != 4 ||
+            row['path'] is! String ||
+            !validNestedGitPath(row['path'] as String) ||
+            !seen.add(row['path'] as String) ||
+            !const {'added', 'deleted', 'modified'}.contains(row['status']) ||
+            !_nestedGitOid(row['oldOid']) ||
+            !_nestedGitOid(row['newOid'])) {
+          throw const FormatException('Invalid linked checkout path.');
+        }
+        return Map<String, Object?>.unmodifiable(
+          Map<String, Object?>.from(row),
+        );
+      }),
+    );
+  }
 
   static Map<String, Object?> buildRequest(
     MobileNestedGitScope scope,
@@ -419,7 +483,9 @@ class MobileNestedGitBranchReview {
     String? destination,
   ) {
     final request = buildRequest(scope, source, action, destination);
-    if (raw.length != request.length + 4 ||
+    final linkedCheckout =
+        scope.readOnly && action == MobileNestedGitBranchAction.checkout;
+    if (raw.length != request.length + (linkedCheckout ? 6 : 4) ||
         !request.entries.every(
           (entry) =>
               raw.containsKey(entry.key) && raw[entry.key] == entry.value,
@@ -427,7 +493,8 @@ class MobileNestedGitBranchReview {
         raw['applied'] != false ||
         raw['resultBranch'] != scope.branch ||
         raw['resultHeadOid'] != scope.localBranches!.headOid ||
-        !_nestedGitToken(raw['reviewToken'])) {
+        !_nestedGitToken(raw['reviewToken']) ||
+        (linkedCheckout && !_nestedGitOid(raw['targetTreeOid']))) {
       throw const FormatException('Nested branch review differs');
     }
     return MobileNestedGitBranchReview._(
@@ -437,12 +504,15 @@ class MobileNestedGitBranchReview {
       destination,
       Map.unmodifiable(request),
       raw['reviewToken'] as String,
+      linkedCheckout ? raw['targetTreeOid'] as String : null,
+      linkedCheckout ? _parseCheckoutChanges(raw['changes']) : const [],
     );
   }
 
   void verifyApplied(Map<String, Object?> raw) {
     final checkout = action == MobileNestedGitBranchAction.checkout;
-    if (raw.length != request.length + 4 ||
+    final linkedCheckout = scope.readOnly && checkout;
+    if (raw.length != request.length + (linkedCheckout ? 6 : 4) ||
         !request.entries.every(
           (entry) =>
               raw.containsKey(entry.key) && raw[entry.key] == entry.value,
@@ -451,8 +521,22 @@ class MobileNestedGitBranchReview {
         raw['reviewToken'] != reviewToken ||
         raw['resultBranch'] != (checkout ? source.name : scope.branch) ||
         raw['resultHeadOid'] !=
-            (checkout ? source.oid : scope.localBranches!.headOid)) {
+            (checkout ? source.oid : scope.localBranches!.headOid) ||
+        (linkedCheckout && raw['targetTreeOid'] != targetTreeOid)) {
       throw const FormatException('Nested branch receipt differs');
+    }
+    if (linkedCheckout) {
+      final actual = _parseCheckoutChanges(raw['changes']);
+      if (actual.length != changes.length ||
+          !List.generate(changes.length, (i) => i).every(
+            (i) => changes[i].entries.every(
+              (entry) =>
+                  actual[i].containsKey(entry.key) &&
+                  actual[i][entry.key] == entry.value,
+            ),
+          )) {
+        throw const FormatException('Linked checkout receipt paths differ.');
+      }
     }
   }
 }

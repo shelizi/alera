@@ -331,6 +331,9 @@ pub(super) async fn handle(
                 && write::linked::index_eligible(&fresh, &observed.repo).is_ok()
             {
                 response["linkedBranchCreateSupported"] = json!(true);
+                if let Ok(occupied) = write::linked::branch_checkout::availability(&fresh, &observed.repo) {
+                    response["linkedBranchCheckoutOccupied"] = occupied;
+                }
             }
             response["inspectionToken"]=json!(token);
         }
@@ -3649,6 +3652,89 @@ mod tests {
                 .is_err()
             );
         }
+        // Linked branch checkout must not overwrite a dirty checkout or a
+        // branch occupied by the owner or another linked worktree.
+        git(&workspace, &["worktree", "add", "-b", "mobile/switch-target", "peer", &outer_oid.to_string()]);
+        let peer_path = workspace.join("peer");
+        let peer = Repository::open(&peer_path).unwrap();
+        let peer_head_path = peer.path().join("HEAD");
+        let peer_index_path = peer.path().join("index");
+        let linked_status = handle(&store, WorkspaceGitScopeStatus,
+            &json!({"workspaceId":"ws","gitRoot":"linked","inspectLinked":true})).await.unwrap();
+        assert!(linked_status["linkedBranchCheckoutOccupied"].as_array().unwrap()
+            .iter().any(|name| name == "mobile/switch-target"));
+        let mut switch = linked_anchor(&store, "linked").await;
+        switch["action"] = json!("checkout");
+        switch["sourceBranch"] = json!("mobile/switch-target");
+        switch["sourceOid"] = json!(outer_oid.to_string());
+        switch["newBranch"] = Value::Null;
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchReview,&switch).await.is_err());
+        git(&peer_path, &["checkout", "--detach", &outer_oid.to_string()]);
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchReview,&switch).await.is_err());
+        assert_eq!(std::fs::read(linked.join("note.txt")).unwrap(), b"unstaged after review\n");
+        std::fs::write(linked.join("note.txt"), "linked working\n").unwrap();
+        let before_index = std::fs::read(linked_repo.path().join("index")).unwrap();
+        let before_parent = std::fs::read(outer.path().join("index")).unwrap();
+        let before_peer_head = std::fs::read(&peer_head_path).unwrap();
+        let before_peer_index = std::fs::read(&peer_index_path).unwrap();
+        let review = branches::handle(10,&store,WorkspaceGitScopeBranchReview,&switch).await.unwrap();
+        assert_eq!(review["applied"], false);
+        assert_eq!(review["resultHeadOid"], commit_oid.to_string());
+        assert_eq!(review["changes"][0]["path"], "note.txt");
+        assert_eq!(review["targetTreeOid"], outer.find_commit(outer_oid).unwrap().tree_id().to_string());
+        assert_eq!(std::fs::read(linked_repo.path().join("index")).unwrap(), before_index);
+        switch["confirmed"] = json!(true);
+        switch["expectedToken"] = review["reviewToken"].clone();
+        assert!(branches::handle(11,&store,WorkspaceGitScopeBranchApply,&switch).await.is_err());
+        git(&peer_path, &["checkout", "mobile/switch-target"]);
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&switch).await.is_err());
+        git(&peer_path, &["checkout", "--detach", &outer_oid.to_string()]);
+        switch.as_object_mut().unwrap().remove("confirmed");
+        switch.as_object_mut().unwrap().remove("expectedToken");
+        let review = branches::handle(10,&store,WorkspaceGitScopeBranchReview,&switch).await.unwrap();
+        switch["confirmed"] = json!(true);
+        switch["expectedToken"] = review["reviewToken"].clone();
+        let peer_lock = peer.path().join("HEAD.lock");
+        std::fs::write(&peer_lock, b"peer writer").unwrap();
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&switch).await.is_err());
+        assert_eq!(std::fs::read(&peer_lock).unwrap(), b"peer writer");
+        std::fs::remove_file(&peer_lock).unwrap();
+        let child_lock = linked_repo.path().join("index.lock");
+        std::fs::write(&child_lock, b"selected writer").unwrap();
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&switch).await.is_err());
+        assert_eq!(std::fs::read(&child_lock).unwrap(), b"selected writer");
+        std::fs::remove_file(&child_lock).unwrap();
+        std::fs::write(linked.join("note.txt"), "late edit\n").unwrap();
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&switch).await.is_err());
+        assert_eq!(std::fs::read(linked.join("note.txt")).unwrap(), b"late edit\n");
+        std::fs::write(linked.join("note.txt"), "linked working\n").unwrap();
+        switch.as_object_mut().unwrap().remove("confirmed");
+        switch.as_object_mut().unwrap().remove("expectedToken");
+        let review = branches::handle(10,&store,WorkspaceGitScopeBranchReview,&switch).await.unwrap();
+        switch["confirmed"] = json!(true);
+        switch["expectedToken"] = review["reviewToken"].clone();
+        let peer_head_before_apply = std::fs::read(&peer_head_path).unwrap();
+        let peer_index_before_apply = std::fs::read(&peer_index_path).unwrap();
+        let result = branches::handle(10,&store,WorkspaceGitScopeBranchApply,&switch).await.unwrap();
+        assert_eq!(result["applied"], true);
+        assert_eq!(result["resultBranch"], "mobile/switch-target");
+        assert_eq!(result["resultHeadOid"], outer_oid.to_string());
+        assert_eq!(result["changes"], review["changes"]);
+        assert_eq!(linked_repo.head().unwrap().shorthand().unwrap(), "mobile/switch-target");
+        assert_eq!(linked_repo.head().unwrap().target(), Some(outer_oid));
+        assert_eq!(linked_repo.find_reference("refs/heads/linked/mobile").unwrap().target(), Some(commit_oid));
+        assert_eq!(std::fs::read(linked.join("note.txt")).unwrap(), b"outer-original\n");
+        assert_eq!(std::fs::read(outer.path().join("index")).unwrap(), before_parent);
+        assert_eq!(outer.head().unwrap().target(), Some(parent_head));
+        assert_eq!(std::fs::read(&peer_head_path).unwrap(), peer_head_before_apply);
+        assert_eq!(std::fs::read(&peer_index_path).unwrap(), peer_index_before_apply);
+        assert_eq!(peer_head_before_apply, before_peer_head);
+        // The peer's normal Git checkouts may refresh stat-cache bytes; only
+        // the mobile operation itself must leave its index byte-identical.
+        assert!(!before_peer_index.is_empty());
+        assert!(!peer_lock.exists());
+        assert!(!child_lock.exists());
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&switch).await.is_err());
         // Respect registered workspace boundaries for a linked checkout.
         let parent = store.find_workspace("ws").await.unwrap().unwrap();
         store

@@ -565,6 +565,111 @@ class _LinkedBranchCreateClient extends _LinkedReadClient {
   }
 }
 
+class _LinkedCheckoutClient extends _LinkedBranchCreateClient {
+  String active = 'linked/mobile';
+  bool dirty = false, failApply = false;
+  static const _occupiedName = 'peer/occupied';
+  final checkoutChanges = <Map<String, Object?>>[
+    {
+      'path': 'note.txt',
+      'status': 'modified',
+      'oldOid': _head,
+      'newOid': _commit,
+    },
+  ];
+
+  @override
+  Map<String, Object?> linkedJson(String root) {
+    final raw = super.linkedJson(root);
+    final refs = {
+      'linked/mobile': _head,
+      'topic/feature': _commit,
+      _occupiedName: _head,
+      ...created,
+    };
+    raw['branch'] = active;
+    raw['detachedHead'] = false;
+    raw['inspectionToken'] = active == 'linked/mobile' ? '8' * 64 : '9' * 64;
+    raw['linkedBranchCheckoutOccupied'] = [_occupiedName];
+    if (!dirty) raw['items'] = [];
+    raw['localBranches'] = {
+      'branch': active,
+      'headOid': refs[active],
+      'truncated': false,
+      'items': [
+        {'name': active, 'oid': refs[active], 'current': true},
+      ],
+    };
+    raw['linkedLocalBranches'] = {
+      'branch': active,
+      'headOid': refs[active],
+      'truncated': false,
+      'items': [
+        for (final entry in refs.entries)
+          {
+            'name': entry.key,
+            'oid': entry.value,
+            'current': entry.key == active,
+          },
+      ],
+    };
+    return raw;
+  }
+
+  @override
+  Future<MobileNestedGitBranchReview> reviewNestedGitBranch(
+    MobileNestedGitScope scope,
+    MobileNestedGitBranch source,
+    MobileNestedGitBranchAction action,
+    String? destination,
+  ) async {
+    if (action != MobileNestedGitBranchAction.checkout) {
+      return super.reviewNestedGitBranch(scope, source, action, destination);
+    }
+    final review = MobileNestedGitBranchReview.parse(
+      {
+        ...MobileNestedGitBranchReview.buildRequest(
+          scope,
+          source,
+          action,
+          destination,
+        ),
+        'reviewToken': _token,
+        'applied': false,
+        'resultBranch': scope.branch,
+        'resultHeadOid': scope.localBranches!.headOid,
+        'targetTreeOid': _head,
+        'changes': checkoutChanges,
+      },
+      scope,
+      source,
+      action,
+      destination,
+    );
+    reviews.add(review);
+    return review;
+  }
+
+  @override
+  Future<void> applyNestedGitBranch(MobileNestedGitBranchReview review) async {
+    if (review.action != MobileNestedGitBranchAction.checkout) {
+      return super.applyNestedGitBranch(review);
+    }
+    applied.add(review);
+    if (failApply) throw StateError('unconfirmed');
+    review.verifyApplied({
+      ...review.request,
+      'reviewToken': review.reviewToken,
+      'applied': true,
+      'resultBranch': review.source.name,
+      'resultHeadOid': review.source.oid,
+      'targetTreeOid': review.targetTreeOid,
+      'changes': checkoutChanges,
+    });
+    active = review.source.name;
+  }
+}
+
 class _GitlinkClient extends _LinkedReadClient {
   _GitlinkClient({super.submodule = true});
   bool gitlinkEnabled = true, failApply = false, staged = false;
@@ -4975,6 +5080,139 @@ void main() {
       },
     );
   }
+
+  test(
+    'linked checkout validates exact occupied refs and reviewed file paths',
+    () async {
+      final client = _LinkedCheckoutClient();
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      final target = scope.displayBranches!.items.firstWhere(
+        (row) => row.name == 'topic/feature',
+      );
+      final occupied = scope.displayBranches!.items.firstWhere(
+        (row) => row.name == 'peer/occupied',
+      );
+      expect(scope.linkedBranchCheckoutSupported, isTrue);
+      expect(
+        validNestedBranchAction(
+          scope,
+          target,
+          MobileNestedGitBranchAction.checkout,
+          null,
+        ),
+        isTrue,
+      );
+      expect(
+        validNestedBranchAction(
+          scope,
+          occupied,
+          MobileNestedGitBranchAction.checkout,
+          null,
+        ),
+        isFalse,
+      );
+      final review = await client.reviewNestedGitBranch(
+        scope,
+        target,
+        MobileNestedGitBranchAction.checkout,
+        null,
+      );
+      expect(review.changes.single['path'], 'note.txt');
+      final receipt = <String, Object?>{
+        ...review.request,
+        'reviewToken': review.reviewToken,
+        'applied': true,
+        'resultBranch': target.name,
+        'resultHeadOid': target.oid,
+        'targetTreeOid': review.targetTreeOid,
+        'changes': review.changes,
+      };
+      review.verifyApplied(receipt);
+      expect(
+        () => review.verifyApplied({...receipt, 'changes': []}),
+        throwsFormatException,
+      );
+      expect(
+        () => review.verifyApplied({...receipt, 'targetTreeOid': _commit}),
+        throwsFormatException,
+      );
+      for (final invalid in [
+        ['linked/mobile'],
+        ['peer/occupied', 'peer/occupied'],
+        [23],
+      ]) {
+        final raw = client.linkedJson('packages/inner')
+          ..['linkedBranchCheckoutOccupied'] = invalid;
+        expect(
+          () => MobileNestedGitScope.parse(raw, 'ws', 'packages/inner'),
+          throwsFormatException,
+        );
+      }
+      client.dirty = true;
+      final dirty = await client.loadNestedGitScope('ws', 'packages/inner');
+      expect(
+        validNestedBranchAction(
+          dirty,
+          target,
+          MobileNestedGitBranchAction.checkout,
+          null,
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets(
+    'linked checkout marks occupied branches and confirms reviewed files',
+    (tester) async {
+      final client = _LinkedCheckoutClient();
+      await _mount(tester, client, () => true);
+      final entry = find.byKey(const ValueKey('nested-git-branches'));
+      await tester.ensureVisible(entry);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      expect(find.text('Local branches · Linked worktree'), findsOneWidget);
+      expect(find.textContaining('Other worktree ·'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('nested-branch-actions-peer/occupied')),
+      );
+      await tester.pumpAndSettle();
+      final disabled = tester
+          .widget<PopupMenuItem<MobileNestedGitBranchAction>>(
+            find.widgetWithText(
+              PopupMenuItem<MobileNestedGitBranchAction>,
+              'Switch branch',
+            ),
+          );
+      expect(disabled.enabled, isFalse);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nested-branch-actions-topic/feature')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Rename branch'), findsNothing);
+      expect(find.text('Delete merged branch'), findsNothing);
+      await tester.tap(find.text('Switch branch'));
+      await tester.pumpAndSettle();
+      expect(find.text('Switch branch?'), findsOneWidget);
+      expect(find.textContaining('modified: note.txt'), findsOneWidget);
+      expect(client.applied, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-branch-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.active, 'topic/feature');
+      expect(client.applied.single.source.name, 'topic/feature');
+      expect(
+        tester
+            .widget<ListTile>(
+              find.byKey(const ValueKey('nested-branch-topic/feature')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   test('nested branch catalog validates current identity and old Host compatibility', () {
     final old = MobileNestedGitScope.parse(scopeJson(), 'ws', 'packages/inner');

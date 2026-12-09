@@ -168,7 +168,7 @@ fn prepare(
     })
 }
 
-fn serialize_index(
+pub(in super::super) fn serialize_index(
     root: &WorkspaceNestedGitRoot,
     repo: &Repository,
     tree: &git2::Tree<'_>,
