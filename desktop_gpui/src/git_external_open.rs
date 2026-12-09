@@ -508,6 +508,37 @@ fn resolve_local_editor(
         .ok_or_else(|| format!("{} is not installed or on PATH", editor))
 }
 
+/// Resolve installations without spawning an editor or invoking a shell.
+/// An invalid reviewed override is unavailable, even if PATH contains another
+/// executable for that same editor. The result is only advisory: each actual
+/// launch still resolves and validates the exact selected editor.
+pub fn installed_local_external_editors(
+    root: &Path,
+    prefs: &LocalExternalEditorSettings,
+) -> Vec<&'static str> {
+    let Ok(workspace) = dunce::canonicalize(root) else { return Vec::new(); };
+    if !workspace.is_dir() || !prefs.valid_shape() {
+        return Vec::new();
+    }
+    ["zed", "vscode"].into_iter()
+        .filter(|kind| resolve_local_editor(kind, &workspace, prefs).is_ok())
+        .collect()
+}
+
+/// Classic's resolved editor is listed first; the other installed editor is
+/// an explicit alternative. Unknown or duplicate kinds never enter a menu.
+pub fn local_external_editor_menu_order(
+    preferred: &str,
+    installed: &[&str],
+) -> Vec<&'static str> {
+    let order = match preferred {
+        "zed" => ["zed", "vscode"],
+        "vscode" => ["vscode", "zed"],
+        _ => return Vec::new(),
+    };
+    order.into_iter().filter(|kind| installed.contains(kind)).collect()
+}
+
 fn resolve_preferred_local_editor(
     preferred: &str,
     workspace: &Path,
@@ -1332,6 +1363,30 @@ fn main(){
         prefs.executable_paths.insert("vscode".into(), dir.path().join("missing.exe").to_str().unwrap().into());
         assert!(prepare_selected_local_external_file(&workspace, file, "vscode", &prefs).is_err());
         assert!(prepare_selected_local_external_file(&workspace, file, "zed", &prefs).is_ok());
+    }
+
+    #[test]
+    fn editor_discovery_and_menu_order_are_exact_and_resolution_only() {
+        let (dir, workspace, exe) = local_editor_fixture();
+        let mut prefs = LocalExternalEditorSettings::default();
+        prefs.executable_paths.insert("zed".into(), exe.to_str().unwrap().into());
+        prefs.executable_paths.insert("vscode".into(), exe.to_str().unwrap().into());
+        let before = prefs.clone();
+        assert_eq!(installed_local_external_editors(&workspace, &prefs), vec!["zed", "vscode"]);
+        assert_eq!(prefs, before);
+        assert!(!workspace.join("external-argv.txt").exists(), "discovery must never launch a process");
+        assert_eq!(local_external_editor_menu_order("vscode", &["zed", "vscode"]), vec!["vscode", "zed"]);
+        assert_eq!(local_external_editor_menu_order("zed", &["vscode"]), vec!["vscode"]);
+        assert!(local_external_editor_menu_order("zed", &[]).is_empty());
+        assert_eq!(local_external_editor_menu_order("zed", &["unknown", "zed", "zed"]), vec!["zed"]);
+        assert!(local_external_editor_menu_order("unknown", &["zed"]).is_empty());
+        prefs.executable_paths.insert("zed".into(), dir.path().join("missing.exe").to_str().unwrap().into());
+        assert_eq!(installed_local_external_editors(&workspace, &prefs), vec!["vscode"]);
+        let unsafe_exe = workspace.join("editor.exe");
+        std::fs::copy(&exe, &unsafe_exe).unwrap();
+        prefs.executable_paths.insert("vscode".into(), unsafe_exe.to_str().unwrap().into());
+        assert!(installed_local_external_editors(&workspace, &prefs).is_empty());
+        assert!(installed_local_external_editors(&workspace.join("missing"), &before).is_empty());
     }
 
     #[test]

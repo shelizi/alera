@@ -1,4 +1,9 @@
 _version: 2
+"Checking installed editors…":
+  en: "Checking installed editors…"
+  zh-TW: "正在偵測已安裝的編輯器…"
+  zh-CN: "正在检测已安装的编辑器…"
+  ja: "インストール済みのエディターを確認中…"
 "Open in Zed":
   en: "Open in Zed"
   zh-TW: "在 Zed 中開啟"

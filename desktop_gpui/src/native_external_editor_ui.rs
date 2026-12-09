@@ -171,6 +171,13 @@ impl CodeOpenSource {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct EditorDiscoveryKey {
+    generation: u64,
+    root: PathBuf,
+    prefs: LocalExternalEditorSettings,
+}
+
 pub(super) struct ExternalEditorUi {
     input: Entity<QuickOpenInput>,
     draft: Option<&'static str>,
@@ -181,6 +188,8 @@ pub(super) struct ExternalEditorUi {
     implicit_request: u64,
     implicit_pending: Option<(u64, PathBuf, CodeOpenSource)>,
     implicit_last_launch: Option<(u64, PathBuf, std::time::Instant)>,
+    discovery_pending: bool,
+    discovered: Option<(EditorDiscoveryKey, std::time::Instant, Vec<&'static str>)>,
 }
 
 impl ExternalEditorUi {
@@ -195,11 +204,74 @@ impl ExternalEditorUi {
             implicit_request: 0,
             implicit_pending: None,
             implicit_last_launch: None,
+            discovery_pending: false,
+            discovered: None,
         }
     }
 }
 
 impl Workbench {
+    fn editor_discovery_key(&self) -> EditorDiscoveryKey {
+        EditorDiscoveryKey {
+            generation: self.workspace_generation,
+            root: self.model.root().to_path_buf(),
+            prefs: self.native_settings.external_editor_local.clone(),
+        }
+    }
+
+    /// Prewarm without filesystem or executable probing on the UI thread.
+    /// Keep at most one worker and discard results for changed settings.
+    pub(super) fn refresh_external_editor_discovery(&mut self, cx: &mut Context<Self>) {
+        if self.external_editor_ui.discovery_pending
+            || self.external_editor_ui.busy
+            || self.settings_shared_busy
+            || self.settings_shared_error.is_some()
+            || !matches!(self.settings_extra_values.get("editor.externalEditor")
+                .and_then(serde_json::Value::as_str), Some("zed" | "vscode"))
+        {
+            return;
+        }
+        let key = self.editor_discovery_key();
+        if self.external_editor_ui.discovered.as_ref().is_some_and(|(previous, time, _)| {
+            previous == &key && time.elapsed() < std::time::Duration::from_secs(30)
+        }) {
+            return;
+        }
+        self.external_editor_ui.discovery_pending = true;
+        let store = self.native_settings_store.clone();
+        cx.spawn(async move |owner, cx| {
+            let worker_key = key.clone();
+            let installed = cx.background_spawn(async move {
+                if store.is_some_and(|store| {
+                    !store.read().is_ok_and(|saved| saved.external_editor_local == worker_key.prefs)
+                }) {
+                    return Vec::new();
+                }
+                alera_gpui_desktop::git_external_open::installed_local_external_editors(
+                    &worker_key.root, &worker_key.prefs,
+                )
+            }).await;
+            let _ = owner.update(cx, |view, cx| {
+                view.external_editor_ui.discovery_pending = false;
+                if view.editor_discovery_key() == key {
+                    view.external_editor_ui.discovered = Some((key, std::time::Instant::now(), installed));
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    /// Only display installations belonging to this exact workspace/settings.
+    /// A cached answer is advisory and cannot bypass launch-time resolution.
+    pub(super) fn installed_external_editor_menu_order(&self, preferred: &str) -> Option<Vec<&'static str>> {
+        let key = self.editor_discovery_key();
+        self.external_editor_ui.discovered.as_ref()
+            .filter(|(previous, _, _)| previous == &key)
+            .map(|(_, _, installed)| {
+                alera_gpui_desktop::git_external_open::local_external_editor_menu_order(preferred, installed)
+            })
+    }
+
     fn begin_external_editor_override(&mut self, kind: &'static str, cx: &mut Context<Self>) {
         if self.external_editor_ui.busy {
             return;
@@ -311,6 +383,7 @@ impl Workbench {
                         state.status = format!("External editor setting not saved: {error}");
                     }
                 }
+                view.refresh_external_editor_discovery(cx);
                 cx.notify();
             });
         })

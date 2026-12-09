@@ -378,6 +378,7 @@ impl Workbench {
                             Some(format!("Shared settings Host unavailable: {error}"));
                     }
                 }
+                view.refresh_external_editor_discovery(cx);
                 cx.notify();
             })
             .ok();

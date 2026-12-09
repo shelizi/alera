@@ -399,11 +399,12 @@ impl Workbench {
     /// Share explicit choices between Explorer and Source Control. Retain
     /// the exact target and settings snapshot until the user activates one.
     fn append_selected_external_editor_items(
-        mut menu: gpui_kit::component::menu::PopupMenu,
+        menu: gpui_kit::component::menu::PopupMenu,
         owner: &gpui::WeakEntity<Self>,
         target: SelectedExternalEditorTarget,
         generation: u64,
         locale: UiLocale,
+        window: &mut Window,
         cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu {
         let Some(entity) = owner.upgrade() else { return menu; };
@@ -431,17 +432,23 @@ impl Workbench {
         }
         let prefs = view.native_settings.external_editor_local.clone();
         let preferred = preferred.to_owned();
-        let order = if preferred == "zed" {
-            [("zed", "Open in Zed"), ("vscode", "Open in VS Code")]
-        } else {
-            [("vscode", "Open in VS Code"), ("zed", "Open in Zed")]
+        let installed = view.installed_external_editor_menu_order(&preferred);
+        let refresh_owner = owner.clone();
+        window.defer(cx, move |_, cx| {
+            let _ = refresh_owner.update(cx, |view, cx| view.refresh_external_editor_discovery(cx));
+        });
+        let Some(order) = installed else {
+            return menu.item(PopupMenuItem::new(tr(locale, "Checking installed editors…")).disabled(true));
         };
-        for (editor, label) in order {
+        let Some(&resolved) = order.first() else { return menu; };
+        let label = tr(locale, if resolved == "zed" { "Open in Zed" } else { "Open in VS Code" });
+        let owner = owner.clone();
+        let make_item = move |editor: &'static str, label: String, checked: bool| {
             let selected_owner = owner.clone();
             let target = target.clone();
             let preference = preferred.clone();
             let prefs = prefs.clone();
-            menu = menu.item(PopupMenuItem::new(tr(locale, label))
+            PopupMenuItem::new(label).checked(checked)
                 .on_click(move |_, _, cx| {
                     let _ = selected_owner.update(cx, |view, cx| {
                         if view.workspace_generation != generation
@@ -458,9 +465,21 @@ impl Workbench {
                         }
                         view.open_selected_local_external_target(target.clone(), editor, cx);
                     });
-                }));
+                })
+        };
+        if order.len() == 1 {
+            menu.item(make_item(resolved, label.to_string(), false))
+        } else {
+            // Kit's submenu parent navigates; it does not run a command.
+            // The first, checked child launches the resolved editor.
+            menu.submenu(label, window, cx, move |mut menu, _, _| {
+                for &editor in &order {
+                    let name = if editor == "zed" { "Zed" } else { "VS Code" };
+                    menu = menu.item(make_item(editor, name.into(), editor == resolved));
+                }
+                menu
+            })
         }
-        menu
     }
 
     pub(super) fn kit_selected_external_editor_menu(
@@ -472,10 +491,10 @@ impl Workbench {
         &mut Window,
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu + 'static {
-        move |menu, _, cx| {
+        move |menu, window, cx| {
             let locale = owner.upgrade().map(|entity| entity.read(cx).settings_menu_locale)
                 .unwrap_or_else(|| UiLocale::from_preference("system"));
-            Self::append_selected_external_editor_items(menu, &owner, target.clone(), generation, locale, cx)
+            Self::append_selected_external_editor_items(menu, &owner, target.clone(), generation, locale, window, cx)
         }
     }
 
@@ -491,7 +510,7 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
-        move |mut menu, _, cx| {
+        move |mut menu, window, cx| {
             let locale = owner
                 .upgrade()
                 .map(|entity| entity.read(cx).settings_menu_locale)
@@ -547,7 +566,7 @@ impl Workbench {
                     };
                     if action == anchor {
                         menu = Self::append_selected_external_editor_items(
-                            menu, &owner, target.clone(), *generation, locale, cx,
+                            menu, &owner, target.clone(), *generation, locale, window, cx,
                         );
                     }
                 }
@@ -597,7 +616,7 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
-        move |mut menu, _, cx| {
+        move |mut menu, window, cx| {
             let Some(entity) = owner.upgrade() else {
                 return menu;
             };
@@ -721,7 +740,7 @@ impl Workbench {
                     if action == MixedContextAction::OpenDefaultApplication {
                         if let Some(target) = external_tab_target.clone() {
                             menu = Self::append_selected_external_editor_items(
-                                menu, &owner, target, generation, locale, cx,
+                                menu, &owner, target, generation, locale, window, cx,
                             );
                         }
                     }
@@ -981,7 +1000,7 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
-        move |mut menu, _, cx| {
+        move |mut menu, window, cx| {
             let locale = owner
                 .upgrade()
                 .map(|entity| entity.read(cx).settings_menu_locale)
@@ -1084,8 +1103,15 @@ impl Workbench {
                 if action == GitChangeMenuAction::OpenExternal {
                     menu = Self::append_selected_external_editor_items(
                         menu, &owner, SelectedExternalEditorTarget::GitChange(row.clone()),
-                        generation, locale, cx,
+                        generation, locale, window, cx,
                     );
+                    // Supported Hosts use the installed-only named action.
+                    // Keep the generic compatibility entry for older Hosts.
+                    if owner.upgrade().is_some_and(|entity| {
+                        entity.read(cx).settings_extra_values.contains_key("editor.externalEditor")
+                    }) {
+                        continue;
+                    }
                 }
                 let owner = owner.clone();
                 let row = row.clone();
