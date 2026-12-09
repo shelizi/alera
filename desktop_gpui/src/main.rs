@@ -1385,6 +1385,8 @@ struct Workbench {
     native_scrollback_status: String,
     native_code_copy_busy: bool,
     native_code_copy_status: String,
+    native_osc52_busy: bool,
+    native_osc52_status: String,
     native_close_confirmation_busy: bool,
     native_close_confirmation_status: String,
     shell_environment_reload_busy: bool,
@@ -13180,7 +13182,23 @@ impl Workbench {
             cx.notify();
         }
     }
-    fn pump_native_terminal_stream(&mut self, cx: &mut Context<Self>) {
+    fn pump_native_terminal_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let osc52_target = if self.native_settings.terminal_allow_osc52_clipboard
+            && !self.native_osc52_busy && self.native_settings_error.is_none()
+            && window.is_window_active() && self.workbench_shortcut_ready(window, cx)
+            && self.terminals.view_mode == TerminalViewMode::Screen
+        {
+            let pane = self.mixed_panes.focused_pane();
+            let focused = match pane {
+                PaneSlot::Primary => self.terminal_input.read(cx).focus_handle(cx).is_focused(window)
+                    || self.terminal_keyboard_focus.is_focused(window),
+                PaneSlot::Secondary => self.secondary_terminal_input.read(cx).focus_handle(cx).is_focused(window)
+                    || self.secondary_terminal_keyboard_focus.is_focused(window),
+            };
+            if focused { self.terminal_tool_target(pane) } else { None }
+        } else { None };
+        let osc52_index = osc52_target.as_ref().and_then(|target| self.terminals.index_for_context(target));
+        self.terminals.invalidate_osc52_except(osc52_index);
         let live_views: Vec<_> = self
             .terminals
             .tabs
@@ -13237,6 +13255,34 @@ impl Workbench {
                     visible.push((tab.handle.clone(), tab.workspace_id.clone(), tab.tab_id.clone()));
                 }
             }
+        }
+        // Protect every displayed view, even if its worker stopped while
+        // hidden. The shared stream is recycled as one batch only after
+        // pending interactive receipts have drained.
+        let mut protected=visible.iter().map(|(handle,_,_)|handle.clone()).collect::<Vec<_>>();
+        for index in [self.terminals.active_tab,split_index,self.detached_index()].into_iter().flatten(){
+            if let Some(tab)=self.terminals.tabs.get(index){
+                if !protected.contains(&tab.handle){protected.push(tab.handle.clone());}
+            }
+        }
+        if self.terminals.prepare_visible_buffers(&protected,Instant::now()){cx.notify();}
+        let memory_mb=self.settings_extra_values.get("terminal.bufferBudgetMegabytes")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(alera_core::desktop_settings_contract::DEFAULT_TERMINAL_MEMORY_BUDGET_MB).min(4096);
+        let budget_bytes=memory_mb.saturating_mul(1024*1024).min(usize::MAX as u64) as usize;
+        if !self.terminal_key_sending && self.terminal_key_queue.is_empty()
+            && self.main_terminal_resize_inflight.is_empty()
+            && self.terminal_stream.as_ref().is_none_or(|stream|stream.can_recycle_for_buffer_budget())
+            && self.terminals.enforce_buffer_budget(budget_bytes,&protected)>0 {
+            // The CLI sidecar has no per-lease unobserve command. Drop the
+            // old observer connection, never terminate its Host PTYs.
+            // Intact visible grids keep their validated resume cursors.
+            self.terminal_stream=None;
+            self.terminals.prepare_stream_reconnect();
+            self.terminal_stream_retry.recovered(Instant::now());
+            self.detached_resize_stream_lost();
+            self.composer_stream_lost(cx);
+            cx.notify();
         }
         // Even when a newly restarted Host temporarily reports zero live
         // sessions, display-only Native tabs may still have valid persistent
@@ -13343,13 +13389,19 @@ impl Workbench {
                     self.terminal_stream_retry.recovered(Instant::now());
                     repaint = true;
                 }
-                StreamViewUpdate::Output { identity, bytes } => {
-                    if self.terminals.apply_stream_output(
-                        &identity.session_id,
-                        &identity.workspace_id,
-                        &identity.tab_id,
-                        &bytes,
-                    ) {
+                StreamViewUpdate::Output { identity, bytes, clipboard_live } => {
+                    let allow = clipboard_live && osc52_target.as_ref().is_some_and(|target|
+                        target.handle == identity.session_id
+                            && target.workspace_id() == identity.workspace_id
+                            && target.tab_id() == identity.tab_id
+                            && self.terminals.context_target_is_live(target));
+                    let (applied, clipboard) = self.terminals.apply_stream_output_with_clipboard(
+                        &identity.session_id, &identity.workspace_id, &identity.tab_id, &bytes, allow,
+                    );
+                    if applied {
+                        if let Some(text) = clipboard {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                        }
                         parsed_bytes += bytes.len();
                         self.terminal_poll_cadence.record_activity(Instant::now());
                         repaint = true;
@@ -13494,7 +13546,7 @@ impl Workbench {
         }
     }
 
-    fn start_terminal_polling(&mut self, cx: &mut Context<Self>) {
+    fn start_terminal_polling(&mut self, terminal_window: gpui::AnyWindowHandle, cx: &mut Context<Self>) {
         // One bounded Git invalidation timer for the entire Workbench,
         // independent of Terminal sessions and invisible when idle.
         cx.spawn(async move |view, cx| loop {
@@ -13514,7 +13566,7 @@ impl Workbench {
                 break;
             }
         }).detach();
-        // Native Host push is consumed on a 16ms visible-screen frame.
+        // Native Host push uses the reviewed local Output Refresh FPS.
         // Legacy CLI reads retain their adaptive 100/350/1500ms rate and
         // hidden/stream-disconnected views retain the 50ms housekeeping wake.
         // One lifecycle-bound timer, never one timer per Terminal tab.
@@ -13522,15 +13574,14 @@ impl Workbench {
             let mut wake = TerminalPollCadence::WAKE_INTERVAL;
             loop {
                 cx.background_executor().timer(wake).await;
-                let next = view.update(cx, |view, cx| {
-                    view.pump_native_terminal_stream(cx);
+                let next = terminal_window.update(cx, |_, window, cx| view.update(cx, |view, cx| {
+                    view.pump_native_terminal_stream(window, cx);
                     let foreground = view.center_view == CenterView::Terminal
                         || view.mixed_panes.background_host_target().is_some()
                         || view.detached_index().is_some();
-                    let next_wake = TerminalPollCadence::wake_interval(
-                        view.terminal_stream.is_some(),
-                        foreground,
-                    );
+                    let fps=view.settings_extra_values.get("terminal.outputRefreshFps")
+                        .and_then(serde_json::Value::as_u64).unwrap_or(alera_core::desktop_settings_contract::DEFAULT_OUTPUT_REFRESH_FPS);
+                    let next_wake = TerminalPollCadence::wake_interval_with_fps(view.terminal_stream.is_some(),foreground,fps);
                     if (view.terminals.active_ticket().is_none()
                         && view.mixed_panes.background_host_target().is_none())
                         || !view
@@ -13543,10 +13594,10 @@ impl Workbench {
                     view.refresh_terminal_output(cx);
                     view.refresh_terminal_split_output(cx);
                     next_wake
-                });
+                }));
                 match next {
-                    Ok(next) => wake = next,
-                    Err(_) => break,
+                    Ok(Ok(next)) => wake = next,
+                    _ => break,
                 }
             }
         })
@@ -20021,6 +20072,8 @@ fn main() {
                             native_scrollback_status: String::new(),
                             native_code_copy_busy: false,
                             native_code_copy_status: String::new(),
+                            native_osc52_busy: false,
+                            native_osc52_status: String::new(),
                             native_close_confirmation_busy: false,
                             native_close_confirmation_status: String::new(),
                             shell_environment_reload_busy: false,
@@ -20346,7 +20399,7 @@ fn main() {
                         // cancellation through the standard Input / Textarea adapter.
                         if graph_smoke { return; }
                         view.restore_keep_alive(cx);
-                        view.start_terminal_polling(cx);
+                        view.start_terminal_polling(window.window_handle(), cx);
                         view.start_pull_request_monitor(cx);
                         view.start_archive_sweep(cx);
                         view.start_remote_hosts_polling(cx);

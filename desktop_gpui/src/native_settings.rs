@@ -130,6 +130,9 @@ pub struct NativeSettings {
     /// Device-local preference, as in Classic; not part of cloud configuration.
     #[serde(default = "default_show_pr_status")]
     pub terminal_show_code_block_copy_button: bool,
+    /// Explicit local consent only. Never migrated from cloud or exposed to MCP.
+    #[serde(default)]
+    pub terminal_allow_osc52_clipboard: bool,
     /// Classic device-local close protection, enabled for older installations.
     #[serde(default = "default_show_pr_status")]
     pub terminal_confirm_close_running_processes: bool,
@@ -194,6 +197,7 @@ impl Default for NativeSettings {
             terminal_font_size: 13.0,
             terminal_scrollback_lines: default_terminal_scrollback_lines(),
             terminal_show_code_block_copy_button: true,
+            terminal_allow_osc52_clipboard: false,
             terminal_confirm_close_running_processes: true,
             powershell7_executable_path: None,
             keep_alive_enabled: false,
@@ -236,7 +240,7 @@ impl NativeSettings {
         for path in alera_core::desktop_settings_contract::SHARED_DESKTOP_PATHS {
             let Some(value) = values.get(path) else {
                 if path==alera_core::whisper_models::LOCAL_MODEL_PATH || alera_core::desktop_settings_contract::shared_dictation_preference(path)
-                    || alera_core::desktop_settings_contract::shared_terminal_appearance_preference(path) || path == "terminal.showComposerByDefault" || path == "terminal.loginShell" || matches!(
+                    || alera_core::desktop_settings_contract::shared_terminal_appearance_preference(path) || path == "terminal.showComposerByDefault" || path == "terminal.loginShell" || alera_core::desktop_settings_contract::terminal_runtime_preference(path) || matches!(
                     path,
                     "agents.quotaUnpinnedKeys"
                         | "editor.externalEditor"
@@ -294,6 +298,8 @@ impl NativeSettings {
                 if !alera_core::whisper_models::valid_model_selection(value) {
                     return Err(io::Error::new(io::ErrorKind::InvalidData,"Invalid local Whisper model selection"));
                 }
+            } else if alera_core::desktop_settings_contract::terminal_runtime_preference(path) {
+                if !alera_core::desktop_settings_contract::valid_terminal_runtime_preference(path,value){return Err(io::Error::other("Invalid terminal runtime preference"));}
             } else if path=="terminal.loginShell" {
                 if !value.is_null() && !value.is_boolean(){
                     return Err(io::Error::other("Invalid Host login shell choice"));
@@ -693,6 +699,20 @@ impl NativeSettingsStore {
         self.persist(&settings)?;
         if self.read()?.terminal_confirm_close_running_processes!=next{
             return Err(io::Error::other("Terminal close preference readback mismatch"));
+        }
+        Ok(())
+    }
+
+    pub fn compare_and_set_terminal_osc52(&self, expected: bool, next: bool) -> io::Result<()> {
+        let _lock = self.lock()?;
+        let mut settings = self.read()?;
+        if settings.terminal_allow_osc52_clipboard != expected {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Clipboard permission changed in another window"));
+        }
+        settings.terminal_allow_osc52_clipboard = next;
+        self.persist(&settings)?;
+        if self.read()?.terminal_allow_osc52_clipboard != next {
+            return Err(io::Error::other("Clipboard permission readback mismatch"));
         }
         Ok(())
     }
@@ -1168,7 +1188,13 @@ mod tests {
             "terminal.showComposerByDefault":true,
             "terminal.toolbarCorner":"bottomLeft",
             "terminal.wordSeparators":":-",
+            "terminal.colorOverrides":{"foreground":"#abcdef","background":null,"cursor":null,"selection":null},
             "terminal.loginShell":true,
+            "terminal.hostScrollbackBytes":20000000,
+            "terminal.outputRefreshFps":30,
+            "terminal.bufferBudgetMegabytes":512,
+            "terminal.hostEmptyShutdownDelaySeconds":120,
+            "terminal.hostDetachedSessionShutdownDelaySeconds":7200,
             "aiDictation.enabled":false,
             "aiDictation.transcriptionEngine":"localWhisper",
             "aiDictation.language":null,
@@ -1577,6 +1603,27 @@ mod tests {
         assert!(!stored.context_is_search);
         assert!(!stored.context_is_references);
         assert!(!stored.context_is_pull_requests);
+    }
+
+    #[test]
+    fn osc52_defaults_off_and_is_never_agent_writable() {
+        assert!(!NativeSettings::default().terminal_allow_osc52_clipboard);
+        assert!(!NativeSettings::writable("terminal.allowOsc52Clipboard"));
+        assert!(!NativeSettings::shared_host_owned("terminal.allowOsc52Clipboard"));
+        assert!(!alera_core::desktop_settings_contract::cli_writable("terminal.allowOsc52Clipboard"));
+        let mut legacy = serde_json::to_value(NativeSettings::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("terminalAllowOsc52Clipboard");
+        legacy.as_object_mut().unwrap().remove("terminal_allow_osc52_clipboard");
+        assert!(!serde_json::from_value::<NativeSettings>(legacy.clone()).unwrap().terminal_allow_osc52_clipboard);
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(SETTINGS_FILENAME), serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let store = NativeSettingsStore::new(dir.path());
+        assert!(!store.read().unwrap().terminal_allow_osc52_clipboard);
+        store.compare_and_set_terminal_osc52(false, true).unwrap();
+        assert!(NativeSettingsStore::new(dir.path()).read().unwrap().terminal_allow_osc52_clipboard);
+        assert!(store.compare_and_set_terminal_osc52(false, true).is_err());
+        store.compare_and_set_terminal_osc52(true, false).unwrap();
+        assert!(!store.read().unwrap().terminal_allow_osc52_clipboard);
     }
 
     #[test]

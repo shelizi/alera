@@ -94,6 +94,7 @@ pub mod terminal_bootstrap;
 pub mod terminal_output_budget;
 pub mod terminal_panes;
 pub mod terminal_stream_bridge;
+pub mod terminal_osc52;
 pub mod terminal_theme;
 pub mod visible_line_hit;
 pub mod visual_tokens;

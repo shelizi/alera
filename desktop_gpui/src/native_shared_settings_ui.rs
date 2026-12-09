@@ -181,6 +181,7 @@ impl Workbench {
             .iter()
             .filter(|(path, _)| {
                 alera_core::desktop_settings_contract::extended_portable(path)
+                    || alera_core::desktop_settings_contract::terminal_runtime_preference(path)
                     || path.as_str()==alera_core::whisper_models::LOCAL_MODEL_PATH
                     || matches!(
                         path.as_str(),
@@ -423,11 +424,14 @@ impl Workbench {
             || path == "agents.quotaUnpinnedKeys"
             || path == "agents.builtinMcpEnabled"
             || path == "terminal.loginShell"
+            || alera_core::desktop_settings_contract::terminal_runtime_preference(path)
         {
             let valid = if path == alera_core::whisper_models::LOCAL_MODEL_PATH {
                 alera_core::whisper_models::valid_model_selection(&value)
             } else if path == "agents.builtinMcpEnabled" {
                 value.is_boolean()
+            } else if alera_core::desktop_settings_contract::terminal_runtime_preference(path) {
+                alera_core::desktop_settings_contract::valid_terminal_runtime_preference(path,&value)
             } else if path == "terminal.loginShell" {
                 value.is_null() || value.is_boolean()
             } else if path == "agents.quotaUnpinnedKeys" {

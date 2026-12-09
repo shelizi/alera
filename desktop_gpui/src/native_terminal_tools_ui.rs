@@ -54,7 +54,7 @@ impl Workbench {
     /// The mixed projection, active Host preview and active pane must all
     /// agree. Never infer a terminal from the last selected global index when
     /// an Editor/Git/Explorer/Dashboard surface is actually visible.
-    fn terminal_tool_target(&self, pane: PaneSlot) -> Option<TerminalTabContextTarget> {
+    pub(super) fn terminal_tool_target(&self, pane: PaneSlot) -> Option<TerminalTabContextTarget> {
         if self.global_agent_maximized
             || self.center_view != CenterView::Terminal
             || self.terminal_panes.secondary.is_some()
