@@ -103,6 +103,85 @@ pub struct GitChangeRow {
     pub area: GitChangeArea,
 }
 
+/// Selection owned by one explicit Source Control snapshot. The caller clears
+/// it on repository switches and refreshes; a range stays within one area.
+#[derive(Debug, Default)]
+pub struct ScopedChangeSelection {
+    rows: std::collections::BTreeSet<GitChangeRow>,
+    anchor: Option<GitChangeRow>,
+}
+
+impl ScopedChangeSelection {
+    pub fn clear(&mut self) {
+        self.rows.clear();
+        self.anchor = None;
+    }
+
+    pub fn contains(&self, row: &GitChangeRow) -> bool {
+        self.rows.contains(row)
+    }
+
+    pub fn select(&mut self, row: GitChangeRow, visible: &[GitChangeRow], toggle: bool, shift: bool) -> bool {
+        if !visible.contains(&row) {
+            return false;
+        }
+        self.rows.retain(|item| visible.contains(item));
+        if shift {
+            let area: Vec<_> = visible.iter().filter(|item| item.area == row.area).collect();
+            if let Some(anchor) = self.anchor.as_ref().filter(|anchor| anchor.area == row.area) {
+                if let (Some(from), Some(to)) = (
+                    area.iter().position(|item| *item == anchor),
+                    area.iter().position(|item| *item == &row),
+                ) {
+                    if !toggle { self.rows.clear(); }
+                    for item in &area[from.min(to)..=from.max(to)] {
+                        if self.rows.len() >= MAX_CHANGES { break; }
+                        self.rows.insert((*item).clone());
+                    }
+                    return true;
+                }
+            }
+        }
+        if !toggle { self.rows.clear(); }
+        if toggle && self.rows.contains(&row) {
+            self.rows.remove(&row);
+        } else if self.rows.len() < MAX_CHANGES {
+            self.rows.insert(row.clone());
+        }
+        self.anchor = Some(row);
+        true
+    }
+
+    pub fn eligible(&self, visible: &[GitChangeRow], stage: bool) -> Vec<GitChangeRow> {
+        visible.iter().filter(|row| self.contains(row) &&
+            if stage { row.area.can_stage() } else { row.area.can_unstage() }).cloned().collect()
+    }
+}
+
+/// Validate the entire reviewed batch before any index mutation. Never add
+/// files discovered by the fresh status read; require the exact reviewed row
+/// (including area and status label) to still exist.
+pub fn reviewed_scoped_batch_paths(
+    reviewed: &[GitChangeRow],
+    live: &[GitChangeRow],
+    selected: &[GitChangeRow],
+    stage: bool,
+) -> Result<Vec<PathBuf>, String> {
+    if selected.is_empty() || selected.len() > MAX_CHANGES {
+        return Err("Select between 1 and 120 Git files".into());
+    }
+    let mut paths = std::collections::BTreeSet::new();
+    for row in selected {
+        if !(if stage { row.area.can_stage() } else { row.area.can_unstage() })
+            || !reviewed.contains(row) || !live.contains(row)
+            || !paths.insert(row.relative.clone())
+        {
+            return Err("Git selection changed; refresh and review again".into());
+        }
+    }
+    Ok(paths.into_iter().collect())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitUpstreamState {
     pub name: String,
@@ -1289,6 +1368,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scoped_selection_ranges_and_exact_batch_validation() {
+        let row = |path: &str, area| GitChangeRow { relative: path.into(), area, label: "M" };
+        let rows = vec![
+            row("same.txt", GitChangeArea::Staged),
+            row("a.txt", GitChangeArea::Changes),
+            row("same.txt", GitChangeArea::Changes),
+            row("c.txt", GitChangeArea::Changes),
+            row("new.txt", GitChangeArea::Untracked),
+        ];
+        let mut selection = ScopedChangeSelection::default();
+        assert!(selection.select(rows[1].clone(), &rows, false, false));
+        assert!(selection.select(rows[3].clone(), &rows, false, true));
+        assert_eq!(selection.eligible(&rows, true), rows[1..4]);
+        assert!(selection.select(rows[0].clone(), &rows, true, false));
+        assert_eq!(selection.eligible(&rows, false), vec![rows[0].clone()]);
+        assert!(selection.select(rows[2].clone(), &rows, true, false));
+        let staged = selection.eligible(&rows, true);
+        assert_eq!(staged, vec![rows[1].clone(), rows[3].clone()]);
+        assert_eq!(reviewed_scoped_batch_paths(&rows, &rows, &staged, true).unwrap(), vec![PathBuf::from("a.txt"), PathBuf::from("c.txt")]);
+        assert!(reviewed_scoped_batch_paths(&rows, &rows[..3], &staged, true).is_err());
+        assert!(reviewed_scoped_batch_paths(&rows, &rows, &staged, false).is_err());
+        assert!(reviewed_scoped_batch_paths(&rows, &rows, &[rows[1].clone(), rows[1].clone()], true).is_err());
+        let stale = row("not-visible.txt", GitChangeArea::Changes);
+        assert!(!selection.select(stale, &rows, false, false));
+        selection.clear();
+        assert!(selection.eligible(&rows, true).is_empty());
+    }
+
+    #[test]
     fn source_control_scope_reads_and_stages_only_the_selected_repository() {
         let temp = tempfile::tempdir().unwrap();
         let parent = git2::Repository::init(temp.path()).unwrap();
@@ -1340,6 +1448,55 @@ mod tests {
         writer.commit("scoped commit").unwrap();
         assert_ne!(child.head().unwrap().target(), child_head);
         assert_eq!(parent.head().unwrap().target(), parent_head);
+    }
+
+    #[test]
+    fn scoped_batch_stage_unstage_preserves_parent_index_and_worktree() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let parent = git2::Repository::init(&root).unwrap();
+        let nested = root.join("packages/child");
+        fs::create_dir_all(&nested).unwrap();
+        let child = git2::Repository::init(&nested).unwrap();
+        for (repo, path) in [(&parent, root.as_path()), (&child, nested.as_path())] {
+            for name in ["same.txt", "deleted.txt", "untouched.txt"] {
+                fs::write(path.join(name), "base").unwrap();
+            }
+            let mut index = repo.index().unwrap();
+            for name in ["same.txt", "deleted.txt", "untouched.txt"] { index.add_path(Path::new(name)).unwrap(); }
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+        }
+        fs::write(root.join("same.txt"), "parent dirty").unwrap();
+        fs::write(nested.join("same.txt"), "child dirty").unwrap();
+        fs::remove_file(nested.join("deleted.txt")).unwrap();
+        fs::write(nested.join("new.txt"), "new").unwrap();
+        fs::write(nested.join("untouched.txt"), "not selected").unwrap();
+        let parent_index = fs::read(parent.path().join("index")).unwrap();
+        let scope = GitSourceControlScope::new(&root, Some(Path::new("packages/child"))).unwrap();
+        let reviewed = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
+        let selected = reviewed.iter().filter(|row| row.area.can_stage() && row.relative != Path::new("untouched.txt")).cloned().collect::<Vec<_>>();
+        assert_eq!(selected.len(), 3);
+        let live = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
+        let writer = crate::git_actions::GitActions::open_scoped(&scope).unwrap();
+        let paths = reviewed_scoped_batch_paths(&reviewed, &live, &selected, true).unwrap();
+        assert_eq!(writer.stage_files(&paths).unwrap(), 3);
+        let staged = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
+        assert_eq!(staged.iter().filter(|r| r.area.can_unstage()).count(), 3);
+        assert!(staged.iter().any(|r| r.relative == Path::new("untouched.txt") && r.area == GitChangeArea::Changes));
+        assert!(reviewed_scoped_batch_paths(&reviewed, &staged, &selected, true).is_err());
+        let unstage = staged.iter().filter(|r| r.area.can_unstage()).cloned().collect::<Vec<_>>();
+        assert_eq!(writer.unstage_files(&reviewed_scoped_batch_paths(&staged, &staged, &unstage, false).unwrap()).unwrap(), 3);
+        let after = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
+        assert!(!after.iter().any(|r| r.area.can_unstage()));
+        assert_eq!(after, reviewed);
+        assert_eq!(fs::read(parent.path().join("index")).unwrap(), parent_index);
+        assert_eq!(fs::read_to_string(root.join("same.txt")).unwrap(), "parent dirty");
+        assert_eq!(fs::read_to_string(nested.join("same.txt")).unwrap(), "child dirty");
+        assert_eq!(fs::read_to_string(nested.join("new.txt")).unwrap(), "new");
+        assert!(!nested.join("deleted.txt").exists());
     }
 
     #[test]
