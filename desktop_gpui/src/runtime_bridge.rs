@@ -2160,15 +2160,10 @@ impl RuntimeCliBridge {
     }
 
     /// Read only policy bits from the authenticated, no-start Host probe.
-    /// Older Hosts omit configurationCloudSyncEnabled; absence is unknown,
-    /// never proof that cloud operations are enabled.
-    pub fn privacy_policy_snapshot(&self) -> io::Result<(Option<bool>,Option<bool>)> {
-        let payload: Value = serde_json::from_slice(&self.runtime_status_bytes()?).map_err(io::Error::other)?;
-        if payload["running"] != true || !payload["host"].is_object() {
-            return Err(io::Error::other("Runtime Host unavailable"));
-        }
-        Ok((payload["host"]["configurationCloudSyncEnabled"].as_bool(),
-            payload["host"]["crashReportingEnabled"].as_bool()))
+    /// A legacy configurationCloudSyncEnabled bit does not prove that
+    /// an explicitly configured self-hosted Cloud is in use.
+    pub fn privacy_policy_snapshot(&self) -> io::Result<(Option<bool>, Option<bool>)> {
+        parse_privacy_policy(&self.runtime_status_bytes()?)
     }
 
     /// Export only version facts, never the complete Host status document.
@@ -2382,6 +2377,17 @@ pub(crate) fn wait_with_timeout(
             }
         }
     }
+}
+
+fn parse_privacy_policy(bytes: &[u8]) -> io::Result<(Option<bool>, Option<bool>)> {
+    let payload: Value = serde_json::from_slice(bytes).map_err(io::Error::other)?;
+    if payload["running"] != true || !payload["host"].is_object() {
+        return Err(io::Error::other("Runtime Host unavailable"));
+    }
+    Ok((
+        payload["host"]["selfHostedCloudConfigured"].as_bool(),
+        payload["host"]["crashReportingEnabled"].as_bool(),
+    ))
 }
 
 fn parse_status(bytes: &[u8]) -> io::Result<RuntimeStatus> {
@@ -2951,6 +2957,50 @@ mod tests {
         assert!(RuntimeStatus::Running { active_sessions: 2 }
             .label()
             .contains("2 active"));
+    }
+
+    #[test]
+    fn privacy_policy_requires_explicit_self_hosted_status() {
+        for configured in [true, false] {
+            let reply = serde_json::json!({
+                "running": true,
+                "host": {"selfHostedCloudConfigured": configured,
+                    "configurationCloudSyncEnabled": !configured,
+                    "crashReportingEnabled": false}
+            });
+            assert_eq!(
+                parse_privacy_policy(&serde_json::to_vec(&reply).unwrap()).unwrap(),
+                (Some(configured), Some(false))
+            );
+        }
+        assert_eq!(
+            parse_privacy_policy(br#"{"running":true,"host":{"configurationCloudSyncEnabled":true,"crashReportingEnabled":true}}"#).unwrap(),
+            (None, Some(true))
+        );
+    }
+
+    #[test]
+    fn privacy_policy_keeps_missing_or_non_boolean_fields_unknown() {
+        assert_eq!(
+            parse_privacy_policy(br#"{"running":true,"host":{}}"#).unwrap(),
+            (None, None)
+        );
+        assert_eq!(
+            parse_privacy_policy(br#"{"running":true,"host":{"selfHostedCloudConfigured":"true","crashReportingEnabled":1}}"#).unwrap(),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn privacy_policy_rejects_offline_or_invalid_host_responses() {
+        for reply in [
+            br#"{"running":false,"host":{"selfHostedCloudConfigured":true}}"#.as_slice(),
+            br#"{"running":true,"host":null}"#.as_slice(),
+            br#"{"host":{}}"#.as_slice(),
+            b"not-json".as_slice(),
+        ] {
+            assert!(parse_privacy_policy(reply).is_err());
+        }
     }
 
     #[test]
