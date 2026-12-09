@@ -1104,3 +1104,85 @@ been active simultaneously and both returned to their normal screens.
 The final stream diagnostics showed two active tabs, zero pending
 subscriptions and an empty queue with stable cursors. No official release,
 installed executable, user preference, or shipping default changed.
+
+### Phase 23: independent Windows split pixels and focus (incomplete)
+
+The opt-in dual-input fixture now prepares two harmless PowerShell
+Read-Host scripts in the disposable workspace. It requires independently
+colored compact bands in actual in-memory desktop pixels, verifies the
+exact owned foreground HWND and client hit, and only then sends targeted
+focus messages and Win32 Unicode/Return packets to the primary, secondary,
+and primary panes. Each round requires an exact fresh Base64 PTY
+acknowledgement, contiguous raw cursor pages, unchanged other-PTY cursor,
+and the focused pane's updated native frame. No screenshot is saved.
+
+After recovering from an MCP error before command admission, the Windows
+interactive-desktop preflight and all dual-PTY ANSI load gates succeeded.
+Three attempts at actual band recognition failed before any keyboard
+events. In the final diagnostic run
+(ghostty-phase38-dual-host-vs-pixel-color), both original PTYs emitted
+their exact expected RGB SGR sequence and one 16-cell marker in
+581-byte deltas. Both native cursors caught up (18467/348372; frames
+74/64). The captured 1502x1039 foreground frame contained zero matching
+pixels for either band; the nearest max-channel distances were 96/78.
+This is not evidence that keyboard focus or the Ghostty renderer is
+correct or incorrect. The root cause remains unresolved.
+
+The next diagnostic candidate traces only marker-cell style, clipping,
+background draw presence and coordinates, behind explicit debug-only
+isolated fixture flags. The Python suite passed 57/57 and Rust formatting
+parse and diff whitespace checks passed. The updated candidate still
+needs a completed build and a real repeat of the pixel gate. No production
+behavior, installed program, user settings, or main branch was changed.
+
+Phase 23 follow-up: the diagnostic candidate built successfully in 3m 16s.
+Both exact Host SGR colors were present in the native row models and
+visible, unselected GPUI background draw commands. At 125% DPI the
+painted cells mapped to screen points inside the owned window and monitor,
+but both logical and physical hit tests failed to identify that HWND.
+MSS saw neither expected color, and Pillow's exact HWND capture returned
+black pixels. A temporary topmost experiment did not resolve the issue;
+the original layer was restored and the workaround removed. The actual
+desktop pixel gate remains failed; the cause of the capture/hit-test
+discrepancy is not proven.
+
+An explicitly separate --native-dual-painted-focus mode verifies the
+measured clipped cell geometry, without claiming desktop pixel acceptance.
+It sends targeted messages only to the foreground disposable HWND, and
+still requires the exact owned foreground process for every keyboard
+packet. The first primary-pane round passed with an exact nine-byte
+acknowledgement and unchanged secondary PTY cursor in
+ghostty-phase39-independent-painted-focus. Windows then reported another
+foreground application and the guard aborted before round two. No attempt
+was made to force focus back. The secondary and return-to-primary rounds
+remain unverified. The latest geometry check also rejects older valid
+paint evidence superseded by a clipped or invalid paint. No production
+behavior or installed program was changed.
+
+Phase 23 focused-input completion: the subsequent isolated run
+(ghostty-phase40-dual-painted-focus-retest) exited 0 after 61.458 seconds,
+passing all 19 Host/CLI contracts. Primary, secondary, then primary again
+each acknowledged exactly nine UTF-8 bytes, with the other original PTY
+cursor unchanged each time. The concurrent ANSI load and independent
+native projections also passed. Both PTYs remained active and the final
+stream diagnostics had zero pending subscriptions and an empty queue.
+All 58 Python regressions passed before this run. This certifies scoped
+window-message focus and Win32 keyboard routing, not actual desktop
+pixel readback or a physical mouse click.
+
+An independent temporary Win32 GDI calibration window was created and
+closed without any input injection. It did not acquire foreground or
+receive a paint callback; its client GetPixel failed. This is an
+inconclusive calibration, not evidence of a Ghostty rendering defect.
+A separate read-only Windows desktop check confirmed WinSta0, Default
+thread/input/foreground desktops, input-desktop access, and the same
+active console session (1). The pixel gate remains separate and failed.
+
+The prior independently relinked Release candidate was also tried as a
+single-pane control (ghostty-phase40-prior-release-pixel-control). Its
+Host and both PTYs were created, but Native stream initialization timed
+out before any pixel or input gate. This result is inconclusive and does
+not establish a renderer regression. No installed executable was
+changed. A merge-tree precheck of the committed feature branch against
+main found no textual conflicts; this is not an integrated build or
+approval to change the shipping default.

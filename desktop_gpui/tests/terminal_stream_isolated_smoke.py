@@ -1334,7 +1334,7 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
               native_split_gate=False, native_load_seconds=0, native_load_style="plain",
               native_load_target="both", native_real_tui_pager=None,
               native_real_tui_target="primary", native_real_tui_rounds=6,
-              unicode_shell_gate=False, native_ghostty=False, native_windows_input=False, native_keyboard_only=False, native_window_message_focus=False, native_agent_paths=(), native_ghostty_default=False, native_ghostty_fallback=False, native_zhuyin=False, host_startup_timeout=None, native_engine_preference=None, native_engine_restart_to=None, native_ghostty_dual=False):
+              unicode_shell_gate=False, native_ghostty=False, native_windows_input=False, native_keyboard_only=False, native_window_message_focus=False, native_agent_paths=(), native_ghostty_default=False, native_ghostty_fallback=False, native_zhuyin=False, host_startup_timeout=None, native_engine_preference=None, native_engine_restart_to=None, native_ghostty_dual=False, native_dual_input=False, native_dual_painted_focus=False):
     engine_error = validate_native_engine_preference(
         native_engine_preference, native_app, native_ghostty, native_ghostty_default, native_ghostty_fallback)
     if engine_error:
@@ -1349,6 +1349,14 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
             or native_engine_restart_to is not None or native_load_seconds < 10
             or native_load_style != "ansi" or native_load_target != "both"):
         raise ValueError("Dual Ghostty gate requires Native, Ghostty and concurrent ANSI load without manual split or restart")
+    if native_dual_painted_focus and not native_dual_input:
+        raise ValueError("Painted focus requires the explicit dual-input gate")
+    if native_dual_input:
+        if not native_ghostty_dual or native_windows_input or native_real_tui_pager is not None or native_agent_paths:
+            raise ValueError("Dual input requires the isolated dual Ghostty gate without other input/TUI fixtures")
+        available, detail = probe_windows_interactive_desktop()
+        if not available:
+            raise ValueError(f"Dual Ghostty input blocked: {detail}")
     validate_real_tui_target(native_real_tui_target, native_real_tui_pager is not None,
                              native_host_restart, native_split_gate)
     run_marker = uuid.uuid4().hex[:14]
@@ -1685,6 +1693,8 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                         native_env["ALERA_GPUI_ISOLATED_GHOSTTY_MARKER"] = "GHOSTTY_PROBE_" + run_marker
                         if native_ghostty_dual:
                             native_env["ALERA_GPUI_ISOLATED_DUAL_GHOSTTY"] = "1"
+                        if native_dual_input:
+                            native_env["ALERA_GPUI_ISOLATED_DUAL_INPUT_PAINT"] = "1"
                     if native_windows_input:
                         native_env["ALERA_GPUI_ISOLATED_INPUT_MARKER"] = "GHOSTTY_INPUT_READY_" + run_marker
                         # All isolated native input runs explicitly opt in to
@@ -1902,6 +1912,20 @@ def run_smoke(executable, native_app=None, hold_seconds=25,
                                 raise SmokeError("Visible Ghostty never projected the alternate-screen load")
                         print(f"ISOLATED_NATIVE_GHOSTTY_LOAD cursor={result[0]} frames={result[3]}", flush=True)
                         checks.append("visible Ghostty caught up to real primary PTY after sustained output")
+                    if native_dual_input:
+                        from native_ghostty_dual_input_probe import exercise_dual_input
+                        try:
+                            checks.extend(exercise_dual_input(
+                                checked_cli, wait_ghostty_dual_projection,
+                                executable, profile, native_process, native_stderr_path,
+                                (session_id, second_session_id), workspace, run_marker,
+                                painted_focus_only=native_dual_painted_focus))
+                        except RuntimeError as error:
+                            lines = native_stderr_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                            paint = [line for line in lines if re.fullmatch(
+                                r"GPUI_GHOSTTY_DUAL_INPUT_(?:ROW column=\d+ bg=[0-9a-f]{6} expected=[01] selected=[01]|PAINT bg=[0-9a-f]{6} selected=[01] visible=[01] background_draw=[01] x=[-0-9.]+ y=[-0-9.]+ scale=[0-9.]+)", line)]
+                            # Only numeric fixture diagnostics, never raw PTY text.
+                            raise SmokeError(str(error) + "; paint=" + ("; ".join(list(dict.fromkeys(paint))[-8:]) or "none")) from error
                     if native_real_tui_pager is not None:
                         if native_real_tui_target == "both":
                             wait_for_native_dual_tui_panes(
@@ -2149,6 +2173,10 @@ if __name__ == "__main__":
                         help="restart only the owned Native process with a different saved engine on the original Host PTYs")
     parser.add_argument("--native-ghostty-dual", action="store_true",
                         help="restore two existing split-pane identities and require independent native projections during ANSI load")
+    parser.add_argument("--native-dual-input", action="store_true",
+                        help="verify two actual pixel bands and targeted primary/secondary/primary Windows keyboard input")
+    parser.add_argument("--native-dual-painted-focus", action="store_true",
+                        help="separately verify scoped window-message focus at measured painted cells; does not certify desktop pixels")
     parser.add_argument("--native-windows-input", action="store_true",
                         help="opt-in real Win32 mouse and key input to foreground disposable Ghostty window only")
     parser.add_argument("--native-zhuyin", action="store_true",
@@ -2198,6 +2226,10 @@ if __name__ == "__main__":
         parser.error('--native-keyboard-only requires --native-windows-input')
     if args.native_windows_input and not (args.native_ghostty and args.require_interactive_desktop):
         parser.error("--native-windows-input requires --native-ghostty and --require-interactive-desktop")
+    if args.native_dual_input and not (args.native_ghostty_dual and args.require_interactive_desktop):
+        parser.error("--native-dual-input requires --native-ghostty-dual and --require-interactive-desktop")
+    if args.native_dual_painted_focus and not args.native_dual_input:
+        parser.error("--native-dual-painted-focus requires --native-dual-input")
     native_agent_paths = tuple((name, path.resolve()) for name, path in
                                (("codex", args.native_codex), ("claude", args.native_claude))
                                if path is not None)
@@ -2265,6 +2297,8 @@ if __name__ == "__main__":
             native_engine_preference=args.native_engine_preference,
             native_engine_restart_to=args.native_engine_restart_to,
             native_ghostty_dual=args.native_ghostty_dual,
+            native_dual_input=args.native_dual_input,
+            native_dual_painted_focus=args.native_dual_painted_focus,
             native_windows_input=args.native_windows_input,
             native_zhuyin=args.native_zhuyin,
             native_keyboard_only=args.native_keyboard_only,

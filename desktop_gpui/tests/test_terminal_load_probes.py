@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from native_terminal_visible_activity_probe import changed_pixels, pane_content_crops
 from native_terminal_visual_latency_probe import percentile, is_native_fixture_executable
 from native_ghostty_input_probe import exact_fixture_ack, wait_native_ime_event, ime_callback_counts, send_zhuyin_scan, marker_band_point, latest_tsf_profile, ime_shape_counts, native_message_counts
+from native_ghostty_dual_input_probe import BANDS, band_points, fixture_ack, verify_ack, fixture_script, fixture_color_evidence, painted_fixture_geometry
 from native_win32_ime_baseline import (
     GUID, Profile, provider as native_edit_provider, text_shape as native_edit_text_shape,
     validate_profile_abi, owned_focus_state, gpui_pump_flags,
@@ -44,6 +45,66 @@ from terminal_stream_isolated_smoke import (
 
 
 class IsolatedTerminalLoadProbeTests(unittest.TestCase):
+    def test_dual_painted_focus_requires_both_clipped_draws_and_matching_dpi(self):
+        first = "GPUI_GHOSTTY_DUAL_INPUT_PAINT bg=11e789 selected=0 visible=1 background_draw=1 x=321.5 y=703.65 scale=1.25"
+        second = "GPUI_GHOSTTY_DUAL_INPUT_PAINT bg=e54fad selected=0 visible=1 background_draw=1 x=608.7 y=703.65 scale=1.25"
+        log = first + "\n" + second
+        self.assertEqual(painted_fixture_geometry(log, (0, 1), 120, (1500, 1000)),
+                         {0: (402, 880), 1: (761, 880)})
+        self.assertIsNone(painted_fixture_geometry(log, (0, 1), 96, (1500, 1000)))
+        self.assertIsNone(painted_fixture_geometry(log, (0, 1), 120, (1500, 800)))
+        for bad in (second.replace("visible=1", "visible=0"),
+                    second.replace("background_draw=1", "background_draw=0"),
+                    second.replace("selected=0", "selected=1"),
+                    second.replace("608.7", "321.5"),
+                    second.replace("608.7", "...")):
+            self.assertIsNone(painted_fixture_geometry(first + "\n" + bad, (0, 1), 120, (1500, 1000)))
+            self.assertIsNone(painted_fixture_geometry(log + "\n" + bad, (0, 1), 120, (1500, 1000)))
+
+    def test_dual_input_host_color_requires_an_exact_sgr_control(self):
+        raw = b"\x1b[0;48;2;17;231;137m" + b"M"*16 + b"\x1b[0m"
+        self.assertEqual(fixture_color_evidence(raw, 0), (1, 1))
+        self.assertEqual(fixture_color_evidence(raw, 1), (0, 1))
+        self.assertEqual(fixture_color_evidence(b"48;2;17;231;137 MMMMMMMMMMMMMMMM", 0), (0, 1))
+        self.assertEqual(fixture_color_evidence(b"\x1b[48;2;17;231;1370m", 0), (0, 0))
+
+    def test_dual_input_pixel_bands_require_independent_ordered_compact_regions(self):
+        import numpy as np
+        frame = np.zeros((120, 560, 3), dtype=np.uint8)
+        frame[20:38, 45:205] = BANDS[0][::-1]
+        frame[50:68, 325:485] = BANDS[1][::-1]
+        points = band_points(frame, (0, 1))
+        self.assertIsNotNone(points)
+        self.assertLess(points[0][0], points[1][0])
+        self.assertEqual(band_points(frame, (0, 1, 2)), None)
+        frame[50:68, 325:485] = 0
+        frame[80:98, 40:200] = BANDS[1][::-1]
+        self.assertIsNone(band_points(frame, (0, 1)))
+        frame[80:98, 40:200] = 0
+        frame[50:68, 325:485] = BANDS[1][::-1]
+        frame[90:108, 40:200] = BANDS[0][::-1]
+        self.assertIsNone(band_points(frame, (0, 1)))
+
+    def test_dual_input_ack_is_exact_and_round_scoped(self):
+        text = "k01234567"
+        ack = fixture_ack(0, text)
+        self.assertTrue(verify_ack(ack, 0, text))
+        self.assertTrue(verify_ack(ack + "\r\n" + ack, 0, text))
+        self.assertFalse(verify_ack(ack + "a", 0, text))
+        self.assertFalse(verify_ack(ack + "\r\n" + fixture_ack(0, text + "x"), 0, text))
+        self.assertFalse(verify_ack(fixture_ack(1, text), 0, text))
+        self.assertFalse(verify_ack("DREADY0", 0, text))
+        first = fixture_script((0, 2))
+        second = fixture_script((1,))
+        self.assertIn("DREADY0", first)
+        self.assertIn("DREADY2", first)
+        self.assertNotIn("DREADY1", first)
+        self.assertNotIn("DREADY0", second)
+        self.assertIn("DREADY1", second)
+        self.assertNotIn(ack, first)
+        with self.assertRaises(ValueError):
+            fixture_script((2, 0))
+
     def test_restart_diagnostic_pipe_never_retains_disk_handle_after_close(self):
         import io
         import tempfile
