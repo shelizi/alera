@@ -923,6 +923,7 @@ mod tests {
             "Copy",
             "Cut",
             "Paste into containing folder",
+            "Reveal in Explorer",
             "Reveal worktree file in file manager",
             "Open Git original in read-only tab (HEAD / Index)",
             "View File History",

@@ -706,6 +706,65 @@ impl Workbench {
 
     /// File-system operations on Git tree folders use the same guarded
     /// clipboard as regular Git files. Expand/collapse is a separate action.
+    fn reveal_git_item_in_explorer(
+        &mut self,
+        relative: PathBuf,
+        is_directory: bool,
+        generation: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.workspace_generation != generation {
+            return;
+        }
+        let path = self.model.root().join(&relative);
+        // Both tree APIs check every component and refuse symlinks.
+        let result = self.tree.as_mut().ok_or_else(|| "Explorer is not ready".to_owned())
+            .and_then(|tree| {
+                if is_directory {
+                    tree.reveal_directory(&relative).map_err(|e| e.to_string())?;
+                    Ok(tree.rows().iter().any(|row| row.relative_path == relative))
+                } else {
+                    tree.reveal(&relative).map_err(|e| e.to_string())
+                }
+            });
+        match result {
+            Ok(true) => {
+                self.tree_mode = true;
+                self.right_sidebar_visible = true;
+                self.right_sidebar_view = RightSidebarView::Explorer;
+                self.explorer_filter_input.update(cx, |input, cx| input.clear(cx));
+                // The filter observer clears old selections. Reveal after
+                // that observer, without opening an editor or changing tabs.
+                cx.defer_in(window, move |view, _, cx| {
+                    if view.workspace_generation != generation
+                        || view.right_sidebar_view != RightSidebarView::Explorer
+                        || !view.right_sidebar_visible
+                        || !view.tree_mode
+                        || !view.explorer_filter_input.read(cx).query().trim().is_empty()
+                    {
+                        return;
+                    }
+                    let visible = view.visible_explorer_paths(cx);
+                    if view.explorer_multi_selection.click(&path, &visible, false, false) {
+                        view.prepare_explorer_file_open(&path);
+                        if let Some(index) = view.explorer_multi_selection.visible_row_index(&path, &visible) {
+                            view.explorer_scroll.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+                        }
+                        view.model.set_status("Revealed item in Explorer");
+                    } else {
+                        view.model.set_status("Item is no longer visible in Explorer");
+                    }
+                    cx.notify();
+                });
+                self.save_sidebar_layout(cx);
+            }
+            Ok(false) => self.model.set_status("Item is excluded or outside the visible Explorer tree"),
+            Err(error) => self.model.set_status(format!("Cannot reveal item in Explorer: {error}")),
+        }
+        cx.notify();
+    }
+
     pub(super) fn kit_git_folder_menu(
         owner: gpui::WeakEntity<Self>,
         folder: FolderKey,
@@ -727,6 +786,29 @@ impl Workbench {
                 ("Reveal folder in file manager", GitFolderMenuAction::Reveal),
                 ("Copy relative folder path", GitFolderMenuAction::CopyPath),
             ] {
+                if action == GitFolderMenuAction::Reveal {
+                    let reveal_owner = owner.clone();
+                    let reveal_folder = folder.clone();
+                    menu = menu.item(PopupMenuItem::new(tr(locale, "Reveal in Explorer"))
+                        .on_click(move |_, window, cx| {
+                            let _ = reveal_owner.update(cx, |view, cx| {
+                                if view.workspace_generation != generation { return; }
+                                let mut options = view.git_sidebar_options.clone();
+                                options.filter = view.git_filter_input.read(cx).query().to_owned();
+                                let item = GitSidebarSelectionItem::Folder(reveal_folder.clone());
+                                let visible = view.git_snapshot.as_ref().is_some_and(|snapshot| {
+                                    layout_git_sidebar(&snapshot.visible_rows(""), &options)
+                                        .visible_items().contains(&item)
+                                });
+                                if !visible {
+                                    view.model.set_status("Git folder changed; refresh before continuing");
+                                    cx.notify();
+                                    return;
+                                }
+                                view.reveal_git_item_in_explorer(reveal_folder.1.clone(), true, generation, window, cx);
+                            });
+                        }));
+                }
                 let owner = owner.clone();
                 let folder = folder.clone();
                 menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(move |_, _, cx| {
@@ -820,6 +902,43 @@ impl Workbench {
                 ));
             }
             for (label, action) in actions {
+                if matches!(action, GitChangeMenuAction::OpenExternal | GitChangeMenuAction::RevealFile) {
+                    // Classic distinguishes the system file association from
+                    // the configured editor, and its internal Explorer from
+                    // the system file manager. Keep both independent actions.
+                    let default_owner = owner.clone();
+                    let default_row = row.clone();
+                    let reveal = action == GitChangeMenuAction::RevealFile;
+                    let title = if reveal { "Reveal in Explorer" } else { "Open with Default Application" };
+                    menu = menu.item(
+                        PopupMenuItem::new(tr(locale, title))
+                            .on_click(move |_, window, cx| {
+                                let _ = default_owner.update(cx, |view, cx| {
+                                    if view.workspace_generation != generation {
+                                        return;
+                                    }
+                                    let mut options = view.git_sidebar_options.clone();
+                                    options.filter = view.git_filter_input.read(cx).query().to_owned();
+                                    let visible = view.git_snapshot.as_ref().is_some_and(|snapshot| {
+                                        layout_git_sidebar(&snapshot.visible_rows(""), &options)
+                                            .visible_files()
+                                            .contains(&default_row)
+                                    });
+                                    if !visible {
+                                        view.git_action_status = "Git change list changed; refresh before continuing".into();
+                                        cx.notify();
+                                        return;
+                                    }
+                                    let path = view.model.root().join(&default_row.relative);
+                                    if reveal {
+                                        view.reveal_git_item_in_explorer(default_row.relative.clone(), false, generation, window, cx);
+                                    } else {
+                                        view.open_default_workspace_file(&path, cx);
+                                    }
+                                });
+                            }),
+                    );
+                }
                 let owner = owner.clone();
                 let row = row.clone();
                 menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(move |_, window, cx| {
