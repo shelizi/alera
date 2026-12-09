@@ -5,6 +5,89 @@ use alera_gpui_desktop::runtime_catalog::RuntimeWorkspace;
 use native_components::{action_button, menu_item};
 use native_project_sidebar_ui::SidebarWorkspaceAction;
 
+fn default_new_workspace_project(groups: &[ProjectTreeGroup], root: &Path) -> Option<PathBuf> {
+    let mut git_groups = groups.iter().filter(|group| !group.worktrees.is_empty());
+    let active = git_groups.clone().find(|group| {
+        group.root == root || group.worktrees.iter().any(|entry| entry.path == root)
+    });
+    active
+        .or_else(|| {
+            let first = git_groups.next()?;
+            git_groups.next().is_none().then_some(first)
+        })
+        .map(|group| group.root.clone())
+}
+
+#[cfg(test)]
+mod new_workspace_tests {
+    use super::*;
+
+    fn group(root: &str, paths: &[&str]) -> ProjectTreeGroup {
+        ProjectTreeGroup {
+            root: PathBuf::from(root),
+            label: root.to_owned(),
+            is_saved: true,
+            is_active: false,
+            worktrees: paths
+                .iter()
+                .map(|path| WorktreeEntry {
+                    path: PathBuf::from(path),
+                    branch: Some("main".into()),
+                    detached: false,
+                    locked: false,
+                    prunable: false,
+                    is_primary: *path == root,
+                })
+                .collect(),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn active_project_or_linked_worktree_selects_its_primary_root() {
+        let groups = [group("a", &["a", "a-feature"]), group("b", &["b"])];
+        assert_eq!(
+            default_new_workspace_project(&groups, Path::new("a")),
+            Some(PathBuf::from("a"))
+        );
+        assert_eq!(
+            default_new_workspace_project(&groups, Path::new("a-feature")),
+            Some(PathBuf::from("a"))
+        );
+        assert_eq!(
+            default_new_workspace_project(&groups, Path::new("b")),
+            Some(PathBuf::from("b"))
+        );
+    }
+
+    #[test]
+    fn sole_git_project_is_selected_even_with_non_git_folders() {
+        let groups = [group("notes", &[]), group("repo", &["repo"])];
+        assert_eq!(
+            default_new_workspace_project(&groups, Path::new("notes")),
+            Some(PathBuf::from("repo"))
+        );
+    }
+
+    #[test]
+    fn ambiguous_or_missing_git_projects_require_explicit_selection() {
+        let groups = [
+            group("notes", &[]),
+            group("a", &["a"]),
+            group("b", &["b"]),
+        ];
+        assert_eq!(
+            default_new_workspace_project(&groups, Path::new("notes")),
+            None
+        );
+        assert_eq!(
+            default_new_workspace_project(&groups[..1], Path::new("notes")),
+            None
+        );
+        assert_eq!(default_new_workspace_project(&[], Path::new("notes")), None);
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) enum SidebarOptionsTarget {
     Project(PathBuf),
@@ -165,6 +248,12 @@ impl Workbench {
             window,
             cx,
         );
+        // The common path should open the branch form immediately. Keep
+        // explicit project selection available when the current folder is
+        // not a registered Git project.
+        let project = project.or_else(|| {
+            default_new_workspace_project(&self.project_tree_groups, self.model.root())
+        });
         if let Some(project) = project {
             self.run_sidebar_modal_action(
                 SidebarModalAction::NewWorktree(project),
@@ -944,6 +1033,13 @@ impl Workbench {
                             .loading(self.worktree_busy)
                             .on_click(cx.listener(
                                 |view, _, window, cx| {
+                                    if view.worktree_create_input.as_ref().is_none_or(|input| {
+                                        input.read(cx).query().trim().is_empty()
+                                    }) {
+                                        view.worktree_error = Some("Branch name is required".into());
+                                        cx.notify();
+                                        return;
+                                    }
                                     view.create_worktree_in_window(window, cx);
                                 },
                             )),
