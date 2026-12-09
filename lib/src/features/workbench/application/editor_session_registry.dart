@@ -6,6 +6,9 @@ class EditorSessionRegistry extends ChangeNotifier
       <String, EditorDocumentSession>{};
   final Map<String, EditorSessionHandle> _sessions =
       <String, EditorSessionHandle>{};
+  // A transient mount/edit/unmount must invalidate an in-flight fallback.
+  int _mcpObservationEpoch = 0;
+  int get mcpObservationEpoch => _mcpObservationEpoch;
   final Map<
     String,
     ({WorkspaceEditorRevealTarget target, Completer<bool> done})
@@ -56,11 +59,13 @@ class EditorSessionRegistry extends ChangeNotifier
 
   void register(String tabId, EditorSessionHandle handle) {
     _sessions[tabId] = handle;
+    _mcpObservationEpoch++;
   }
 
   void unregister(String tabId, EditorSessionHandle handle) {
     if (identical(_sessions[tabId], handle)) {
       _sessions.remove(tabId);
+      _mcpObservationEpoch++;
     }
   }
 
@@ -212,6 +217,20 @@ class EditorSessionRegistry extends ChangeNotifier
     return null;
   }
 
+  /// Distinguish absence of unsaved edits from a dirty buffer that cannot
+  /// be inspected. A preview fallback must not silently read older disk text.
+  ({bool hasDirty, String? text}) dirtySnapshotForMcpPath({
+    required String workspacePath,
+    required String relativePath,
+  }) {
+    final ids = _tabIdsByPath[_EditorDocumentPath(workspacePath, relativePath)];
+    final dirty = ids?.where(isDirty).toList(growable: false) ?? const <String>[];
+    if (dirty.isEmpty) return (hasDirty: false, text: null);
+    if (dirty.length != 1) return (hasDirty: true, text: null);
+    final snapshot = snapshotForMcp(dirty.single);
+    return (hasDirty: true, text: snapshot?.dirty == true ? snapshot?.text : null);
+  }
+
   /// Exact registered buffer; never opens, saves, focuses or creates a document.
   /// Native-backed unmounted buffers without a retained snapshot are unavailable.
   ({String text, bool dirty})? snapshotForMcp(String tabId) {
@@ -226,6 +245,32 @@ class EditorSessionRegistry extends ChangeNotifier
     final text = session?.snapshotText?.call() ?? document.currentText;
     if (text == null) return null;
     return (text: text, dirty: session?.isDirty() ?? document.isDirty);
+  }
+
+  /// A mounted, loading, failed or dirty-but-unretained buffer is never a
+  /// disk fallback. The exact document identity must match the registered Tab.
+  ({String? text, bool dirty, bool mayReadSource,
+      native.WorkspaceTextEncoding? requestedEncoding}) probeMcpEditorTab({
+    required String tabId,
+    required String? workspacePath,
+    required String? relativePath,
+  }) {
+    final document = _documents[tabId];
+    final session = _sessions[tabId];
+    final unavailable = (text: null, dirty: false, mayReadSource: false,
+        requestedEncoding: document?.requestedEncoding);
+    if (document != null &&
+        (document.workspacePath != workspacePath || document.relativePath != relativePath) &&
+        (document.workspacePath != null || document.relativePath != null || document.hasSnapshot || session != null)) {
+      return unavailable;
+    }
+    if (session != null && session.isReadyForMcpRead?.call() != true) return unavailable;
+    final snapshot = snapshotForMcp(tabId);
+    if (snapshot != null) return (text: snapshot.text, dirty: snapshot.dirty,
+        mayReadSource: false, requestedEncoding: document?.requestedEncoding);
+    if (session != null || document?.loadError != null || isDirty(tabId)) return unavailable;
+    return (text: null, dirty: false, mayReadSource: true,
+        requestedEncoding: document?.requestedEncoding);
   }
 
   void reveal(String tabId, WorkspaceEditorRevealTarget target) {
@@ -419,6 +464,7 @@ class EditorSessionRegistry extends ChangeNotifier
       _maybeReleasePathNotifier(path);
     }
     if (hadSession || hadDocument) {
+      _mcpObservationEpoch++;
       notifyListeners();
     }
   }
@@ -445,6 +491,7 @@ class EditorSessionRegistry extends ChangeNotifier
       return;
     }
     final previousPath = _pathByTabId[tabId];
+    _mcpObservationEpoch++;
     final nextPath = switch ((document.workspacePath, document.relativePath)) {
       (final String workspacePath, final String relativePath) =>
         _EditorDocumentPath(workspacePath, relativePath),

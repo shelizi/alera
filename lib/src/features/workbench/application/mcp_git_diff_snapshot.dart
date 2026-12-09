@@ -11,6 +11,21 @@ final mcpGitDiffRegistryProvider = Provider<McpGitDiffRegistry>((ref) {
 
 final class McpGitDiffRegistry {
   final _owners = <(String, String), Map<Object, String? Function()>>{};
+  // A parent branch comparison may be mounted before its selected patch.
+  final _surfaces = <(String, String), Set<Object>>{};
+
+  void markSurface(String workspaceId, String tabId, Object owner) =>
+      (_surfaces[(workspaceId, tabId)] ??= {}).add(owner);
+
+  void unmarkSurface(String workspaceId, String tabId, Object owner) {
+    final key = (workspaceId, tabId);
+    _surfaces[key]?.remove(owner);
+    if (_surfaces[key]?.isEmpty == true) _surfaces.remove(key);
+  }
+
+  bool hasRegistration(String workspaceId, String tabId) =>
+      _owners[(workspaceId, tabId)]?.isNotEmpty == true ||
+      _surfaces[(workspaceId, tabId)]?.isNotEmpty == true;
 
   void register(
     String workspaceId,
@@ -35,7 +50,10 @@ final class McpGitDiffRegistry {
     return text == null ? null : (text: text, dirty: false);
   }
 
-  void clear() => _owners.clear();
+  void clear() {
+    _owners.clear();
+    _surfaces.clear();
+  }
 }
 
 /// Project exactly the patch already loaded by Classic. This is the current

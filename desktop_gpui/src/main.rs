@@ -35,10 +35,10 @@ mod native_external_terminal_ui;
 mod native_detached_terminal_ui;
 mod native_terminal_grid_ui;
 mod native_detached_editor_ui;
+mod native_mcp_editor_ui;
 mod native_popup_ui;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
-mod native_mcp_editor_ui;
 mod native_sidebar_view_options;
 mod native_review_links;
 mod native_settings_catalog_ui;
@@ -139,7 +139,7 @@ use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected
 use alera_gpui_desktop::git_graph_render::{GraphViewportProjection, GraphViewportEntry, PreparedGitGraph, PreparedGitGraphRow};
 use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch, GitRefLookup, GitRefProjection};
 use alera_gpui_desktop::git_history::{
-    compare_git_refs, GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
+    GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
     GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP,
     MAX_HISTORY_PAGE,
 };
@@ -1186,6 +1186,7 @@ struct Workbench {
     /// Temporary full-height Graph projection; mixed Terminal/Editor tabs stay untouched.
     /// Whether the real, workspace-local mixed-pane Git History tab exists.
     git_history_tab_open: bool,
+    mcp_git_history_instance: alera_core::mcp_editor::NativeOpenInstance,
     /// Whether the Git History tab currently has foreground focus.
     git_graph_center_open: bool,
     git_graph_ref_tab: GitGraphRefTab,
@@ -3720,7 +3721,9 @@ impl Workbench {
                         view.git_graph_render_cache = Some(cache);
                         view.git_history_error = None;
                         view.start_next_sidebar_commit_files(cx);
-                        applied = view.git_history_open;
+                        applied = view.git_history_open && (mcp_command.is_none()
+                            || (view.git_history_tab_open && view.mcp_git_history_instance.current().is_some()
+                                && view.mixed_panes.active_in(view.mixed_panes.focused_pane()) == Some(&WorkbenchTabIdentity::GitHistory)));
                     }
                     Err(error) => {
                         view.git_graph_range_anchor=None;
@@ -7579,7 +7582,7 @@ impl Workbench {
         self.model = next;
         self.refresh_review_browser_url();
         self.center_view = CenterView::Terminal;
-        self.git_history_tab_open = false;
+        self.set_mcp_git_history_tab_open(false);
         self.git_history_sidebar_open = false;
         self.git_history_open = false;
         self.git_graph_center_open = false;
@@ -8381,7 +8384,14 @@ impl Workbench {
             }
             return;
         }
-        let args = args.expect("validated graph arguments");
+        if self.mixed_panes.active_in(self.mixed_panes.focused_pane()) != Some(&WorkbenchTabIdentity::GitHistory)
+            && !self.allow_terminal_handoff(cx) {
+            if let Some(bridge) = self.mcp_ui_bridge.as_mut() {
+                let _ = bridge.complete(&command.request_id, false, None, Some("not_visible"));
+            }
+            return;
+        }
+        let args = command.arguments.as_object().expect("validated graph arguments");
         self.git_history_options.all_branches = args
             .get("allBranches")
             .and_then(serde_json::Value::as_bool)
@@ -8405,8 +8415,7 @@ impl Workbench {
             .get("gitDiffRoot")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
-        self.git_history_open = true;
-        self.git_history_sidebar_open = true;
+        self.activate_center_git_graph_tab(cx);
         self.load_git_history(Some(command), cx);
     }
 
@@ -8535,64 +8544,11 @@ impl Workbench {
             return;
         }
         let (base, head, scope) = refs.expect("refs checked");
-        self.mcp_compare_busy = true;
-        self.mcp_compare_request = self.mcp_compare_request.wrapping_add(1);
-        let ticket = self.mcp_compare_request;
-        self.advance_git_diff_request();
-        let diff_ticket = self.git_diff_request;
-        let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
-        self.git_history_open = true;
-        self.git_history_sidebar_open = true;
-        self.git_file_diff_paging = None;
-        self.git_diff_loading = true;
-        self.git_diff = None;
-        self.model
-            .set_status(format!("Comparing {base}..{head} for MCP Agent…"));
-        cx.notify();
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(
-                    async move { compare_git_refs(&root, &base, &head, scope.as_deref()) },
-                )
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.mcp_compare_request != ticket {
-                    return;
-                }
-                view.mcp_compare_busy = false;
-                let visible = view.git_diff_request == diff_ticket && view.git_history_open;
-                let mut applied = false;
-                if visible {
-                    view.git_diff_loading = false;
-                    match result {
-                        Ok(comparison) => {
-                            view.git_diff = Some(comparison);
-                            applied = true;
-                            view.model.set_status("MCP Git branch comparison displayed");
-                        }
-                        Err(error) => {
-                            view.git_diff = Some(format!("MCP Git comparison refused: {error}"));
-                        }
-                    }
-                }
-                if let Some(bridge) = view.mcp_ui_bridge.as_mut() {
-                    let _ = bridge.complete(
-                        &command.request_id,
-                        applied,
-                        None,
-                        if applied {
-                            None
-                        } else {
-                            Some("git_compare_failed")
-                        },
-                    );
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        if !self.start_branch_range_tab(base, head, scope, Some(command.clone()), cx) {
+            if let Some(bridge) = self.mcp_ui_bridge.as_mut() {
+                let _ = bridge.complete(&command.request_id, false, None, Some("not_visible"));
+            }
+        }
     }
 
     fn poll_native_mcp_commands(&mut self, cx: &mut Context<Self>) {
@@ -8612,6 +8568,7 @@ impl Workbench {
                     self.refresh_mcp_host_workspaces(cx);
                 }
                 NativeMcpUiEvent::Command(command) => {
+                    if self.handle_native_mcp_editor_command(&command, cx) { continue; }
                     if matches!(command.action.as_str(), "get_setting" | "update_setting") {
                         self.apply_native_mcp_setting(&command, cx);
                         continue;
@@ -8626,7 +8583,6 @@ impl Workbench {
                     }
                     if command.action == "open_git_graph" {
                         self.start_native_mcp_git_graph(command, cx);
-                    if self.handle_native_mcp_editor_command(&command, cx) { continue; }
                         continue;
                     }
                     let result = self.apply_native_mcp_action(&command, cx);
@@ -11019,7 +10975,7 @@ impl Workbench {
                 {
                     self.mixed_panes.toggle_axis();
                 }
-                self.git_history_tab_open = saved.git_history_tab_open;
+                self.set_mcp_git_history_tab_open(saved.git_history_tab_open);
                 self.git_graph_center_open = saved.git_history_tab_active;
                 if saved.git_history_tab_open {
                     self.git_history_options.all_branches =
@@ -12394,7 +12350,7 @@ impl Workbench {
                     self.git_graph_preview_queue.cancel();
                     self.git_graph_preview_cache.clear();
                 }
-                self.git_history_tab_open = false;
+                self.set_mcp_git_history_tab_open(false);
                 self.git_graph_center_open = false;
                 self.git_history_open = self.git_history_sidebar_open;
                 if !self.git_history_open {
@@ -19850,6 +19806,7 @@ fn main() {
                             git_history_open: false,
                             git_history_sidebar_open: false,
                             git_history_tab_open: false,
+                            mcp_git_history_instance: Default::default(),
                             git_graph_center_open: false,
                             git_graph_ref_tab: GitGraphRefTab::Local,
                             git_history_options: GitHistoryOptions {

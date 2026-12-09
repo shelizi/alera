@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use alera_core::mcp_editor::{
-    is_native_content_id, parse_native_content_id, validate_native_editor_catalog,
+    is_native_content_id, parse_native_content_id, validate_native_editor_catalog, PdfSearchCursor, GitHistorySearchCursor, GitDiffSearchCursor,
 };
 use alera_core::runtime::WorkspaceStatus;
 use serde_json::{json, Value};
@@ -54,6 +54,9 @@ enum EditorInspect {
     Catalog,
     Read { offset: u64, max_chars: u64 },
     Search,
+    PdfSearch(PdfSearchCursor),
+    GitHistorySearch(GitHistorySearchCursor),
+    GitDiffSearch(GitDiffSearchCursor),
 }
 
 impl EditorInspect {
@@ -77,6 +80,23 @@ impl EditorInspect {
                 let query = required_short(args, "query", 512)?;
                 if query.trim().is_empty() {
                     return Err(HostError::format("Empty Editor search query."));
+                }
+                if let Some(raw) = args.get("gitDiffCursor") {
+                    if args.get("pdfCursor").is_some() || args.get("gitCursor").is_some() { return Err(HostError::format("Conflicting search cursors.")); }
+                    let cursor = raw.as_str().and_then(GitDiffSearchCursor::parse)
+                        .ok_or_else(|| HostError::format("Invalid Git Diff cursor."))?;
+                    return Ok(Some(Self::GitDiffSearch(cursor)));
+                }
+                if let Some(raw) = args.get("gitCursor") {
+                    if args.get("pdfCursor").is_some() { return Err(HostError::format("Conflicting search cursors.")); }
+                    let cursor = raw.as_str().and_then(GitHistorySearchCursor::parse)
+                        .ok_or_else(|| HostError::format("Invalid Git history cursor."))?;
+                    return Ok(Some(Self::GitHistorySearch(cursor)));
+                }
+                if let Some(raw) = args.get("pdfCursor") {
+                    let cursor = raw.as_str().and_then(PdfSearchCursor::parse)
+                        .ok_or_else(|| HostError::format("Invalid PDF search cursor."))?;
+                    return Ok(Some(Self::PdfSearch(cursor)));
                 }
                 Ok(Some(Self::Search))
             }
@@ -149,6 +169,15 @@ impl EditorInspect {
                     _ => return Err(fail()),
                 }
             }
+            Self::PdfSearch(cursor) => {
+                if !cursor.validate_result(value) { return Err(fail()); }
+            }
+            Self::GitHistorySearch(cursor) => {
+                if !cursor.validate_result(value) { return Err(fail()); }
+            }
+            Self::GitDiffSearch(cursor) => {
+                if !cursor.validate_result(value) { return Err(fail()); }
+            }
         }
         if serde_json::to_vec(value).map_err(|_| fail())?.len() > 16 * 1024 {
             return Err(fail());
@@ -204,6 +233,20 @@ mod editor_inspection_tests {
             .validate_result(&json!({"found":false,"dirty":false,"text":"private"}))
             .is_err());
     }
+    #[test]
+    fn markdown_fallback_has_explicit_read_only_arguments() {
+        let mut args = json!({"workspaceId":"ws","projectId":"p","tabId":"t","query":"needle","previewFallback":true});
+        assert!(validate_ui_arguments("search_editor_tab", Some(&args)).is_ok());
+        args["previewFallback"] = json!(false);
+        assert!(validate_ui_arguments("search_editor_tab", Some(&args)).is_err());
+        args["previewFallback"] = json!(true);
+        args["pdfCursor"] = json!("start");
+        assert!(validate_ui_arguments("search_editor_tab", Some(&args)).is_ok());
+        args["pdfCursor"] = json!("invalid");
+        assert!(validate_ui_arguments("search_editor_tab", Some(&args)).is_err());
+        assert_eq!(public_ui_error_code(Some("preview_unmounted")), "preview_unmounted");
+    }
+
     #[test]
     fn editor_arguments_reject_mutations_and_unbounded_pages() {
         let args =
@@ -511,7 +554,7 @@ impl ServerActor {
                 let expected_tab_id = if action == "select_tab"
                     || matches!(
                         editor_request,
-                        Some(EditorInspect::Read { .. } | EditorInspect::Search)
+                        Some(EditorInspect::Read { .. } | EditorInspect::Search | EditorInspect::PdfSearch(_) | EditorInspect::GitHistorySearch(_) | EditorInspect::GitDiffSearch(_))
                     ) {
                     Some(required_short(&arguments, "tabId", 128)?)
                 } else {
@@ -1065,6 +1108,12 @@ impl ServerActor {
         ) {
             let tab_id = required_short(args, "tabId", 128)?;
             if is_native_content_id(&tab_id) {
+                if args.get("previewFallback").is_some() {
+                    return Err(HostError::format("Preview fallback requires a registered Classic preview Tab."));
+                }
+                if args.get("pdfCursor").is_some() || args.get("gitCursor").is_some() || args.get("gitDiffCursor").is_some() {
+                    return Err(HostError::format("PDF search requires a Classic PDF Tab."));
+                }
                 if parse_native_content_id(&tab_id).is_none() || project_id.is_none() {
                     return Err(HostError::format(
                         "Native Editor requires an exact Tab and Project identity.",
@@ -1081,7 +1130,11 @@ impl ServerActor {
                 .map_err(|error| HostError::state(error.to_string()))?;
             if !tab.as_ref().is_some_and(|tab| {
                 tab.workspace_id == target_workspace_id
-                    && (action == "select_tab" || matches!(tab.kind.as_str(), "editor" | "gitDiff"))
+                    && (args.get("pdfCursor").is_none() || tab.kind == "pdf")
+                    && (args.get("gitCursor").is_none() || tab.kind == "gitHistory")
+                    && (args.get("gitDiffCursor").is_none() || tab.kind == "gitDiff")
+                    && (args.get("previewFallback").is_none() || matches!(tab.kind.as_str(), "editor" | "markdownViewer" | "pdf" | "gitHistory" | "gitDiff"))
+                    && (action == "select_tab" || matches!(tab.kind.as_str(), "editor" | "gitDiff" | "markdownViewer" | "pdf" | "gitHistory"))
             }) {
                 return Err(HostError::unauthorized(
                     "The selected Tab is not in the authorized target Workspace.",
@@ -1138,6 +1191,7 @@ fn public_ui_error_code(code: Option<&str>) -> &'static str {
         Some("workspace_missing") => "workspace_missing",
         Some("git_compare_failed") => "git_compare_failed",
         Some("ui_not_ready") => "ui_not_ready",
+        Some("preview_unmounted") => "preview_unmounted",
         Some("not_visible") => "not_visible",
         _ => "ui_operation_failed",
     }
@@ -1214,8 +1268,8 @@ fn validate_ui_arguments(action: &str, raw: Option<&Value>) -> HostResult<Value>
         ],
         "select_tab" => &["workspaceId", "projectId", "tabId"],
         "list_native_editor_tabs" => &[],
-        "read_editor_tab" => &["workspaceId", "projectId", "tabId", "offset", "maxChars"],
-        "search_editor_tab" => &["workspaceId", "projectId", "tabId", "query"],
+        "read_editor_tab" => &["workspaceId", "projectId", "tabId", "offset", "maxChars", "previewFallback"],
+        "search_editor_tab" => &["workspaceId", "projectId", "tabId", "query", "pdfCursor", "gitCursor", "gitDiffCursor", "previewFallback"],
         "focus_agent" => &["handle"],
         "get_setting" => &["path"],
         "update_setting" => &["path", "expectedValue", "value"],
@@ -1288,7 +1342,13 @@ fn validate_ui_arguments(action: &str, raw: Option<&Value>) -> HostResult<Value>
     if matches!(action, "read_editor_tab" | "search_editor_tab") {
         required_short(raw.unwrap(), "projectId", 128)?;
         EditorInspect::from_args(action, raw.unwrap())?;
-        for key in ["offset", "maxChars", "query"] {
+        if let Some(fallback) = args.get("previewFallback") {
+            if fallback != true {
+                return Err(HostError::format("Invalid preview fallback request."));
+            }
+            validated.insert("previewFallback".into(), json!(true));
+        }
+        for key in ["offset", "maxChars", "query", "pdfCursor", "gitCursor", "gitDiffCursor"] {
             if let Some(value) = args.get(key) {
                 validated.insert(key.into(), value.clone());
             }

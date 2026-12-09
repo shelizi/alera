@@ -270,10 +270,10 @@ pub(crate) fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "alera.read_tab",
-            "description": "Read an open Tab in any active Alera project. Editor tabs default to live editor content (offset/maxChars), Terminal tabs default to retained output (cursor/maxBytes); agentHistory uses before/maxMessages. Editor windowId is optional.",
+            "description": "Read an open Tab in any active Alera project. Editor, Git Diff, Git History, Markdown and PDF Viewer tabs default to their loaded text (offset/maxChars); Terminal tabs default to retained output (cursor/maxBytes); agentHistory uses before/maxMessages. Text snapshot windowId is optional.",
             "inputSchema": {"type":"object","properties":{
                 "tabId":{"type":"string","minLength":1},
-                "source":{"type":"string","enum":["terminal","agentHistory","editor","gitDiff"]},
+                "source":{"type":"string","enum":["terminal","agentHistory","editor","gitDiff","markdown","pdf","gitHistory"]},
                 "offset":{"type":"integer","minimum":0,"maximum":16777216},
                 "maxChars":{"type":"integer","minimum":1,"maximum":1024},
                 "windowId":{"type":"string"},
@@ -286,13 +286,13 @@ pub(crate) fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "alera.search_tabs",
-            "description": "Search open tab titles, verified Claude/Codex messages, retained Terminal output and available Classic and GPUI live Editor buffers and loaded Git Diff snapshots across Alera. Optional source=all/title/agentHistory/terminal/editor/gitDiff. Continue with nextAfterTabId, nextSource and nextBeforeCursor when non-null. Editor matches include line, column and windowId.",
+            "description": "Search open tab titles, verified Claude/Codex messages, retained Terminal output and available Classic and GPUI live Editor buffers, Git Diff and Git History snapshots and Classic Markdown/PDF Viewer text across Alera. Optional source=all/title/agentHistory/terminal/editor/gitDiff/markdown/pdf/gitHistory. Continue with nextAfterTabId, nextSource, nextBeforeCursor, nextPdfCursor as pdfCursor, nextGitCursor as gitCursor, or nextGitDiffCursor as gitDiffCursor when non-null. PDF returns pageNumber; unmounted Classic Git History returns commitId and commitNumber; unmounted Classic Git Diff returns filePath and fileNumber. Incomplete patch previews are reported even on a final miss. Keep the same query and filters. Restart live Git scans after repository changes.",
             "inputSchema": {"type":"object","properties":{
                 "query":{"type":"string","minLength":1,"maxLength":512},
                 "projectId":{"type":"string"},"workspaceId":{"type":"string"},
-                "source":{"type":"string","enum":["all","title","agentHistory","terminal","editor","gitDiff"],"default":"all"},
+                "source":{"type":"string","enum":["all","title","agentHistory","terminal","editor","gitDiff","markdown","pdf","gitHistory"],"default":"all"},
                 "windowId":{"type":"string"},
-                "afterTabId":{"type":"string"},"resumeSource":{"type":"string","enum":["agentHistory","terminal","editor","gitDiff"]},"beforeCursor":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":100}
+                "afterTabId":{"type":"string"},"resumeSource":{"type":"string","enum":["agentHistory","terminal","editor","gitDiff","markdown","pdf","gitHistory"]},"beforeCursor":{"type":"integer","minimum":1},"pdfCursor":{"type":"string","maxLength":48},"gitCursor":{"type":"string","maxLength":71},"gitDiffCursor":{"type":"string","maxLength":77},"limit":{"type":"integer","minimum":1,"maximum":100}
             },"required":["query"],"additionalProperties":false},
             "annotations":{"readOnlyHint":true}
         }),
@@ -1112,6 +1112,9 @@ fn check_keys(tool: &str, args: &Value) -> Result<(), String> {
             "afterTabId",
             "resumeSource",
             "beforeCursor",
+            "pdfCursor",
+            "gitCursor",
+            "gitDiffCursor",
             "windowId",
         ],
         "alera.search_files" => &["query", "includeHidden", "limit"],
@@ -1316,8 +1319,10 @@ async fn native_editor_window_inventory(
         if kind == NativeContentKind::Editor {
             meta["nativeEditor"] = json!(true);
         } else {
-            meta["diffKind"] = json!(kind.catalog_kind());
-            meta["coverage"] = json!("loadedDiffSnapshot");
+            if kind != NativeContentKind::GitHistory {
+                meta["diffKind"] = json!(kind.catalog_kind());
+            }
+            meta["coverage"] = json!(kind.snapshot_coverage());
         }
         meta["dirty"] = item["dirty"].clone();
         items.push((meta, tab));
@@ -1723,8 +1728,11 @@ async fn inspect_global_editor_tab(
     arguments: &Value,
     window: Option<&str>,
 ) -> Result<Value, String> {
-    if !matches!(meta["kind"].as_str(), Some("editor" | "gitDiff")) {
-        return Err("Tab has no readable Editor or Git Diff snapshot".into());
+    if !matches!(
+        meta["kind"].as_str(),
+        Some("editor" | "gitDiff" | "markdownViewer" | "pdf" | "gitHistory")
+    ) {
+        return Err("Tab has no readable text snapshot".into());
     }
     let windows = if let Some(owner) = meta["windowId"]
         .as_str()
@@ -1745,6 +1753,15 @@ async fn inspect_global_editor_tab(
         windows
     };
     let mut no_match = None;
+    let classic_editor = meta["kind"] == "editor" && meta["nativeContent"] != true && meta["nativeEditor"] != true;
+    let mut editor_snapshot: Option<Value> = None;
+    let mut clean_conflict = false;
+    let markdown = meta["kind"] == "markdownViewer";
+    let pdf = meta["kind"] == "pdf";
+    let git = matches!(meta["kind"].as_str(), Some("gitHistory" | "gitDiff"));
+    let mut unmounted_windows = Vec::new();
+    // Never infer that all owners are absent from an incomplete window scan.
+    let mut fallback_safe = (markdown || pdf || git || classic_editor) && windows.len() <= 8;
     for window_id in windows.into_iter().take(8) {
         let mut request = arguments.clone();
         request["tabId"] = meta["tabId"].clone();
@@ -1752,14 +1769,124 @@ async fn inspect_global_editor_tab(
         request["projectId"] = meta["projectId"].clone();
         request["windowId"] = json!(window_id);
         match execute_ui_tool(client, action, &request).await {
+            Ok(mut result) if classic_editor => {
+                let dirty = result["result"]["dirty"].as_bool().ok_or("Invalid Editor snapshot")?;
+                if let Some(previous) = editor_snapshot.as_ref() {
+                    let previous_dirty = previous["result"]["dirty"] == true;
+                    if previous_dirty && dirty { return Err("Multiple windows own unsaved Editor buffers; specify windowId".into()); }
+                    if previous_dirty { continue; }
+                    if !dirty && previous["result"] != result["result"] { clean_conflict = true; continue; }
+                }
+                result["coverage"] = json!("liveOrRetainedEditorBuffer");
+                editor_snapshot = Some(result);
+            }
+            Ok(_) if arguments.get("gitCursor").is_some() || arguments.get("gitDiffCursor").is_some() => {
+                fallback_safe = false;
+                continue;
+            }
+            Ok(result) if arguments.get("pdfCursor").is_some() => {
+                // A legacy prefix-only result is not a full-document miss.
+                let valid = arguments["pdfCursor"].as_str()
+                    .and_then(alera_core::mcp_editor::PdfSearchCursor::parse)
+                    .is_some_and(|cursor| cursor.validate_result(&result["result"]));
+                if !valid { continue; }
+                // Bind continuation to the responding document rather than
+                // silently replacing its progress with another window.
+                return Ok(result);
+            }
             Ok(result)
                 if action == "alera.__search_editor_tab" && result["result"]["found"] == false =>
             {
                 no_match = Some(result);
             }
             Ok(result) => return Ok(result),
-            Err(_) => continue,
+            Err(error) => {
+                if (markdown || pdf || git || classic_editor) && error == "Alera UI operation failed: preview_unmounted" {
+                    unmounted_windows.push(request["windowId"].clone());
+                } else if !matches!(error.as_str(), "Alera UI operation failed: workspace_missing" | "Alera UI operation failed: tab_missing") {
+                    fallback_safe = false;
+                }
+                continue;
+            }
         }
+    }
+    if classic_editor {
+        if !fallback_safe { return Err("Editor ownership could not be verified in every requested window; specify windowId or retry".into()); }
+        if let Some(result) = editor_snapshot {
+            if clean_conflict && result["result"]["dirty"] != true { return Err("Editor snapshots disagree between windows; specify windowId".into()); }
+            return Ok(result);
+        }
+    }
+    if no_match.is_none() && fallback_safe && !unmounted_windows.is_empty() {
+        let mut selected: Option<Value> = None;
+        for window_id in unmounted_windows {
+            let mut request = arguments.clone();
+            request["tabId"] = meta["tabId"].clone();
+            request["workspaceId"] = meta["workspaceId"].clone();
+            request["projectId"] = meta["projectId"].clone();
+            request["windowId"] = window_id;
+            request["previewFallback"] = json!(true);
+            if classic_editor {
+                let mut result = execute_ui_tool(client, action, &request).await?;
+                let dirty = result["result"]["dirty"].as_bool().ok_or("Invalid Editor source snapshot")?;
+                result["coverage"] = json!(if dirty { "recoveredUntitledDraft" } else { "unmountedEditorSource" });
+                if selected.as_ref().is_some_and(|previous| previous["result"] != result["result"]) {
+                    return Err("Editor source changed between window inspections; retry or specify windowId".into());
+                }
+                selected = Some(result);
+                continue;
+            }
+            if git {
+                if meta["kind"] == "gitHistory" && action == "alera.__search_editor_tab" && request.get("gitCursor").is_none() {
+                    request["gitCursor"] = json!("start");
+                }
+                if meta["kind"] == "gitDiff" && action == "alera.__search_editor_tab" && request.get("gitDiffCursor").is_none() {
+                    request["gitDiffCursor"] = json!("start");
+                }
+                let Ok(mut result) = execute_ui_tool(client, action, &request).await else { continue; };
+                if result["result"]["dirty"] != false { continue; }
+                if let Some(cursor) = request.get("gitCursor") {
+                    if !cursor.as_str().and_then(alera_core::mcp_editor::GitHistorySearchCursor::parse)
+                        .is_some_and(|cursor| cursor.validate_result(&result["result"])) { continue; }
+                }
+                if let Some(cursor) = request.get("gitDiffCursor") {
+                    if !cursor.as_str().and_then(alera_core::mcp_editor::GitDiffSearchCursor::parse)
+                        .is_some_and(|cursor| cursor.validate_result(&result["result"])) { continue; }
+                }
+                result["coverage"] = json!(if meta["kind"] == "gitHistory" { "queriedGitHistoryRows" } else { "queriedGitDiffSnapshot" });
+                return Ok(result);
+            }
+            if pdf {
+                // PDF fallback is immutable file text, not a window's unsaved
+                // editor. On continuation, only its exact revision can match.
+                let Ok(mut result) = execute_ui_tool(client, action, &request).await else { continue; };
+                if result["result"]["dirty"] != false { continue; }
+                if let Some(cursor) = arguments.get("pdfCursor") {
+                    let valid = cursor.as_str().and_then(alera_core::mcp_editor::PdfSearchCursor::parse)
+                        .is_some_and(|cursor| cursor.validate_result(&result["result"]));
+                    if !valid { continue; }
+                }
+                result["coverage"] = json!(if action == "alera.__search_editor_tab" {
+                    "unmountedPdfPageText"
+                } else { "boundedUnmountedPdfText" });
+                return Ok(result);
+            }
+            let mut result = execute_ui_tool(client, action, &request).await?;
+            let dirty = result["result"]["dirty"].as_bool().ok_or("Invalid Markdown snapshot")?;
+            result["coverage"] = json!(if dirty { "unmountedMarkdownDirtyBuffer" } else { "unmountedMarkdownFile" });
+            if let Some(previous) = selected.as_ref() {
+                let previous_dirty = previous["result"]["dirty"] == true;
+                if dirty && previous_dirty {
+                    return Err("Multiple windows own unsaved Markdown buffers; specify windowId".into());
+                }
+                if !dirty && previous_dirty { continue; }
+                if !dirty && !previous_dirty && previous["result"] != result["result"] {
+                    return Err("Markdown file changed between window inspections; retry".into());
+                }
+            }
+            selected = Some(result);
+        }
+        if let Some(result) = selected { return Ok(result); }
     }
     no_match
         .ok_or_else(|| "No registered Workbench window has the requested live Editor buffer".into())
@@ -1872,16 +1999,29 @@ async fn global_tab_tool(
         let source = requested_source.unwrap_or_else(|| match tab["kind"].as_str() {
             Some("editor") => "editor".into(),
             Some("gitDiff") => "gitDiff".into(),
+            Some("markdownViewer") => "markdown".into(),
+            Some("pdf") => "pdf".into(),
+            Some("gitHistory") => "gitHistory".into(),
             _ => "terminal".into(),
         });
         if !matches!(
             source.as_str(),
-            "terminal" | "agentHistory" | "editor" | "gitDiff"
+            "terminal" | "agentHistory" | "editor" | "gitDiff" | "markdown" | "pdf" | "gitHistory"
         ) {
-            return Err("source must be terminal, agentHistory, editor or gitDiff".into());
+            return Err(
+                "source must be terminal, agentHistory, editor, gitDiff, markdown, pdf or gitHistory".into(),
+            );
         }
-        if matches!(source.as_str(), "editor" | "gitDiff") {
-            if tab["kind"] != source {
+        if matches!(
+            source.as_str(),
+            "editor" | "gitDiff" | "markdown" | "pdf" | "gitHistory"
+        ) {
+            let expected_kind = if source == "markdown" {
+                "markdownViewer"
+            } else {
+                source.as_str()
+            };
+            if tab["kind"] != expected_kind {
                 return Err("Requested content source does not match Tab kind".into());
             }
             if ["cursor", "maxBytes", "before", "maxMessages"]
@@ -1902,8 +2042,21 @@ async fn global_tab_tool(
             .await?;
             let mut reply = json!({"kind":"tabContent","tab":meta,"source":source,
                 "windowId":result["windowId"],"page":result["result"]});
+            if source == "editor" {
+                reply["coverage"] = result.get("coverage").cloned().unwrap_or_else(||json!("liveEditorBuffer"));
+            }
             if source == "gitDiff" {
-                reply["coverage"] = json!("loadedDiffSnapshot");
+                reply["coverage"] = result.get("coverage").cloned().unwrap_or_else(|| reply["tab"]["coverage"]
+                    .as_str()
+                    .map(Value::from)
+                    .unwrap_or_else(|| json!("loadedDiffSnapshot")));
+            }
+            if source == "markdown" {
+                reply["coverage"] = result.get("coverage").cloned().unwrap_or_else(||json!("loadedMarkdownSource"));
+            } else if source == "pdf" {
+                reply["coverage"] = result.get("coverage").cloned().unwrap_or_else(||json!("boundedOpenedPdfText"));
+            } else if source == "gitHistory" {
+                reply["coverage"] = result.get("coverage").cloned().unwrap_or_else(||json!("loadedGitHistoryRows"));
             }
             return Ok(reply);
         }
@@ -1911,7 +2064,10 @@ async fn global_tab_tool(
             .iter()
             .any(|key| args.get(*key).is_some())
         {
-            return Err("Text page arguments require source=editor or gitDiff".into());
+            return Err(
+                "Text page arguments require source=editor, gitDiff, markdown, pdf or gitHistory"
+                    .into(),
+            );
         }
         if source == "agentHistory" {
             if args.get("cursor").is_some() || args.get("maxBytes").is_some() {
@@ -1940,7 +2096,15 @@ async fn global_tab_tool(
     let source = optional_str(args, "source")?.unwrap_or_else(|| "all".into());
     if !matches!(
         source.as_str(),
-        "all" | "terminal" | "agentHistory" | "title" | "editor" | "gitDiff"
+        "all"
+            | "terminal"
+            | "agentHistory"
+            | "title"
+            | "editor"
+            | "gitDiff"
+            | "markdown"
+            | "pdf"
+            | "gitHistory"
     ) {
         return Err("Invalid Tab search source".into());
     }
@@ -1951,10 +2115,39 @@ async fn global_tab_tool(
     };
     let resume_source =
         optional_str(args, "resumeSource")?.or_else(|| resume_before.map(|_| "terminal".into()));
+    let pdf_cursor = optional_str(args, "pdfCursor")?;
+    let git_cursor = optional_str(args, "gitCursor")?;
+    let git_diff_cursor = optional_str(args, "gitDiffCursor")?;
+    if git_diff_cursor.as_deref().is_some_and(|cursor| cursor == "start" || resume_source.as_deref() != Some("gitDiff")
+        || pdf_cursor.is_some() || git_cursor.is_some() || alera_core::mcp_editor::GitDiffSearchCursor::parse(cursor).is_none()) {
+        return Err("Invalid Git Diff continuation; use nextGitDiffCursor with resumeSource=gitDiff and afterTabId".into());
+    }
+    if git_cursor.as_deref().is_some_and(|cursor| cursor == "start" || resume_source.as_deref() != Some("gitHistory")
+        || pdf_cursor.is_some() || alera_core::mcp_editor::GitHistorySearchCursor::parse(cursor).is_none()) {
+        return Err("Invalid Git history continuation; use nextGitCursor with resumeSource=gitHistory and afterTabId".into());
+    }
+    if pdf_cursor.as_deref().is_some_and(|cursor| {
+        cursor == "start" || resume_source.as_deref() != Some("pdf")
+            || alera_core::mcp_editor::PdfSearchCursor::parse(cursor).is_none()
+    }) {
+        return Err("Invalid PDF continuation; use nextPdfCursor with resumeSource=pdf and afterTabId".into());
+    }
     if let Some(phase) = resume_source.as_deref() {
         if after.as_deref().is_none_or(str::is_empty)
-            || !matches!(phase, "terminal" | "agentHistory" | "editor" | "gitDiff")
-            || (matches!(phase, "editor" | "gitDiff") && resume_before.is_some())
+            || !matches!(
+                phase,
+                "terminal"
+                    | "agentHistory"
+                    | "editor"
+                    | "gitDiff"
+                    | "markdown"
+                    | "pdf"
+                    | "gitHistory"
+            )
+            || (matches!(
+                phase,
+                "editor" | "gitDiff" | "markdown" | "pdf" | "gitHistory"
+            ) && resume_before.is_some())
             || (source != "all" && source != phase)
         {
             return Err("Invalid search continuation source or missing afterTabId".into());
@@ -1968,6 +2161,21 @@ async fn global_tab_tool(
     };
     let (inventory, unavailable_native_windows, native_discovery_available) =
         global_tab_inventory(client, args).await?;
+    if pdf_cursor.is_some() && !inventory.iter().any(|(meta, tab)| {
+        meta["tabId"].as_str() == after.as_deref() && tab["kind"] == "pdf"
+    }) {
+        return Err("PDF continuation Tab is no longer open; restart the search".into());
+    }
+    if git_cursor.is_some() && !inventory.iter().any(|(meta, tab)| {
+        meta["tabId"].as_str() == after.as_deref() && tab["kind"] == "gitHistory" && meta["nativeContent"] != true
+    }) {
+        return Err("Git history continuation Tab is no longer open; restart the search".into());
+    }
+    if git_diff_cursor.is_some() && !inventory.iter().any(|(meta, tab)| {
+        meta["tabId"].as_str() == after.as_deref() && tab["kind"] == "gitDiff" && meta["nativeContent"] != true
+    }) {
+        return Err("Git Diff continuation Tab is no longer open; restart the search".into());
+    }
     let total = inventory.len();
     let mut items = Vec::new();
     let mut unavailable = 0;
@@ -1985,12 +2193,22 @@ async fn global_tab_tool(
     let mut history_index_read_bytes = 0;
     let mut history_index_verified_bytes = 0;
     let mut editor_inspections = 0;
+    let mut pdf_inspections = 0;
+    let mut pdf_pages_scanned = 0u64;
+    let mut pdf_unavailable = 0;
     let mut editor_unavailable = 0;
     let editor_window = optional_str(args, "windowId")?;
     let mut last_completed = after.clone();
     // No phase means continue after a completed tab; an explicit phase means
     // resume the same tab, including at the beginning of that content source.
     let mut continuation: Option<(String, Option<&str>, Option<u64>)> = None;
+    let mut next_pdf_cursor: Option<String> = None;
+    let mut next_git_cursor: Option<String> = None;
+    let mut next_git_diff_cursor: Option<String> = None;
+    let mut git_diff_files_scanned = 0u64;
+    let mut git_diff_incomplete_files = 0u64;
+    let mut git_diff_incomplete_tabs = 0u64;
+    let mut git_commits_scanned = 0u64;
     'tabs: for (meta, tab) in &inventory {
         let id = meta["tabId"].as_str().unwrap_or_default();
         let resume_this_tab = resume_source.is_some() && after.as_deref() == Some(id);
@@ -2016,6 +2234,9 @@ async fn global_tab_tool(
             let text_source = match tab["kind"].as_str() {
                 Some("editor") => Some("editor"),
                 Some("gitDiff") => Some("gitDiff"),
+                Some("markdownViewer") => Some("markdown"),
+                Some("pdf") => Some("pdf"),
+                Some("gitHistory") => Some("gitHistory"),
                 _ => None,
             };
             if !found && text_source.is_some_and(|kind| source == "all" || source == kind) {
@@ -2026,11 +2247,26 @@ async fn global_tab_tool(
                     break 'tabs;
                 }
                 editor_inspections += 1;
+                if text_source == "pdf" {
+                    pdf_inspections += 1;
+                }
+                let mut text_arguments = json!({"query":query});
+                if text_source == "gitHistory" && resume_this_tab {
+                    if let Some(cursor) = git_cursor.as_deref() { text_arguments["gitCursor"] = json!(cursor); }
+                }
+                if text_source == "gitDiff" && resume_this_tab {
+                    if let Some(cursor) = git_diff_cursor.as_deref() { text_arguments["gitDiffCursor"] = json!(cursor); }
+                }
+                if text_source == "pdf" {
+                    text_arguments["pdfCursor"] = json!(if resume_this_tab {
+                        pdf_cursor.as_deref().unwrap_or("start")
+                    } else { "start" });
+                }
                 match inspect_global_editor_tab(
                     client,
                     meta,
                     "alera.__search_editor_tab",
-                    &json!({"query":query}),
+                    &text_arguments,
                     editor_window.as_deref(),
                 )
                 .await
@@ -2039,15 +2275,85 @@ async fn global_tab_tool(
                         let mut hit = json!({"tab":meta,"source":text_source,"windowId":result["windowId"],
                             "snippet":result["result"]["snippet"],"line":result["result"]["line"],
                             "column":result["result"]["column"],"dirty":result["result"]["dirty"]});
+                        if text_source == "editor" {
+                            hit["coverage"] = result.get("coverage").cloned().unwrap_or_else(||json!("liveEditorBuffer"));
+                        }
                         if text_source == "gitDiff" {
-                            hit["coverage"] = json!("loadedDiffSnapshot");
+                            hit["coverage"] = result.get("coverage").cloned().unwrap_or_else(|| meta["coverage"]
+                                .as_str()
+                                .map(Value::from)
+                                .unwrap_or_else(|| json!("loadedDiffSnapshot")));
+                            if let Some(path) = result["result"].get("filePath") {
+                                hit["filePath"] = path.clone();
+                                hit["fileNumber"] = result["result"]["unitNumber"].clone();
+                                hit["fileCount"] = result["result"]["unitCount"].clone();
+                                hit["incompleteFiles"] = result["result"]["incompleteUnits"].clone();
+                                git_diff_files_scanned += result["result"]["scannedUnits"].as_u64().unwrap_or(0);
+                                let incomplete = result["result"]["incompleteUnits"].as_u64().unwrap_or(0);
+                                git_diff_incomplete_files += incomplete;
+                                if incomplete > 0 { git_diff_incomplete_tabs += 1; }
+                            }
+                        }
+                        if text_source == "markdown" {
+                            hit["coverage"] = result.get("coverage").cloned().unwrap_or_else(||json!("loadedMarkdownSource"));
+                        } else if text_source == "pdf" {
+                            hit["coverage"] = result.get("coverage").cloned().unwrap_or_else(||json!("openedPdfPageText"));
+                            hit["pageNumber"] = result["result"]["pageNumber"].clone();
+                            hit["pageCount"] = result["result"]["pageCount"].clone();
+                            pdf_pages_scanned += result["result"]["scannedPages"].as_u64().unwrap_or(0);
+                        } else if text_source == "gitHistory" {
+                            hit["coverage"] = result.get("coverage").cloned().unwrap_or_else(||json!("loadedGitHistoryRows"));
+                            if let Some(commit) = result["result"].get("commitId") {
+                                hit["commitId"] = commit.clone();
+                                hit["commitNumber"] = result["result"]["unitNumber"].clone();
+                                git_commits_scanned += result["result"]["scannedUnits"].as_u64().unwrap_or(0);
+                            }
                         }
                         items.push(hit);
                         found = true;
                     }
+                    Ok(result) if text_source == "pdf" => {
+                        pdf_pages_scanned += result["result"]["scannedPages"].as_u64().unwrap_or(0);
+                        if let Some(cursor) = result["result"]["nextPdfCursor"].as_str() {
+                            next_pdf_cursor = Some(cursor.to_owned());
+                            continuation = Some((id.to_owned(), Some("pdf"), None));
+                            break 'tabs;
+                        }
+                    }
+                    Ok(result) if text_source == "gitHistory" => {
+                        git_commits_scanned += result["result"]["scannedUnits"].as_u64().unwrap_or(0);
+                        if let Some(cursor) = result["result"]["nextGitCursor"].as_str() {
+                            next_git_cursor = Some(cursor.to_owned());
+                            continuation = Some((id.to_owned(), Some("gitHistory"), None));
+                            break 'tabs;
+                        }
+                    }
+                    Ok(result) if text_source == "gitDiff" => {
+                        git_diff_files_scanned += result["result"]["scannedUnits"].as_u64().unwrap_or(0);
+                        let incomplete = result["result"]["incompleteUnits"].as_u64().unwrap_or(0);
+                        git_diff_incomplete_files += incomplete;
+                        if incomplete > 0 { git_diff_incomplete_tabs += 1; }
+                        if let Some(cursor) = result["result"]["nextGitDiffCursor"].as_str() {
+                            next_git_diff_cursor = Some(cursor.to_owned());
+                            continuation = Some((id.to_owned(), Some("gitDiff"), None));
+                            break 'tabs;
+                        }
+                    }
                     Ok(_) => {}
                     Err(_) => {
                         editor_unavailable += 1;
+                        if text_source == "gitDiff" && resume_this_tab && git_diff_cursor.is_some() {
+                            return Err("Git Diff continuation unavailable: comparison changed, closed or inspection failed; restart the search".into());
+                        }
+                        if text_source == "gitHistory" && resume_this_tab && git_cursor.is_some() {
+                            return Err("Git history continuation unavailable: live history changed, closed or inspection failed; restart the search".into());
+                        }
+                        if text_source == "pdf" {
+                            if resume_this_tab && pdf_cursor.is_some() {
+                                return Err("PDF continuation unavailable: document changed, closed or page extraction failed; retry or restart the search".into());
+                            }
+                            pdf_unavailable += 1;
+                        }
                     }
                 }
             }
@@ -2215,7 +2521,7 @@ async fn global_tab_tool(
     let next_before = continuation.as_ref().and_then(|(_, _, before)| *before);
     if search {
         Ok(json!({"kind":"tabSearch","scope":"allActiveWorkspaces",
-            "coverage":"titlesVerifiedAgentHistoryRetainedTerminalLiveEditorsAndLoadedGitDiff","source":source,
+            "coverage":"titlesVerifiedAgentHistoryRetainedTerminalLiveEditorsLoadedGitDiffAndBoundedPreviews","source":source,
             "unavailableNativeWindows":unavailable_native_windows,"nativeWindowDiscoveryAvailable":native_discovery_available,
             "items":items,"totalTabs":total,"scannedTabs":scanned,"scannedTerminalPages":terminal_pages,
             "terminalIndexAttempts":index_attempts,"indexedTerminalPages":indexed_pages,
@@ -2225,8 +2531,12 @@ async fn global_tab_tool(
             "indexedHistoryMessages":indexed_history_messages,"historyIndexReadBytes":history_index_read_bytes,
             "historyIndexVerifiedBytes":history_index_verified_bytes,
             "scannedEditorTabs":editor_inspections,"unavailableEditorTabs":editor_unavailable,
+            "boundedPdfInspections":pdf_inspections,"scannedPdfPages":pdf_pages_scanned,
+            "unavailablePdfTabs":pdf_unavailable,"pdfTextCoverage":"continuedOpenedPdfPagesNoOcr",
+            "gitHistoryCoverage":"loadedFilteredOrBoundedQueriedRows","scannedGitCommits":git_commits_scanned,
+            "gitDiffCoverage":"loadedOrBoundedQueriedFilePreviews","scannedGitDiffFiles":git_diff_files_scanned,"incompleteGitDiffFiles":git_diff_incomplete_files,"incompleteGitDiffTabs":git_diff_incomplete_tabs,
             "unavailableContentTabs":unavailable,"truncated":truncated,
-            "nextAfterTabId":next,"nextSource":next_source,"nextBeforeCursor":next_before}))
+            "nextAfterTabId":next,"nextSource":next_source,"nextBeforeCursor":next_before,"nextPdfCursor":next_pdf_cursor,"nextGitCursor":next_git_cursor,"nextGitDiffCursor":next_git_diff_cursor}))
     } else {
         Ok(
             json!({"kind":"tabs","scope":"allActiveWorkspaces","workspaceId":args["workspaceId"],

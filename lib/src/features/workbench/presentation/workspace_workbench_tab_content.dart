@@ -77,6 +77,13 @@ class const _WorkspaceTabContent({
             ? WorkspaceGitBranchCompareSurface(workspace: workspace, tab: tab)
             : WorkspaceGitDiffSurface(workspace: workspace, tab: tab),
       WorkspaceTabKind.gitHistory => WorkspaceGitHistorySurface(
+        key: ValueKey((
+          workspace.id,
+          workspace.path,
+          tab.id,
+          tab.gitDiffRoot,
+          tab.gitHistoryFilePath,
+        )),
         workspace: workspace,
         tab: tab,
       ),

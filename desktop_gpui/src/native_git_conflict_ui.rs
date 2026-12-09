@@ -157,6 +157,13 @@ pub(super) struct PinnedConflictTab {
 }
 
 impl PinnedConflictTab {
+    /// Expose only a pinned immutable snapshot in its owning generation.
+    pub(super) fn mcp_snapshot(&self, generation: u64) -> Option<&GitConflictComparison> {
+        if self.preview.workspace_generation != generation { return None; }
+        let snapshot = self.preview.result.as_ref()?.as_ref().ok()?;
+        Some(snapshot.as_ref())
+    }
+
     pub(super) fn title(&self) -> String {
         let name = self
             .preview

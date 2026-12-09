@@ -82,7 +82,7 @@ async fn agent_observations_reject_spoofed_environment_and_foreign_targets() {
                         }]}),
                         "uiControl.windows" => {
                             assert!(authorized);
-                            json!({"windows":["native-one","native-two","native-unavailable"],"workspaceId":"workspace"})
+                            json!({"windows":["native-one","native-two","native-unavailable","classic-one","classic-two"],"workspaceId":"workspace"})
                         }
                         "uiControl.request" => {
                             assert!(authorized);
@@ -107,9 +107,201 @@ async fn agent_observations_reject_spoofed_environment_and_foreign_targets() {
                                     if window == "native-two" {
                                         items.push(json!({"instance":7,"title":"Pinned file comparison","dirty":false,"kind":"gitFileCompare"}));
                                         items.push(json!({"instance":7,"title":"Branch range","dirty":false,"kind":"gitBranchCompare"}));
+                                        items.push(json!({"instance":7,"title":"Original revision","dirty":false,"kind":"gitOriginal"}));
+                                        items.push(json!({"instance":7,"title":"Pinned three-way","dirty":false,"kind":"gitConflictCompare"}));
+                                        items.push(json!({"instance":7,"title":"Git Graph","dirty":false,"kind":"gitHistory"}));
                                     }
                                     json!({"status":"applied","applied":true,"windowId":window,"workspaceId":"workspace",
                                         "editorResult":{"workspaceId":workspace,"items":items}})
+                                }
+                                "read_editor_tab" | "search_editor_tab" if window.starts_with("classic-") && args["tabId"].as_str().is_some_and(|id| id.starts_with("z-editor-")) => {
+                                    assert_eq!(args["workspaceId"], "other-workspace");
+                                    assert_eq!(args["projectId"], "other-project");
+                                    let id = args["tabId"].as_str().unwrap();
+                                    let snapshot = match id {
+                                        "z-editor-unmounted" if args["previewFallback"] == true => Some(("saved editor needle", false)),
+                                        "z-editor-draft" if args["previewFallback"] == true => Some(("recovered scratch needle", true)),
+                                        "z-editor-dirty-priority" => Some(if window == "classic-one" { ("older saved text",false) } else { ("newer unsaved needle",true) }),
+                                        "z-editor-conflict" => Some((if window == "classic-one" { "unsaved one" } else { "unsaved two" },true)),
+                                        "z-editor-loading" if window == "classic-one" => Some(("older saved text",false)),
+                                        _ => None,
+                                    };
+                                    if let Some((text, dirty)) = snapshot {
+                                        let result = if action == "read_editor_tab" {
+                                            alera_core::mcp_editor::native_editor_read(text,dirty,args["offset"].as_u64().unwrap(),args["maxChars"].as_u64().unwrap()).unwrap()
+                                        } else {
+                                            alera_core::mcp_editor::native_editor_search(text,dirty,args["query"].as_str().unwrap()).unwrap()
+                                        };
+                                        json!({"status":"applied","applied":true,"windowId":window,"workspaceId":workspace,"tabId":id,"editorResult":result})
+                                    } else {
+                                        json!({"status":"failed","applied":false,"windowId":window,"errorCode":if id == "z-editor-loading" { "ui_not_ready" } else { "preview_unmounted" }})
+                                    }
+                                }
+                                "read_editor_tab" | "search_editor_tab" if window == "classic-two" || (window == "classic-one" && args["tabId"] == "caller-tab") => {
+                                    json!({"status":"failed","applied":false,"windowId":window,"errorCode":"workspace_missing"})
+                                }
+                                "read_editor_tab" | "search_editor_tab" if window == "classic-one" && matches!(args["tabId"].as_str(), Some("z-git-unmounted-history" | "z-git-unmounted-diff")) => {
+                                    assert_eq!(args["workspaceId"], "other-workspace");
+                                    assert_eq!(args["projectId"], "other-project");
+                                    if args["previewFallback"] != true {
+                                        json!({"status":"failed","applied":false,"windowId":window,"errorCode":"preview_unmounted"})
+                                    } else {
+                                        let text = if args["tabId"] == "z-git-unmounted-history" { "Commit: abc123\nMessage: queried history needle" } else { "File: example.txt\n+queried diff needle" };
+                                        let result = if action == "read_editor_tab" {
+                                            alera_core::mcp_editor::native_editor_read(text,false,args["offset"].as_u64().unwrap(),args["maxChars"].as_u64().unwrap()).unwrap()
+                                        } else if args["tabId"] == "z-git-unmounted-history" {
+                                            let revision = "0123456789abcdef0123456789abcdef";
+                                            let anchor = "abcdef0123456789abcdef0123456789";
+                                            let cursor = args["gitCursor"].as_str().unwrap();
+                                            let query = args["query"].as_str().unwrap();
+                                            if query == "queried history needle" && cursor == "start" {
+                                                json!({"found":true,"dirty":false,"revision":revision,"startUnit":1,"scannedUnits":1,"nextGitCursor":null,"unitNumber":1,"commitId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","snippet":query,"line":1,"column":1})
+                                            } else if query == "late queried commit" && cursor == "start" {
+                                                json!({"found":false,"dirty":false,"revision":revision,"startUnit":1,"scannedUnits":32,"nextGitCursor":format!("{revision}:33:{anchor}")})
+                                            } else if query == "late queried commit" && cursor == format!("{revision}:33:{anchor}") {
+                                                json!({"found":true,"dirty":false,"revision":revision,"startUnit":33,"scannedUnits":9,"nextGitCursor":null,"unitNumber":41,"commitId":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","snippet":query,"line":1,"column":1})
+                                            } else {
+                                                json!({"found":false,"dirty":false,"revision":revision,"startUnit":1,"scannedUnits":1,"nextGitCursor":null})
+                                            }
+                                        } else {
+                                            let revision = "1234567890abcdef1234567890abcdef";
+                                            let anchor = "abcdef0123456789abcdef0123456789";
+                                            let cursor = args["gitDiffCursor"].as_str().unwrap();
+                                            let query = args["query"].as_str().unwrap();
+                                            if query == "queried diff needle" && cursor == "start" {
+                                                json!({"found":true,"dirty":false,"revision":revision,"startUnit":1,"scannedUnits":1,"unitCount":1,"incompleteUnits":0,"nextGitDiffCursor":null,"unitNumber":1,"filePath":"example.txt","snippet":query,"line":1,"column":1})
+                                            } else if matches!(query, "late diff needle" | "absent diff needle") && cursor == "start" {
+                                                json!({"found":false,"dirty":false,"revision":revision,"startUnit":1,"scannedUnits":8,"unitCount":12,"incompleteUnits":1,"nextGitDiffCursor":format!("{revision}:9:{anchor}:1")})
+                                            } else if query == "late diff needle" && cursor == format!("{revision}:9:{anchor}:1") {
+                                                json!({"found":true,"dirty":false,"revision":revision,"startUnit":9,"scannedUnits":3,"unitCount":12,"incompleteUnits":1,"nextGitDiffCursor":null,"unitNumber":11,"filePath":"nested/late.txt","snippet":query,"line":2,"column":1})
+                                            } else if query == "absent diff needle" && cursor == format!("{revision}:9:{anchor}:1") {
+                                                json!({"found":false,"dirty":false,"revision":revision,"startUnit":9,"scannedUnits":4,"unitCount":12,"incompleteUnits":1,"nextGitDiffCursor":null})
+                                            } else {
+                                                json!({"found":false,"dirty":false,"revision":revision,"startUnit":1,"scannedUnits":1,"unitCount":1,"incompleteUnits":0,"nextGitDiffCursor":null})
+                                            }
+                                        };
+                                        json!({"status":"applied","applied":true,"windowId":window,"workspaceId":workspace,"tabId":args["tabId"],"editorResult":result})
+                                    }
+                                }
+                                "read_editor_tab" | "search_editor_tab" if window == "classic-one" && args["tabId"] == "markdown-unmounted-tab" => {
+                                    assert_eq!(args["workspaceId"], "other-workspace");
+                                    assert_eq!(args["projectId"], "other-project");
+                                    if args["previewFallback"] != true {
+                                        json!({"status":"failed","applied":false,"windowId":window,"errorCode":"preview_unmounted"})
+                                    } else {
+                                        let text = "# Unmounted\nregistered file needle";
+                                        let result = if action == "read_editor_tab" {
+                                            alera_core::mcp_editor::native_editor_read(text,false,args["offset"].as_u64().unwrap(),args["maxChars"].as_u64().unwrap()).unwrap()
+                                        } else {
+                                            alera_core::mcp_editor::native_editor_search(text,false,args["query"].as_str().unwrap()).unwrap()
+                                        };
+                                        json!({"status":"applied","applied":true,"windowId":window,"workspaceId":workspace,"tabId":"markdown-unmounted-tab","editorResult":result})
+                                    }
+                                }
+                                "read_editor_tab" | "search_editor_tab" if window == "classic-one" && args["tabId"] == "pdf-unmounted-tab" => {
+                                    assert_eq!(args["workspaceId"], "other-workspace");
+                                    assert_eq!(args["projectId"], "other-project");
+                                    if args["previewFallback"] != true {
+                                        json!({"status":"failed","applied":false,"windowId":window,"errorCode":"preview_unmounted"})
+                                    } else if action == "read_editor_tab" {
+                                        let text = "[Opened PDF text: 2 of 2 pages; no OCR]\n--- PDF page 1 ---\nheadless source";
+                                        let result = alera_core::mcp_editor::native_editor_read(text,false,args["offset"].as_u64().unwrap(),args["maxChars"].as_u64().unwrap()).unwrap();
+                                        json!({"status":"applied","applied":true,"windowId":window,"workspaceId":workspace,"tabId":"pdf-unmounted-tab","editorResult":result})
+                                    } else {
+                                        let revision = "abcdef0123456789abcdef0123456789";
+                                        let cursor = args["pdfCursor"].as_str().unwrap();
+                                        let query = args["query"].as_str().unwrap();
+                                        let page_count = if query == "headless late needle" { 145 } else { 2 };
+                                        let start = if cursor == "start" { Some(1u64) } else {
+                                            cursor.strip_prefix(revision).and_then(|s| s.strip_prefix(':')).and_then(|s| s.parse().ok())
+                                        };
+                                        if let Some(start) = start.filter(|n| *n > 0 && *n <= page_count) {
+                                            let end = (start + 15).min(page_count);
+                                            let mut result = json!({"found":false,"dirty":false,"revision":revision,
+                                                "startPage":start,"scannedPages":end-start+1,"pageCount":page_count,
+                                                "nextPdfCursor":(end<page_count).then(||format!("{revision}:{}",end+1))});
+                                            if query == "headless late needle" && end == 145 {
+                                                result["found"] = json!(true);
+                                                result["pageNumber"] = json!(145);
+                                                result["snippet"] = json!(query);
+                                                result["line"] = json!(1);
+                                                result["column"] = json!(1);
+                                            }
+                                            json!({"status":"applied","applied":true,"windowId":window,"workspaceId":workspace,"tabId":"pdf-unmounted-tab","editorResult":result})
+                                        } else {
+                                            json!({"status":"failed","applied":false,"windowId":window,"errorCode":"ui_not_ready"})
+                                        }
+                                    }
+                                }
+                                "read_editor_tab" | "search_editor_tab" | "select_tab"
+                                    if window == "classic-one" =>
+                                {
+                                    assert_eq!(args["workspaceId"], "other-workspace");
+                                    assert_eq!(args["projectId"], "other-project");
+                                    let tab_id = args["tabId"].as_str().unwrap();
+                                    assert!(matches!(
+                                        tab_id,
+                                        "markdown-tab" | "pdf-tab" | "history-tab"
+                                    ));
+                                    let dirty = tab_id == "markdown-tab";
+                                    let text = if dirty {
+                                        "# Preview\n😀 loaded markdown needle"
+                                    } else if tab_id == "history-tab" {
+                                        "[Loaded Git History rows]\nCommit: abc123\nSubject: loaded graph needle"
+                                    } else {
+                                        "[Opened PDF text: 2 of 2 pages; no OCR]\n--- PDF page 1 ---\nfirst page\n--- PDF page 2 ---\npdf second page needle"
+                                    };
+                                    let mut reply = json!({"status":"applied","applied":true,"windowId":window,"workspaceId":workspace,"tabId":tab_id});
+                                    if action == "read_editor_tab" {
+                                        reply["editorResult"] =
+                                            alera_core::mcp_editor::native_editor_read(
+                                                text,
+                                                dirty,
+                                                args["offset"].as_u64().unwrap(),
+                                                args["maxChars"].as_u64().unwrap(),
+                                            )
+                                            .unwrap();
+                                    } else if action == "search_editor_tab" && tab_id == "pdf-tab" {
+                                        let revision = "0123456789abcdef0123456789abcdef";
+                                        let cursor = args["pdfCursor"].as_str().unwrap();
+                                        let query = args["query"].as_str().unwrap();
+                                        let start = if cursor == "start" { Some(1u64) } else {
+                                            cursor.strip_prefix(revision).and_then(|s| s.strip_prefix(':')).and_then(|s| s.parse().ok())
+                                        };
+                                        let page_count = if query == "pdf late needle" || query == "pdf absent long" { 145 } else { 2 };
+                                        if let Some(start) = start.filter(|n| *n > 0 && *n <= page_count) {
+                                            let end = (start + 15).min(page_count);
+                                            let mut result = json!({"found":false,"dirty":false,"revision":revision,
+                                                "startPage":start,"scannedPages":end-start+1,"pageCount":page_count,
+                                                "nextPdfCursor":(end<page_count).then(||format!("{revision}:{}",end+1))});
+                                            let hit_page = match query {
+                                                "pdf second page needle" => Some(2),
+                                                "pdf late needle" => Some(145),
+                                                _ => None,
+                                            };
+                                            if let Some(page) = hit_page.filter(|page| (start..=end).contains(page)) {
+                                                result["found"] = json!(true);
+                                                result["scannedPages"] = json!(page-start+1);
+                                                result["pageNumber"] = json!(page);
+                                                result["snippet"] = json!(query);
+                                                result["line"] = json!(1);
+                                                result["column"] = json!(1);
+                                                result["nextPdfCursor"] = serde_json::Value::Null;
+                                            }
+                                            reply["editorResult"] = result;
+                                        } else {
+                                            reply = json!({"status":"failed","applied":false,"windowId":window,"errorCode":"ui_not_ready"});
+                                        }
+                                    } else if action == "search_editor_tab" {
+                                        reply["editorResult"] =
+                                            alera_core::mcp_editor::native_editor_search(
+                                                text,
+                                                dirty,
+                                                args["query"].as_str().unwrap(),
+                                            )
+                                            .unwrap();
+                                    }
+                                    reply
                                 }
                                 "read_editor_tab" | "search_editor_tab" | "select_tab" => {
                                     assert_eq!(args["workspaceId"], workspace);
@@ -124,31 +316,43 @@ async fn agent_observations_reject_spoofed_environment_and_foreign_targets() {
                                     let requested = args["tabId"].as_str().unwrap();
                                     let diff_id = format!("gpui-diff:{window}:7");
                                     let range_id = format!("gpui-range:{window}:7");
-                                    let (id, text, dirty) =
-                                        if requested == diff_id && window == "native-two" {
-                                            (
-                                                diff_id,
-                                                "File: src/mcp.rs\n-old\n+immutable patch needle",
-                                                false,
-                                            )
-                                        } else if requested == range_id && window == "native-two" {
-                                            (
-                                                range_id,
-                                                "File: src/branch.rs\n+branch snapshot needle",
-                                                false,
-                                            )
-                                        } else {
-                                            assert_eq!(requested, id);
-                                            (
-                                                id,
-                                                if window == "native-one" {
-                                                    "first window"
-                                                } else {
-                                                    "before\n😀GPUI 未存檔內容"
-                                                },
-                                                true,
-                                            )
-                                        };
+                                    let original_id = format!("gpui-original:{window}:7");
+                                    let conflict_id = format!("gpui-conflict:{window}:7");
+                                    let native_history_id = format!("gpui-history:{window}:7");
+                                    let (id, text, dirty) = if requested == diff_id
+                                        && window == "native-two"
+                                    {
+                                        (
+                                            diff_id,
+                                            "File: src/mcp.rs\n-old\n+immutable patch needle",
+                                            false,
+                                        )
+                                    } else if requested == range_id && window == "native-two" {
+                                        (
+                                            range_id,
+                                            "File: src/branch.rs\n+branch snapshot needle",
+                                            false,
+                                        )
+                                    } else if requested == native_history_id
+                                        && window == "native-two"
+                                    {
+                                        (native_history_id,"[Loaded Git History rows]\nCommit: native123\nSubject: native graph subject needle",false)
+                                    } else if requested == conflict_id && window == "native-two" {
+                                        (conflict_id, "--- Base ---\nbase\n--- Ours ---\nours\n--- Theirs ---\ntheirs conflict needle", false)
+                                    } else if requested == original_id && window == "native-two" {
+                                        (original_id, "immutable original revision needle", false)
+                                    } else {
+                                        assert_eq!(requested, id);
+                                        (
+                                            id,
+                                            if window == "native-one" {
+                                                "first window"
+                                            } else {
+                                                "before\n😀GPUI 未存檔內容"
+                                            },
+                                            true,
+                                        )
+                                    };
                                     let mut reply = json!({"status":"applied","applied":true,"windowId":window,"workspaceId":workspace,"tabId":id});
                                     if action == "read_editor_tab" {
                                         reply["editorResult"] =
@@ -192,20 +396,38 @@ async fn agent_observations_reject_spoofed_environment_and_foreign_targets() {
                                 json!([{"id":"caller-tab","workspaceId":"workspace","kind":"editor","title":"Source"}])
                             }
                             "other-workspace" => {
-                                json!([global_test_tab("foreign-tab", "other-workspace")])
+                                json!([global_test_tab("foreign-tab", "other-workspace"),{"id":"markdown-tab","workspaceId":"other-workspace","kind":"markdownViewer","title":"Markdown preview"},{"id":"markdown-unmounted-tab","workspaceId":"other-workspace","kind":"markdownViewer","title":"Unmounted preview"},{"id":"pdf-tab","workspaceId":"other-workspace","kind":"pdf","title":"PDF preview"},{"id":"pdf-unmounted-tab","workspaceId":"other-workspace","kind":"pdf","title":"Headless PDF"},{"id":"history-tab","workspaceId":"other-workspace","kind":"gitHistory","title":"Git History"},{"id":"z-git-unmounted-history","workspaceId":"other-workspace","kind":"gitHistory","title":"Queried History"},{"id":"z-git-unmounted-diff","workspaceId":"other-workspace","kind":"gitDiff","title":"Queried Diff"},{"id":"z-editor-unmounted","workspaceId":"other-workspace","kind":"editor","title":"Unmounted Editor"},{"id":"z-editor-draft","workspaceId":"other-workspace","kind":"editor","title":"Scratch"}])
                             }
                             _ => panic!("archived workspace must not be queried"),
                         },
                         "tab.find" => {
                             let id = payload["id"].as_str().unwrap();
-                            global_test_tab(
-                                id,
-                                if id == "archived-tab" {
-                                    "archived-workspace"
-                                } else {
-                                    "other-workspace"
-                                },
-                            )
+                            if id.starts_with("z-editor-") {
+                                json!({"id":id,"workspaceId":"other-workspace","kind":"editor","title":"Editor fixture"})
+                            } else if id == "markdown-tab" {
+                                json!({"id":id,"workspaceId":"other-workspace","kind":"markdownViewer","title":"Markdown preview"})
+                            } else if id == "markdown-unmounted-tab" {
+                                json!({"id":id,"workspaceId":"other-workspace","kind":"markdownViewer","title":"Unmounted preview"})
+                            } else if id == "pdf-tab" {
+                                json!({"id":id,"workspaceId":"other-workspace","kind":"pdf","title":"PDF preview"})
+                            } else if id == "pdf-unmounted-tab" {
+                                json!({"id":id,"workspaceId":"other-workspace","kind":"pdf","title":"Headless PDF"})
+                            } else if id == "history-tab" {
+                                json!({"id":id,"workspaceId":"other-workspace","kind":"gitHistory","title":"Git History"})
+                            } else if id == "z-git-unmounted-history" {
+                                json!({"id":id,"workspaceId":"other-workspace","kind":"gitHistory","title":"Queried History"})
+                            } else if id == "z-git-unmounted-diff" {
+                                json!({"id":id,"workspaceId":"other-workspace","kind":"gitDiff","title":"Queried Diff"})
+                            } else {
+                                global_test_tab(
+                                    id,
+                                    if id == "archived-tab" {
+                                        "archived-workspace"
+                                    } else {
+                                        "other-workspace"
+                                    },
+                                )
+                            }
                         }
                         "agentControl.searchTabAgentHistory" => {
                             assert!(authorized);
@@ -368,7 +590,7 @@ async fn agent_observation_child() {
             .await
             .unwrap();
         let items = list["items"].as_array().unwrap();
-        assert_eq!(items.len(), 6);
+        assert_eq!(items.len(), 18);
         assert!(items
             .iter()
             .any(|tab| tab["tabId"] == "foreign-tab" && tab["projectId"] == "other-project"));
@@ -409,6 +631,26 @@ async fn agent_observation_child() {
         assert_eq!(matches["items"][0]["line"], 2);
         assert_eq!(matches["items"][0]["column"], 2);
         assert_eq!(matches["items"][0]["windowId"], "native-two");
+        for (id, needle, coverage, dirty) in [
+            ("z-editor-unmounted", "saved editor needle", "unmountedEditorSource", false),
+            ("z-editor-draft", "recovered scratch needle", "recoveredUntitledDraft", true),
+        ] {
+            let content = execute_tool("alera.read_tab", &json!({"tabId":id}), &runtime, &mut host).await.unwrap();
+            assert_eq!(content["coverage"], coverage);
+            assert_eq!(content["page"]["text"], needle);
+            assert_eq!(content["page"]["dirty"], dirty);
+            let result = execute_tool("alera.search_tabs", &json!({"source":"editor","query":needle,"workspaceId":"other-workspace","afterTabId":"pdf-unmounted-tab"}), &runtime, &mut host).await.unwrap();
+            assert_eq!(result["items"].as_array().unwrap().len(), 1);
+            assert_eq!(result["items"][0]["tab"]["tabId"], id);
+            assert_eq!(result["items"][0]["coverage"], coverage);
+        }
+        let dirty = execute_tool("alera.read_tab", &json!({"tabId":"z-editor-dirty-priority"}), &runtime, &mut host).await.unwrap();
+        assert_eq!(dirty["page"]["text"], "newer unsaved needle");
+        assert_eq!(dirty["windowId"], "classic-two");
+        assert!(execute_tool("alera.read_tab", &json!({"tabId":"z-editor-conflict"}), &runtime, &mut host).await.is_err());
+        assert!(execute_tool("alera.read_tab", &json!({"tabId":"z-editor-loading"}), &runtime, &mut host).await.is_err());
+        let explicit = execute_tool("alera.read_tab", &json!({"tabId":"z-editor-conflict","windowId":"classic-two"}), &runtime, &mut host).await.unwrap();
+        assert_eq!(explicit["page"]["text"], "unsaved two");
         let focus = execute_tool("alera.select_tab",&json!({"tabId":"gpui-editor:native-two:7","workspaceId":"other-workspace","projectId":"other-project"}),&runtime,&mut host).await.unwrap();
         assert_eq!(focus["windowId"], "native-two");
         assert!(execute_tool(
@@ -489,6 +731,352 @@ async fn agent_observation_child() {
         )
         .await
         .is_err());
+        let original_id = "gpui-original:native-two:7";
+        assert!(items.iter().any(|tab| tab["tabId"] == original_id
+            && tab["diffKind"] == "gitOriginal"
+            && tab["coverage"] == "loadedOriginalSnapshot"));
+        let original = execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":original_id}),
+            &runtime,
+            &mut host,
+        )
+        .await
+        .unwrap();
+        assert_eq!(original["coverage"], "loadedOriginalSnapshot");
+        assert_eq!(
+            original["page"]["text"],
+            "immutable original revision needle"
+        );
+        assert_eq!(original["page"]["dirty"], false);
+        let hits = execute_tool("alera.search_tabs",&json!({"query":"original revision needle","source":"gitDiff","workspaceId":"other-workspace"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(hits["items"].as_array().unwrap().len(), 1);
+        assert_eq!(hits["items"][0]["tab"]["tabId"], original_id);
+        assert_eq!(hits["items"][0]["coverage"], "loadedOriginalSnapshot");
+        let focus=execute_tool("alera.select_tab",&json!({"tabId":original_id,"workspaceId":"other-workspace","projectId":"other-project"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(focus["tabId"], original_id);
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"gpui-original:native-two:8"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":original_id,"windowId":"native-one"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        let conflict_id = "gpui-conflict:native-two:7";
+        assert!(items.iter().any(|tab| tab["tabId"] == conflict_id
+            && tab["diffKind"] == "gitConflictCompare"
+            && tab["coverage"] == "loadedConflictSnapshot"));
+        let conflict = execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":conflict_id}),
+            &runtime,
+            &mut host,
+        )
+        .await
+        .unwrap();
+        assert_eq!(conflict["coverage"], "loadedConflictSnapshot");
+        assert!(conflict["page"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("--- Ours ---"));
+        assert_eq!(conflict["page"]["dirty"], false);
+        let hits=execute_tool("alera.search_tabs",&json!({"query":"theirs conflict needle","source":"gitDiff","workspaceId":"other-workspace"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(hits["items"].as_array().unwrap().len(), 1);
+        assert_eq!(hits["items"][0]["tab"]["tabId"], conflict_id);
+        assert_eq!(hits["items"][0]["coverage"], "loadedConflictSnapshot");
+        let focus=execute_tool("alera.select_tab",&json!({"tabId":conflict_id,"workspaceId":"other-workspace","projectId":"other-project"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(focus["tabId"], conflict_id);
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"gpui-conflict:native-two:8"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":conflict_id,"windowId":"native-one"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        let markdown = execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"markdown-tab"}),
+            &runtime,
+            &mut host,
+        )
+        .await
+        .unwrap();
+        assert_eq!(markdown["source"], "markdown");
+        assert_eq!(markdown["coverage"], "loadedMarkdownSource");
+        assert_eq!(
+            markdown["page"]["text"],
+            "# Preview\n😀 loaded markdown needle"
+        );
+        assert_eq!(markdown["page"]["dirty"], true);
+        let hit=execute_tool("alera.search_tabs",&json!({"source":"markdown","query":"loaded markdown needle","workspaceId":"other-workspace"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(hit["items"].as_array().unwrap().len(), 1);
+        assert_eq!(hit["items"][0]["tab"]["tabId"], "markdown-tab");
+        assert_eq!(hit["items"][0]["coverage"], "loadedMarkdownSource");
+        assert_eq!(hit["items"][0]["line"], 2);
+        assert_eq!(hit["items"][0]["column"], 3);
+        assert_eq!(hit["items"][0]["dirty"], true);
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"markdown-tab","source":"editor"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"markdown-tab","windowId":"native-two"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        let focus=execute_tool("alera.select_tab",&json!({"tabId":"markdown-tab","windowId":"classic-one","workspaceId":"other-workspace","projectId":"other-project"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(focus["tabId"], "markdown-tab");
+        let unmounted = execute_tool("alera.read_tab", &json!({"tabId":"markdown-unmounted-tab"}), &runtime, &mut host).await.unwrap();
+        assert_eq!(unmounted["coverage"], "unmountedMarkdownFile");
+        assert_eq!(unmounted["page"]["text"], "# Unmounted\nregistered file needle");
+        assert_eq!(unmounted["page"]["dirty"], false);
+        let unmounted_hits = execute_tool("alera.search_tabs", &json!({"source":"markdown","query":"registered file needle","workspaceId":"other-workspace"}), &runtime, &mut host).await.unwrap();
+        assert_eq!(unmounted_hits["items"].as_array().unwrap().len(), 1);
+        assert_eq!(unmounted_hits["items"][0]["tab"]["tabId"], "markdown-unmounted-tab");
+        assert_eq!(unmounted_hits["items"][0]["coverage"], "unmountedMarkdownFile");
+        let pdf = execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"pdf-tab"}),
+            &runtime,
+            &mut host,
+        )
+        .await
+        .unwrap();
+        assert_eq!(pdf["source"], "pdf");
+        assert_eq!(pdf["coverage"], "boundedOpenedPdfText");
+        assert_eq!(pdf["page"]["dirty"], false);
+        assert!(pdf["page"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("--- PDF page 2 ---"));
+        let hits=execute_tool("alera.search_tabs",&json!({"source":"pdf","query":"pdf second page needle","workspaceId":"other-workspace"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(hits["items"].as_array().unwrap().len(), 1);
+        assert_eq!(hits["items"][0]["tab"]["tabId"], "pdf-tab");
+        assert_eq!(hits["items"][0]["coverage"], "openedPdfPageText");
+        assert_eq!(hits["items"][0]["pageNumber"], 2);
+        assert_eq!(hits["items"][0]["dirty"], false);
+        for (query, expected_hit) in [("pdf late needle", true), ("pdf absent long", false)] {
+            let mut args = json!({"source":"pdf","query":query,"workspaceId":"other-workspace"});
+            let mut pages = 0u64;
+            let mut matched = false;
+            for batch in 0..12 {
+                let result = execute_tool("alera.search_tabs", &args, &runtime, &mut host).await.unwrap();
+                pages += result["scannedPdfPages"].as_u64().unwrap();
+                if let Some(hit) = result["items"].as_array().unwrap().first() {
+                    assert_eq!(hit["pageNumber"], 145);
+                    matched = true;
+                }
+                if result["nextPdfCursor"].is_null() { assert_eq!(result["truncated"], false); break; }
+                assert!(batch < 11);
+                assert_eq!(result["truncated"], true);
+                assert_eq!(result["nextSource"], "pdf");
+                assert_eq!(result["nextAfterTabId"], "pdf-tab");
+                args["afterTabId"] = result["nextAfterTabId"].clone();
+                args["resumeSource"] = result["nextSource"].clone();
+                args["pdfCursor"] = result["nextPdfCursor"].clone();
+            }
+            assert_eq!(pages, 147);
+            assert_eq!(matched, expected_hit);
+        }
+        assert!(execute_tool("alera.search_tabs", &json!({"source":"pdf","query":"pdf late needle",
+            "workspaceId":"other-workspace","afterTabId":"pdf-tab","resumeSource":"pdf",
+            "pdfCursor":"ffffffffffffffffffffffffffffffff:17"}), &runtime, &mut host).await.is_err());
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"pdf-tab","source":"markdown"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"pdf-tab","windowId":"native-two"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        let focus=execute_tool("alera.select_tab",&json!({"tabId":"pdf-tab","windowId":"classic-one","workspaceId":"other-workspace","projectId":"other-project"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(focus["tabId"], "pdf-tab");
+        let unmounted_pdf = execute_tool("alera.read_tab", &json!({"tabId":"pdf-unmounted-tab"}), &runtime, &mut host).await.unwrap();
+        assert_eq!(unmounted_pdf["coverage"], "boundedUnmountedPdfText");
+        assert!(unmounted_pdf["page"]["text"].as_str().unwrap().contains("headless source"));
+        let mut args = json!({"source":"pdf","query":"headless late needle","workspaceId":"other-workspace"});
+        let mut pages = 0u64;
+        let mut matched = false;
+        for batch in 0..12 {
+            let result = execute_tool("alera.search_tabs", &args, &runtime, &mut host).await.unwrap();
+            pages += result["scannedPdfPages"].as_u64().unwrap();
+            if let Some(hit) = result["items"].as_array().unwrap().first() {
+                assert_eq!(hit["tab"]["tabId"], "pdf-unmounted-tab");
+                assert_eq!(hit["pageNumber"], 145);
+                assert_eq!(hit["coverage"], "unmountedPdfPageText");
+                matched = true;
+            }
+            if result["nextPdfCursor"].is_null() { assert_eq!(result["truncated"], false); break; }
+            assert!(batch < 11);
+            assert_eq!(result["nextAfterTabId"], "pdf-unmounted-tab");
+            args["afterTabId"] = result["nextAfterTabId"].clone();
+            args["resumeSource"] = result["nextSource"].clone();
+            args["pdfCursor"] = result["nextPdfCursor"].clone();
+        }
+        assert_eq!(pages, 147);
+        assert!(matched);
+        let history = execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"history-tab"}),
+            &runtime,
+            &mut host,
+        )
+        .await
+        .unwrap();
+        assert_eq!(history["source"], "gitHistory");
+        assert_eq!(history["coverage"], "loadedGitHistoryRows");
+        assert_eq!(history["page"]["dirty"], false);
+        assert!(history["page"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Commit: abc123"));
+        let hits=execute_tool("alera.search_tabs",&json!({"source":"gitHistory","query":"loaded graph needle","workspaceId":"other-workspace"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(hits["items"].as_array().unwrap().len(), 1);
+        assert_eq!(hits["items"][0]["tab"]["tabId"], "history-tab");
+        assert_eq!(hits["items"][0]["coverage"], "loadedGitHistoryRows");
+        assert_eq!(hits["gitHistoryCoverage"], "loadedFilteredOrBoundedQueriedRows");
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"history-tab","source":"gitDiff"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"history-tab","windowId":"native-two"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        let focus=execute_tool("alera.select_tab",&json!({"tabId":"history-tab","windowId":"classic-one","workspaceId":"other-workspace","projectId":"other-project"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(focus["tabId"], "history-tab");
+        for (id, source, coverage, needle) in [
+            ("z-git-unmounted-history", "gitHistory", "queriedGitHistoryRows", "queried history needle"),
+            ("z-git-unmounted-diff", "gitDiff", "queriedGitDiffSnapshot", "queried diff needle"),
+        ] {
+            let content = execute_tool("alera.read_tab", &json!({"tabId":id}), &runtime, &mut host).await.unwrap();
+            assert_eq!(content["coverage"], coverage);
+            assert_eq!(content["page"]["dirty"], false);
+            assert!(content["page"]["text"].as_str().unwrap().contains(needle));
+            let result = execute_tool("alera.search_tabs", &json!({"source":source,"query":needle,"workspaceId":"other-workspace","afterTabId":"pdf-unmounted-tab"}), &runtime, &mut host).await.unwrap();
+            assert_eq!(result["items"].as_array().unwrap().len(), 1);
+            assert_eq!(result["items"][0]["tab"]["tabId"], id);
+            assert_eq!(result["items"][0]["coverage"], coverage);
+        }
+        let first = execute_tool("alera.search_tabs", &json!({"source":"gitHistory","query":"late queried commit","workspaceId":"other-workspace","afterTabId":"pdf-unmounted-tab"}), &runtime, &mut host).await.unwrap();
+        assert_eq!(first["nextSource"], "gitHistory");
+        assert_eq!(first["nextAfterTabId"], "z-git-unmounted-history");
+        assert_eq!(first["scannedGitCommits"], 32);
+        assert_eq!(first["truncated"], true);
+        let second = execute_tool("alera.search_tabs", &json!({"source":"gitHistory","query":"late queried commit","workspaceId":"other-workspace","afterTabId":first["nextAfterTabId"],"resumeSource":first["nextSource"],"gitCursor":first["nextGitCursor"]}), &runtime, &mut host).await.unwrap();
+        assert_eq!(second["items"][0]["commitNumber"], 41);
+        assert_eq!(second["scannedGitCommits"], 9);
+        for query in ["late diff needle", "absent diff needle"] {
+            let first = execute_tool("alera.search_tabs", &json!({"source":"gitDiff","query":query,"workspaceId":"other-workspace","afterTabId":"pdf-unmounted-tab"}), &runtime, &mut host).await.unwrap();
+            assert_eq!(first["nextSource"], "gitDiff");
+            assert_eq!(first["nextAfterTabId"], "z-git-unmounted-diff");
+            assert_eq!(first["scannedGitDiffFiles"], 8);
+            assert_eq!(first["incompleteGitDiffFiles"], 1);
+            assert_eq!(first["truncated"], true);
+            let second = execute_tool("alera.search_tabs", &json!({"source":"gitDiff","query":query,"workspaceId":"other-workspace","afterTabId":first["nextAfterTabId"],"resumeSource":first["nextSource"],"gitDiffCursor":first["nextGitDiffCursor"]}), &runtime, &mut host).await.unwrap();
+            assert_eq!(second["incompleteGitDiffFiles"], 1);
+            assert_eq!(second["incompleteGitDiffTabs"], 1);
+            assert_eq!(second["nextGitDiffCursor"], Value::Null);
+            if query == "late diff needle" {
+                assert_eq!(second["items"][0]["filePath"], "nested/late.txt");
+                assert_eq!(second["items"][0]["fileNumber"], 11);
+                assert_eq!(second["items"][0]["incompleteFiles"], 1);
+                assert_eq!(second["scannedGitDiffFiles"], 3);
+            } else {
+                assert!(second["items"].as_array().unwrap().is_empty());
+                assert_eq!(second["scannedGitDiffFiles"], 4);
+            }
+        }
+        let native_history_id = "gpui-history:native-two:7";
+        assert!(items.iter().any(|tab| tab["tabId"] == native_history_id
+            && tab["kind"] == "gitHistory"
+            && tab["coverage"] == "loadedGitHistoryRows"
+            && tab.get("diffKind").is_none()));
+        let graph = execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":native_history_id}),
+            &runtime,
+            &mut host,
+        )
+        .await
+        .unwrap();
+        assert_eq!(graph["source"], "gitHistory");
+        assert_eq!(graph["coverage"], "loadedGitHistoryRows");
+        assert!(graph["page"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Commit: native123"));
+        let hits=execute_tool("alera.search_tabs",&json!({"source":"gitHistory","query":"native graph subject needle","workspaceId":"other-workspace"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(hits["items"].as_array().unwrap().len(), 1);
+        assert_eq!(hits["items"][0]["tab"]["tabId"], native_history_id);
+        assert_eq!(hits["items"][0]["coverage"], "loadedGitHistoryRows");
+        let focus=execute_tool("alera.select_tab",&json!({"tabId":native_history_id,"workspaceId":"other-workspace","projectId":"other-project"}),&runtime,&mut host).await.unwrap();
+        assert_eq!(focus["tabId"], native_history_id);
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":"gpui-history:native-two:8"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":native_history_id,"source":"gitDiff"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
+        assert!(execute_tool(
+            "alera.read_tab",
+            &json!({"tabId":native_history_id,"windowId":"native-one"}),
+            &runtime,
+            &mut host
+        )
+        .await
+        .is_err());
         let filtered = execute_tool(
             "alera.list_tabs",
             &json!({"workspaceId":"other-workspace"}),
@@ -497,7 +1085,7 @@ async fn agent_observation_child() {
         )
         .await
         .unwrap();
-        assert_eq!(filtered["items"].as_array().unwrap().len(), 4);
+        assert_eq!(filtered["items"].as_array().unwrap().len(), 16);
         let read = execute_tool(
             "alera.read_tab",
             &json!({"tabId":"foreign-tab","source":"agentHistory","maxMessages":2}),

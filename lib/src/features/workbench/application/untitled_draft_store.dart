@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -32,6 +33,51 @@ class UntitledDraftStore {
       }
     }
     return null;
+  }
+
+  /// Bounded read-only recovery for a registered scratch Tab. Null means
+  /// unavailable; a never-written draft is the empty document.
+  Future<String?> readForMcp(
+    String tabId, {
+    int maxBytes = 4 * 1024 * 1024,
+  }) async {
+    _checkTabId(tabId);
+    if (_deletedTabs.contains(tabId)) return null;
+    final pending = _pending[tabId];
+    if (pending != null) await pending;
+    final directory = await _directory();
+    final path = p.join(directory.path, '$tabId.txt');
+    if (_deletedTabs.contains(tabId) || _pending[tabId] != null) return null;
+    for (final candidate in [
+      File(path),
+      File('$path.tmp'),
+      File('$path.bak'),
+    ]) {
+      if (!await candidate.exists()) continue;
+      final root = await directory.resolveSymbolicLinks();
+      final canonical = await candidate.resolveSymbolicLinks();
+      if (!p.equals(canonical, p.join(root, p.basename(candidate.path)))) return null;
+      final before = await File(canonical).stat();
+      if (before.type != FileSystemEntityType.file || before.size > maxBytes)
+        return null;
+      final handle = await File(canonical).open();
+      final List<int> bytes;
+      try {
+        bytes = await handle.read(maxBytes + 1);
+      } finally {
+        await handle.close();
+      }
+      final after = await File(canonical).stat();
+      if (bytes.length != before.size ||
+          after.size != before.size ||
+          after.modified != before.modified ||
+          await candidate.resolveSymbolicLinks() != canonical ||
+          _deletedTabs.contains(tabId) ||
+          _pending[tabId] != null)
+        return null;
+      return utf8.decode(bytes);
+    }
+    return _deletedTabs.contains(tabId) || _pending[tabId] != null ? null : '';
   }
 
   Future<void> write(String tabId, String contents) {

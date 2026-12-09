@@ -34,6 +34,22 @@ impl Workbench {
             items.push(json!({"instance":tab.instance,"kind":"gitBranchCompare",
                 "title":native_editor_catalog_title(&tab.title()),"dirty":false}));
         }
+        for tab in self.git_original_tabs.entries() {
+            items.push(json!({"instance":tab.instance,"kind":"gitOriginal",
+                "title":native_editor_catalog_title(&tab.title()),"dirty":false}));
+        }
+        for tab in self.pinned_conflict_tabs.entries() {
+            if tab.mcp_snapshot(self.workspace_generation).is_none() {
+                continue;
+            }
+            items.push(json!({"instance":tab.instance,"kind":"gitConflictCompare",
+                "title":native_editor_catalog_title(&tab.title()),"dirty":false}));
+        }
+        if self.git_history_tab_open {
+            if let Some(instance) = self.mcp_git_history_instance.current() {
+                items.push(json!({"instance":instance,"kind":"gitHistory","title":"Git Graph","dirty":false}));
+            }
+        }
         if items.len() > MAX_NATIVE_EDITOR_TABS {
             return Err("ui_not_ready");
         }
@@ -43,7 +59,18 @@ impl Workbench {
                 item["instance"].as_u64().unwrap_or(0),
             )
         });
-        Ok(json!({"workspaceId":workspace,"items":items}))
+        let catalog = json!({"workspaceId":workspace,"items":items});
+        if !alera_core::mcp_editor::validate_native_editor_catalog(&catalog) {
+            return Err("ui_not_ready");
+        }
+        Ok(catalog)
+    }
+
+    /// Keep the runtime-only singleton ID in sync with all real open/close
+    /// and restore transitions; the layout's identity remains unchanged.
+    pub(super) fn set_mcp_git_history_tab_open(&mut self, open: bool) {
+        self.mcp_git_history_instance.set_open(open);
+        self.git_history_tab_open = open;
     }
 
     fn mcp_native_editor_target(
@@ -72,7 +99,25 @@ impl Workbench {
         let id = match kind {
             NativeContentKind::FileDiff => WorkbenchTabIdentity::GitFileCompare(instance),
             NativeContentKind::BranchDiff => WorkbenchTabIdentity::GitBranchCompare(instance),
-            NativeContentKind::Editor => return Err("tab_missing"),
+            NativeContentKind::ConflictDiff => {
+                self.pinned_conflict_tabs
+                    .get(instance)
+                    .and_then(|tab| tab.mcp_snapshot(self.workspace_generation))
+                    .ok_or("tab_missing")?;
+                WorkbenchTabIdentity::GitConflictCompare(instance)
+            }
+            NativeContentKind::GitHistory => {
+                if !self.git_history_tab_open
+                    || !self.git_history_open
+                    || self.mcp_git_history_instance.current() != Some(instance)
+                {
+                    return Err("tab_missing");
+                }
+                WorkbenchTabIdentity::GitHistory
+            }
+            NativeContentKind::Editor | NativeContentKind::GitOriginal => {
+                return Err("tab_missing")
+            }
         };
         if !self.mixed_tab_is_current(&id, cx) {
             return Err("tab_missing");
@@ -98,8 +143,8 @@ impl Workbench {
             self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
             self.center_git_conflict = None;
         }
-        self.git_graph_center_open = false;
-        self.active_pinned_conflict = None;
+        self.git_graph_center_open = kind == NativeContentKind::GitHistory;
+        self.active_pinned_conflict = (kind == NativeContentKind::ConflictDiff).then_some(instance);
         self.explorer_preview_active = false;
         self.git_original_active = false;
         self.mixed_tabs.select(&id);
@@ -108,6 +153,48 @@ impl Workbench {
         self.clear_terminal_text_inputs(cx);
         self.save_mixed_pane_layout(cx);
         cx.notify();
+        Ok(())
+    }
+
+    /// Select only an existing immutable original, preserving the normal
+    /// terminal handoff guard. No Git fetch, blob load or scratch copy.
+    fn focus_native_mcp_original(
+        &mut self,
+        instance: u64,
+        cx: &mut Context<Self>,
+    ) -> Result<(), &'static str> {
+        if self.git_original_tabs.get(instance).is_none() {
+            return Err("tab_missing");
+        }
+        if !(self.git_original_active
+            && self
+                .git_original_tabs
+                .active()
+                .is_some_and(|tab| tab.instance == instance))
+            && !self.allow_terminal_handoff(cx)
+        {
+            return Err("not_visible");
+        }
+        self.agent_navigation.cancel();
+        self.mixed_tab_context = None;
+        self.center_git_diff_source = None;
+        self.center_git_diff_hunk = None;
+        self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
+        self.center_git_conflict = None;
+        self.git_graph_center_open = false;
+        self.active_pinned_conflict = None;
+        self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
+        self.focus_git_original_tab(instance, cx);
+        if !self.git_original_active
+            || self
+                .git_original_tabs
+                .active()
+                .is_none_or(|tab| tab.instance != instance)
+        {
+            return Err("not_visible");
+        }
+        self.clear_terminal_text_inputs(cx);
         Ok(())
     }
 
@@ -133,6 +220,9 @@ impl Workbench {
             let result = self
                 .mcp_native_editor_target(command)
                 .and_then(|(kind, instance)| {
+                    if kind == NativeContentKind::GitOriginal {
+                        return self.focus_native_mcp_original(instance, cx);
+                    }
                     if kind != NativeContentKind::Editor {
                         return self.focus_native_mcp_diff(kind, instance, cx);
                     }
@@ -197,13 +287,41 @@ impl Workbench {
                             );
                             (diff_snapshot.as_str(), false)
                         }
+                        NativeContentKind::ConflictDiff => {
+                            let tab = self
+                                .pinned_conflict_tabs
+                                .get(instance)
+                                .ok_or("tab_missing")?;
+                            let snapshot = tab
+                                .mcp_snapshot(self.workspace_generation)
+                                .ok_or("ui_not_ready")?;
+                            diff_snapshot = snapshot
+                                .mcp_loaded_text(alera_core::mcp_editor::MAX_EDITOR_CHARS)
+                                .ok_or("ui_not_ready")?;
+                            (diff_snapshot.as_str(), false)
+                        }
+                        NativeContentKind::GitOriginal => {
+                            let tab = self.git_original_tabs.get(instance).ok_or("tab_missing")?;
+                            (tab.snapshot.content.as_str(), false)
+                        }
+                        NativeContentKind::GitHistory => {
+                            if !self.git_history_tab_open
+                                || self.mcp_git_history_instance.current() != Some(instance)
+                            {
+                                return Err("tab_missing");
+                            }
+                            diff_snapshot = self.mcp_loaded_git_graph(cx).ok_or("ui_not_ready")?;
+                            (diff_snapshot.as_str(), false)
+                        }
                         NativeContentKind::BranchDiff => {
                             let tab = self
                                 .git_branch_range_tabs
                                 .iter()
                                 .find(|tab| tab.instance == instance)
                                 .ok_or("tab_missing")?;
-                            diff_snapshot = tab.mcp_loaded_diff_snapshot().ok_or("ui_not_ready")?;
+                            diff_snapshot = tab
+                                .mcp_loaded_diff_snapshot(self.workspace_generation)
+                                .ok_or("ui_not_ready")?;
                             (diff_snapshot.as_str(), false)
                         }
                     };

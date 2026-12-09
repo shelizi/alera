@@ -11,6 +11,7 @@ import 'package:alera/src/design_system/layout/alera_dialog.dart';
 import 'package:alera/src/design_system/typography/alera_search_highlighted_text.dart';
 import 'package:alera/src/design_system/menus/alera_text_selection_toolbar.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.dart';
 import 'package:alera/src/features/workbench/infra/markdown_clipboard_image_loader.dart';
 import 'package:alera/src/features/workbench/infra/markdown_rich_clipboard.dart';
 import 'package:alera/src/features/workbench/infra/markdown_rich_clipboard_media.dart';
@@ -50,6 +51,7 @@ class _WorkspaceMarkdownViewerSurfaceState
     extends ConsumerState<WorkspaceMarkdownViewerSurface> {
   late final WorkspaceFileService _workspaceFiles;
   late final EditorSessionRegistry _editorSessions;
+  late final McpPreviewRegistry _mcpPreviewRegistry;
   String? _content;
   Object? _loadError;
   bool _loading = true;
@@ -73,6 +75,13 @@ class _WorkspaceMarkdownViewerSurfaceState
     super.initState();
     _workspaceFiles = ref.read(workspaceFileServiceProvider);
     _editorSessions = ref.read(editorSessionRegistryProvider);
+    _mcpPreviewRegistry = ref.read(mcpPreviewRegistryProvider);
+    _mcpPreviewRegistry.register(
+      widget.workspace,
+      widget.tab,
+      this,
+      _mcpSnapshot,
+    );
     _verticalScrollController = ScrollController();
     _searchController = TextEditingController();
     _searchFocusNode = FocusNode(debugLabel: 'MarkdownPreviewSearch');
@@ -84,8 +93,26 @@ class _WorkspaceMarkdownViewerSurfaceState
   @override
   void didUpdateWidget(covariant WorkspaceMarkdownViewerSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.workspace.path != widget.workspace.path ||
+    if (oldWidget.workspace.id != widget.workspace.id ||
+        oldWidget.workspace.path != widget.workspace.path ||
+        oldWidget.tab.id != widget.tab.id ||
+        oldWidget.tab.workspaceId != widget.tab.workspaceId ||
+        oldWidget.tab.kind != widget.tab.kind ||
         oldWidget.tab.filePath != widget.tab.filePath) {
+      _mcpPreviewRegistry.unregister(oldWidget.workspace, oldWidget.tab, this);
+      // Invalidate any outstanding read before rebinding, including to a
+      // missing file. Never expose the old path's content under the new Tab.
+      _loadRequestId += 1;
+      _content = null;
+      _loading = true;
+      _loadError = null;
+      _usingDirtyEditorContent = false;
+      _mcpPreviewRegistry.register(
+        widget.workspace,
+        widget.tab,
+        this,
+        _mcpSnapshot,
+      );
       _searchController.clear();
       _searchOpen = false;
       _searchMatchCount = 0;
@@ -99,6 +126,8 @@ class _WorkspaceMarkdownViewerSurfaceState
 
   @override
   void dispose() {
+    _mcpPreviewRegistry.unregister(widget.workspace, widget.tab, this);
+    _loadRequestId += 1;
     _editorUpdateDebounceTimer?.cancel();
     _editorDocumentChanges?.removeListener(_handleEditorSessionChanged);
     _verticalScrollController.dispose();
@@ -394,6 +423,22 @@ class _WorkspaceMarkdownViewerSurfaceState
         curve: Curves.easeOut,
       ),
     );
+  }
+
+  /// Return the loaded Markdown source that the preview actually renders,
+  /// not another read of the file or a newer, not-yet-rendered editor buffer.
+  McpPreviewSnapshot? _mcpSnapshot() {
+    final text = _content;
+    if (!mounted ||
+        widget.tab.kind != WorkspaceTabKind.markdownViewer ||
+        widget.tab.filePath == null ||
+        _loading ||
+        _loadError != null ||
+        _editorUpdateDebounceTimer != null ||
+        text == null) {
+      return null;
+    }
+    return (text: text, dirty: _usingDirtyEditorContent);
   }
 
   Future<void> _load() async {

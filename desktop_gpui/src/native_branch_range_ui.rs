@@ -6,7 +6,7 @@ use crate::native_compared_file_ui::{compared_file_row, ComparedFileAction};
 use crate::native_git_graph_compare_ui::{CachedGraphPreview, CenterBranchPatch, InlineComparedFileFilter};
 use crate::native_git_compare_viewport::{CompareViewport, CompareViewportOwner};
 use crate::native_git_compare_find_ui::CompareFindUi;
-use alera_gpui_desktop::git_branch_compare::{compare_branch_range, range_comparison_root};
+use alera_gpui_desktop::git_branch_compare::{compare_branch_range, compare_mcp_ref_range, range_comparison_root};
 use alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache;
 use alera_gpui_desktop::git_committed_preview_queue::{CommittedPreviewQueue, CommittedPreviewRequest};
 use alera_gpui_desktop::native_i18n::tr;
@@ -93,16 +93,20 @@ impl NativeBranchRangeTab {
         format!("{} … {}", display_label(&self.base), display_label(&self.head))
     }
 
-    /// The currently loaded selected file's immutable patch. Never re-run
-    /// Git or substitute another selected file while a preview is loading.
-    pub(super) fn mcp_loaded_diff_snapshot(&self) -> Option<String> {
-        if self.loading || self.file_loading || self.error.is_some() || self.file_error.is_some() {
-            return None;
-        }
-        let file = self.snapshot.as_ref()?.files.get(self.selected?)?;
-        let text = self.text.as_deref()?;
-        if text.len() > alera_core::mcp_editor::MAX_EDITOR_CHARS { return None; }
-        Some(format!("File: {}\n{}", file.display_path(), text))
+    /// Current pinned file inventory plus immutable resident previews.
+    /// A loading/failed selected preview never substitutes stale selected text.
+    pub(super) fn mcp_loaded_diff_snapshot(&self, generation: u64) -> Option<String> {
+        if self.loading || self.error.is_some() { return None; }
+        let snapshot = self.snapshot.as_ref()?;
+        let selected = if !self.file_loading && self.file_error.is_none() {
+            self.selected.zip(self.text.as_deref())
+        } else {
+            None
+        };
+        alera_gpui_desktop::git_committed_preview_cache::loaded_comparison_text(
+            snapshot, generation, &self.preview_cache, selected,
+            |preview| preview.text.as_str(), alera_core::mcp_editor::MAX_EDITOR_CHARS,
+        )
     }
 }
 
@@ -307,9 +311,20 @@ impl Workbench {
                 let contains = |key: &str| history.branches.iter().any(|row| branch_key(&row.name, row.remote) == key);
                 contains(&base) && contains(&head)
             }) { return false; }
+        self.start_branch_range_tab(base, head, scope, None, cx)
+    }
+
+    pub(super) fn start_branch_range_tab(&mut self, base: String, head: String, scope: Option<String>, mcp: Option<NativeMcpUiCommand>, cx: &mut Context<Self>) -> bool {
         if self.git_branch_range_tabs.len() >= 8 {
             self.model.set_status("Close an older branch comparison tab first (limit 8)"); cx.notify(); return false;
         }
+        if mcp.is_some() && !self.allow_terminal_handoff(cx) { return false; }
+        let mcp_ticket = mcp.as_ref().map(|_| {
+            self.mcp_compare_busy = true;
+            self.mcp_compare_request = self.mcp_compare_request.wrapping_add(1);
+            self.mcp_compare_request
+        });
+        let from_mcp = mcp.is_some();
         self.next_branch_range_id = self.next_branch_range_id.wrapping_add(1);
         let instance = self.next_branch_range_id;
         let workspace = self.model.root().to_path_buf();
@@ -345,22 +360,40 @@ impl Workbench {
         self.save_mixed_pane_layout(cx);
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move {
+                if from_mcp {
+                    return compare_mcp_ref_range(&workspace, &base, &head, scope.as_deref());
+                }
                 let root = range_comparison_root(&workspace, scope.as_deref())?;
                 let snapshot = compare_branch_range(&root, &base, &head)?;
                 Ok::<_, String>((root, snapshot))
             }).await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation { return; }
-                let Some(tab) = view.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance) else { return; };
-                tab.loading = false;
-                match result {
-                    Ok((root, snapshot)) => {
-                        let has_files = !snapshot.files.is_empty();
-                        tab.root = Some(root);
-                        tab.snapshot = Some(Arc::new(snapshot));
-                        if has_files { view.load_branch_range_file(instance, 0, cx); }
+                let current = view.workspace_generation == generation && mcp_ticket.is_none_or(|ticket| view.mcp_compare_request == ticket);
+                if mcp_ticket == Some(view.mcp_compare_request) { view.mcp_compare_busy = false; }
+                let mut loaded = false;
+                let mut visible = false;
+                if current {
+                    if let Some(tab) = view.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance) {
+                        tab.loading = false;
+                        match result {
+                            Ok((root, snapshot)) => {
+                                let has_files = !snapshot.files.is_empty();
+                                tab.root = Some(root);
+                                tab.snapshot = Some(Arc::new(snapshot));
+                                loaded = true;
+                                if has_files { view.load_branch_range_file(instance, 0, cx); }
+                            }
+                            Err(error) => tab.error = Some(error),
+                        }
+                        visible = view.mixed_panes.active_in(view.mixed_panes.focused_pane()) == Some(&WorkbenchTabIdentity::GitBranchCompare(instance));
                     }
-                    Err(error) => tab.error = Some(error),
+                }
+                if let Some(command) = mcp {
+                    let applied = current && loaded && visible;
+                    if let Some(bridge) = view.mcp_ui_bridge.as_mut() {
+                        let _ = bridge.complete(&command.request_id, applied, None,
+                            if applied { None } else if !current || !visible { Some("not_visible") } else { Some("git_compare_failed") });
+                    }
                 }
                 cx.notify();
             }).ok();

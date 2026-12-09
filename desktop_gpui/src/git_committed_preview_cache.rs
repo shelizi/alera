@@ -62,6 +62,23 @@ impl<T> CommittedPreviewCache<T> {
             })
     }
 
+    /// Read-only view of the exact immutable comparison's resident previews.
+    /// Inspecting a Tab must not change LRU order or request a new preview.
+    pub fn resident_previews(
+        &self,
+        generation: u64,
+        snapshot: &Arc<BranchFileComparison>,
+    ) -> Vec<(usize, &T)> {
+        let mut entries: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|entry| self.valid(generation, snapshot, entry.index))
+            .map(|entry| (entry.index, entry.value.as_ref()))
+            .collect();
+        entries.sort_unstable_by_key(|(index, _)| *index);
+        entries
+    }
+
     pub fn get(
         &mut self,
         generation: u64,
@@ -115,6 +132,87 @@ impl<T> CommittedPreviewCache<T> {
         });
         true
     }
+}
+
+/// Project the pinned comparison's file inventory and only resident patch
+/// previews. Selected text wins over the cache for that file; no Git command,
+/// disk read, selection change, LRU touch or speculative preview is performed.
+pub fn loaded_comparison_text<T, F>(
+    snapshot: &Arc<BranchFileComparison>,
+    generation: u64,
+    cache: &CommittedPreviewCache<T>,
+    selected: Option<(usize, &str)>,
+    patch_text: F,
+    max_bytes: usize,
+) -> Option<String>
+where
+    F: for<'a> Fn(&'a T) -> &'a str,
+{
+    const OMITTED: &str = "[Snapshot size limit reached; some file names or previews omitted]\n";
+    const HEADER: &str = "[Pinned comparison: file names and loaded patch previews only]\n";
+    if max_bytes < HEADER.len() + OMITTED.len() {
+        return None;
+    }
+    let budget = max_bytes - OMITTED.len();
+    let mut text = String::from(HEADER);
+    let mut omitted = false;
+    let mut included = vec![false; snapshot.files.len()];
+    // Reserve the selected preview before listing other files. An oversized
+    // patch can still be found by name in the file inventory.
+    let mut append_patch = |index: usize, patch: &str| {
+        let Some(file) = snapshot.files.get(index) else {
+            return;
+        };
+        let header = format!("\nFile: {}\n", file.display_path());
+        if header.len().saturating_add(patch.len()).saturating_add(1)
+            <= budget.saturating_sub(text.len())
+        {
+            text.push_str(&header);
+            text.push_str(patch);
+            text.push('\n');
+            included[index] = true;
+        } else {
+            omitted = true;
+        }
+    };
+    if let Some((index, patch)) = selected {
+        append_patch(index, patch);
+    }
+    for (index, preview) in cache.resident_previews(generation, snapshot) {
+        if selected.is_some_and(|(selected_index, _)| selected_index == index) {
+            continue;
+        }
+        append_patch(index, patch_text(preview));
+    }
+    drop(append_patch);
+
+    let inventory_header = "\nCompared files (names only for unloaded previews):\n";
+    if inventory_header.len() <= budget.saturating_sub(text.len()) {
+        text.push_str(inventory_header);
+        for (index, file) in snapshot.files.iter().enumerate() {
+            let line = format!(
+                "{} {}{}\n",
+                file.status,
+                file.display_path(),
+                if included[index] {
+                    " [preview included]"
+                } else {
+                    " [preview not included]"
+                }
+            );
+            if line.len() > budget.saturating_sub(text.len()) {
+                omitted = true;
+                break;
+            }
+            text.push_str(&line);
+        }
+    } else {
+        omitted = true;
+    }
+    if omitted {
+        text.push_str(OMITTED);
+    }
+    Some(text)
 }
 
 #[cfg(test)]
@@ -212,5 +310,57 @@ mod tests {
         assert_eq!(cache.bytes, MAX_PREVIEWS * 1024);
         assert!(cache.get(1, &snap, 15).is_none());
         assert_eq!(*cache.get(1, &snap, 16).unwrap(), 16);
+    }
+
+    #[test]
+    fn mcp_resident_diff_includes_selected_cached_and_unloaded_file_names() {
+        let snap = snapshot();
+        let mut cache = CommittedPreviewCache::with_limits(4, 1024);
+        cache.bind(3, &snap);
+        assert!(cache.insert(3, &snap, 2, Arc::new("older selected patch"), 50));
+        assert!(cache.insert(3, &snap, 7, Arc::new("cached unique change"), 50));
+        let before: Vec<_> = cache.entries.iter().map(|entry| entry.index).collect();
+        let text = loaded_comparison_text(
+            &snap,
+            3,
+            &cache,
+            Some((2, "current selected patch")),
+            |text| *text,
+            16_384,
+        )
+        .unwrap();
+        assert!(text.contains("current selected patch"));
+        assert!(!text.contains("older selected patch"));
+        assert!(text.contains("cached unique change"));
+        assert!(text.contains("file-31 [preview not included]"));
+        assert_eq!(
+            before,
+            cache
+                .entries
+                .iter()
+                .map(|entry| entry.index)
+                .collect::<Vec<_>>()
+        );
+        let other = Arc::new((*snap).clone());
+        let stale = loaded_comparison_text(&other, 3, &cache, None, |text| *text, 16_384).unwrap();
+        assert!(!stale.contains("cached unique change"));
+        let old_generation =
+            loaded_comparison_text(&snap, 4, &cache, None, |text| *text, 16_384).unwrap();
+        assert!(!old_generation.contains("cached unique change"));
+    }
+
+    #[test]
+    fn mcp_resident_diff_is_bounded_and_marks_omitted_previews() {
+        let snap = snapshot();
+        let mut cache = CommittedPreviewCache::<String>::default();
+        cache.bind(1, &snap);
+        assert!(cache.insert(1, &snap, 1, Arc::new("cached".into()), 10));
+        let large = "編譯".repeat(1024);
+        let text = loaded_comparison_text(&snap, 1, &cache, Some((0, &large)), String::as_str, 512)
+            .unwrap();
+        assert!(text.len() <= 512);
+        assert!(text.contains("cached"));
+        assert!(!text.contains(&large));
+        assert!(text.contains("Snapshot size limit reached"));
     }
 }

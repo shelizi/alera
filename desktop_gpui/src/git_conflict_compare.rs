@@ -290,6 +290,48 @@ fn valid_stage_text(text: &str) -> Result<(), String> {
 }
 
 impl GitConflictComparison {
+    /// Read-only projection of the three loaded stage views. Missing stages
+    /// remain distinct from empty files; visual folds and padding are ignored.
+    /// This is normalized displayed line text, not a byte-identical blob.
+    pub fn mcp_loaded_text(&self, max_bytes: usize) -> Option<String> {
+        let mut text = String::new();
+        fn append(target: &mut String, value: &str, max_bytes: usize) -> Option<()> {
+            if value.len() > max_bytes.saturating_sub(target.len()) {
+                return None;
+            }
+            target.push_str(value);
+            Some(())
+        }
+        append(
+            &mut text,
+            &format!(
+                "File: {}\n[Loaded three-way comparison; display line text]\n",
+                self.relative.display()
+            ),
+            max_bytes,
+        )?;
+        for (label, side) in [
+            ("Base", self.base.as_ref()),
+            ("Ours", self.ours.as_ref()),
+            ("Theirs", self.theirs.as_ref()),
+        ] {
+            append(&mut text, &format!("\n--- {label} ---\n"), max_bytes)?;
+            match side {
+                None => append(&mut text, "[Stage absent]\n", max_bytes)?,
+                Some(version) if version.lines.is_empty() => {
+                    append(&mut text, "[Empty stage]\n", max_bytes)?
+                }
+                Some(version) => {
+                    for line in &version.lines {
+                        append(&mut text, &line.text, max_bytes)?;
+                        append(&mut text, "\n", max_bytes)?;
+                    }
+                }
+            }
+        }
+        Some(text)
+    }
+
     /// Build an independent snapshot from either a simulated merge's index
     /// stages or the current unresolved index. No reference to Git is retained.
     pub fn from_versions(

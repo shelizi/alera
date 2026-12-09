@@ -134,7 +134,7 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
     try {
       if (command['action'] == 'read_editor_tab' ||
           command['action'] == 'search_editor_tab') {
-        editorResult = _mcpInspectEditorTab(command);
+        editorResult = await _mcpInspectEditorTab(command);
         tabId = (command['arguments'] as Map)['tabId'] as String;
       } else if (command['action'] == 'get_setting' ||
           command['action'] == 'update_setting') {
@@ -175,7 +175,7 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
     }
   }
 
-  Map<String, Object?> _mcpInspectEditorTab(Map<String, Object?> command) {
+  Future<Map<String, Object?>> _mcpInspectEditorTab(Map<String, Object?> command) async {
     final args = command['arguments'];
     final workspaceId = command['workspaceId'];
     final action = command['action'];
@@ -193,12 +193,13 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
     final state = ref.read(workbenchControllerProvider);
     final workspaces =
         state.workspacesByProject[args['projectId']] ?? const <Workspace>[];
-    if (!workspaces.any(
+    final owners = workspaces.where(
       (workspace) =>
           workspace.id == workspaceId &&
           workspace.isActive &&
           !workspace.isArchived,
-    )) {
+    );
+    if (owners.length != 1) {
       throw const _McpUiFailure('workspace_missing');
     }
     final tabs =
@@ -206,14 +207,182 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
     final candidates = tabs.where((tab) => tab.id == tabId);
     if (candidates.length != 1) throw const _McpUiFailure('tab_missing');
     final tab = candidates.single;
+    if (tab.kind == WorkspaceTabKind.editor) {
+      final source = mcpEditorSource(owners.single, tab);
+      if (source == null) throw const _McpUiFailure('ui_not_ready');
+      final editors = ref.read(editorSessionRegistryProvider);
+      final probe = editors.probeMcpEditorTab(tabId: tabId,
+          workspacePath: source.workspacePath, relativePath: source.relativePath);
+      if (args['previewFallback'] == true) {
+        if (!probe.mayReadSource) throw const _McpUiFailure('ui_not_ready');
+        final tabSize = ref.read(settingsControllerProvider).editor.tabSize;
+        bool live() {
+          if (!mounted || command['windowId'] != _mcpWindowId ||
+              ref.read(settingsControllerProvider).editor.tabSize != tabSize) return false;
+          final fresh = ref.read(workbenchControllerProvider);
+          final liveOwners = (fresh.workspacesByProject[args['projectId']] ?? const <Workspace>[])
+              .where((workspace) => workspace.id == workspaceId && workspace.isActive &&
+                  !workspace.isArchived && workspace.path == owners.single.path);
+          final liveTabs = (fresh.tabsByWorkspace[workspaceId] ?? const <WorkspaceTabRecord>[])
+              .where((item) => item.id == tabId && item.kind == tab.kind && item.workspaceId == workspaceId &&
+                  item.createdAt == tab.createdAt && item.filePath == tab.filePath &&
+                  item.externalFilePath == tab.externalFilePath && item.isUntitled == tab.isUntitled &&
+                  item.isMermanPreview == tab.isMermanPreview);
+          return liveOwners.length == 1 && liveTabs.length == 1;
+        }
+        final snapshot = await readUnmountedEditorSnapshot(workspace: owners.single, tab: tab,
+            files: ref.read(workspaceFileServiceProvider), editors: editors,
+            drafts: UntitledDraftStore.shared, tabSize: tabSize, isCurrent: live);
+        if (snapshot == null || !live()) throw const _McpUiFailure('ui_not_ready');
+        final result = inspectMcpEditorText(text: snapshot.text, dirty: snapshot.dirty,
+            action: action, arguments: args);
+        if (result == null) throw const _McpUiFailure('ui_not_ready');
+        return result;
+      }
+      if (probe.mayReadSource) throw const _McpUiFailure('preview_unmounted');
+      final text = probe.text;
+      if (text == null) throw const _McpUiFailure('ui_not_ready');
+      final result = inspectMcpEditorText(text: text, dirty: probe.dirty, action: action, arguments: args);
+      if (result == null) throw const _McpUiFailure('ui_not_ready');
+      return result;
+    } else if (tab.kind == WorkspaceTabKind.gitHistory || tab.kind == WorkspaceTabKind.gitDiff) {
+      final previews = ref.read(mcpPreviewRegistryProvider);
+      final diffs = ref.read(mcpGitDiffRegistryProvider);
+      bool hasOwner() => tab.kind == WorkspaceTabKind.gitDiff
+          ? diffs.hasRegistration(workspaceId, tabId)
+          : previews.hasRegistration(owners.single, tab);
+      if (args['previewFallback'] == true) {
+        final identity = mcpGitTabIdentity(tab);
+        bool live() {
+          if (!mounted || command['windowId'] != _mcpWindowId || hasOwner()) return false;
+          final fresh = ref.read(workbenchControllerProvider);
+          final liveOwners = (fresh.workspacesByProject[args['projectId']] ?? const <Workspace>[])
+              .where((workspace) => workspace.id == workspaceId && workspace.isActive &&
+                  !workspace.isArchived && workspace.path == owners.single.path);
+          final liveTabs = (fresh.tabsByWorkspace[workspaceId] ?? const <WorkspaceTabRecord>[])
+              .where((item) => mcpGitTabIdentity(item) == identity);
+          return liveOwners.length == 1 && liveTabs.length == 1 && fresh.viewPrefs == state.viewPrefs;
+        }
+        if (args.containsKey('gitDiffCursor')) {
+          if (tab.kind != WorkspaceTabKind.gitDiff || action != 'search_editor_tab' || args['gitDiffCursor'] is! String || args['query'] is! String) {
+            throw const _McpUiFailure('ui_not_ready');
+          }
+          final result = await searchUnmountedGitDiffBatch(workspace: owners.single, tab: tab,
+              backend: ref.read(gitBackendProvider), prefs: state.viewPrefs, isCurrent: live,
+              windowId: _mcpWindowId, query: args['query'] as String, cursor: args['gitDiffCursor'] as String);
+          if (result == null || !live()) throw const _McpUiFailure('ui_not_ready');
+          return result;
+        }
+        if (args.containsKey('gitCursor')) {
+          if (tab.kind != WorkspaceTabKind.gitHistory || action != 'search_editor_tab' || args['gitCursor'] is! String || args['query'] is! String) {
+            throw const _McpUiFailure('ui_not_ready');
+          }
+          final result = await searchUnmountedGitHistoryBatch(workspace: owners.single, tab: tab,
+              backend: ref.read(gitBackendProvider), prefs: state.viewPrefs, isCurrent: live,
+              windowId: _mcpWindowId, query: args['query'] as String, cursor: args['gitCursor'] as String);
+          if (result == null || !live()) throw const _McpUiFailure('ui_not_ready');
+          return result;
+        }
+        final text = await readUnmountedGitSnapshot(workspace: owners.single, tab: tab,
+            backend: ref.read(gitBackendProvider), prefs: state.viewPrefs, isCurrent: live);
+        if (text == null || !live()) throw const _McpUiFailure('ui_not_ready');
+        final result = inspectMcpEditorText(text: text, dirty: false, action: action, arguments: args);
+        if (result == null) throw const _McpUiFailure('ui_not_ready');
+        return result;
+      }
+      if (!hasOwner()) throw const _McpUiFailure('preview_unmounted');
+      if (args.containsKey('gitCursor') || args.containsKey('gitDiffCursor')) throw const _McpUiFailure('ui_not_ready');
+    } else if (tab.kind == WorkspaceTabKind.markdownViewer || tab.kind == WorkspaceTabKind.pdf) {
+      final registry = ref.read(mcpPreviewRegistryProvider);
+      if (args['previewFallback'] == true) {
+        bool live() {
+          if (!mounted || command['windowId'] != _mcpWindowId) return false;
+          final fresh = ref.read(workbenchControllerProvider);
+          final liveOwners = (fresh.workspacesByProject[args['projectId']] ?? const <Workspace>[])
+              .where((workspace) => workspace.id == workspaceId && workspace.isActive &&
+                  !workspace.isArchived && workspace.path == owners.single.path);
+          final liveTabs = (fresh.tabsByWorkspace[workspaceId] ?? const <WorkspaceTabRecord>[])
+              .where((item) => item.id == tab.id && item.kind == tab.kind &&
+                  item.workspaceId == workspaceId && item.filePath == tab.filePath &&
+                  item.createdAt == tab.createdAt);
+          return liveOwners.length == 1 && liveTabs.length == 1 &&
+              !registry.hasRegistration(liveOwners.single, liveTabs.single);
+        }
+        if (tab.kind == WorkspaceTabKind.pdf) {
+          final result = await inspectUnmountedPdf(
+            workspace: owners.single, tab: tab,
+            files: ref.read(workspaceFileServiceProvider),
+            windowId: _mcpWindowId, action: action, arguments: args,
+            isCurrent: live,
+          );
+          if (result == null || !live()) throw const _McpUiFailure('ui_not_ready');
+          return result;
+        }
+        final snapshot = await readUnmountedMarkdownSnapshot(
+          workspace: owners.single, tab: tab,
+          files: ref.read(workspaceFileServiceProvider),
+          editors: ref.read(editorSessionRegistryProvider), isCurrent: live,
+        );
+        if (snapshot == null || !live()) throw const _McpUiFailure('ui_not_ready');
+        final result = inspectMcpEditorText(text: snapshot.text, dirty: snapshot.dirty,
+            action: action, arguments: args);
+        if (result == null) throw const _McpUiFailure('ui_not_ready');
+        return result;
+      }
+      if (!registry.hasRegistration(owners.single, tab)) {
+        throw const _McpUiFailure('preview_unmounted');
+      }
+    } else if (args.containsKey('previewFallback')) {
+      throw const _McpUiFailure('ui_not_ready');
+    }
+    if (args.containsKey('pdfCursor')) {
+      if (tab.kind != WorkspaceTabKind.pdf || action != 'search_editor_tab') {
+        throw const _McpUiFailure('ui_not_ready');
+      }
+      final inspection = await ref.read(mcpPreviewRegistryProvider).searchPdf(owners.single, tab, args);
+      if (!mounted || inspection == null || command['windowId'] != _mcpWindowId || !inspection.isCurrent()) {
+        throw const _McpUiFailure('ui_not_ready');
+      }
+      final fresh = ref.read(workbenchControllerProvider);
+      final liveOwners = (fresh.workspacesByProject[args['projectId']] ?? const <Workspace>[])
+          .where((workspace) => workspace.id == workspaceId && workspace.isActive &&
+              !workspace.isArchived && workspace.path == owners.single.path);
+      final liveTabs = (fresh.tabsByWorkspace[workspaceId] ?? const <WorkspaceTabRecord>[])
+          .where((item) => item.id == tab.id && item.kind == tab.kind &&
+              item.workspaceId == workspaceId && item.filePath == tab.filePath);
+      if (liveOwners.length != 1 || liveTabs.length != 1 || !inspection.isCurrent()) {
+        throw const _McpUiFailure('ui_not_ready');
+      }
+      return inspection.result;
+    }
     final snapshot = switch (tab.kind) {
       WorkspaceTabKind.editor =>
         ref.read(editorSessionRegistryProvider).snapshotForMcp(tabId),
       WorkspaceTabKind.gitDiff =>
         ref.read(mcpGitDiffRegistryProvider).snapshot(workspaceId, tabId),
+      WorkspaceTabKind.markdownViewer || WorkspaceTabKind.gitHistory =>
+        ref.read(mcpPreviewRegistryProvider).snapshot(owners.single, tab),
+      WorkspaceTabKind.pdf =>
+        await ref.read(mcpPreviewRegistryProvider).snapshotAsync(owners.single, tab),
       _ => null,
     };
-    if (snapshot == null) throw const _McpUiFailure('ui_not_ready');
+    if (!mounted || snapshot == null || command['windowId'] != _mcpWindowId) {
+      throw const _McpUiFailure('ui_not_ready');
+    }
+    if (tab.kind == WorkspaceTabKind.pdf) {
+      // A native extraction can yield while the workspace or Tab closes.
+      final fresh = ref.read(workbenchControllerProvider);
+      final liveOwners = (fresh.workspacesByProject[args['projectId']] ?? const <Workspace>[])
+          .where((workspace) => workspace.id == workspaceId && workspace.isActive &&
+              !workspace.isArchived && workspace.path == owners.single.path);
+      final liveTabs = (fresh.tabsByWorkspace[workspaceId] ?? const <WorkspaceTabRecord>[])
+          .where((item) => item.id == tab.id && item.kind == tab.kind &&
+              item.workspaceId == workspaceId && item.filePath == tab.filePath);
+      if (liveOwners.length != 1 || liveTabs.length != 1 ||
+          ref.read(mcpPreviewRegistryProvider).snapshot(liveOwners.single,liveTabs.single) != snapshot) {
+        throw const _McpUiFailure('ui_not_ready');
+      }
+    }
     final result = inspectMcpEditorText(
       text: snapshot.text,
       dirty: snapshot.dirty,
