@@ -276,6 +276,8 @@ pub struct WorkspaceExternalEditorLaunch {
     pub executable: PathBuf,
     pub workspace: PathBuf,
     pub leading_arguments: &'static [&'static str],
+    owner_workspace: PathBuf,
+    relative_directory: PathBuf,
 }
 
 fn prepare_workspace_launch_with(
@@ -315,6 +317,8 @@ fn prepare_workspace_launch_with(
         return Ok(WorkspaceExternalEditorLaunch {
             editor,
             executable,
+            owner_workspace: workspace.clone(),
+            relative_directory: PathBuf::new(),
             workspace,
             leading_arguments,
         });
@@ -374,11 +378,12 @@ impl WorkspaceExternalEditorLaunch {
     /// Recheck the prepared absolute paths immediately before spawning.
     /// A missing/replaced directory does not silently launch another target.
     pub fn launch(&self) -> Result<(), String> {
-        if dunce::canonicalize(&self.workspace).ok().as_ref() != Some(&self.workspace)
-            || !self.workspace.is_dir()
+        if dunce::canonicalize(&self.owner_workspace).ok().as_ref() != Some(&self.owner_workspace)
+            || checked_workspace_directory(&self.owner_workspace, &self.relative_directory)
+                .ok().as_ref() != Some(&self.workspace)
             || dunce::canonicalize(&self.executable).ok().as_ref() != Some(&self.executable)
             || !self.executable.is_file()
-            || self.executable.starts_with(&self.workspace)
+            || self.executable.starts_with(&self.owner_workspace)
         {
             return Err("External editor launch target changed; try again".into());
         }
@@ -548,6 +553,37 @@ pub fn prepare_local_workspace_external_editor_launch(
     })
 }
 
+/// An empty relative path denotes the workspace root. Never treat a nested
+/// directory as the executable trust boundary, and recheck junctions at launch.
+fn checked_workspace_directory(root: &Path, relative: &Path) -> Result<PathBuf, String> {
+    if !root.is_absolute() || !relative.components().all(|part| matches!(part, Component::Normal(_))) {
+        return Err("Unsafe directory path for external editor".into());
+    }
+    let workspace = dunce::canonicalize(root).map_err(|_| "Workspace unavailable")?;
+    let directory = dunce::canonicalize(workspace.join(relative)).map_err(|_| "Directory unavailable")?;
+    if !directory.is_dir() || !directory.starts_with(&workspace) {
+        return Err("External editor directory is outside workspace or no longer exists".into());
+    }
+    Ok(directory)
+}
+
+pub fn prepare_selected_local_external_directory(
+    root: &Path,
+    relative: &Path,
+    editor: &str,
+    prefs: &LocalExternalEditorSettings,
+) -> Result<WorkspaceExternalEditorLaunch, String> {
+    let directory = checked_workspace_directory(root, relative)?;
+    let owner_workspace = dunce::canonicalize(root).map_err(|_| "Workspace unavailable")?;
+    let executable = resolve_local_editor(editor, &owner_workspace, prefs)?;
+    let mut plan = prepare_workspace_launch_with(&directory, editor, prefs.new_window, |kind, _| {
+        (kind == editor).then(|| executable.clone())
+    })?;
+    plan.owner_workspace = owner_workspace;
+    plan.relative_directory = relative.to_path_buf();
+    Ok(plan)
+}
+
 /// Exact, shell-free user-initiated launch of one file or up to 80 files.
 /// For a batch, use Classic's identity argv (one process, one arg per file).
 #[derive(Debug, Clone)]
@@ -567,6 +603,30 @@ pub fn prepare_local_external_files(
     line: Option<u64>,
     column: Option<u64>,
 ) -> Result<LocalExternalFileLaunch, String> {
+    prepare_local_external_files_inner(root, paths, preferred, prefs, line, column, false)
+}
+
+/// An explicitly named editor never falls back to a different installation.
+pub fn prepare_selected_local_external_file(
+    root: &Path,
+    relative: &Path,
+    editor: &str,
+    prefs: &LocalExternalEditorSettings,
+) -> Result<LocalExternalFileLaunch, String> {
+    prepare_local_external_files_inner(
+        root, &[relative.to_path_buf()], editor, prefs, None, None, true,
+    )
+}
+
+fn prepare_local_external_files_inner(
+    root: &Path,
+    paths: &[PathBuf],
+    preferred: &str,
+    prefs: &LocalExternalEditorSettings,
+    line: Option<u64>,
+    column: Option<u64>,
+    exact: bool,
+) -> Result<LocalExternalFileLaunch, String> {
     if paths.is_empty()
         || paths.len() > 80
         || (paths.len() != 1 && (line.is_some() || column.is_some()))
@@ -581,7 +641,16 @@ pub fn prepare_local_external_files(
             targets.push(target);
         }
     }
-    let (editor, executable) = resolve_preferred_local_editor(preferred, &workspace, prefs)?;
+    let (editor, executable) = if exact {
+        let editor = match preferred {
+            "zed" => "zed",
+            "vscode" => "vscode",
+            _ => return Err("Unsupported external editor selection".into()),
+        };
+        (editor, resolve_local_editor(editor, &workspace, prefs)?)
+    } else {
+        resolve_preferred_local_editor(preferred, &workspace, prefs)?
+    };
     let arguments = if paths.len() == 1 {
         let spec = prepare_mcp_external_editor_launch(&workspace, &paths[0], editor, line, column)?;
         spec.leading_arguments
@@ -1193,6 +1262,72 @@ fn main(){
                 .external_editor_local,
             cleared
         );
+    }
+
+    #[test]
+    fn selected_external_editor_keeps_exact_kind_and_rejects_invalid_targets() {
+        let (dir, workspace, exe) = local_editor_fixture();
+        let mut prefs = LocalExternalEditorSettings::default();
+        prefs.executable_paths.insert("zed".into(), exe.to_str().unwrap().into());
+        prefs.executable_paths.insert("vscode".into(), exe.to_str().unwrap().into());
+        let before = prefs.clone();
+        let file = Path::new("a file.rs");
+        for kind in ["zed", "vscode"] {
+            let plan = prepare_selected_local_external_file(&workspace, file, kind, &prefs).unwrap();
+            assert_eq!(plan.editor, kind);
+            assert_eq!(plan.executable, exe);
+            assert_eq!(plan.targets, vec![workspace.join(file)]);
+        }
+        assert_eq!(prefs, before);
+        assert!(prepare_selected_local_external_file(&workspace, file, "unknown", &prefs).is_err());
+        assert!(prepare_selected_local_external_file(&workspace, Path::new("../outside"), "zed", &prefs).is_err());
+        assert!(prepare_selected_local_external_file(&workspace, Path::new("missing.rs"), "zed", &prefs).is_err());
+        prefs.executable_paths.insert("vscode".into(), dir.path().join("missing.exe").to_str().unwrap().into());
+        assert!(prepare_selected_local_external_file(&workspace, file, "vscode", &prefs).is_err());
+        assert!(prepare_selected_local_external_file(&workspace, file, "zed", &prefs).is_ok());
+    }
+
+    #[test]
+    fn selected_directory_editor_keeps_owner_boundary_and_exact_kind() {
+        let (dir, workspace, exe) = local_editor_fixture();
+        let relative = Path::new("sub folder");
+        let directory = workspace.join(relative);
+        std::fs::create_dir(&directory).unwrap();
+        let mut prefs = LocalExternalEditorSettings::default();
+        for kind in ["zed", "vscode"] {
+            prefs.executable_paths.insert(kind.into(), exe.to_str().unwrap().into());
+        }
+        let before = prefs.clone();
+        let record = directory.join("external-argv.txt");
+        for (kind, flag) in [("zed", "--new"), ("vscode", "--new-window")] {
+            let plan = prepare_selected_local_external_directory(&workspace, relative, kind, &prefs).unwrap();
+            assert_eq!(plan.editor, kind);
+            assert_eq!(plan.workspace, directory);
+            assert_eq!(plan.leading_arguments, &[flag]);
+            plan.launch().unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !record.is_file() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert_eq!(std::fs::read_to_string(&record).unwrap(), format!("{flag}\n{}", directory.display()));
+            std::fs::remove_file(&record).unwrap();
+        }
+        assert_eq!(prefs, before);
+        assert_eq!(prepare_selected_local_external_directory(&workspace, Path::new(""), "zed", &prefs).unwrap().workspace, workspace);
+        for invalid in ["../", "missing", "a file.rs"] {
+            assert!(prepare_selected_local_external_directory(&workspace, Path::new(invalid), "zed", &prefs).is_err());
+        }
+        let stale = prepare_selected_local_external_directory(&workspace, relative, "zed", &prefs).unwrap();
+        std::fs::remove_dir(&directory).unwrap();
+        assert!(stale.launch().is_err());
+        std::fs::create_dir(&directory).unwrap();
+        let sibling_executable = workspace.join(exe.file_name().unwrap());
+        std::fs::copy(&exe, &sibling_executable).unwrap();
+        prefs.executable_paths.insert("zed".into(), sibling_executable.to_str().unwrap().into());
+        assert!(prepare_selected_local_external_directory(&workspace, relative, "zed", &prefs).is_err());
+        prefs.executable_paths.insert("vscode".into(), dir.path().join("missing.exe").to_str().unwrap().into());
+        assert!(prepare_selected_local_external_directory(&workspace, relative, "vscode", &prefs).is_err());
+        assert!(prepare_selected_local_external_directory(&workspace, relative, "unknown", &prefs).is_err());
     }
 
     #[test]
