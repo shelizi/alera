@@ -266,7 +266,7 @@ impl Session {
         initial_scrollback: &[u8],
         initial_output_stream_bytes: u64,
         history: &TerminalHostHistoryRepository,
-        on_event: impl Fn(PtyEvent) + Send + Sync + 'static,
+        on_event: impl Fn(u64, PtyEvent) + Send + Sync + 'static,
     ) -> HostResult<Session> {
         let durable_output_batch_sequence = history
             .next_output_sequence(&id)
@@ -372,14 +372,15 @@ impl Session {
                 initial_scrollback
             };
         let (input_tx, input_rx) = sync_channel(INPUT_QUEUE_CAPACITY);
-        let on_event: Arc<dyn Fn(PtyEvent) + Send + Sync> = Arc::new(on_event);
+        let instance_id=next_session_instance_id();
+        let on_event: Arc<dyn Fn(PtyEvent) + Send + Sync> = Arc::new(move |event|on_event(instance_id,event));
 
         let mut title_tracker = TerminalTitleTracker::default();
         title_tracker.seed(initial_scrollback);
         let mut session = Session {
             #[cfg(unix)]
             child_reaper: Arc::default(),
-            instance_id: next_session_instance_id(),
+            instance_id,
             initial_agent_prompt_delivered: false,
             id,
             workspace_id,

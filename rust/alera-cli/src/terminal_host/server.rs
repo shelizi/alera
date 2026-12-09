@@ -463,10 +463,11 @@ impl ServerActor {
             }
             ServerCommand::Pty {
                 session_id,
+                instance_id,
                 event,
                 handled,
             } => {
-                self.handle_pty_event(session_id, event).await;
+                self.handle_pty_instance_event(session_id, instance_id, event).await;
                 let _ = handled.send(());
             }
             ServerCommand::OutputBatchTick {

@@ -84,6 +84,7 @@ pub enum ServerCommand {
     },
     Pty {
         session_id: String,
+        instance_id: u64,
         event: PtyEvent,
         handled: std::sync::mpsc::SyncSender<()>,
     },

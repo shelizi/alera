@@ -772,7 +772,7 @@ impl ServerActor {
             &initial_scrollback,
             initial_output_stream_bytes,
             &self.history,
-            move |event| forward_pty_event(&inbox, &reader_session_id, event),
+            move |instance_id,event| forward_pty_event(&inbox, &reader_session_id, instance_id,event),
         ))
         .await;
         let mut session = match session {
