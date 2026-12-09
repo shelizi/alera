@@ -52,6 +52,7 @@ class MobileNestedGitScope {
     this.linkedLocalBranches,
     this.linkedBranchCreateSupported,
     this.linkedBranchCheckoutOccupied,
+    this.linkedBranchEditSupported,
   );
   final String workspaceId;
   final String gitRoot;
@@ -71,6 +72,7 @@ class MobileNestedGitScope {
   final MobileNestedGitBranchCatalog? linkedLocalBranches;
   final bool linkedBranchCreateSupported;
   final List<String>? linkedBranchCheckoutOccupied;
+  final bool linkedBranchEditSupported;
   bool get linkedBranchCheckoutSupported =>
       linkedBranchCheckoutOccupied != null;
   MobileNestedGitBranchCatalog? get displayBranches =>
@@ -241,6 +243,10 @@ class MobileNestedGitScope {
         occupiedBranches.add(name);
       }
     }
+    final linkedBranchEdit = raw['linkedBranchEditSupported'] ?? false;
+    if (linkedBranchEdit is! bool || (linkedBranchEdit && occupied == null)) {
+      throw const FormatException('Invalid linked branch edit capability.');
+    }
     if (checkout &&
         (!linkedIndex ||
             localBranches?.headOid == null ||
@@ -274,6 +280,7 @@ class MobileNestedGitScope {
       linkedLocalBranches,
       linkedBranchCreate,
       occupied == null ? null : List.unmodifiable(occupiedBranches),
+      linkedBranchEdit,
     );
   }
 
@@ -350,6 +357,24 @@ class MobileNestedGitBranchCatalog {
 
 enum MobileNestedGitBranchAction { create, checkout, rename, delete }
 
+bool _protectedLocalBranch(String name) =>
+    const {'head', 'main', 'master'}.contains(name.toLowerCase());
+
+bool canEditNestedBranch(
+  MobileNestedGitScope scope,
+  MobileNestedGitBranch source,
+) {
+  if (source.current || _protectedLocalBranch(source.name)) return false;
+  if (!scope.readOnly) return true;
+  return scope.linkedBranchEditSupported &&
+      scope.branch != null &&
+      !scope.detachedHead &&
+      source.name.toLowerCase() != scope.branch!.toLowerCase() &&
+      !scope.linkedBranchCheckoutOccupied!.any(
+        (name) => name.toLowerCase() == source.name.toLowerCase(),
+      );
+}
+
 bool validNestedBranchAction(
   MobileNestedGitScope scope,
   MobileNestedGitBranch source,
@@ -361,7 +386,10 @@ bool validNestedBranchAction(
           !(action == MobileNestedGitBranchAction.create &&
                   scope.linkedBranchCreateSupported ||
               action == MobileNestedGitBranchAction.checkout &&
-                  scope.linkedBranchCheckoutSupported)) ||
+                  scope.linkedBranchCheckoutSupported ||
+              (action == MobileNestedGitBranchAction.rename ||
+                      action == MobileNestedGitBranchAction.delete) &&
+                  canEditNestedBranch(scope, source))) ||
       catalog == null ||
       catalog.truncated ||
       (!scope.readOnly && (scope.detachedHead || scope.branch == null)) ||
@@ -390,13 +418,19 @@ bool validNestedBranchAction(
   }
   if ((action == MobileNestedGitBranchAction.rename ||
           action == MobileNestedGitBranchAction.delete) &&
-      (source.current || source.name == 'main' || source.name == 'master')) {
+      !canEditNestedBranch(scope, source)) {
     return false;
   }
   if (action == MobileNestedGitBranchAction.create ||
       action == MobileNestedGitBranchAction.rename) {
     return destination != null &&
         validMobileLocalBranchName(destination) &&
+        (!scope.readOnly ||
+            action != MobileNestedGitBranchAction.rename ||
+            (!_protectedLocalBranch(destination) &&
+                !scope.linkedBranchCheckoutOccupied!.any(
+                  (name) => name.toLowerCase() == destination.toLowerCase(),
+                ))) &&
         !catalog.items.any((item) {
           if (!scope.readOnly) return item.name == destination;
           final name = item.name.toLowerCase();

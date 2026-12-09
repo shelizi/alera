@@ -645,6 +645,9 @@ pub(in super::super) async fn handle(
         if payload["action"] == "checkout" {
             return write::linked::branch_checkout::handle(owner, store, applying, payload).await;
         }
+        if matches!(payload["action"].as_str(), Some("rename" | "delete")) {
+            return write::linked::branch_edit::handle(owner, store, applying, payload).await;
+        }
         return handle_linked_create(owner, store, applying, payload).await;
     }
     let mut keys = vec![

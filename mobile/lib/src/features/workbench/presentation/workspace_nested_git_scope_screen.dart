@@ -1329,6 +1329,14 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
       }
       setState(() => _interacting = true);
       if (!mounted) return;
+      final operationDescription = !scope.readOnly
+          ? 'Only this independent repository will change.'
+          : switch (action) {
+              MobileNestedGitBranchAction.create => 'Create a shared local branch in the verified repository. HEAD, indexes and working files remain unchanged.',
+              MobileNestedGitBranchAction.checkout => 'Switch only this linked worktree. Other worktree HEADs, indexes and shared branch targets remain unchanged.',
+              MobileNestedGitBranchAction.rename => 'Rename this unoccupied shared local branch, preserving its commit and reflog. HEADs, indexes and working files remain unchanged.',
+              MobileNestedGitBranchAction.delete => 'Delete this unoccupied local branch only if fully merged into the current HEAD. No remote branch is deleted.',
+            };
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -1338,7 +1346,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
               '/${scope.gitRoot}\nCurrent: ${scope.branch ?? "Detached HEAD"}\n'
               'Selected: ${source.name}\nCommit: ${source.oid}\n'
               '${destination == null ? "" : "New: $destination\n"}\n'
-              '${scope.readOnly ? (action == MobileNestedGitBranchAction.checkout ? "Switch only this linked worktree. Other worktree HEADs, indexes and shared branch targets remain unchanged.\n" : "Create a shared local branch in the verified repository. HEAD, indexes and working files remain unchanged.\n") : "Only this independent repository will change. "}'
+              '$operationDescription\n'
               '${review.targetTreeOid == null ? "" : "Changed files (${review.changes.length}):\n${review.changes.map((row) => "${row['status']}: ${row['path']}").join("\n")}\n\n"}'
               'No remote operations or forced checkout.',
             ),
@@ -1540,14 +1548,15 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                                 ),
                                               ),
                                             ),
-                                          if (!_scope.readOnly)
+                                          if (!_scope.readOnly ||
+                                              _scope.linkedBranchEditSupported)
                                             PopupMenuItem(
                                               value: MobileNestedGitBranchAction
                                                   .rename,
-                                              enabled:
-                                                  !branch.current &&
-                                                  branch.name != 'main' &&
-                                                  branch.name != 'master',
+                                              enabled: canEditNestedBranch(
+                                                _scope,
+                                                branch,
+                                              ),
                                               child: Text(
                                                 _label(
                                                   MobileNestedGitBranchAction
@@ -1555,7 +1564,8 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                                 ),
                                               ),
                                             ),
-                                          if (!_scope.readOnly)
+                                          if (!_scope.readOnly ||
+                                              _scope.linkedBranchEditSupported)
                                             PopupMenuItem(
                                               value: MobileNestedGitBranchAction
                                                   .delete,

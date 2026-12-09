@@ -333,6 +333,7 @@ pub(super) async fn handle(
                 response["linkedBranchCreateSupported"] = json!(true);
                 if let Ok(occupied) = write::linked::branch_checkout::availability(&fresh, &observed.repo) {
                     response["linkedBranchCheckoutOccupied"] = occupied;
+                    response["linkedBranchEditSupported"] = json!(true);
                 }
             }
             response["inspectionToken"]=json!(token);
@@ -3735,6 +3736,100 @@ mod tests {
         assert!(!peer_lock.exists());
         assert!(!child_lock.exists());
         assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&switch).await.is_err());
+        // Review edits to unoccupied local refs. Preserve the source reflog
+        // byte-for-byte on rename and never remove an unmerged branch.
+        git(&linked, &["branch", "mobile/edit-source", &outer_oid.to_string()]);
+        let source_ref = "refs/heads/mobile/edit-source";
+        let target_ref = "refs/heads/mobile/edit-renamed";
+        let source_log = outer.path().join("logs").join(source_ref);
+        let target_log = outer.path().join("logs").join(target_ref);
+        let original_log = std::fs::read(&source_log).unwrap();
+        assert!(!original_log.is_empty());
+        let linked_status = handle(&store, WorkspaceGitScopeStatus,
+            &json!({"workspaceId":"ws","gitRoot":"linked","inspectLinked":true})).await.unwrap();
+        assert_eq!(linked_status["linkedBranchEditSupported"], true);
+        let mut edit = linked_anchor(&store, "linked").await;
+        edit["action"] = json!("rename");
+        edit["sourceBranch"] = json!("mobile/edit-source");
+        edit["sourceOid"] = json!(outer_oid.to_string());
+        edit["newBranch"] = json!("mobile/edit-renamed");
+        let mut invalid = edit.clone();
+        invalid["newBranch"] = json!("MOBILE/EDIT-SOURCE");
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchReview,&invalid).await.is_err());
+        invalid = edit.clone();
+        invalid["newBranch"] = json!("main");
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchReview,&invalid).await.is_err());
+        invalid = edit.clone();
+        invalid["sourceBranch"] = json!("mobile/switch-target");
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchReview,&invalid).await.is_err());
+        invalid["action"] = json!("delete");
+        invalid["sourceBranch"] = json!("linked/mobile");
+        invalid["sourceOid"] = json!(commit_oid.to_string());
+        invalid["newBranch"] = Value::Null;
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchReview,&invalid).await.is_err());
+        assert_eq!(linked_repo.find_reference("refs/heads/linked/mobile").unwrap().target(), Some(commit_oid));
+        git(&peer_path, &["checkout", "mobile/edit-source"]);
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchReview,&edit).await.is_err());
+        git(&peer_path, &["checkout", "--detach", &outer_oid.to_string()]);
+        let mut cfg = linked_repo.config().unwrap();
+        cfg.set_str("branch.mobile/edit-source.remote", "origin").unwrap();
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchReview,&edit).await.is_err());
+        cfg.remove("branch.mobile/edit-source.remote").unwrap();
+        drop(cfg);
+        let review = branches::handle(10,&store,WorkspaceGitScopeBranchReview,&edit).await.unwrap();
+        assert_eq!(review["applied"], false);
+        assert!(linked_repo.find_reference(target_ref).is_err());
+        assert_eq!(std::fs::read(&source_log).unwrap(), original_log);
+        edit["confirmed"] = json!(true);
+        edit["expectedToken"] = review["reviewToken"].clone();
+        assert!(branches::handle(11,&store,WorkspaceGitScopeBranchApply,&edit).await.is_err());
+        std::fs::write(&peer_lock, b"peer writer").unwrap();
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&edit).await.is_err());
+        assert_eq!(std::fs::read(&peer_lock).unwrap(), b"peer writer");
+        std::fs::remove_file(&peer_lock).unwrap();
+        git(&peer_path, &["checkout", "mobile/edit-source"]);
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&edit).await.is_err());
+        assert!(linked_repo.find_reference(target_ref).is_err());
+        git(&peer_path, &["checkout", "--detach", &outer_oid.to_string()]);
+        edit.as_object_mut().unwrap().remove("confirmed");
+        edit.as_object_mut().unwrap().remove("expectedToken");
+        let review = branches::handle(10,&store,WorkspaceGitScopeBranchReview,&edit).await.unwrap();
+        edit["confirmed"] = json!(true);
+        edit["expectedToken"] = review["reviewToken"].clone();
+        let own_head = std::fs::read(linked_repo.path().join("HEAD")).unwrap();
+        let own_index = std::fs::read(linked_repo.path().join("index")).unwrap();
+        let peer_head = std::fs::read(&peer_head_path).unwrap();
+        let peer_index = std::fs::read(&peer_index_path).unwrap();
+        let config_bytes = std::fs::read(outer.path().join("config")).unwrap();
+        let renamed = branches::handle(10,&store,WorkspaceGitScopeBranchApply,&edit).await.unwrap();
+        assert_eq!(renamed["applied"], true);
+        assert_eq!(renamed["resultBranch"], "mobile/switch-target");
+        assert!(linked_repo.find_reference(source_ref).is_err());
+        assert_eq!(linked_repo.find_reference(target_ref).unwrap().target(), Some(outer_oid));
+        assert_eq!(std::fs::read(&target_log).unwrap(), original_log);
+        assert!(!source_log.exists());
+        assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&edit).await.is_err());
+        let mut delete = linked_anchor(&store, "linked").await;
+        delete["action"] = json!("delete");
+        delete["sourceBranch"] = json!("mobile/edit-renamed");
+        delete["sourceOid"] = json!(outer_oid.to_string());
+        delete["newBranch"] = Value::Null;
+        let review = branches::handle(10,&store,WorkspaceGitScopeBranchReview,&delete).await.unwrap();
+        delete["confirmed"] = json!(true);
+        delete["expectedToken"] = review["reviewToken"].clone();
+        let deleted = branches::handle(10,&store,WorkspaceGitScopeBranchApply,&delete).await.unwrap();
+        assert_eq!(deleted["applied"], true);
+        assert_eq!(deleted["resultHeadOid"], outer_oid.to_string());
+        assert!(linked_repo.find_reference(target_ref).is_err());
+        assert!(!target_log.exists());
+        assert_eq!(std::fs::read(linked_repo.path().join("HEAD")).unwrap(), own_head);
+        assert_eq!(std::fs::read(linked_repo.path().join("index")).unwrap(), own_index);
+        assert_eq!(std::fs::read(&peer_head_path).unwrap(), peer_head);
+        assert_eq!(std::fs::read(&peer_index_path).unwrap(), peer_index);
+        assert_eq!(std::fs::read(outer.path().join("index")).unwrap(), before_parent);
+        assert_eq!(std::fs::read(outer.path().join("config")).unwrap(), config_bytes);
+        assert_eq!(outer.head().unwrap().target(), Some(parent_head));
+        assert_eq!(std::fs::read(linked.join("note.txt")).unwrap(), b"outer-original\n");
         // Respect registered workspace boundaries for a linked checkout.
         let parent = store.find_workspace("ws").await.unwrap().unwrap();
         store

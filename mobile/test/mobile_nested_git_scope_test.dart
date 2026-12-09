@@ -670,6 +670,59 @@ class _LinkedCheckoutClient extends _LinkedBranchCreateClient {
   }
 }
 
+class _LinkedBranchEditClient extends _LinkedCheckoutClient {
+  final removed = <String>{};
+  bool editSupported = true, refuseDelete = false;
+
+  @override
+  Map<String, Object?> linkedJson(String root) {
+    final raw = super.linkedJson(root);
+    if (editSupported) raw['linkedBranchEditSupported'] = true;
+    final catalog = raw['linkedLocalBranches'] as Map;
+    catalog['items'] = [
+      for (final item in catalog['items'] as List)
+        if (!removed.contains(item['name'])) item,
+      {'name': 'Main', 'oid': _head, 'current': false},
+    ];
+    return raw;
+  }
+
+  @override
+  Future<MobileNestedGitBranchReview> reviewNestedGitBranch(
+    MobileNestedGitScope scope,
+    MobileNestedGitBranch source,
+    MobileNestedGitBranchAction action,
+    String? destination,
+  ) async {
+    if (action == MobileNestedGitBranchAction.delete && refuseDelete) {
+      throw StateError('not fully merged');
+    }
+    return super.reviewNestedGitBranch(scope, source, action, destination);
+  }
+
+  @override
+  Future<void> applyNestedGitBranch(MobileNestedGitBranchReview review) async {
+    if (review.action != MobileNestedGitBranchAction.rename &&
+        review.action != MobileNestedGitBranchAction.delete) {
+      return super.applyNestedGitBranch(review);
+    }
+    applied.add(review);
+    if (failApply) throw StateError('unconfirmed');
+    review.verifyApplied({
+      ...review.request,
+      'reviewToken': review.reviewToken,
+      'applied': true,
+      'resultBranch': review.scope.branch,
+      'resultHeadOid': review.scope.localBranches!.headOid,
+    });
+    removed.add(review.source.name);
+    created.remove(review.source.name);
+    if (review.destination != null) {
+      created[review.destination!] = review.source.oid;
+    }
+  }
+}
+
 class _GitlinkClient extends _LinkedReadClient {
   _GitlinkClient({super.submodule = true});
   bool gitlinkEnabled = true, failApply = false, staged = false;
@@ -5210,6 +5263,165 @@ void main() {
             .selected,
         isTrue,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('linked branch edit rejects occupied, protected, conflicting and unsupported refs', () async {
+    final client = _LinkedBranchEditClient();
+    final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+    MobileNestedGitBranch branch(MobileNestedGitScope value, String name) =>
+        value.displayBranches!.items.firstWhere((row) => row.name == name);
+    final source = branch(scope, 'topic/feature');
+    expect(scope.linkedBranchEditSupported, isTrue);
+    expect(
+      validNestedBranchAction(
+        scope,
+        source,
+        MobileNestedGitBranchAction.rename,
+        'topic/renamed',
+      ),
+      isTrue,
+    );
+    for (final name in ['Main', 'peer/occupied', 'linked/mobile']) {
+      final protected = branch(scope, name);
+      expect(canEditNestedBranch(scope, protected), isFalse);
+      expect(
+        validNestedBranchAction(
+          scope,
+          protected,
+          MobileNestedGitBranchAction.delete,
+          null,
+        ),
+        isFalse,
+      );
+    }
+    for (final name in [
+      'MASTER',
+      'topic',
+      'TOPIC/FEATURE',
+      'topic/feature/nested',
+      'peer/occupied',
+    ]) {
+      expect(
+        validNestedBranchAction(
+          scope,
+          source,
+          MobileNestedGitBranchAction.rename,
+          name,
+        ),
+        isFalse,
+      );
+    }
+    final review = await client.reviewNestedGitBranch(
+      scope,
+      source,
+      MobileNestedGitBranchAction.rename,
+      'topic/renamed',
+    );
+    expect(review.request['inspectionToken'], scope.inspectionToken);
+    expect(
+      () => review.verifyApplied({
+        ...review.request,
+        'sourceOid': _head,
+        'reviewToken': review.reviewToken,
+        'applied': true,
+        'resultBranch': scope.branch,
+        'resultHeadOid': _head,
+      }),
+      throwsFormatException,
+    );
+    client.editSupported = false;
+    final legacy = await client.loadNestedGitScope('ws', 'packages/inner');
+    expect(
+      validNestedBranchAction(
+        legacy,
+        source,
+        MobileNestedGitBranchAction.delete,
+        null,
+      ),
+      isFalse,
+    );
+    final invalid = client.linkedJson('packages/inner')
+      ..['linkedBranchEditSupported'] = true
+      ..remove('linkedBranchCheckoutOccupied');
+    expect(
+      () => MobileNestedGitScope.parse(invalid, 'ws', 'packages/inner'),
+      throwsFormatException,
+    );
+  });
+
+  testWidgets(
+    'linked branch rename and merged deletion require confirmation and refresh',
+    (tester) async {
+      final client = _LinkedBranchEditClient();
+      await _mount(tester, client, () => true);
+      final entry = find.byKey(const ValueKey('nested-git-branches'));
+      await tester.ensureVisible(entry);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      Future<void> select(String name, String action) async {
+        await tester.enterText(
+          find.byKey(const ValueKey('nested-branch-search')),
+          name,
+        );
+        await tester.pumpAndSettle();
+        final menu = find.byKey(ValueKey('nested-branch-actions-$name'));
+        await tester.ensureVisible(menu);
+        await tester.pumpAndSettle();
+        await tester.tap(menu);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+      }
+
+      await select('topic/feature', 'Rename branch');
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-branch-name')),
+        'topic/renamed',
+      );
+      await tester.tap(find.text('Review'));
+      await tester.pumpAndSettle();
+      expect(find.text('Rename branch?'), findsOneWidget);
+      expect(
+        find.textContaining('preserving its commit and reflog'),
+        findsOneWidget,
+      );
+      expect(client.applied, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-branch-confirm')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('nested-branch-topic/feature')),
+        findsNothing,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('nested-branch-search')),
+        'topic/renamed',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('nested-branch-topic/renamed')),
+        findsOneWidget,
+      );
+      client.refuseDelete = true;
+      await select('topic/renamed', 'Delete merged branch');
+      expect(find.textContaining('Branch review refused.'), findsOneWidget);
+      expect(client.applied.length, 1);
+      client.refuseDelete = false;
+      await select('topic/renamed', 'Delete merged branch');
+      expect(find.text('Delete merged branch?'), findsOneWidget);
+      expect(
+        find.textContaining('fully merged into the current HEAD'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('nested-branch-confirm')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('nested-branch-topic/renamed')),
+        findsNothing,
+      );
+      expect(client.applied.length, 2);
+      expect(client.active, 'linked/mobile');
       expect(tester.takeException(), isNull);
     },
   );

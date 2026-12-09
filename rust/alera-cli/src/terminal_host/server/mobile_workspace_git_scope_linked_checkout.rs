@@ -9,7 +9,7 @@ fn denied() -> HostError {
 
 // Snapshot all registered administrative HEADs, not just the owner HEAD.
 // Refuse ambiguous or in-progress peers, including detached rebase/bisect.
-fn peers(root: &WorkspaceNestedGitRoot) -> HostResult<Vec<(PathBuf, String)>> {
+pub(super) fn peers(root: &WorkspaceNestedGitRoot) -> HostResult<Vec<(PathBuf, String)>> {
     let common = root.common_path();
     let selected = root.git_path();
     branches::metadata_path(&common, "worktrees")?;
@@ -58,7 +58,7 @@ fn peers(root: &WorkspaceNestedGitRoot) -> HostResult<Vec<(PathBuf, String)>> {
     Ok(result)
 }
 
-fn occupied(peers: &[(PathBuf, String)], name: &str) -> bool {
+pub(super) fn occupied(peers: &[(PathBuf, String)], name: &str) -> bool {
     let reference = format!("ref: refs/heads/{name}");
     peers
         .iter()
@@ -89,29 +89,48 @@ pub(in super::super::super) fn availability(
 // Hold ordinary HEAD locks of existing peer administrative directories.
 // This does not publish any peer HEAD or alter their indexes. Unknown or
 // concurrently registered worktrees invalidate the reviewed snapshot.
-struct PeerLock {
+pub(super) struct PeerLock {
     path: PathBuf,
     file: Option<std::fs::File>,
+    published: bool,
 }
 impl PeerLock {
-    fn acquire(dir: &Path) -> HostResult<Self> {
-        checked_file(&dir.join("HEAD"), 4096)?;
-        let path = dir.join("HEAD.lock");
+    pub(super) fn acquire(dir: &Path) -> HostResult<Self> {
+        Self::acquire_file(&dir.join("HEAD"), 4096)
+    }
+    pub(super) fn acquire_file(target: &Path, limit: u64) -> HostResult<Self> {
+        checked_file(target, limit)?;
+        let mut name = target.as_os_str().to_os_string();
+        name.push(".lock");
+        let path = PathBuf::from(name);
         let file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)
-            .map_err(|_| state("Another worktree HEAD is busy; refresh."))?;
+            .map_err(|_| state("Git metadata is busy; refresh."))?;
         Ok(Self {
             path,
             file: Some(file),
+            published: false,
         })
+    }
+    pub(super) fn publish(mut self, target: &Path, bytes: &[u8]) -> HostResult<()> {
+        let file = self.file.as_mut().ok_or_else(denied)?;
+        file.write_all(bytes)
+            .and_then(|_| file.sync_all())
+            .map_err(|_| denied())?;
+        drop(self.file.take());
+        std::fs::rename(&self.path, target).map_err(|_| denied())?;
+        self.published = true;
+        Ok(())
     }
 }
 impl Drop for PeerLock {
     fn drop(&mut self) {
         drop(self.file.take());
-        let _ = std::fs::remove_file(&self.path);
+        if !self.published {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
