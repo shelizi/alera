@@ -136,17 +136,21 @@ impl CellContext {
     /// Absolute, quoted Excel Go To reference for the verified selected cell.
     /// Never manufacture an external workbook reference from malformed names.
     pub fn excel_reference(&self) -> Option<String> {
+        self.excel_reference_at(self.selected_row, self.selected_column)
+    }
+    /// Reference for any cell within the verified 3x3 context, including blanks.
+    pub fn excel_reference_at(&self, row: usize, column: usize) -> Option<String> {
         if self.first_row == 0 || self.first_row > LAST_ROW-2
             || self.first_column == 0 || self.first_column > LAST_COLUMN-2
-            || self.selected_row >= 3 || self.selected_column >= 3
+            || self.selected_row >= 3 || self.selected_column >= 3 || row >= 3 || column >= 3
             || self.sheet.is_empty() || self.sheet.chars().count() > 31
             || self.sheet.starts_with('\'') || self.sheet.ends_with('\'')
             || self.sheet.chars().any(|c| c.is_control() || "[]:*?/\\".contains(c)) {
             return None;
         }
         Some(format!("'{}'!${}${}", self.sheet.replace('\'', "''"),
-            Self::column_name(self.first_column+self.selected_column as u32),
-            self.first_row+self.selected_row as u32))
+            Self::column_name(self.first_column+column as u32),
+            self.first_row+row as u32))
     }
     fn coordinates(&self) -> impl Iterator<Item=(u32,u32)> + '_ {
         (0..9).map(|i| (self.first_row+i/3,self.first_column+i%3))
@@ -604,9 +608,14 @@ mod tests {
         for name in ["[external]Sheet", "Bad:Sheet", "Bad\nSheet", "'Bad", "Bad'"] {
             assert!(CellContext::new(name,1,1,false).excel_reference().is_none());
         }
+        assert_eq!(context.excel_reference_at(0,0).as_deref(), Some("'O''Brien ! 2026'!$XFB$1048574"));
+        assert_eq!(context.excel_reference_at(2,2), context.excel_reference());
+        assert!(context.excel_reference_at(3,0).is_none());
+        assert!(context.excel_reference_at(0,usize::MAX).is_none());
         let mut invalid = context;
         invalid.selected_row = usize::MAX;
         assert!(invalid.excel_reference().is_none());
+        assert!(invalid.excel_reference_at(0,0).is_none());
     }
     #[test]
     fn cell_context_rejects_duplicate_coordinates_and_keeps_blank_neighbors() {

@@ -183,6 +183,14 @@ blank. Duplicate or invalid coordinates keep the ordinary text result
 without a misleading grid. No new worker or workbook read is needed when
 expanding the grid or stepping through existing matches.
 
+Select any of the nine cells (including blank cells) independently of the
+search match. The match remains highlighted and the selected cell has a
+separate outline. **Copy selected cell reference** copies only the selected
+cell's verified absolute address; selection alone does not write to the
+clipboard. Previous/next match, hiding the grid or starting a new search
+resets selection to the current match. No new worksheet read or Office
+navigation is performed.
+
 Both frontends request a location on first/previous/next result; Locate
 allows an explicit retry. The worker is scoped to the active preview child
 HWND and validated process IDs, has a single eight-second request deadline

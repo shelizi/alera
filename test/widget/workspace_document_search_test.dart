@@ -212,6 +212,12 @@ void main() {
       final copyReference = find.byKey(
         const ValueKey('document-copy-cell-reference'),
       );
+      final copySelected = find.byKey(
+        const ValueKey('document-copy-selected-cell-reference'),
+      );
+      final selection = find.byKey(
+        const ValueKey('document-cell-context-selection'),
+      );
       expect(copied, isEmpty);
       expect(copyReference, findsOneWidget);
       await tester.tap(copyReference);
@@ -230,13 +236,56 @@ void main() {
         find.descendant(of: grid, matching: find.text('42')),
         findsOneWidget,
       );
+      await tester.tap(
+        find.byKey(const ValueKey('document-cell-context-cell-1')),
+      );
+      await tick(tester);
+      expect(
+        find.descendant(
+          of: selection,
+          matching: find.text('Selected cell: B1'),
+          matchRoot: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: selected, matching: find.text('前文 搜尋測試 後文')),
+        findsOneWidget,
+      );
+      expect(copied, hasLength(1));
+      await tester.tap(copySelected);
+      await tester.pump();
+      expect(copied, [r"'營收'!$A$1", r"'營收'!$B$1"]);
       await tester.tap(find.byTooltip('Next match'));
       await tick(tester);
       expect(find.text('Summary!B8'), findsOneWidget);
-      expect(copied, hasLength(1));
+      expect(
+        find.descendant(
+          of: selection,
+          matching: find.text('Selected cell: B8'),
+          matchRoot: true,
+        ),
+        findsOneWidget,
+      );
+      expect(copied, hasLength(2));
       await tester.tap(copyReference);
       await tester.pump();
-      expect(copied, [r"'營收'!$A$1", r"'Summary'!$B$8"]);
+      expect(copied, [r"'營收'!$A$1", r"'營收'!$B$1", r"'Summary'!$B$8"]);
+      await tester.tap(
+        find.byKey(const ValueKey('document-cell-context-cell-8')),
+      );
+      await tick(tester);
+      expect(
+        find.descendant(
+          of: selection,
+          matching: find.text('Selected cell: C9'),
+          matchRoot: true,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(copySelected);
+      await tester.pump();
+      expect(copied.last, r"'Summary'!$C$9");
       expect(find.textContaining('Hidden sheet'), findsOneWidget);
       expect(
         find.descendant(of: selected, matching: find.text('搜尋測試')),
@@ -249,12 +298,31 @@ void main() {
       await tester.tap(find.byTooltip('Previous match'));
       await tick(tester);
       expect(
+        find.descendant(
+          of: selection,
+          matching: find.text('Selected cell: A1'),
+          matchRoot: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
         find.descendant(of: selected, matching: find.text('前文 搜尋測試 後文')),
         findsOneWidget,
       );
       await tester.tap(find.text('Hide cells'));
       await tick(tester);
       expect(grid, findsNothing);
+      expect(copySelected, findsNothing);
+      await tester.tap(find.text('View cells'));
+      await tick(tester);
+      expect(
+        find.descendant(
+          of: selection,
+          matching: find.text('Selected cell: A1'),
+          matchRoot: true,
+        ),
+        findsOneWidget,
+      );
       expect(calls.where((call) => call.method == 'close'), hasLength(closes));
       expect(calls.where((call) => call.method == 'searchStart'), hasLength(1));
       expect(calls.where((call) => call.method == 'navigate'), isEmpty);

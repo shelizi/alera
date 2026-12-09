@@ -409,6 +409,82 @@ fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &
     }).detach();
 }
 
+// The probe exists only in debug smoke builds and is activated by the synthetic
+// XLSX fixture. Ordinary app sessions always write to the real clipboard.
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+#[derive(Default)]
+struct CellClipboardProbe {
+    bounds: std::collections::HashMap<&'static str, gpui::Bounds<gpui::Pixels>>,
+    writes: Vec<String>,
+}
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+thread_local! {
+    static CELL_CLIPBOARD_PROBE: RefCell<Option<CellClipboardProbe>> = const { RefCell::new(None) };
+}
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+fn cell_clipboard_probe_active() -> bool {
+    CELL_CLIPBOARD_PROBE.with(|probe| probe.borrow().is_some())
+}
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+fn cell_clipboard_probe_canvas(id: &'static str) -> gpui::AnyElement {
+    gpui::canvas(|bounds, _, _| bounds, move |bounds, _, _, _| {
+        CELL_CLIPBOARD_PROBE.with(|probe| {
+            if let Some(probe) = probe.borrow_mut().as_mut() {
+                probe.bounds.insert(id, bounds);
+            }
+        });
+    }).absolute().inset_0().size_full().into_any_element()
+}
+fn cell_reference_button(
+    _probe_id: &'static str,
+    button: gpui_kit::component::button::Button,
+) -> gpui::AnyElement {
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    if cell_clipboard_probe_active() {
+        return div().relative().flex_shrink_0().child(button)
+            .child(cell_clipboard_probe_canvas(_probe_id)).into_any_element();
+    }
+    button.into_any_element()
+}
+fn write_cell_reference(reference: String, cx: &mut App) {
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    if cell_clipboard_probe_active() {
+        CELL_CLIPBOARD_PROBE.with(|probe| {
+            if let Some(probe) = probe.borrow_mut().as_mut() {
+                probe.writes.push(reference);
+            }
+        });
+        return;
+    }
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(reference));
+}
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+fn cell_clipboard_probe_click(id: &'static str, window: &mut Window, cx: &mut App) -> bool {
+    let bounds = CELL_CLIPBOARD_PROBE.with(|probe| {
+        probe.borrow().as_ref().and_then(|probe| probe.bounds.get(id).copied())
+    });
+    let Some(bounds) = bounds else { return false; };
+    if bounds.size.width < px(12.) || bounds.size.height < px(12.) { return false; }
+    let position = gpui::point(bounds.left() + bounds.size.width / 2.,
+        bounds.top() + bounds.size.height / 2.);
+    let modifiers = gpui::Modifiers::default();
+    window.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+        position, modifiers, pressed_button: None,
+    }), cx);
+    window.dispatch_event(gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left, position, modifiers, click_count: 1, first_mouse: false,
+    }), cx);
+    window.dispatch_event(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+        button: gpui::MouseButton::Left, position, modifiers, click_count: 1,
+    }), cx);
+    true
+}
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+fn cell_clipboard_probe_writes(expected: &[&str]) -> bool {
+    CELL_CLIPBOARD_PROBE.with(|probe| probe.borrow().as_ref().is_some_and(|probe|
+        probe.writes.iter().map(String::as_str).eq(expected.iter().copied())))
+}
+
 /// Runs only under the existing isolated debug Workbench smoke harness.
 /// All files are copied from the generated, non-sensitive QA fixture set.
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
@@ -419,12 +495,13 @@ pub(super) struct PreviewSmoke {
     old_worker: Option<u32>,
     centered_rect: Option<RECT>,
     saw_highlight: bool,
+    copy_stage: u8,
 }
 
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 impl PreviewSmoke {
     pub(super) fn new() -> Self {
-        Self { step: 0, since: Instant::now(), old_anchor: None, old_worker: None, centered_rect: None, saw_highlight: false }
+        Self { step: 0, since: Instant::now(), old_anchor: None, old_worker: None, centered_rect: None, saw_highlight: false, copy_stage: 0 }
     }
 
     pub(super) fn tick(
@@ -614,7 +691,7 @@ impl PreviewSmoke {
                     let Some(find) = surface.find.as_ref() else { return fail("missing XLSX find session"); };
                     if let Some(error) = find.error { return Err(format!("XLSX search: {error:?}")); }
                     let Some(result) = &find.result else { return Ok(false); };
-                    if result.total != 1 || result.hits[0].location != "Preview!B1"
+                    if result.total != 2 || result.hits.len() != 2 || result.hits[0].location != "Preview!B1"
                         || result.hits[0].matched != "123" { return fail("XLSX find result mismatch"); }
                     let Some(data) = result.hits[0].cell_context.as_ref() else { return fail("missing XLSX cell context"); };
                     if !data.valid_for("Preview!B1") || data.selected_row != 0 || data.selected_column != 1
@@ -624,6 +701,7 @@ impl PreviewSmoke {
                 }
                 if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
                 println!("SEARCH_PASS XLSX cell result and native preview coexist");
+                CELL_CLIPBOARD_PROBE.with(|probe| *probe.borrow_mut() = Some(CellClipboardProbe::default()));
                 self.old_anchor = live.as_ref().map(|s| s.2);
                 self.old_worker = live.as_ref().map(|s| s.3);
                 entity.update(cx, |view, cx| {
@@ -631,22 +709,130 @@ impl PreviewSmoke {
                     cx.notify();
                 });
             }
-            16 => {
-                if entity.read(cx).native_document_preview.borrow().find.is_some() {
-                    let Some((_,status,anchor,pid,_,visible)) = live else { return Ok(false); };
-                    if !visible || status != WorkerStatus::Ready { return Ok(false); }
-                    if Some(anchor) != self.old_anchor || Some(pid) != self.old_worker {
-                        return fail("cell context expansion restarted Office preview");
-                    }
-                    println!("CELL_CONTEXT_PASS B1 and adjacent cells, expanded grid retains native preview");
-                    entity.update(cx, |view, cx| view.close_document_find(window, cx));
-                    return Ok(false);
+            16 | 17 | 18 => {
+                let Some((_, status, anchor, pid, _, visible)) = live else { return Ok(false); };
+                if !visible || status != WorkerStatus::Ready { return Ok(false); }
+                if Some(anchor) != self.old_anchor || Some(pid) != self.old_worker {
+                    return fail("cell context navigation restarted Office preview");
                 }
-                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
+                {
+                    let view = entity.read(cx);
+                    let surface = view.native_document_preview.borrow();
+                    let Some(find) = surface.find.as_ref() else { return fail("missing expanded XLSX find session"); };
+                    if !find.cell_context_expanded { return fail("cell context collapsed during navigation"); }
+                    if self.copy_stage == 0 && find.cell_context_selection.is_some() { return fail("cell selection persisted across search hit"); }
+                    let expected_index = if self.step == 17 { 1 } else { 0 };
+                    if find.index != expected_index { return fail("XLSX result index mismatch"); }
+                    let Some(hit) = find.result.as_ref().and_then(|r| r.hits.get(find.index)) else {
+                        return fail("missing current XLSX result");
+                    };
+                    let Some(data) = hit.cell_context.as_ref().filter(|c| c.valid_for(&hit.location)) else {
+                        return fail("invalid current XLSX cell context");
+                    };
+                    if self.step == 17 {
+                        if hit.location != "O'Brien 2026!D8"
+                            || data.sheet != "O'Brien 2026" || !data.hidden_sheet
+                            || data.first_row != 7 || data.first_column != 3
+                            || data.selected_row != 1 || data.selected_column != 1
+                            || data.values[3] != "Neighbor" || data.values[4] != "123"
+                            || data.excel_reference().as_deref() != Some("'O''Brien 2026'!$D$8") {
+                            return fail("hidden sheet context or escaped reference mismatch");
+                        }
+                    } else if hit.location != "Preview!B1" || data.hidden_sheet
+                        || data.excel_reference().as_deref() != Some("'Preview'!$B$1") {
+                        return fail("visible sheet context or reference mismatch");
+                    }
+                }
+                if self.step == 18 {
+                    CELL_CLIPBOARD_PROBE.with(|probe| *probe.borrow_mut() = None);
+                    println!("CELL_CONTEXT_PASS previous hit restores visible sheet reference and same worker");
+                    entity.update(cx, |view, cx| view.close_document_find(window, cx));
+                } else {
+                    let (probe_id, selected, matched, offset) = if self.step == 16 {
+                        ("first-neighbor", "'Preview'!$A$1", "'Preview'!$B$1", (0, 0))
+                    } else {
+                        ("last-blank", "'O''Brien 2026'!$E$9", "'O''Brien 2026'!$D$8", (2, 2))
+                    };
+                    if self.copy_stage == 0 {
+                        if !cell_clipboard_probe_writes(&[]) {
+                            return fail("clipboard changed without explicit copy");
+                        }
+                        {
+                            let view = entity.read(cx);
+                            let surface = view.native_document_preview.borrow();
+                            let find = surface.find.as_ref().ok_or("missing find session")?;
+                            if find.selected_context_reference().as_deref() != Some(matched) {
+                                return fail("search navigation did not reset selected reference");
+                            }
+                        }
+                        if !cell_clipboard_probe_click(probe_id, window, cx) { return Ok(false); }
+                        self.copy_stage = 1;
+                        return Ok(false);
+                    } else if self.copy_stage == 1 {
+                        {
+                            let view = entity.read(cx);
+                            let surface = view.native_document_preview.borrow();
+                            let find = surface.find.as_ref().ok_or("missing find session")?;
+                            if find.cell_context_selection != Some(offset)
+                                || find.selected_context_reference().as_deref() != Some(selected)
+                                || !cell_clipboard_probe_writes(&[]) {
+                                return fail("cell click did not select the expected cell, or copied implicitly");
+                            }
+                        }
+                        if !cell_clipboard_probe_click("copy-selected", window, cx) { return Ok(false); }
+                        self.copy_stage = 2;
+                        return Ok(false);
+                    } else if self.copy_stage == 2 {
+                        if !cell_clipboard_probe_writes(&[selected]) {
+                            return fail("selected reference button copied the wrong payload");
+                        }
+                        if !cell_clipboard_probe_click("copy-match-reference", window, cx) { return Ok(false); }
+                        self.copy_stage = 3;
+                        return Ok(false);
+                    } else {
+                        if !cell_clipboard_probe_writes(&[selected, matched]) {
+                            return fail("original match reference button copied the wrong payload");
+                        }
+                        entity.update(cx, |view, _| -> Result<(), String> {
+                            let mut surface = view.native_document_preview.borrow_mut();
+                            let find = surface.find.as_mut().ok_or("missing find session")?;
+                            if find.select_context_cell(3, 0)
+                                || find.selected_context_reference().as_deref() != Some(selected) {
+                                return Err("invalid offset changed cell selection".into());
+                            }
+                            Ok(())
+                        })?;
+                        if self.step == 16 {
+                            println!("CELL_CONTEXT_PASS B1 and adjacent cells, expanded grid retains native preview");
+                            println!("CELL_CONTEXT_PASS independent adjacent cell selection and reference");
+                            println!("CELL_CLIPBOARD_PASS visible-sheet cell click and separate selected/matched copy buttons");
+                        } else {
+                            println!("CELL_CONTEXT_PASS next hit on hidden sheet, escaped reference and same worker");
+                            println!("CELL_CONTEXT_PASS hidden sheet blank cell reference and selection reset");
+                            println!("CELL_CLIPBOARD_PASS hidden-sheet blank cell click and escaped selected/matched copy buttons");
+                        }
+                        // Clear captured paint geometry before the next sheet is rendered.
+                        CELL_CLIPBOARD_PROBE.with(|probe| *probe.borrow_mut() = Some(CellClipboardProbe::default()));
+                        self.copy_stage = 0;
+                        let delta = if self.step == 16 { 1 } else { -1 };
+                        entity.update(cx, |view, cx| view.step_document_find(delta, cx));
+                    }
+
+                }
+            }
+            19 => {
+                if entity.read(cx).native_document_preview.borrow().find.is_some() {
+                    return fail("XLSX find session not closed");
+                }
+                let Some((_, status, anchor, pid, _, visible)) = live else { return Ok(false); };
+                if !visible || status != WorkerStatus::Ready { return Ok(false); }
+                if Some(anchor) != self.old_anchor || Some(pid) != self.old_worker {
+                    return fail("closing cell context restarted Office preview");
+                }
                 println!("SEARCH_PASS close find preserves native preview");
                 entity.update(cx, |view, cx| view.click_explorer_file(&root.join("sample.docx"), true, window, cx));
             }
-            17 => {
+            20 => {
                 let Some((path, status, anchor, pid, _, visible)) = live else { return Ok(false); };
                 if !visible || status != WorkerStatus::Ready ||
                     path.file_name().and_then(|s| s.to_str()) != Some("sample.docx") { return Ok(false); }
@@ -662,7 +848,7 @@ impl PreviewSmoke {
                     cx.notify();
                 });
             }
-            18 => {
+            21 => {
                 let Some((_, status, anchor, pid, _, visible)) = live else { return Ok(false); };
                 if !visible || status != WorkerStatus::Ready { return Ok(false); }
                 if Some(anchor) != self.old_anchor || Some(pid) != self.old_worker {
@@ -685,7 +871,7 @@ impl PreviewSmoke {
                     cx.notify();
                 });
             }
-            19 => {
+            22 => {
                 let Some((_, status, anchor, pid, _, visible)) = live else { return Ok(false); };
                 if !visible || status != WorkerStatus::Ready { return Ok(false); }
                 if Some(anchor) != self.old_anchor || Some(pid) != self.old_worker {
@@ -705,7 +891,7 @@ impl PreviewSmoke {
                     .map_err(|e| e.to_string())?;
                 entity.update(cx, |view,cx| view.click_explorer_file(&root.join("uia-navigation.docx"),true,window,cx));
             }
-            20 => {
+            23 => {
                 if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready ||
                     s.0.file_name().and_then(|name|name.to_str()) != Some("uia-navigation.docx")) { return Ok(false); }
                 let anchor = HWND(live.as_ref().unwrap().2 as *mut _);
@@ -720,10 +906,10 @@ impl PreviewSmoke {
                     input.update(cx, |input,cx| input.set_value("AleraNavigationTarget03",window,cx));
                 });
             }
-            21 => {
+            24 => {
                 entity.update(cx, |view,cx| view.run_document_find(window,cx));
             }
-            22 | 23 | 24 => {
+            25 | 26 | 27 => {
                 let test_highlight = std::env::var("ALERA_GPUI_NATIVE_HIGHLIGHT_SMOKE").as_deref() == Ok("1");
                 let mark_visible = if test_highlight {
                     if let Some(live) = live.as_ref() { preview_smoke_highlight(live.2)? } else { false }
@@ -744,10 +930,10 @@ impl PreviewSmoke {
                         self.saw_highlight = false;
                         println!("UIA_HIGHLIGHT_PASS transient child bounds, alpha and cleanup");
                     }
-                    let expected = if self.step == 23 { "Document · Paragraph 160" } else { "Document · Paragraph 110" };
+                    let expected = if self.step == 26 { "Document · Paragraph 160" } else { "Document · Paragraph 110" };
                     if result.hits[find.index].location != expected { return fail("navigation result index mismatch"); }
                     println!("UIA_NAVIGATION_PASS {expected} verified visible");
-                    if self.step == 22 { 1 } else if self.step == 23 { -1 } else { 0 }
+                    if self.step == 25 { 1 } else if self.step == 26 { -1 } else { 0 }
                 };
                 if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
                 if next == 0 {
@@ -756,7 +942,7 @@ impl PreviewSmoke {
                     entity.update(cx, |view,cx| view.step_document_find(next,cx));
                 }
             }
-            25 => {
+            28 => {
                 if entity.read(cx).native_document_preview.borrow().find.is_some() { return fail("navigation find session not closed"); }
                 if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
                 println!("UIA_NAVIGATION_PASS close preserves original preview");
@@ -854,6 +1040,7 @@ struct DocumentFind {
     index: usize,
     navigation: NavigationController,
     cell_context_expanded: bool,
+    cell_context_selection: Option<(usize, usize)>,
 }
 
 impl DocumentFind {
@@ -865,6 +1052,7 @@ impl DocumentFind {
         self.error = None;
         self.index = 0;
         self.cell_context_expanded = false;
+        self.cell_context_selection = None;
     }
     fn poll(&mut self) -> bool {
         let Some(reply) = self.job.as_ref().and_then(SearchJob::poll) else { return false; };
@@ -872,6 +1060,7 @@ impl DocumentFind {
         self.result = reply.result;
         self.error = reply.error;
         self.index = 0;
+        self.cell_context_selection = None;
         self.locate();
         true
     }
@@ -882,10 +1071,26 @@ impl DocumentFind {
             }
         }
     }
+    fn current_cell_context(&self) -> Option<&alera_native_preview::document_search::CellContext> {
+        if !self.cell_context_expanded { return None; }
+        let hit = self.result.as_ref()?.hits.get(self.index)?;
+        hit.cell_context.as_ref().filter(|c| c.valid_for(&hit.location))
+    }
+    fn select_context_cell(&mut self, row: usize, column: usize) -> bool {
+        if row >= 3 || column >= 3 || self.current_cell_context().is_none() { return false; }
+        self.cell_context_selection = Some((row, column));
+        true
+    }
+    fn selected_context_reference(&self) -> Option<String> {
+        let data = self.current_cell_context()?;
+        let (row, column) = self.cell_context_selection.unwrap_or((data.selected_row, data.selected_column));
+        data.excel_reference_at(row, column)
+    }
     fn step(&mut self, delta: i32) {
         let count = self.result.as_ref().map_or(0, |result| result.hits.len());
         if count != 0 {
             self.index = (self.index as i32 + delta).rem_euclid(count as i32) as usize;
+            self.cell_context_selection = None;
             self.locate();
         }
     }
@@ -924,6 +1129,7 @@ impl Workbench {
                 target, input: input.clone(), _subscription: subscription, case_sensitive: false,
                 job: None, result: None, error: None, index: 0, navigation: NavigationController::default(),
                 cell_context_expanded: false,
+                cell_context_selection: None,
             });
             input
         };
@@ -976,9 +1182,9 @@ impl Workbench {
                 let total = find.result.as_ref().map(|result| result.total);
                 let count = find.result.as_ref().map_or(0, |result| result.hits.len());
                 let hit = find.result.as_ref().and_then(|result| result.hits.get(find.index)).cloned();
-                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit, find.navigation.status(), find.cell_context_expanded)
+                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit, find.navigation.status(), find.cell_context_expanded, find.cell_context_selection)
             });
-        let Some((input, case_sensitive, busy, error, index, total, count, hit, navigation, cell_context_expanded)) = snapshot else {
+        let Some((input, case_sensitive, busy, error, index, total, count, hit, navigation, cell_context_expanded, cell_context_selection)) = snapshot else {
             return div().flex().justify_end().px_3().py_1().child(
                 native_components::compact_action("native-document-find-open", "Find in document (Ctrl+F)", true)
                     .on_click(cx.listener(|view, _, window, cx| view.open_document_find(window, cx)))
@@ -1050,10 +1256,11 @@ impl Workbench {
                 .child(div().flex().items_center().gap_2()
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(hit.location))
                     .when_some(cell_reference, |row, reference| row.child(
-                        native_components::compact_action("native-document-find-copy-cell-reference", "Copy cell reference", true)
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(reference.clone()));
-                            }))))
+                        cell_reference_button("copy-match-reference",
+                            native_components::compact_action("native-document-find-copy-cell-reference", "Copy cell reference", true)
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    write_cell_reference(reference.clone(), cx);
+                                })))))
                     .child(native_components::compact_action("native-document-find-copy", "Copy match", true)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
@@ -1074,6 +1281,7 @@ impl Workbench {
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() {
                                     find.cell_context_expanded = !find.cell_context_expanded;
+                                    find.cell_context_selection = None;
                                 }
                                 cx.notify();
                             }))
@@ -1087,7 +1295,7 @@ impl Workbench {
                     )));
             if cell_context_expanded {
                 if let Some(data) = cell_context.as_ref() {
-                    panel = panel.child(render_cell_context_grid(data));
+                    panel = panel.child(render_cell_context_grid(data, cell_context_selection, input.clone(), index, cx));
                 }
             }
         }
@@ -1095,7 +1303,18 @@ impl Workbench {
     }
 }
 
-fn render_cell_context_grid(data: &alera_native_preview::document_search::CellContext) -> gpui::AnyElement {
+fn render_cell_context_grid(
+    data: &alera_native_preview::document_search::CellContext,
+    selection: Option<(usize, usize)>,
+    input: Entity<InputState>,
+    hit_index: usize,
+    cx: &mut Context<Workbench>,
+) -> gpui::AnyElement {
+    let chosen = selection.unwrap_or((data.selected_row, data.selected_column));
+    let reference = data.excel_reference_at(chosen.0, chosen.1);
+    let address = format!("{}{}",
+        alera_native_preview::document_search::CellContext::column_name(data.first_column + chosen.1 as u32),
+        data.first_row + chosen.0 as u32);
     let cell = |value: String, header: bool, selected: bool| {
         div().h(px(25.)).min_w_0().overflow_hidden().px_1().flex().items_center()
             .border_1().border_color(rgb(if selected { 0xd1a247 } else { BORDER }))
@@ -1115,11 +1334,43 @@ fn render_cell_context_grid(data: &alera_native_preview::document_search::CellCo
     for row in 0..3 {
         let mut line = div().flex().child(cell((data.first_row+row as u32).to_string(),true,false).w(px(58.)).flex_none());
         for column in 0..3 {
-            let selected = row == data.selected_row && column == data.selected_column;
-            line = line.child(cell(data.values[row*3+column].clone(),false,selected).flex_1());
+            let matched = row == data.selected_row && column == data.selected_column;
+            let current = chosen == (row, column);
+            let input = input.clone();
+            let cell = cell(data.values[row*3+column].clone(),false,matched).flex_1()
+                .when(current, |cell| cell.border_color(rgb(0x6ea8fe)))
+                .id(format!("native-document-context-cell-{row}-{column}"))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() {
+                        if find.input == input && find.index == hit_index {
+                            find.select_context_cell(row, column);
+                        }
+                    }
+                    cx.notify();
+                }));
+            #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+            let cell = if cell_clipboard_probe_active() && (row, column) == (0, 0) {
+                cell.relative().child(cell_clipboard_probe_canvas("first-neighbor"))
+            } else if cell_clipboard_probe_active() && (row, column) == (2, 2) {
+                cell.relative().child(cell_clipboard_probe_canvas("last-blank"))
+            } else { cell };
+            line = line.child(cell);
         }
         grid = grid.child(line);
     }
-    grid.child(div().text_xs().text_color(rgb(MUTED))
+    grid.child(div().flex().items_center().gap_2()
+        .child(div().flex_1().min_w_0().truncate().text_xs().child(format!("Selected cell: {address}")))
+        .when(reference.is_some(), |row| row.child(
+            cell_reference_button("copy-selected",
+                native_components::compact_action("native-document-copy-selected-cell-reference", "Copy selected cell reference", true)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        let reference = view.native_document_preview.borrow().find.as_ref()
+                            .filter(|find| find.input == input && find.index == hit_index)
+                            .and_then(DocumentFind::selected_context_reference);
+                        if let Some(reference) = reference {
+                            write_cell_reference(reference, cx);
+                        }
+                    }))))))
+        .child(div().text_xs().text_color(rgb(MUTED))
         .child("Stored values, not Excel formatting. Office preview stays unchanged.")).into_any_element()
 }

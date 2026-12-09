@@ -60,16 +60,22 @@ class _CellContext {
   final List<String> values;
 
   /// Absolute, quoted Excel Go To reference, not an external workbook link.
-  String? get excelReference {
-    if (sheet.startsWith("'") ||
+  String? get excelReference => excelReferenceAt(selectedRow, selectedColumn);
+
+  String? excelReferenceAt(int row, int columnOffset) {
+    if (row < 0 ||
+        row >= 3 ||
+        columnOffset < 0 ||
+        columnOffset >= 3 ||
+        sheet.startsWith("'") ||
         sheet.endsWith("'") ||
         sheet.runes.any((r) => r < 32 || (r >= 127 && r <= 159)) ||
         sheet.contains(RegExp(r'[\[\]:*?/\\]'))) {
       return null;
     }
     final escaped = sheet.replaceAll("'", "''");
-    final column = columnName(firstColumn + selectedColumn);
-    return "'$escaped'!\$$column\$${firstRow + selectedRow}";
+    final column = columnName(firstColumn + columnOffset);
+    return "'$escaped'!\$$column\$${firstRow + row}";
   }
 
   static String columnName(int column) {
@@ -129,14 +135,29 @@ class _CellContext {
 /// A compact, independent view of stored XLSX values, not the Office HWND.
 /// It follows the selected search hit and never launches another search.
 class _CellContextGrid extends StatelessWidget {
-  const _CellContextGrid({required this.data});
+  const _CellContextGrid({
+    required this.data,
+    required this.selection,
+    required this.onSelect,
+  });
   final _CellContext data;
+  final int? selection;
+  final ValueChanged<int> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    Widget cell(String text, {bool header = false, bool selected = false}) {
+    final chosen = selection ?? (data.selectedRow * 3 + data.selectedColumn);
+    final chosenReference = data.excelReferenceAt(chosen ~/ 3, chosen % 3);
+    final chosenAddress =
+        '${_CellContext.columnName(data.firstColumn + chosen % 3)}${data.firstRow + chosen ~/ 3}';
+    Widget cell(
+      String text, {
+      bool header = false,
+      bool selected = false,
+      int? offset,
+    }) {
       final value = SizedBox(
         height: 25,
         child: Container(
@@ -152,7 +173,12 @@ class _CellContextGrid extends StatelessWidget {
                 ? colors.surfaceContainerHighest
                 : colors.surface,
             border: Border.all(
-              color: selected ? colors.primary : theme.dividerColor,
+              color: offset != null && offset == chosen
+                  ? colors.primary
+                  : selected
+                  ? colors.primary
+                  : theme.dividerColor,
+              width: offset != null && offset == chosen ? 2 : 1,
             ),
           ),
           child: Text(
@@ -168,7 +194,14 @@ class _CellContextGrid extends StatelessWidget {
           ),
         ),
       );
-      return text.isEmpty ? value : Tooltip(message: text, child: value);
+      final Widget content = offset == null
+          ? value
+          : InkWell(
+              key: ValueKey('document-cell-context-cell-$offset'),
+              onTap: () => onSelect(offset),
+              child: value,
+            );
+      return text.isEmpty ? content : Tooltip(message: text, child: content);
     }
 
     return Column(
@@ -207,10 +240,30 @@ class _CellContextGrid extends StatelessWidget {
                   child: cell(
                     data.values[r * 3 + c],
                     selected: r == data.selectedRow && c == data.selectedColumn,
+                    offset: r * 3 + c,
                   ),
                 ),
             ],
           ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${context.tr('Selected cell')}: $chosenAddress',
+                key: const ValueKey('document-cell-context-selection'),
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            if (chosenReference != null)
+              TextButton(
+                key: const ValueKey('document-copy-selected-cell-reference'),
+                onPressed: () => unawaited(
+                  Clipboard.setData(ClipboardData(text: chosenReference)),
+                ),
+                child: Text(context.tr('Copy selected cell reference')),
+              ),
+          ],
+        ),
         Text(
           context.tr(
             'Stored values, not Excel formatting. Office preview stays unchanged.',
@@ -259,6 +312,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
   Timer? _navTimer;
   bool _navPolling = false;
   bool _cellContextExpanded = false;
+  int? _cellContextSelection;
 
   bool get _canNavigate => widget.path.toLowerCase().endsWith('.docx');
 
@@ -399,6 +453,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
     _index = 0;
     _error = null;
     _cellContextExpanded = false;
+    _cellContextSelection = null;
   }
 
   @override
@@ -512,6 +567,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
         _hits = hits;
         _total = total;
         _index = 0;
+        _cellContextSelection = null;
         _error = error == null ? null : _errorMessage(error);
       });
       if (hits.isNotEmpty) unawaited(_locate());
@@ -527,7 +583,10 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
 
   void _move(int delta) {
     if (_hits.isEmpty) return;
-    setState(() => _index = (_index + delta) % _hits.length);
+    setState(() {
+      _index = (_index + delta) % _hits.length;
+      _cellContextSelection = null;
+    });
     unawaited(_locate());
   }
 
@@ -730,9 +789,10 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () => setState(
-                        () => _cellContextExpanded = !_cellContextExpanded,
-                      ),
+                      onPressed: () => setState(() {
+                        _cellContextExpanded = !_cellContextExpanded;
+                        _cellContextSelection = null;
+                      }),
                       child: Text(
                         context.tr(
                           _cellContextExpanded ? 'Hide cells' : 'View cells',
@@ -742,7 +802,19 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                   ],
                 ),
                 if (_cellContextExpanded)
-                  _CellContextGrid(data: hit.cellContext!),
+                  _CellContextGrid(
+                    data: hit.cellContext!,
+                    selection: _cellContextSelection,
+                    onSelect: (offset) {
+                      if (_hits.isEmpty ||
+                          !identical(_hits[_index], hit) ||
+                          !_cellContextExpanded ||
+                          offset < 0 ||
+                          offset >= 9)
+                        return;
+                      setState(() => _cellContextSelection = offset);
+                    },
+                  ),
               ] else
                 Text(
                   context.tr(
