@@ -666,11 +666,14 @@ mod tests {
             .split_once("if !self.find.visible {")
             .unwrap()
             .1
-            .split_once("let search = self.find.search(cx);")
+            .split_once("let Some(instance) = self.active_tab_instance()")
             .unwrap()
             .0;
         assert!(!closed.contains("Find / Replace"));
-        assert!(closed.contains(".h(px(0.0))"));
+        assert!(closed.contains("return div()"));
+        assert!(closed.contains(".id(\"editor-find-collapsed\")"));
+        assert!(closed.contains(".h(px(0.))") || closed.contains(".h(px(0.0))"));
+        assert!(!closed.contains(".child("));
         let editor = include_str!("editor_ui.rs");
         assert!(editor.contains(r#""editor-show-find""#));
         assert!(editor.contains("this.show_find(&ShowFind, window, cx)"));
@@ -736,15 +739,33 @@ mod tests {
     #[test]
     fn right_sidebar_constructs_only_the_selected_content_panel() {
         let source = include_str!("main.rs");
-        for view in ["Explorer", "Search", "References", "PullRequests", "AgentContext", "Git"] {
+        for view in ["Explorer", "Search", "PullRequests", "AgentContext"] {
             let guard = format!("when(self.right_sidebar_view == RightSidebarView::{view}, |sidebar| sidebar.child(");
             assert!(source.contains(&guard), "missing exclusive view construction: {view}");
+        }
+        // References and Git each have mutually exclusive specialized panels.
+        // Both branches must still be gated by the selected sidebar view.
+        for (view, predicate, renderer, ordinary_id) in [
+            ("References", "self.semantic_navigation.visible()", "self.render_semantic_navigation(cx)", "right-references-panel"),
+            ("Git", "self.scoped_git.active()", "self.render_scoped_git_sidebar(cx)", "right-git-panel"),
+        ] {
+            let specialized = format!(".when(self.right_sidebar_view == RightSidebarView::{view} && {predicate}, |sidebar| sidebar.child({renderer}))");
+            let ordinary = format!(".when(self.right_sidebar_view == RightSidebarView::{view} && !{predicate}, |sidebar| sidebar.child(");
+            assert!(source.contains(&specialized), "missing specialized view guard: {view}");
+            let body = source.split_once(&ordinary).expect("missing ordinary view guard").1;
+            assert!(body.trim_start().starts_with("div()"));
+            let first_id = body.split_once(".id(").expect("ordinary panel id").1;
+            assert!(first_id.starts_with(&format!("\"{ordinary_id}\")")));
         }
         let explorer = source.split(".id(\"right-explorer-panel\")").nth(1).unwrap()
             .split("RightSidebarView::Search, |sidebar| sidebar.child(").next().unwrap();
         assert!(!explorer.contains(".id(\"right-search-header\")"));
         assert!(source.contains(".id(\"right-search-panel\")"));
-        assert!(source.contains(".id(\"git-sidebar-history-status\")"));
+        assert!(source.contains("self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active() && git_graph_open"));
+        let graph = source.split_once(".id(\"git-graph-panel\")").expect("Git history footer").1
+            .split_once(".id(\"right-sidebar-rail\")").expect("sidebar boundary").0;
+        assert!(graph.contains(".child(git_history_status)"));
+        assert!(graph.contains(".when_some(sidebar_history_view"));
         assert!(!source.contains(".id(\"git-graph-controls\")"));
     }
 
@@ -863,15 +884,18 @@ mod tests {
             focus.contains(".min_w_0()"),
             "focus header must fit narrow split widths"
         );
+        let title = focus.split_once(".id(\"terminal-secondary-focus-label\")")
+            .expect("secondary pane title").1
+            .split_once(".child(format!(").expect("title text").0;
         assert!(
-            focus.contains(".child(div().min_w_0().truncate().child(format!("),
+            title.contains(".flex_1()") && title.contains(".min_w_0()") && title.contains(".truncate()"),
             "long Terminal titles must truncate inside the split"
         );
         let transcript = source
             .split_once(r#".id("terminal-output-scroll")"#)
             .unwrap()
             .1
-            .split_once(".child(if terminal_output.is_empty()")
+            .split_once(".child(self.render_terminal_transcript(primary_transcript_target,")
             .unwrap()
             .0;
         assert!(
@@ -898,10 +922,11 @@ mod tests {
             .collect();
         assert!(
             normalized.contains(
-                "TerminalViewMode::Screen=>{Some(tab.screen.styled_rows_themed(terminal_theme))}"
+                "TerminalViewMode::Screen=>{Some(tab.screen.styled_rows_with_cursor(&terminal_theme,secondary_cursor,self.native_settings.terminal_show_code_block_copy_button))}"
             ),
             "legacy second Terminal must read styled VT rows, not only plain screen contents"
         );
+        assert!(normalized.contains("TerminalViewMode::Transcript=>None"));
         let view = source
             .split_once(r#".id("terminal-secondary-scroll")"#)
             .unwrap()
@@ -913,7 +938,7 @@ mod tests {
             view.contains(".child(if let Some(rows) = styled_rows"),
             "legacy inner Terminal must render colored rows in Screen mode"
         );
-        assert!(view.contains("native_terminal_grid_ui::row("));
+        assert!(view.contains("native_terminal_grid_ui::row_with_hit("));
         assert!(!view.contains("gpui::StyledText::new(row.text)"));
         let renderer = include_str!("native_terminal_grid_ui.rs");
         assert!(renderer.contains("for span in &row.spans"));
@@ -921,9 +946,15 @@ mod tests {
         assert!(renderer.contains("cell_style.bold.then_some(FontWeight::BOLD)"));
         assert!(renderer.contains("cell.column"));
         assert!(
-            view.contains(".child(output)"),
+            view.contains("self.render_terminal_transcript(Some(transcript_target), \"inner-split-transcript\", cx)"),
             "legacy inner Terminal must retain plain Transcript mode"
         );
+        let transcript = source.split_once("fn render_terminal_transcript(").unwrap().1
+            .split_once("fn copy_terminal_text_for_pane(").unwrap().0;
+        assert!(transcript.contains("self.terminals.index_for_context(&target)?"));
+        assert!(transcript.contains(".transcript_page()"));
+        assert!(transcript.contains(".overflow_x_scroll().overflow_y_scroll()"));
+        assert!(transcript.contains("page.text"));
     }
 
     #[test]
@@ -946,7 +977,7 @@ mod tests {
             .split_once(r#".id("terminal-secondary-scroll")"#)
             .unwrap()
             .1
-            .split_once(".child(output)")
+            .split_once(".child(if let Some(rows) = styled_rows")
             .unwrap()
             .0;
         assert!(secondary_scroll.contains(".min_w_0()"));

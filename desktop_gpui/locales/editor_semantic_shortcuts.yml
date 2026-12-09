@@ -1,0 +1,11 @@
+_version: 2
+"Open the definition for the symbol at the editor cursor.":
+  en: "Open the definition for the symbol at the editor cursor."
+  zh-TW: "開啟編輯器游標所在符號的定義。"
+  zh-CN: "打开编辑器光标所在符号的定义。"
+  ja: "エディターのカーソル位置にあるシンボルの定義を開く。"
+"Open the implementations for the symbol at the editor cursor.":
+  en: "Open the implementations for the symbol at the editor cursor."
+  zh-TW: "開啟編輯器游標所在符號的實作。"
+  zh-CN: "打开编辑器光标所在符号的实现。"
+  ja: "エディターのカーソル位置にあるシンボルの実装を開く。"

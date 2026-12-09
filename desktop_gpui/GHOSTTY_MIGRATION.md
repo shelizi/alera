@@ -968,3 +968,229 @@ Sustained output exceeded 64 KiB without resync. No direct Unicode
 packet substituted for composition. The prior geometry blocker is
 resolved for this optimized preview. No merge, publication, or
 installation change.
+
+### Phase 19 continuation: packaged reconnect and concurrent output
+
+Re-extracted the same verified preview ZIP. The EXE, CLI and pinned DLL
+hashes matched the prior optimized acceptance. The scoped relay restarted
+and both PTYs survived, with Ghostty still selected. Initial concurrent ANSI
+load attempts completed only the background PTY. The original polling
+read only the newest 64 KiB and could not distinguish missing markers
+from a generator that never started.
+
+The harness now requires contiguous raw Host cursor pages, strict Base64
+byte counts, no truncation or rewind, and independent fresh start/end
+markers for each PTY, including markers split across pages. The foreground
+generator had not emitted its start marker: the Unicode fixture had left
+an interactive nested PowerShell running, expanding the next child's
+double-quoted command. The Unicode fixture now returns to the original
+cmd shell and proves readiness with a fresh cmd-only completion marker.
+No production parser or input dispatch changed.
+
+All 47 Python probe regressions passed. The actual re-extracted optimized
+preview passed all 17 isolated Host/CLI contracts in 21.613 seconds
+(operation ghostty-phase32-shell-restored-packaged-ansi-reconnect).
+Both PTYs completed the 10-second ANSI load with continuous cursor
+evidence (20,485 and 20,088 bytes respectively); the primary visible
+Ghostty projection caught up to cursor 26027 with 39 successful frames.
+Measured load elapsed 11.3 seconds; Native RSS grew 5.7 MiB
+(89.4 to 95.1 MiB) and consumed 0.27 CPU seconds. Only the primary
+viewport was verified visible; background PTY completion is not proof
+of a second rendered viewport. The compatible fixture CLI is unchanged.
+No official release, installed application, or shipping default changed.
+
+### Phase 20: device-local startup engine preference
+
+Native Terminal Settings / Advanced now offers Automatic, Ghostty and
+Alacritty. The independent native-terminal-engine-v1.txt state file uses
+bounded strict parsing, a compare-and-set lock, atomic replacement and
+readback. The older native-settings-v1.json remains unchanged and the
+preference is not part of Classic, Host MCP or portable settings.
+Automatic preserves the build's current default. A non-Ghostty build
+always selects Alacritty; malformed saved state fails closed without
+overwriting its contents. Existing diagnostic environment overrides
+retain precedence for a valid preference.
+
+The Workbench resolves one immutable startup policy before opening the
+window and reuses it when changing workspace. Saving only changes the
+next-launch preference, not live terminal parsers, Host PTYs or session
+ownership. Native failure can still fall back independently per screen.
+The application must not automatically restart or terminate the Host
+when the preference is saved.
+
+Windows standalone Rust policy/store tests passed 12/12 with ordinary
+configuration and 12/12 with default-preview features. The Python load
+probe suite passed 48/48; the complete feature-enabled GPUI cargo check
+passed in 3m 44s. The live Dock restart/snapshot regression is added but
+not yet executed. The new GUI itself still requires a real click, save,
+restart and fallback acceptance on a freshly linked candidate.
+
+The isolated Host probe supports --native-engine-preference alacritty
+with --native-ghostty-fallback, and ghostty with --native-ghostty.
+These runs seed only the disposable Native state, clear both environment
+overrides, require the selected backend to paint real PTY output, and
+check that startup did not rewrite the saved file. To prove the Ghostty
+opt-in independently of the compiled default, use an experiment build
+without ghostty-vt-default-preview. For rollback use a default-preview
+build. No official executable or installation was switched.
+
+### Phase 21: painted engine settings and same-Host restart acceptance
+
+The isolated debug Workbench now passes all seven steps of the engine
+settings GUI suite. It scrolls the actual catalog viewport before clicking
+the painted controls. Alacritty, Automatic and Ghostty were selected using
+real button events, not by directly calling the save handler. The existing
+Ghostty parser, PTY identity, cursor 11 and output stayed unchanged.
+A stale click was rejected and read back the other writer's saved value;
+the subsequent retry succeeded. The legacy settings file and fixture Git
+index remained unchanged. No Host input was emitted.
+
+Two separate real Windows Host runs each passed 15/15 contracts: saved
+Ghostty to Alacritty (cursor 7639, native=0, frames=0), and saved Alacritty
+to Ghostty (cursor 7089, native=1, frames=17). In each run the same Host
+and both original worker/shell identities survived a process restart, with
+nondecreasing authoritative Host cursors and fresh visible primary output.
+The restart changes only the disposable preference file after the owned
+Native process exits; this is not a graceful-close or two-visible-pane
+render acceptance. Both diagnostic environment overrides were removed.
+The 50 Python regressions passed. A first run had succeeded at engine
+switching but failed temporary log cleanup due to a Windows inherited
+stderr handle; the pipe collector removes that disk-handle inheritance,
+and the complete reruns exited successfully.
+
+These tests used a feature-enabled debug candidate and compatible isolated
+Host CLI, not a new shipping package. The compiled default remained the
+preview default. The ordinary non-Ghostty build and explicit opt-in
+without the preview default are separate build gates.
+
+### Phase 22: ordinary-default explicit opt-in and independent split projections
+
+The feature-enabled debug candidate was built WITHOUT
+ghostty-vt-default-preview in 4m 05s. Automatic correctly kept Alacritty
+(cursor 5995, native=0, frames=0). Restarting only that disposable Native
+process with a saved Ghostty choice selected Ghostty (cursor 8698,
+native=1, frames=14), preserved the Host and both original workers, and
+passed all 15 real Host/CLI contracts without diagnostic backend overrides
+in 19.759 seconds (ghostty-phase36-automatic-to-explicit-opt-in).
+
+The split probe seeds two existing authenticated Host triples in the
+ordinary saved workbench layout; it cannot create or clone a PTY. Opt-in
+debug diagnostics sample both distinct visible pane indices together,
+reporting only native/ready/alternate flags, cursors, projection counts
+and owned/foreign marker flags. Independent fresh themed grid projections
+and simultaneous alternate-screen state are required. This is not pixel
+readback or a two-pane keyboard/focus acceptance.
+
+The first split run exposed an error in the harness's cmd /L arguments:
+the primary marker command used a zero step and kept emitting output.
+That run is discarded; its owned temporary processes were cleaned up.
+The corrected one-iteration command is not allowed to pass on input echo.
+A raw-byte continuity and size gate initially also rejected repeated
+markers; both ConPTY streams can redraw the same completed marker. The
+final gate requires bounded contiguous raw bytes, a returned cmd prompt
+after the last marker and a stable authoritative cursor on consecutive
+reads, followed by fresh independent pane projections. All 54 Python
+probe regressions passed.
+
+The full corrected split run
+(ghostty-phase36-two-visible-native-panes-stable-shell) exited 0 after
+22.768 seconds, passing all 17 real Host/CLI contracts. Both 10-second
+ANSI generators completed (11518 and 11471 bytes, 11.9 seconds elapsed).
+Native RSS grew by 0.7 MiB, with 2.00 CPU seconds. Each Shell returned a
+bounded 570-byte delta, including two occurrences of its own marker,
+and a stable cursor. Final paired native cursors were 17739 and 347791;
+frame counts advanced from 20/10 to 57/47. Both alternate screens had
+been active simultaneously and both returned to their normal screens.
+The final stream diagnostics showed two active tabs, zero pending
+subscriptions and an empty queue with stable cursors. No official release,
+installed executable, user preference, or shipping default changed.
+
+### Phase 23: independent Windows split pixels and focus (incomplete)
+
+The opt-in dual-input fixture now prepares two harmless PowerShell
+Read-Host scripts in the disposable workspace. It requires independently
+colored compact bands in actual in-memory desktop pixels, verifies the
+exact owned foreground HWND and client hit, and only then sends targeted
+focus messages and Win32 Unicode/Return packets to the primary, secondary,
+and primary panes. Each round requires an exact fresh Base64 PTY
+acknowledgement, contiguous raw cursor pages, unchanged other-PTY cursor,
+and the focused pane's updated native frame. No screenshot is saved.
+
+After recovering from an MCP error before command admission, the Windows
+interactive-desktop preflight and all dual-PTY ANSI load gates succeeded.
+Three attempts at actual band recognition failed before any keyboard
+events. In the final diagnostic run
+(ghostty-phase38-dual-host-vs-pixel-color), both original PTYs emitted
+their exact expected RGB SGR sequence and one 16-cell marker in
+581-byte deltas. Both native cursors caught up (18467/348372; frames
+74/64). The captured 1502x1039 foreground frame contained zero matching
+pixels for either band; the nearest max-channel distances were 96/78.
+This is not evidence that keyboard focus or the Ghostty renderer is
+correct or incorrect. The root cause remains unresolved.
+
+The next diagnostic candidate traces only marker-cell style, clipping,
+background draw presence and coordinates, behind explicit debug-only
+isolated fixture flags. The Python suite passed 57/57 and Rust formatting
+parse and diff whitespace checks passed. The updated candidate still
+needs a completed build and a real repeat of the pixel gate. No production
+behavior, installed program, user settings, or main branch was changed.
+
+Phase 23 follow-up: the diagnostic candidate built successfully in 3m 16s.
+Both exact Host SGR colors were present in the native row models and
+visible, unselected GPUI background draw commands. At 125% DPI the
+painted cells mapped to screen points inside the owned window and monitor,
+but both logical and physical hit tests failed to identify that HWND.
+MSS saw neither expected color, and Pillow's exact HWND capture returned
+black pixels. A temporary topmost experiment did not resolve the issue;
+the original layer was restored and the workaround removed. The actual
+desktop pixel gate remains failed; the cause of the capture/hit-test
+discrepancy is not proven.
+
+An explicitly separate --native-dual-painted-focus mode verifies the
+measured clipped cell geometry, without claiming desktop pixel acceptance.
+It sends targeted messages only to the foreground disposable HWND, and
+still requires the exact owned foreground process for every keyboard
+packet. The first primary-pane round passed with an exact nine-byte
+acknowledgement and unchanged secondary PTY cursor in
+ghostty-phase39-independent-painted-focus. Windows then reported another
+foreground application and the guard aborted before round two. No attempt
+was made to force focus back. The secondary and return-to-primary rounds
+remain unverified. The latest geometry check also rejects older valid
+paint evidence superseded by a clipped or invalid paint. No production
+behavior or installed program was changed.
+
+Phase 23 focused-input completion: the subsequent isolated run
+(ghostty-phase40-dual-painted-focus-retest) exited 0 after 61.458 seconds,
+passing all 19 Host/CLI contracts. Primary, secondary, then primary again
+each acknowledged exactly nine UTF-8 bytes, with the other original PTY
+cursor unchanged each time. The concurrent ANSI load and independent
+native projections also passed. Both PTYs remained active and the final
+stream diagnostics had zero pending subscriptions and an empty queue.
+All 58 Python regressions passed before this run. This certifies scoped
+window-message focus and Win32 keyboard routing, not actual desktop
+pixel readback or a physical mouse click.
+
+An independent temporary Win32 GDI calibration window was created and
+closed without any input injection. It did not acquire foreground or
+receive a paint callback; its client GetPixel failed. This is an
+inconclusive calibration, not evidence of a Ghostty rendering defect.
+A separate read-only Windows desktop check confirmed WinSta0, Default
+thread/input/foreground desktops, input-desktop access, and the same
+active console session (1). The pixel gate remains separate and failed.
+
+The prior independently relinked Release candidate was also tried as a
+single-pane control (ghostty-phase40-prior-release-pixel-control). Its
+Host and both PTYs were created, but Native stream initialization timed
+out before any pixel or input gate. This result is inconclusive and does
+not establish a renderer regression. No installed executable was
+changed. A merge-tree precheck of the committed feature branch against
+main found no textual conflicts; this is not an integrated build or
+approval to change the shipping default.
+
+The final strict pixel-only retry
+(ghostty-phase41-strict-dual-pixel-retest) again passed the dual ANSI
+load, independent native projections, exact SGR colors and clipped
+background draw evidence, but failed the desktop pixel/physical HWND
+gate. The user explicitly deferred this gate for the current merge.
+The test remains available, strict, and reported as unverified; do not
+interpret the merge as pixel acceptance or a change of shipping default.

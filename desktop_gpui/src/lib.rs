@@ -100,8 +100,8 @@ pub mod terminal_theme;
 pub mod visible_line_hit;
 pub mod visual_tokens;
 pub mod vt_screen;
-#[cfg(feature = "ghostty-vt-experiment")]
-mod ghostty_backend_policy;
+pub mod ghostty_backend_policy;
+pub mod terminal_engine_preference;
 #[cfg(feature = "ghostty-vt-experiment")]
 pub mod ghostty_vt;
 #[cfg(feature = "ghostty-vt-experiment")]

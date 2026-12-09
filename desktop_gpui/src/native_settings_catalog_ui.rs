@@ -2086,6 +2086,9 @@ impl Workbench {
             Some(SettingsOperationalAction::ConfigureNativeScrollback) => {
                 return Some(self.render_native_scrollback_setting(cx));
             }
+            Some(SettingsOperationalAction::ConfigureNativeTerminalEngine) => {
+                return Some(self.render_terminal_engine_setting(cx));
+            }
             None => {}
         }
         if let Some(agent)=agent_hook_row_id(section,row.title){
