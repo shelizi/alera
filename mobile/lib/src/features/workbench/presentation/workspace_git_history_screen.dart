@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_graph.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
@@ -77,6 +78,33 @@ class _WorkspaceGitHistoryScreenState
   late MobileGitSelectedBranch? _selectedBranch = widget.initialBranch;
   late MobileGitSelectedTag? _selectedTag = widget.initialTag;
   MobileWorkspaceGitHistory? _extendedHistory;
+  MobileWorkspaceGitHistory? _displayHistory;
+  MobileGitReadKey? _displayKey;
+  Object? _displaySource;
+  bool _historyReady = false;
+  late final _readCache = ref.read(mobileGitReadCacheProvider);
+  MobileGitReadKey get _cacheKey => (
+    host: widget.hostId,
+    workspace: widget.workspaceId,
+    view: 'history',
+    perspective: (
+      _scope,
+      _selectedBranch?.name,
+      _selectedBranch?.remote,
+      _selectedTag?.name,
+      _selectedTag?.objectOid,
+      _selectedTag?.commitOid,
+      _limit,
+    ),
+  );
+  bool get _currentSource =>
+      _displaySource != null &&
+      identical(
+        _displaySource,
+        ref.read(hostConnectionControllerProvider(widget.hostId)).asData?.value,
+      );
+  bool get _freshHistory =>
+      _historyReady && _currentSource && _displayKey == _cacheKey;
   int _generation = 0;
   bool _loadingMore = false;
   bool _choosingBranch = false;
@@ -166,7 +194,8 @@ class _WorkspaceGitHistoryScreenState
   }
 
   void _schedulePrefetch(MobileWorkspaceGitHistory history) {
-    if (_prefetchScheduled ||
+    if (!_freshHistory ||
+        _prefetchScheduled ||
         _loadingMore ||
         _loadMoreError != null ||
         history.nextCursor == null ||
@@ -179,6 +208,7 @@ class _WorkspaceGitHistoryScreenState
       _prefetchScheduled = false;
       if (!mounted ||
           generation != _generation ||
+          !_freshHistory ||
           _loadingMore ||
           _loadMoreError != null ||
           _search.text.trim().isNotEmpty ||
@@ -204,16 +234,20 @@ class _WorkspaceGitHistoryScreenState
       final previous = _graphSource;
       // appendMobileGitHistoryPage preserves original commit identities.
       // Reuse the frontier only for that verified append, never a new scope.
-      final append =
+      var append =
           previous != null &&
           _graphBuilder != null &&
-          previous.length < commits.length &&
-          List.generate(
-            previous.length,
-            (i) => identical(previous[i], commits[i]),
-          ).every((same) => same);
+          previous.length < commits.length;
+      if (append) {
+        for (var i = 0; i < previous.length; i++) {
+          if (!identical(previous[i], commits[i])) {
+            append = false;
+            break;
+          }
+        }
+      }
       if (!append) _graphBuilder = MobileGitGraphBuilder();
-      _graphBuilder!.append(append ? commits.skip(previous.length) : commits);
+      _graphBuilder!.append(append ? commits.skip(previous!.length) : commits);
       _graphSource = commits;
       _graph = _graphBuilder!.snapshot();
     }
@@ -274,7 +308,7 @@ class _WorkspaceGitHistoryScreenState
   @override
   void initState() {
     super.initState();
-    _history = _fetch();
+    _history = _fetch(initial: true);
   }
 
   @override
@@ -284,44 +318,98 @@ class _WorkspaceGitHistoryScreenState
     super.dispose();
   }
 
-  Future<MobileWorkspaceGitHistory> _fetch() async {
+  Future<MobileWorkspaceGitHistory> _fetch({bool initial = false}) async {
     final scope = _scope;
     final limit = _limit;
     final selectedBranch = _selectedBranch;
     final selectedTag = _selectedTag;
+    final key = _cacheKey;
+    final generation = _generation;
+    final knownSource = ref
+        .read(hostConnectionControllerProvider(widget.hostId))
+        .asData
+        ?.value;
+    _historyReady = false;
+    if (_displayKey != key || !identical(_displaySource, knownSource)) {
+      _displayHistory = _readCache.peek<MobileWorkspaceGitHistory>(
+        key,
+        knownSource,
+      );
+      _displayKey = key;
+      _displaySource = knownSource;
+    }
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final result = selectedTag != null
-          ? await client.loadWorkspaceGitTagHistoryPage(
-              widget.workspaceId,
-              tag: selectedTag,
-              limit: limit,
-            )
-          : client.supportsWorkspaceGitHistoryPaging
-          ? await client.loadWorkspaceGitHistoryPage(
-              widget.workspaceId,
-              scope: scope,
-              selectedBranch: selectedBranch,
-              limit: limit,
-            )
-          : scope == MobileGitBranchScope.head
-          ? await client.loadWorkspaceGitHistory(
-              widget.workspaceId,
-              limit: limit,
-            )
-          : await client.loadWorkspaceGitBranchHistory(
-              widget.workspaceId,
-              scope: scope,
-              limit: limit,
-            );
-      if (result.branchScope != scope.wireName ||
-          !sameMobileGitBranch(selectedBranch, result.selectedBranch) ||
-          !sameMobileGitTag(selectedTag, result.selectedTag)) {
-        throw StateError('Git history scope changed.');
+      if (!mounted || generation != _generation) {
+        throw StateError('Git history request retired.');
       }
-      return result;
+      if (!identical(_displaySource, client)) {
+        _displayHistory = _readCache.peek<MobileWorkspaceGitHistory>(
+          key,
+          client,
+        );
+        _displayKey = key;
+        _displaySource = client;
+      }
+      final result = await _readCache.load<MobileWorkspaceGitHistory>(
+        key,
+        client,
+        () async {
+          final history = selectedTag != null
+              ? await client.loadWorkspaceGitTagHistoryPage(
+                  widget.workspaceId,
+                  tag: selectedTag,
+                  limit: limit,
+                )
+              : client.supportsWorkspaceGitHistoryPaging
+              ? await client.loadWorkspaceGitHistoryPage(
+                  widget.workspaceId,
+                  scope: scope,
+                  selectedBranch: selectedBranch,
+                  limit: limit,
+                )
+              : scope == MobileGitBranchScope.head
+              ? await client.loadWorkspaceGitHistory(
+                  widget.workspaceId,
+                  limit: limit,
+                )
+              : await client.loadWorkspaceGitBranchHistory(
+                  widget.workspaceId,
+                  scope: scope,
+                  limit: limit,
+                );
+          if (history.branchScope != scope.wireName ||
+              !sameMobileGitBranch(selectedBranch, history.selectedBranch) ||
+              !sameMobileGitTag(selectedTag, history.selectedTag)) {
+            throw StateError('Git history scope changed.');
+          }
+          return history;
+        },
+        joinInitial: initial,
+      );
+      if (!mounted ||
+          generation != _generation ||
+          key != _cacheKey ||
+          !identical(
+            ref
+                .read(hostConnectionControllerProvider(widget.hostId))
+                .asData
+                ?.value,
+            client,
+          )) {
+        throw StateError('Git history connection changed.');
+      }
+      // Reuse unchanged immutable commit rows and graph layout. Never treat
+      // the unvalidated tail of an older paged snapshot as a fresh cursor.
+      final fresh = reuseMobileGitHistoryRows(_displayHistory, result);
+      _displayHistory = fresh;
+      _displayKey = key;
+      _displaySource = client;
+      _historyReady = true;
+      _readCache.remember(key, client, fresh);
+      return fresh;
     } on Object catch (error, trace) {
       _logger.warning('Could not load mobile Git history', error, trace);
       rethrow;
@@ -329,19 +417,20 @@ class _WorkspaceGitHistoryScreenState
   }
 
   Future<void> _refresh() async {
-    final next = _fetch();
+    if (!mounted) return;
+    late Future<MobileWorkspaceGitHistory> next;
     setState(() {
       _generation++;
-      _resetGraph();
       _extendedHistory = null;
       _loadingMore = false;
       _loadMoreError = null;
+      next = _fetch();
       _history = next;
     });
     try {
       await next;
     } on Object {
-      // FutureBuilder displays the error and keeps RefreshIndicator usable.
+      // Keep a matching prior snapshot visible, but disable its operations.
     }
   }
 
@@ -361,7 +450,7 @@ class _WorkspaceGitHistoryScreenState
       _comparisonBase = null;
       _firstLane = 0;
       _limit = 60;
-      _history = _fetch();
+      _history = _fetch(initial: true);
     });
   }
 
@@ -371,7 +460,12 @@ class _WorkspaceGitHistoryScreenState
 
   Future<void> _loadMore(MobileWorkspaceGitHistory history) async {
     final cursor = history.nextCursor;
-    if (cursor == null || _loadingMore) return;
+    if (cursor == null ||
+        _loadingMore ||
+        !_freshHistory ||
+        !identical(_displayHistory, history)) {
+      return;
+    }
     final generation = _generation;
     final scope = _scope;
     final selectedBranch = _selectedBranch;
@@ -384,6 +478,12 @@ class _WorkspaceGitHistoryScreenState
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
+      if (!mounted ||
+          generation != _generation ||
+          !_freshHistory ||
+          !identical(_displaySource, client)) {
+        return;
+      }
       final page = selectedTag != null
           ? await client.loadWorkspaceGitTagHistoryPage(
               widget.workspaceId,
@@ -399,8 +499,17 @@ class _WorkspaceGitHistoryScreenState
               limit: 100,
             );
       final combined = appendMobileGitHistoryPage(history, page);
-      if (!mounted || _generation != generation) return;
-      setState(() => _extendedHistory = combined);
+      if (!mounted ||
+          _generation != generation ||
+          !_freshHistory ||
+          !identical(_displaySource, client)) {
+        return;
+      }
+      _readCache.remember(_cacheKey, client, combined);
+      setState(() {
+        _extendedHistory = combined;
+        _displayHistory = combined;
+      });
     } on Object catch (error, trace) {
       _logger.warning('Could not extend Git history', error, trace);
       if (mounted && _generation == generation) {
@@ -421,13 +530,33 @@ class _WorkspaceGitHistoryScreenState
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      // Fetch the branch inventory with at most one commit of history.
-      final catalog = await client.loadWorkspaceGitHistoryPage(
-        widget.workspaceId,
-        scope: MobileGitBranchScope.all,
-        limit: 1,
-      );
-      if (!mounted || _generation != generation) return;
+      // An already verified full All-branches history includes the inventory.
+      // Avoid a second RPC in that common Git Graph -> Browse branch flow.
+      final current = _displayHistory;
+      final catalog =
+          _freshHistory &&
+              identical(_displaySource, client) &&
+              _scope == MobileGitBranchScope.all &&
+              _selectedBranch == null &&
+              _selectedTag == null &&
+              current != null
+          ? current
+          : await client.loadWorkspaceGitHistoryPage(
+              widget.workspaceId,
+              scope: MobileGitBranchScope.all,
+              limit: 1,
+            );
+      if (!mounted ||
+          _generation != generation ||
+          !identical(
+            ref
+                .read(hostConnectionControllerProvider(widget.hostId))
+                .asData
+                ?.value,
+            client,
+          )) {
+        return;
+      }
       final selected = await showModalBottomSheet<MobileGitSelectedBranch>(
         context: context,
         isScrollControlled: true,
@@ -437,7 +566,18 @@ class _WorkspaceGitHistoryScreenState
           selected: _selectedBranch,
         ),
       );
-      if (!mounted || _generation != generation || selected == null) return;
+      if (!mounted ||
+          _generation != generation ||
+          selected == null ||
+          !identical(
+            ref
+                .read(hostConnectionControllerProvider(widget.hostId))
+                .asData
+                ?.value,
+            client,
+          )) {
+        return;
+      }
       setState(() {
         _scope = MobileGitBranchScope.all;
         _resetGraph();
@@ -450,7 +590,7 @@ class _WorkspaceGitHistoryScreenState
         _extendedHistory = null;
         _loadingMore = false;
         _loadMoreError = null;
-        _history = _fetch();
+        _history = _fetch(initial: true);
       });
     } on Object catch (error, trace) {
       _logger.warning('Could not list Git branches', error, trace);
@@ -489,11 +629,12 @@ class _WorkspaceGitHistoryScreenState
           ),
         ),
         actions: <Widget>[
-          if (ref
-                  .read(hostConnectionControllerProvider(widget.hostId))
-                  .value
-                  ?.supportsWorkspaceGitCompare ==
-              true)
+          if (_freshHistory &&
+              ref
+                      .read(hostConnectionControllerProvider(widget.hostId))
+                      .value
+                      ?.supportsWorkspaceGitCompare ==
+                  true)
             TextButton(
               onPressed: () {
                 Navigator.of(context).pop();
@@ -522,6 +663,10 @@ class _WorkspaceGitHistoryScreenState
   }
 
   void _openComparison(String? base, String target) {
+    if (!_freshHistory ||
+        _displayHistory?.commits.any((row) => row.id == target) != true) {
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => WorkspaceGitCompareScreen(
@@ -594,6 +739,10 @@ class _WorkspaceGitHistoryScreenState
     _GitHistoryAction action,
     MobileWorkspaceGitCommit commit,
   ) {
+    if (!_freshHistory ||
+        _displayHistory?.commits.any((row) => identical(row, commit)) != true) {
+      return;
+    }
     switch (action) {
       case _GitHistoryAction.checkout:
         unawaited(_openCheckout(commit));
@@ -652,7 +801,8 @@ class _WorkspaceGitHistoryScreenState
   Widget build(BuildContext context) {
     final client = ref
         .watch(hostConnectionControllerProvider(widget.hostId))
-        .value;
+        .asData
+        ?.value;
     final supportsBranches = client?.supportsWorkspaceGitBranchHistory == true;
     final supportsPaging = client?.supportsWorkspaceGitHistoryPaging == true;
     final canIntegrate = client?.supportsWorkspaceGitIntegrate == true;
@@ -748,24 +898,36 @@ class _WorkspaceGitHistoryScreenState
         child: FutureBuilder<MobileWorkspaceGitHistory>(
           future: _history,
           builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
+            final history =
+                client != null &&
+                    identical(client, _displaySource) &&
+                    _displayKey == _cacheKey
+                ? _displayHistory
+                : null;
+            final fresh =
+                _freshHistory &&
+                snapshot.connectionState == ConnectionState.done &&
+                !snapshot.hasError;
+            if (history == null &&
+                snapshot.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator());
             }
-            if (snapshot.hasError) {
+            if (history == null && (snapshot.hasError || !fresh)) {
               return Center(
                 child: Padding(
                   padding: AleraTokens.contentPadding,
                   child: Text(
-                    'Could not read commit history: ${snapshot.error}',
+                    snapshot.hasError
+                        ? 'Could not read commit history: ${snapshot.error}'
+                        : 'Host connection changed. Refresh Git history.',
                   ),
                 ),
               );
             }
-            final history = _extendedHistory ?? snapshot.data;
             if (history == null) {
               return const Center(child: CircularProgressIndicator());
             }
-            final canCheckout = history.checkoutSupported;
+            final canCheckout = fresh && history.checkoutSupported;
             final detached = history.detachedHead;
             final commits = _filter(history.commits);
             _updateMetadata(history);
@@ -799,6 +961,17 @@ class _WorkspaceGitHistoryScreenState
             // Unfiltered history and topology use the same immutable order.
             // Avoid constructing a commit-to-row map on every interaction.
             final header = <Widget>[
+              if (!fresh) ...[
+                if (!snapshot.hasError) const LinearProgressIndicator(),
+                Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(
+                    snapshot.hasError
+                        ? 'Previous history · Refresh to enable actions.'
+                        : 'Showing previous history · Updating…',
+                  ),
+                ),
+              ],
               if (detached)
                 ListTile(
                   leading: const Icon(Icons.commit),
@@ -963,7 +1136,7 @@ class _WorkspaceGitHistoryScreenState
                     ],
                   ),
                 ),
-              if (canCompare && _comparisonBase != null)
+              if (fresh && canCompare && _comparisonBase != null)
                 ListTile(
                   leading: const Icon(Icons.compare_arrows),
                   title: Text('Compare from ${_shortSha(_comparisonBase!)}'),
@@ -1004,7 +1177,9 @@ class _WorkspaceGitHistoryScreenState
                         ? 'Loading more commits…'
                         : 'Load next 100 commits',
                   ),
-                  onTap: _loadingMore ? null : () => _loadMore(history),
+                  onTap: !fresh || _loadingMore
+                      ? null
+                      : () => _loadMore(history),
                 ),
               if (_loadMoreError != null)
                 Padding(
@@ -1025,10 +1200,12 @@ class _WorkspaceGitHistoryScreenState
                 ListTile(
                   leading: const Icon(Icons.expand_more),
                   title: const Text('Show up to 100 commits'),
-                  onTap: () {
-                    _limit = 100;
-                    _refresh();
-                  },
+                  onTap: !fresh
+                      ? null
+                      : () {
+                          _limit = 100;
+                          _refresh();
+                        },
                 ),
               if (!history.paged && _limit == 100 && hasMore)
                 const Padding(
@@ -1102,7 +1279,8 @@ class _WorkspaceGitHistoryScreenState
                           '${_shortSha(commit.id)} · ${commit.author}\n${_commitDate(commit.timestamp)}',
                         ),
                         isThreeLine: true,
-                        trailing: canCompare || canIntegrate || canCheckout
+                        trailing:
+                            fresh && (canCompare || canIntegrate || canCheckout)
                             ? PopupMenuButton<_GitHistoryAction>(
                                 tooltip: 'Git commit actions',
                                 onSelected: (action) =>
@@ -1206,7 +1384,7 @@ class _WorkspaceGitHistoryScreenState
                               )
                             : const Icon(Icons.chevron_right),
                         onTap: () => _showDetails(commit),
-                        onLongPress: canCompare
+                        onLongPress: fresh && canCompare
                             ? () => setState(() => _comparisonBase = commit.id)
                             : null,
                       ),

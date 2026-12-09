@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_change_selection.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_switch.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
@@ -46,7 +47,26 @@ class _WorkspaceGitStatusScreenState
   final _filter = TextEditingController();
 
   bool get _selecting => _selectionStage != null;
-  bool get _busy => _mutating || _refreshing;
+  late final _readCache = ref.read(mobileGitReadCacheProvider);
+  MobileGitReadKey get _cacheKey => (
+    host: widget.hostId,
+    workspace: widget.workspaceId,
+    view: 'status',
+    perspective: null,
+  );
+  MobileWorkspaceGitStatus? _displayStatus;
+  Object? _displaySource;
+  bool _statusReady = false;
+  int _readGeneration = 0;
+
+  bool get _busy =>
+      _mutating ||
+      _refreshing ||
+      !_statusReady ||
+      !identical(
+        _displaySource,
+        ref.read(hostConnectionControllerProvider(widget.hostId)).asData?.value,
+      );
 
   @override
   void dispose() {
@@ -61,7 +81,7 @@ class _WorkspaceGitStatusScreenState
   }
 
   void _exitSelection() {
-    if (_busy || _confirmingBatch) return;
+    if (_mutating || _refreshing || _confirmingBatch) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(_clearSelection);
   }
@@ -110,21 +130,65 @@ class _WorkspaceGitStatusScreenState
   @override
   void initState() {
     super.initState();
-    _status = _startStatusRead();
+    final source = ref
+        .read(hostConnectionControllerProvider(widget.hostId))
+        .asData
+        ?.value;
+    _displayStatus = _readCache.peek<MobileWorkspaceGitStatus>(
+      _cacheKey,
+      source,
+    );
+    _displaySource = source;
+    _status = _startStatusRead(initial: true);
   }
 
-  Future<MobileWorkspaceGitStatus> _startStatusRead() {
-    final future = _fetchStatus();
+  Future<MobileWorkspaceGitStatus> _startStatusRead({bool initial = false}) {
+    final generation = ++_readGeneration;
+    _statusReady = false;
+    final future = _fetchStatus(generation, initial: initial);
     future.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return future;
   }
 
-  Future<MobileWorkspaceGitStatus> _fetchStatus() async {
+  Future<MobileWorkspaceGitStatus> _fetchStatus(
+    int generation, {
+    required bool initial,
+  }) async {
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      return await client.loadWorkspaceGitStatus(widget.workspaceId);
+      if (!mounted || generation != _readGeneration) {
+        throw StateError('Git status request retired');
+      }
+      if (!identical(_displaySource, client)) {
+        _displayStatus = _readCache.peek<MobileWorkspaceGitStatus>(
+          _cacheKey,
+          client,
+        );
+        _displaySource = client;
+      }
+      final result = await _readCache.load<MobileWorkspaceGitStatus>(
+        _cacheKey,
+        client,
+        () => client.loadWorkspaceGitStatus(widget.workspaceId),
+        joinInitial: initial,
+      );
+      if (!mounted ||
+          generation != _readGeneration ||
+          !identical(
+            ref
+                .read(hostConnectionControllerProvider(widget.hostId))
+                .asData
+                ?.value,
+            client,
+          )) {
+        throw StateError('Git status connection changed');
+      }
+      _displayStatus = result;
+      _displaySource = client;
+      _statusReady = true;
+      return result;
     } on Object catch (error, stackTrace) {
       _logger.warning('Could not load mobile Git status', error, stackTrace);
       rethrow;
@@ -132,6 +196,8 @@ class _WorkspaceGitStatusScreenState
   }
 
   Future<void> _refresh() async {
+    if (!mounted || _refreshing) return;
+    final previousSource = _displaySource;
     final next = _startStatusRead();
     setState(() {
       _status = next;
@@ -143,7 +209,12 @@ class _WorkspaceGitStatusScreenState
       final stage = _selectionStage;
       if (stage != null &&
           _selected.isNotEmpty &&
-          !matchesGitBatchSelection(_selected.values, current, stage: stage)) {
+          (!identical(previousSource, _displaySource) ||
+              !matchesGitBatchSelection(
+                _selected.values,
+                current,
+                stage: stage,
+              ))) {
         setState(_clearSelection);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -162,7 +233,8 @@ class _WorkspaceGitStatusScreenState
   }
 
   bool _canIgnore(MobileWorkspaceGitStatusEntry item) =>
-      item.untracked && !item.staged &&
+      item.untracked &&
+      !item.staged &&
       item.relativePath.split('/').last.toLowerCase() != '.gitignore';
 
   Future<void> _ignore(MobileWorkspaceGitStatusEntry item) async {
@@ -174,10 +246,14 @@ class _WorkspaceGitStatusScreenState
         hostConnectionControllerProvider(widget.hostId).future,
       );
       final review = await client.reviewWorkspaceGitIgnore(
-        widget.workspaceId, item.relativePath,
+        widget.workspaceId,
+        item.relativePath,
       );
       if (!mounted ||
-          !identical(ref.read(hostConnectionControllerProvider(widget.hostId)).value, client) ||
+          !identical(
+            ref.read(hostConnectionControllerProvider(widget.hostId)).value,
+            client,
+          ) ||
           review.workspaceId != widget.workspaceId ||
           review.relativePath != item.relativePath) {
         return;
@@ -187,13 +263,18 @@ class _WorkspaceGitStatusScreenState
         context: context,
         builder: (_) => AleraConfirmDialog(
           title: 'Add to .gitignore?',
-          message: 'File: ${item.relativePath}\n\nRule: ${review.pattern}\n\n'
+          message:
+              'File: ${item.relativePath}\n\nRule: ${review.pattern}\n\n'
               'Append this rule to the root .gitignore. The file is kept on disk and the index is unchanged.',
           confirmLabel: 'Add rule',
         ),
       );
-      if (!mounted || approved != true ||
-          !identical(ref.read(hostConnectionControllerProvider(widget.hostId)).value, client)) {
+      if (!mounted ||
+          approved != true ||
+          !identical(
+            ref.read(hostConnectionControllerProvider(widget.hostId)).value,
+            client,
+          )) {
         return;
       }
       setState(() => _confirmingIgnore = false);
@@ -201,20 +282,30 @@ class _WorkspaceGitStatusScreenState
       final result = await client.ignoreWorkspaceGitFile(review);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(
-            result.ignored
-                ? (result.added ? 'Added to .gitignore' : 'Already ignored')
-                : 'Rule saved or already present, but a different ignore rule overrides it.',
-          )),
+          SnackBar(
+            content: Text(
+              result.ignored
+                  ? (result.added ? 'Added to .gitignore' : 'Already ignored')
+                  : 'Rule saved or already present, but a different ignore rule overrides it.',
+            ),
+          ),
         );
       }
     } on Object catch (error, trace) {
-      _logger.warning('Git ignore not confirmed (${error.runtimeType})', null, trace);
+      _logger.warning(
+        'Git ignore not confirmed (${error.runtimeType})',
+        null,
+        trace,
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(attempted
-              ? 'Ignore not confirmed. Refresh Git status before retrying.'
-              : 'Cannot review this file for ignore. Refresh Git status.')),
+          SnackBar(
+            content: Text(
+              attempted
+                  ? 'Ignore not confirmed. Refresh Git status before retrying.'
+                  : 'Cannot review this file for ignore. Refresh Git status.',
+            ),
+          ),
         );
       }
     } finally {
@@ -802,6 +893,10 @@ class _WorkspaceGitStatusScreenState
 
   @override
   Widget build(BuildContext context) {
+    final source = ref
+        .watch(hostConnectionControllerProvider(widget.hostId))
+        .asData
+        ?.value;
     final canDiffArea =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -852,8 +947,11 @@ class _WorkspaceGitStatusScreenState
             ?.supportsWorkspaceGitSync ==
         true;
     final canIgnore =
-        ref.watch(hostConnectionControllerProvider(widget.hostId)).value
-            ?.supportsWorkspaceGitIgnore == true;
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceGitIgnore ==
+        true;
     final canDiscard =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -928,7 +1026,7 @@ class _WorkspaceGitStatusScreenState
               ),
             IconButton(
               tooltip: 'Refresh Changes',
-              onPressed: _busy ? null : _refresh,
+              onPressed: _mutating || _refreshing ? null : _refresh,
               icon: const Icon(Icons.refresh),
             ),
           ],
@@ -941,17 +1039,31 @@ class _WorkspaceGitStatusScreenState
                 child: FutureBuilder<MobileWorkspaceGitStatus>(
                   future: _status,
                   builder: (context, snapshot) {
-                    if (snapshot.connectionState != ConnectionState.done) {
+                    final status =
+                        source != null && identical(source, _displaySource)
+                        ? _displayStatus
+                        : null;
+                    final fresh =
+                        snapshot.connectionState == ConnectionState.done &&
+                        !snapshot.hasError &&
+                        _statusReady &&
+                        status != null;
+                    if (status == null &&
+                        snapshot.connectionState != ConnectionState.done) {
                       return const Center(child: CircularProgressIndicator());
                     }
-                    if (snapshot.hasError) {
+                    if (status == null && (snapshot.hasError || !fresh)) {
                       return Center(
                         child: Padding(
                           padding: AleraTokens.contentPadding,
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('Cannot read Git status: ${snapshot.error}'),
+                              Text(
+                                snapshot.hasError
+                                    ? 'Cannot read Git status: ${snapshot.error}'
+                                    : 'Host connection changed. Refresh Git status.',
+                              ),
                               TextButton.icon(
                                 onPressed: _refresh,
                                 icon: const Icon(Icons.refresh),
@@ -961,10 +1073,6 @@ class _WorkspaceGitStatusScreenState
                           ),
                         ),
                       );
-                    }
-                    final status = snapshot.data;
-                    if (status == null) {
-                      return const Center(child: CircularProgressIndicator());
                     }
                     final staged = status.items
                         .where((item) => item.staged)
@@ -987,12 +1095,24 @@ class _WorkspaceGitStatusScreenState
                     }
                     return RefreshIndicator(
                       onRefresh: () async {
-                        if (!_busy) await _refresh();
+                        if (!_mutating && !_refreshing) await _refresh();
                       },
                       child: ListView(
                         key: PageStorageKey('git-status-${widget.workspaceId}'),
                         physics: const AlwaysScrollableScrollPhysics(),
                         children: <Widget>[
+                          if (!fresh) ...[
+                            if (!snapshot.hasError)
+                              const LinearProgressIndicator(),
+                            Padding(
+                              padding: AleraTokens.contentPadding,
+                              child: Text(
+                                snapshot.hasError
+                                    ? 'Previous changes · Refresh to enable actions.'
+                                    : 'Showing previous changes · Updating…',
+                              ),
+                            ),
+                          ],
                           if (status.detachedHead)
                             ListTile(
                               leading: const Icon(Icons.commit),
@@ -1016,7 +1136,7 @@ class _WorkspaceGitStatusScreenState
                               subtitle: const Text('Current branch'),
                               trailing: canSwitch
                                   ? TextButton(
-                                      onPressed: _mutating
+                                      onPressed: _busy
                                           ? null
                                           : () => _switchBranch(workspace),
                                       child: const Text('Switch'),
@@ -1036,9 +1156,7 @@ class _WorkspaceGitStatusScreenState
                                 children: [
                                   if (canManageBranches)
                                     OutlinedButton.icon(
-                                      onPressed: _mutating
-                                          ? null
-                                          : _openBranches,
+                                      onPressed: _busy ? null : _openBranches,
                                       icon: const Icon(
                                         Icons.account_tree_outlined,
                                       ),
@@ -1046,15 +1164,13 @@ class _WorkspaceGitStatusScreenState
                                     ),
                                   if (canCommitActions)
                                     OutlinedButton.icon(
-                                      onPressed: _mutating
-                                          ? null
-                                          : _openGitTags,
+                                      onPressed: _busy ? null : _openGitTags,
                                       icon: const Icon(Icons.sell_outlined),
                                       label: const Text('Git tags'),
                                     ),
                                   if (canIntegrate)
                                     OutlinedButton.icon(
-                                      onPressed: _mutating
+                                      onPressed: _busy
                                           ? null
                                           : _openIntegration,
                                       icon: const Icon(Icons.merge_type),
@@ -1062,13 +1178,13 @@ class _WorkspaceGitStatusScreenState
                                     ),
                                   if (canSync)
                                     OutlinedButton.icon(
-                                      onPressed: _mutating ? null : _openSync,
+                                      onPressed: _busy ? null : _openSync,
                                       icon: const Icon(Icons.sync),
                                       label: const Text('Remote Sync'),
                                     ),
                                   if (canStash)
                                     OutlinedButton.icon(
-                                      onPressed: _mutating ? null : _openStash,
+                                      onPressed: _busy ? null : _openStash,
                                       icon: const Icon(
                                         Icons.inventory_2_outlined,
                                       ),
@@ -1084,7 +1200,7 @@ class _WorkspaceGitStatusScreenState
                               padding: AleraTokens.contentPadding,
                               child: FilledButton.icon(
                                 onPressed:
-                                    _mutating ||
+                                    _busy ||
                                         (!status.truncated &&
                                             !status.items.any(
                                               (item) => item.staged,
@@ -1188,13 +1304,15 @@ class _WorkspaceGitStatusScreenState
                                               ? Icons.add
                                               : Icons.remove,
                                         ),
-                                        onPressed: _mutating
+                                        onPressed: _busy
                                             ? null
                                             : () =>
                                                   _setStaged(item, group.stage),
                                       ),
                                     if (group.stage &&
-                                        ((canDiscard && item.unstaged && item.status == 'modified') ||
+                                        ((canDiscard &&
+                                                item.unstaged &&
+                                                item.status == 'modified') ||
                                             (canIgnore && _canIgnore(item))))
                                       PopupMenuButton<String>(
                                         tooltip: 'Git staging actions',
@@ -1207,10 +1325,14 @@ class _WorkspaceGitStatusScreenState
                                           }
                                         },
                                         itemBuilder: (_) => [
-                                          if (canDiscard && item.unstaged && item.status == 'modified')
+                                          if (canDiscard &&
+                                              item.unstaged &&
+                                              item.status == 'modified')
                                             const PopupMenuItem(
                                               value: 'discard',
-                                              child: Text('Discard unstaged changes'),
+                                              child: Text(
+                                                'Discard unstaged changes',
+                                              ),
                                             ),
                                           if (canIgnore && _canIgnore(item))
                                             const PopupMenuItem(

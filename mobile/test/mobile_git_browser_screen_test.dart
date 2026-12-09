@@ -27,6 +27,7 @@ const _files = [
 class _GitClient implements MobileRuntimeClient {
   final historyLimits = <int>[];
   MobileWorkspaceGitHistory? customHistory;
+  Completer<MobileWorkspaceGitHistory>? deferredInitialHistory;
   final patchRequests = <(String, String?, String, String)>[];
   final pending = <String, Completer<MobileWorkspaceGitRevisionPatch>>{};
   bool deferPatches = false;
@@ -358,6 +359,7 @@ class _GitClient implements MobileRuntimeClient {
     int limit = 60,
   }) async {
     historyLimits.add(limit);
+    if (deferredInitialHistory case final pending?) return pending.future;
     if (customHistory case final history?) return history;
     return const MobileWorkspaceGitHistory(
       branch: 'main',
@@ -455,6 +457,50 @@ Future<void> _mount(
 }
 
 void main() {
+  testWidgets(
+    'warm history revisit paints commits before Host reply and gates stale actions',
+    (tester) async {
+      final client = _GitClient();
+      const screen = WorkspaceGitHistoryScreen(
+        hostId: 'host',
+        workspaceId: 'ws',
+        workspaceName: 'Test',
+      );
+      await _mount(tester, client, screen);
+      await tester.pumpAndSettle();
+      expect(find.text('Improve runtime'), findsOneWidget);
+      final original = await client.loadWorkspaceGitHistory('ws');
+      client.deferredInitialHistory = Completer<MobileWorkspaceGitHistory>();
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute(
+            builder: (_) => const WorkspaceGitHistoryScreen(
+              key: ValueKey('warm-history-revisit'),
+              hostId: 'host',
+              workspaceId: 'ws',
+              workspaceName: 'Test',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      Finder inRevisit(Finder finder) => find.descendant(
+        of: find.byKey(const ValueKey('warm-history-revisit')),
+        matching: finder,
+      );
+      expect(inRevisit(find.text('Improve runtime')), findsOneWidget);
+      expect(find.textContaining('Showing previous history'), findsOneWidget);
+      expect(inRevisit(find.byTooltip('Git commit actions')), findsNothing);
+      client.deferredInitialHistory!.complete(original);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Showing previous history'), findsNothing);
+      expect(find.text('Improve runtime'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'tag history keeps the exact selected tag through changed files and diff',
     (tester) async {

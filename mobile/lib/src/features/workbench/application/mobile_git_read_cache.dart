@@ -1,0 +1,234 @@
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+typedef MobileGitReadKey = ({
+  String host,
+  String workspace,
+  String view,
+  Object? perspective,
+});
+
+/// A memory-only presentation cache. Cached status, refs and history can be
+/// displayed while a new Host read is pending, but never authorize mutations.
+/// Connection identity is part of every lookup, even when IDs are reused.
+class MobileGitReadCache {
+  static const maxEntries = 16;
+  static const maxCodeUnits = 1024 * 1024;
+  static const maxAge = Duration(minutes: 5);
+
+  MobileGitReadCache({DateTime Function()? now}) : _now = now ?? DateTime.now;
+  final DateTime Function() _now;
+  final _entries = <MobileGitReadKey, _GitReadEntry>{};
+  final _pending = <MobileGitReadKey, _GitPending>{};
+
+  int get length => _entries.length;
+
+  T? peek<T>(MobileGitReadKey key, Object? source) {
+    final entry = _entries.remove(key);
+    if (entry == null) return null;
+    if (source == null ||
+        !identical(entry.source.target, source) ||
+        _now().difference(entry.at) > maxAge ||
+        entry.value is! T) {
+      return null;
+    }
+    _entries[key] = entry;
+    return entry.value as T;
+  }
+
+  /// Only initial, read-only loads may join another identical initial load.
+  /// Explicit refresh or post-mutation reads always supersede older work.
+  Future<T> load<T extends Object>(
+    MobileGitReadKey key,
+    Object source,
+    Future<T> Function() read, {
+    bool joinInitial = false,
+  }) {
+    final pending = _pending[key];
+    if (joinInitial &&
+        pending != null &&
+        pending.initial &&
+        identical(pending.source.target, source) &&
+        pending.future is Future<T>) {
+      return pending.future as Future<T>;
+    }
+    final token = Object();
+    final future = Future<T>.sync(read).then(
+      (value) {
+        if (identical(_pending[key]?.token, token)) {
+          _pending.remove(key);
+          remember(key, source, value);
+        }
+        return value;
+      },
+      onError: (Object error, StackTrace trace) {
+        if (identical(_pending[key]?.token, token)) _pending.remove(key);
+        Error.throwWithStackTrace(error, trace);
+      },
+    );
+    // Bound the registry as well as the snapshot cache; evicting an in-flight
+    // read only prevents it from publishing, never cancels the caller.
+    _pending.remove(key);
+    _pending[key] = _GitPending(
+      WeakReference(source),
+      token,
+      future,
+      joinInitial,
+    );
+    while (_pending.length > maxEntries) {
+      _pending.remove(_pending.keys.first);
+    }
+    return future;
+  }
+
+  void remember(MobileGitReadKey key, Object source, Object value) {
+    _entries.remove(key);
+    final cost = _cost(value);
+    if (cost == null || cost > maxCodeUnits) return;
+    _entries[key] = _GitReadEntry(WeakReference(source), value, cost, _now());
+    while (_entries.length > maxEntries ||
+        _entries.values.fold<int>(0, (sum, entry) => sum + entry.cost) >
+            maxCodeUnits) {
+      _entries.remove(_entries.keys.first);
+    }
+  }
+
+  static int? _cost(Object value) {
+    if (value is MobileWorkspaceGitStatus) {
+      if (value.items.length > 200) return null;
+      return value.items.fold<int>(
+        128,
+        (sum, row) => sum + row.relativePath.length + row.status.length + 64,
+      );
+    }
+    if (value is MobileLocalBranchCatalog) {
+      final rows = [...value.items, ...?value.remoteItems];
+      if (rows.length > 1024) return null;
+      return rows.fold<int>(
+        256,
+        (sum, row) =>
+            sum +
+            row.name.length +
+            row.oid.length +
+            (row.upstream?.length ?? 0) +
+            (row.workspaceId?.length ?? 0) +
+            (row.workspaceName?.length ?? 0) +
+            128,
+      );
+    }
+    if (value is MobileWorkspaceGitHistory) {
+      if (value.commits.length > 1000 || value.refs.length > 1024) return null;
+      final commits = value.commits.fold<int>(
+        256,
+        (sum, row) =>
+            sum +
+            row.id.length +
+            row.summary.length +
+            row.message.length +
+            row.author.length +
+            row.parents.fold<int>(0, (n, p) => n + p.length + 16) +
+            128,
+      );
+      return value.refs.fold<int>(
+        commits,
+        (sum, row) => sum + row.name.length + row.commitId.length + 64,
+      );
+    }
+    return null;
+  }
+
+  void invalidate(MobileGitReadKey key) {
+    _entries.remove(key);
+    _pending.remove(key);
+  }
+
+  void invalidateWorkspace(String host, String workspace) {
+    _entries.removeWhere(
+      (key, _) => key.host == host && key.workspace == workspace,
+    );
+    _pending.removeWhere(
+      (key, _) => key.host == host && key.workspace == workspace,
+    );
+  }
+
+  void clear() {
+    _entries.clear();
+    _pending.clear();
+  }
+}
+
+/// Reuse immutable commit rows only when a fresh authoritative page matches.
+/// Refs, cursors and permissions always come from the fresh response.
+MobileWorkspaceGitHistory reuseMobileGitHistoryRows(
+  MobileWorkspaceGitHistory? previous,
+  MobileWorkspaceGitHistory fresh,
+) {
+  if (previous == null ||
+      previous.branchScope != fresh.branchScope ||
+      !sameMobileGitBranch(previous.selectedBranch, fresh.selectedBranch) ||
+      !sameMobileGitTag(previous.selectedTag, fresh.selectedTag) ||
+      previous.commits.length != fresh.commits.length) {
+    return fresh;
+  }
+  for (var i = 0; i < fresh.commits.length; i++) {
+    final a = previous.commits[i], b = fresh.commits[i];
+    if (a.id != b.id ||
+        a.summary != b.summary ||
+        a.message != b.message ||
+        a.author != b.author ||
+        a.timestamp != b.timestamp ||
+        !listEquals(a.parents, b.parents)) {
+      return fresh;
+    }
+  }
+  return MobileWorkspaceGitHistory(
+    branch: fresh.branch,
+    commits: previous.commits,
+    branchScope: fresh.branchScope,
+    refs: fresh.refs,
+    truncated: fresh.truncated,
+    paged: fresh.paged,
+    selectedBranch: fresh.selectedBranch,
+    selectedTag: fresh.selectedTag,
+    nextCursor: fresh.nextCursor,
+    detachedHead: fresh.detachedHead,
+    checkoutSupported: fresh.checkoutSupported,
+  );
+}
+
+class _GitReadEntry {
+  const _GitReadEntry(this.source, this.value, this.cost, this.at);
+  final WeakReference<Object> source;
+  final Object value;
+  final int cost;
+  final DateTime at;
+}
+
+class _GitPending {
+  const _GitPending(this.source, this.token, this.future, this.initial);
+  final WeakReference<Object> source;
+  final Object token;
+  final Future<Object> future;
+  final bool initial;
+}
+
+final mobileGitReadCacheProvider = Provider<MobileGitReadCache>((ref) {
+  final cache = MobileGitReadCache();
+  final observer = _GitMemoryObserver(cache);
+  WidgetsBinding.instance.addObserver(observer);
+  ref.onDispose(() {
+    WidgetsBinding.instance.removeObserver(observer);
+    cache.clear();
+  });
+  return cache;
+});
+
+class _GitMemoryObserver with WidgetsBindingObserver {
+  _GitMemoryObserver(this.cache);
+  final MobileGitReadCache cache;
+  @override
+  void didHaveMemoryPressure() => cache.clear();
+}
