@@ -217,7 +217,7 @@ fn index_fingerprint(repo: &Repository) -> HostResult<String> {
     Ok(hex::encode(digest.finalize()))
 }
 
-fn changed_paths(
+pub(super) fn changed_paths(
     root: &WorkspaceNestedGitRoot,
     repo: &Repository,
     old: &git2::Tree<'_>,
@@ -264,7 +264,7 @@ fn changed_paths(
     Ok(json!(rows))
 }
 
-fn working_fingerprint(
+pub(super) fn working_fingerprint(
     root: &WorkspaceNestedGitRoot,
     paths: &BTreeSet<String>,
 ) -> HostResult<Value> {
@@ -657,7 +657,7 @@ fn prepare(
     })
 }
 
-fn worktree_matches_index(repo: &Repository) -> HostResult<()> {
+pub(super) fn worktree_matches_index(repo: &Repository) -> HostResult<()> {
     let mut options = StatusOptions::new();
     options
         .include_untracked(true)

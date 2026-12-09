@@ -171,7 +171,13 @@ pub(super) fn checkout_preflight(
         }
     }
     let mut check = CheckoutBuilder::new();
-    check.safe().dry_run().overwrite_ignored(false);
+    // libgit2 can write its index in the cleanup path even for DRY_RUN.
+    // Reviews must be read-only and also work under an existing index lock.
+    check
+        .safe()
+        .dry_run()
+        .overwrite_ignored(false)
+        .update_index(false);
     repo.checkout_tree(target.as_object(), Some(&mut check))
         .map_err(git_error)
 }

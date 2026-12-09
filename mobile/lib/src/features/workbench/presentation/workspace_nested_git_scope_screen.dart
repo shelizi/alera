@@ -79,12 +79,19 @@ class _WorkspaceNestedGitScopeScreenState
       !_writeUnconfirmed &&
       _commitSupported(scope) &&
       scope.canCommit;
-  bool _canGitlink(MobileNestedGitScope scope) =>
+  bool _canGitlink(MobileNestedGitScope scope, {bool unstage = false}) =>
       _current &&
       !_busy &&
       !_writeUnconfirmed &&
       widget.client.supportsNestedGitGitlink &&
-      MobileNestedGitlinkReview.canReview(scope);
+      (!unstage || widget.client.supportsNestedGitGitlinkUnstage) &&
+      MobileNestedGitlinkReview.canReview(scope, unstage: unstage);
+  bool _canCheckoutSubmodule(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      widget.client.supportsNestedGitSubmoduleCheckout &&
+      MobileNestedSubmoduleCheckoutReview.canReview(scope);
   bool _retired = false;
   String? _error;
   Timer? _guard;
@@ -274,8 +281,13 @@ class _WorkspaceNestedGitScopeScreenState
     if (success && _current && epoch == _epoch) await _refresh();
   }
 
-  Future<void> _stageGitlink(MobileNestedGitScope scope) async {
-    if (!_canGitlink(scope) || !identical(scope, _scope)) return;
+  Future<void> _stageGitlink(
+    MobileNestedGitScope scope, {
+    bool unstage = false,
+  }) async {
+    if (!_canGitlink(scope, unstage: unstage) || !identical(scope, _scope)) {
+      return;
+    }
     final epoch = _epoch;
     setState(() {
       _mutating = true;
@@ -284,9 +296,11 @@ class _WorkspaceNestedGitScopeScreenState
     var attempted = false;
     var success = false;
     try {
-      final review = await widget.client.reviewNestedGitlink(scope);
+      final review = unstage
+          ? await widget.client.reviewNestedGitlinkUnstage(scope)
+          : await widget.client.reviewNestedGitlink(scope);
       if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
-      if (!identical(review.scope, scope)) {
+      if (!identical(review.scope, scope) || review.unstage != unstage) {
         throw const FormatException('Unexpected parent gitlink review.');
       }
       if (!mounted) return;
@@ -294,7 +308,9 @@ class _WorkspaceNestedGitScopeScreenState
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Stage parent gitlink?'),
+          title: Text(
+            unstage ? 'Unstage parent gitlink?' : 'Stage parent gitlink?',
+          ),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -310,8 +326,10 @@ class _WorkspaceNestedGitScopeScreenState
               const Text('New gitlink'),
               SelectableText(review.newGitlinkOid),
               const SizedBox(height: 8),
-              const Text(
-                'Only the parent index records this commit. Neither repository is checked out, committed, or pushed. Uncommitted submodule files are not included.',
+              Text(
+                unstage
+                    ? 'Restore the parent HEAD gitlink in the parent index only. The submodule HEAD, index and working files remain unchanged.'
+                    : 'Only the parent index records this commit. Neither repository is checked out, committed, or pushed. Uncommitted submodule files are not included.',
               ),
             ],
           ),
@@ -323,7 +341,7 @@ class _WorkspaceNestedGitScopeScreenState
             FilledButton(
               key: const ValueKey('nested-gitlink-confirm'),
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Stage gitlink'),
+              child: Text(unstage ? 'Unstage gitlink' : 'Stage gitlink'),
             ),
           ],
         ),
@@ -346,6 +364,93 @@ class _WorkspaceNestedGitScopeScreenState
           _writeNotice = attempted
               ? 'Parent gitlink result unconfirmed. Refresh before retrying.'
               : 'Cannot review parent gitlink. Refresh Git status.';
+        });
+      }
+    } finally {
+      if (mounted && epoch == _epoch) {
+        setState(() {
+          _mutating = false;
+          _awaitingInteraction = false;
+        });
+      }
+    }
+    if (success && _current && epoch == _epoch) await _refresh();
+  }
+
+  Future<void> _checkoutSubmodule(MobileNestedGitScope scope) async {
+    if (!_canCheckoutSubmodule(scope) || !identical(scope, _scope)) return;
+    final epoch = _epoch;
+    setState(() {
+      _mutating = true;
+      _writeNotice = null;
+    });
+    var attempted = false;
+    var success = false;
+    try {
+      final review = await widget.client.reviewNestedSubmoduleCheckout(scope);
+      if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
+      if (!identical(review.scope, scope)) {
+        throw const FormatException('Unexpected submodule checkout review.');
+      }
+      if (!mounted) return;
+      setState(() => _awaitingInteraction = true);
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Checkout recorded commit?'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Submodule: /${scope.gitRoot}'),
+              const Text('Current HEAD'),
+              SelectableText(review.previousHeadOid),
+              const SizedBox(height: 8),
+              const Text('Recorded gitlink (target)'),
+              SelectableText(review.targetOid),
+              const SizedBox(height: 8),
+              const Text(
+                'Checkout will detach HEAD and update only this submodule index and working files. Parent index, parent HEAD and existing branches are unchanged. No fetch or push.',
+              ),
+              if (review.retainedRef != null)
+                Text('Previous commit retained by ${review.retainedRef}'),
+              Text('${review.changes.length} changed paths'),
+              for (final change in review.changes)
+                Text('${change['status']}: ${change['path']}'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('nested-submodule-checkout-confirm'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Checkout'),
+            ),
+          ],
+        ),
+      );
+      if (!_current ||
+          epoch != _epoch ||
+          approved != true ||
+          !identical(scope, _scope)) {
+        return;
+      }
+      attempted = true;
+      setState(() => _awaitingInteraction = false);
+      await widget.client.applyNestedSubmoduleCheckout(review);
+      if (!_current || epoch != _epoch) return;
+      success = true;
+    } on Object {
+      if (_current && epoch == _epoch) {
+        setState(() {
+          _writeUnconfirmed = true;
+          _writeNotice = attempted
+              ? 'Submodule checkout result unconfirmed. Refresh before retrying.'
+              : 'Cannot review recorded submodule checkout. Refresh or inspect on desktop.';
         });
       }
     } finally {
@@ -742,6 +847,30 @@ class _WorkspaceNestedGitScopeScreenState
                             : null,
                         icon: const Icon(Icons.add_link),
                         label: const Text('Stage parent gitlink'),
+                      ),
+                    if (widget.client.supportsNestedGitGitlinkUnstage &&
+                        MobileNestedGitlinkReview.canReview(
+                          scope,
+                          unstage: true,
+                        ))
+                      OutlinedButton.icon(
+                        key: const ValueKey('nested-gitlink-unstage'),
+                        onPressed: _canGitlink(scope, unstage: true)
+                            ? () => _stageGitlink(scope, unstage: true)
+                            : null,
+                        icon: const Icon(Icons.link_off),
+                        label: const Text('Unstage parent gitlink'),
+                      ),
+                    if (widget.client.supportsNestedGitSubmoduleCheckout &&
+                        scope.kind == MobileNestedGitKind.submodule &&
+                        scope.gitlinkOid != scope.localBranches?.headOid)
+                      OutlinedButton.icon(
+                        key: const ValueKey('nested-submodule-checkout'),
+                        onPressed: _canCheckoutSubmodule(scope)
+                            ? () => _checkoutSubmodule(scope)
+                            : null,
+                        icon: const Icon(Icons.check_circle_outline),
+                        label: const Text('Checkout recorded commit'),
                       ),
                   ],
                   if (scope != null)

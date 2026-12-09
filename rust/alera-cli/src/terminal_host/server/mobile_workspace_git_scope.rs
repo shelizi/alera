@@ -236,6 +236,12 @@ pub(super) async fn handle(
         if linked {
             status["linkedCommitSupported"] = json!(write::linked::eligible(&root,repo).is_ok());
             status["linkedIndexSupported"] = json!(write::linked::index_eligible(&root,repo).is_ok());
+            if !patch && root.kind()==WorkspaceNestedGitKind::Submodule {
+                if let Ok(info)=write::linked::gitlink::unstage_info(&root,&inspection) {
+                    status["parentGitlinkUnstage"]=info;
+                }
+                status["submoduleCheckoutSupported"]=json!(write::linked::gitlink::checkout::eligible(&root,&inspection).is_ok());
+            }
         }
         for (key,value) in inspection.info.as_object().expect("inspection info") {
             status[key]=value.clone();
@@ -2780,6 +2786,13 @@ mod tests {
         git(&module, &["checkout", "--detach", &source_oid.to_string()]);
         let linked_repo = Repository::open(&linked).unwrap();
         let module_repo = Repository::open(&module).unwrap();
+        // Checkout uses the repository's actual configuration, rather than
+        // the fixture command's temporary -c core.autocrlf=false override.
+        module_repo
+            .config()
+            .unwrap()
+            .set_bool("core.autocrlf", false)
+            .unwrap();
         assert!(linked_repo.is_worktree());
         assert!(module_repo.head_detached().unwrap());
         std::fs::write(linked.join("note.txt"), "linked working\n").unwrap();
@@ -3332,6 +3345,214 @@ mod tests {
             write::handle(10, &store, WorkspaceGitScopeGitlinkReview, &wrong)
                 .await
                 .is_err()
+        );
+        // Commit a fixture parent tree whose gitlink records the original
+        // source commit, leaving the newer child and unrelated staged note.
+        let mut committed_index = outer.index().unwrap();
+        committed_index.read(true).unwrap();
+        let mut committed_link = committed_index.get_path(Path::new("deps/lib"), 0).unwrap();
+        committed_link.id = source_oid;
+        committed_index.add(&committed_link).unwrap();
+        let old_parent = outer.find_commit(outer_oid).unwrap();
+        let mut committed_note = committed_index.get_path(Path::new("note.txt"), 0).unwrap();
+        committed_note.id = old_parent
+            .tree()
+            .unwrap()
+            .get_path(Path::new("note.txt"))
+            .unwrap()
+            .id();
+        committed_index.add(&committed_note).unwrap();
+        let tree = outer
+            .find_tree(committed_index.write_tree_to(&outer).unwrap())
+            .unwrap();
+        let sig = git2::Signature::now("Parent fixture", "parent@example.invalid").unwrap();
+        let parent_head = outer
+            .commit(
+                Some("HEAD"),
+                &sig,
+                &sig,
+                "Record submodule",
+                &tree,
+                &[&old_parent],
+            )
+            .unwrap();
+        index.read(true).unwrap();
+        assert_eq!(
+            index.get_path(Path::new("deps/lib"), 0).unwrap().id,
+            child_head
+        );
+        assert_eq!(
+            index.get_path(Path::new("note.txt"), 0).unwrap().id,
+            note.id
+        );
+
+        async fn module_status(store: &RuntimeStore) -> Value {
+            handle(
+                store,
+                WorkspaceGitScopeStatus,
+                &json!({
+                    "workspaceId":"ws","gitRoot":"deps/lib","inspectLinked":true
+                }),
+            )
+            .await
+            .unwrap()
+        }
+        async fn module_request(store: &RuntimeStore, action: &str) -> Value {
+            let status = module_status(store).await;
+            let mut req = json!({"workspaceId":"ws","gitRoot":"deps/lib",
+                "inspectionToken":status["inspectionToken"],"expectedBranch":status["branch"],
+                "expectedHeadOid":status["localBranches"]["headOid"],
+                "expectedGitlinkOid":status["gitlinkOid"],"action":action});
+            if action == "unstage" {
+                req["expectedParentHeadOid"] =
+                    status["parentGitlinkUnstage"]["parentHeadOid"].clone();
+                req["expectedParentHeadGitlinkOid"] =
+                    status["parentGitlinkUnstage"]["parentHeadGitlinkOid"].clone();
+            }
+            req
+        }
+        async fn module_review(store: &RuntimeStore, mut req: Value) -> (Value, Value) {
+            let preview = write::handle(10, store, WorkspaceGitScopeGitlinkReview, &req)
+                .await
+                .unwrap();
+            req["expectedToken"] = preview["reviewToken"].clone();
+            req["confirmed"] = json!(true);
+            (req, preview)
+        }
+        let status = module_status(&store).await;
+        assert_eq!(
+            status["parentGitlinkUnstage"]["parentHeadOid"],
+            parent_head.to_string()
+        );
+        assert_eq!(
+            status["parentGitlinkUnstage"]["parentHeadGitlinkOid"],
+            source_oid.to_string()
+        );
+        let (unstage, preview) =
+            module_review(&store, module_request(&store, "unstage").await).await;
+        assert_eq!(
+            preview["plan"]["previousGitlinkOid"],
+            child_head.to_string()
+        );
+        assert_eq!(preview["plan"]["newGitlinkOid"], source_oid.to_string());
+        assert_eq!(preview["action"], "unstage");
+        assert!(
+            write::handle(11, &store, WorkspaceGitScopeGitlinkApply, &unstage)
+                .await
+                .is_err()
+        );
+        let result = write::handle(10, &store, WorkspaceGitScopeGitlinkApply, &unstage)
+            .await
+            .unwrap();
+        index.read(true).unwrap();
+        assert_eq!(
+            index.get_path(Path::new("deps/lib"), 0).unwrap().id,
+            source_oid
+        );
+        assert_eq!(
+            index.get_path(Path::new("note.txt"), 0).unwrap().id,
+            note.id
+        );
+        assert_eq!(module_repo.head().unwrap().target(), Some(child_head));
+        assert_eq!(
+            std::fs::read(module_repo.path().join("index")).unwrap(),
+            module_index
+        );
+        assert_eq!(
+            std::fs::read(module.join("note.txt")).unwrap(),
+            b"submodule working\n"
+        );
+        let status = module_status(&store).await;
+        assert_eq!(status["inspectionToken"], result["newInspectionToken"]);
+        assert!(status["parentGitlinkUnstage"].is_null());
+        assert_eq!(status["submoduleCheckoutSupported"], true);
+        let parent_bytes = std::fs::read(outer.path().join("index")).unwrap();
+        let (checkout, preview) =
+            module_review(&store, module_request(&store, "checkoutRecorded").await).await;
+        assert_eq!(preview["plan"]["targetOid"], source_oid.to_string());
+        assert_eq!(preview["plan"]["retainedRef"], "refs/heads/mobile/attached");
+        assert_eq!(preview["plan"]["changes"][0]["path"], "note.txt");
+        assert_eq!(
+            std::fs::read(module_repo.path().join("index")).unwrap(),
+            module_index
+        );
+        assert!(
+            write::handle(11, &store, WorkspaceGitScopeGitlinkApply, &checkout)
+                .await
+                .is_err()
+        );
+        std::fs::write(module.join("note.txt"), "late working edit\n").unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeGitlinkApply, &checkout)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read(module.join("note.txt")).unwrap(),
+            b"late working edit\n"
+        );
+        std::fs::write(module.join("note.txt"), "submodule working\n").unwrap();
+        let (checkout, _) =
+            module_review(&store, module_request(&store, "checkoutRecorded").await).await;
+        std::fs::write(&child_lock, b"existing child lock").unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeGitlinkApply, &checkout)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&child_lock).unwrap(), b"existing child lock");
+        std::fs::remove_file(&child_lock).unwrap();
+        let result = write::handle(10, &store, WorkspaceGitScopeGitlinkApply, &checkout)
+            .await
+            .unwrap();
+        assert_eq!(result["applied"], true);
+        let after = module_status(&store).await;
+        assert_eq!(after["inspectionToken"], result["newInspectionToken"]);
+        assert_eq!(after["localBranches"]["headOid"], source_oid.to_string());
+        assert_eq!(after["detachedHead"], true);
+        assert_eq!(after["submoduleCheckoutSupported"], false);
+        assert_eq!(
+            module_repo
+                .find_reference("refs/heads/mobile/attached")
+                .unwrap()
+                .target(),
+            Some(child_head)
+        );
+        assert_eq!(
+            std::fs::read(module.join("note.txt")).unwrap(),
+            b"submodule-original\n"
+        );
+        assert_eq!(
+            std::fs::read(outer.path().join("index")).unwrap(),
+            parent_bytes
+        );
+        assert_eq!(outer.head().unwrap().target(), Some(parent_head));
+        assert_eq!(
+            std::fs::read(workspace.join("note.txt")).unwrap(),
+            b"outer-original\n"
+        );
+        assert_eq!(linked_repo.head().unwrap().target(), Some(commit_oid));
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeGitlinkApply, &checkout)
+                .await
+                .is_err()
+        );
+        // A detached orphan commit must not be abandoned, even if clean.
+        git(
+            &module,
+            &["commit", "--allow-empty", "-m", "unsaved detached work"],
+        );
+        let status = module_status(&store).await;
+        assert_eq!(status["submoduleCheckoutSupported"], false);
+        assert!(
+            write::handle(
+                10,
+                &store,
+                WorkspaceGitScopeGitlinkReview,
+                &module_request(&store, "checkoutRecorded").await
+            )
+            .await
+            .is_err()
         );
         // A fake .git pointer, even into the actual common store, cannot
         // masquerade as the registered linked worktree or submodule.

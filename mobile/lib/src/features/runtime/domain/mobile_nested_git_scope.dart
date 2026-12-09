@@ -46,6 +46,9 @@ class MobileNestedGitScope {
     this.inspectionToken,
     this.linkedIndexSupported,
     this.linkedCommitSupported,
+    this.parentHeadOidForUnstage,
+    this.parentHeadGitlinkOidForUnstage,
+    this.submoduleCheckoutSupported,
   );
   final String workspaceId;
   final String gitRoot;
@@ -57,6 +60,8 @@ class MobileNestedGitScope {
   final MobileNestedGitKind kind;
   final String? metadataOwner, gitlinkOid, inspectionToken;
   final bool linkedIndexSupported, linkedCommitSupported;
+  final String? parentHeadOidForUnstage, parentHeadGitlinkOidForUnstage;
+  final bool submoduleCheckoutSupported;
   bool get readOnly => kind != MobileNestedGitKind.independent;
   bool get canStage =>
       readOnly ? linkedIndexSupported : branch != null && !detachedHead;
@@ -90,6 +95,19 @@ class MobileNestedGitScope {
     final inspection = raw['inspectionToken'];
     final linkedIndex = raw['linkedIndexSupported'] ?? false;
     final linkedCommit = raw['linkedCommitSupported'] ?? false;
+    final parentUnstage = raw['parentGitlinkUnstage'];
+    final checkout = raw['submoduleCheckoutSupported'] ?? false;
+    if (checkout is! bool ||
+        (kind != MobileNestedGitKind.submodule &&
+            (parentUnstage != null || checkout)) ||
+        (parentUnstage != null &&
+            (parentUnstage is! Map ||
+                parentUnstage.length != 2 ||
+                !_nestedGitOid(parentUnstage['parentHeadOid']) ||
+                !_nestedGitOid(parentUnstage['parentHeadGitlinkOid']) ||
+                parentUnstage['parentHeadGitlinkOid'] == gitlink))) {
+      throw const FormatException('Invalid parent gitlink actions.');
+    }
     if (linkedIndex is! bool ||
         linkedCommit is! bool ||
         (kind == MobileNestedGitKind.independent &&
@@ -169,6 +187,15 @@ class MobileNestedGitScope {
             (raw['detachedHead'] == true) != (branch == null))) {
       throw const FormatException('Invalid linked Git checkout identity.');
     }
+    if (checkout &&
+        (!linkedIndex ||
+            localBranches?.headOid == null ||
+            localBranches!.headOid == gitlink ||
+            parsed.isNotEmpty)) {
+      throw const FormatException(
+        'Invalid recorded submodule checkout capability.',
+      );
+    }
     return MobileNestedGitScope._(
       workspaceId,
       gitRoot,
@@ -183,6 +210,13 @@ class MobileNestedGitScope {
       inspection as String?,
       linkedIndex,
       linkedCommit,
+      parentUnstage == null
+          ? null
+          : (parentUnstage as Map)['parentHeadOid'] as String,
+      parentUnstage == null
+          ? null
+          : (parentUnstage as Map)['parentHeadGitlinkOid'] as String,
+      checkout,
     );
   }
 
@@ -461,6 +495,10 @@ bool _samePaths(Object? raw, List<String> expected) =>
     ).every((match) => match);
 
 const mobileGitScopeGitlinkCapability = 'mobileWorkspaceGitScopeGitlinkV1';
+const mobileGitScopeGitlinkUnstageCapability =
+    'mobileWorkspaceGitScopeGitlinkUnstageV1';
+const mobileGitScopeSubmoduleCheckoutCapability =
+    'mobileWorkspaceGitScopeSubmoduleCheckoutV1';
 
 /// Only the verified stage-0 gitlink in the parent index may be changed.
 class MobileNestedGitlinkReview {
@@ -474,6 +512,7 @@ class MobileNestedGitlinkReview {
     this.previousGitlinkOid,
     this.newGitlinkOid,
     this.token,
+    this.unstage,
   );
   final MobileNestedGitScope scope;
   final String parentRoot,
@@ -483,40 +522,60 @@ class MobileNestedGitlinkReview {
       newGitlinkOid,
       token;
   final String? parentBranch, parentHeadGitlinkOid;
+  final bool unstage;
 
-  static bool canReview(MobileNestedGitScope scope) =>
+  static bool canReview(MobileNestedGitScope scope, {bool unstage = false}) =>
       scope.kind == MobileNestedGitKind.submodule &&
       scope.metadataOwner != null &&
       _nestedGitToken(scope.inspectionToken) &&
       _nestedGitOid(scope.gitlinkOid) &&
       _nestedGitOid(scope.localBranches?.headOid) &&
-      scope.gitlinkOid != scope.localBranches?.headOid;
+      (unstage
+          ? _nestedGitOid(scope.parentHeadOidForUnstage) &&
+                _nestedGitOid(scope.parentHeadGitlinkOidForUnstage) &&
+                scope.gitlinkOid != scope.parentHeadGitlinkOidForUnstage
+          : scope.gitlinkOid != scope.localBranches?.headOid);
 
-  static Map<String, Object?> request(MobileNestedGitScope scope) {
-    if (!canReview(scope)) {
+  static Map<String, Object?> request(
+    MobileNestedGitScope scope, {
+    bool unstage = false,
+  }) {
+    if (!canReview(scope, unstage: unstage)) {
       throw ArgumentError(
         'Select a verified submodule with a different recorded gitlink.',
       );
     }
-    return {...scope.writeAnchor, 'expectedGitlinkOid': scope.gitlinkOid};
+    return {
+      ...scope.writeAnchor,
+      'expectedGitlinkOid': scope.gitlinkOid,
+      if (unstage) ...{
+        'action': 'unstage',
+        'expectedParentHeadOid': scope.parentHeadOidForUnstage,
+        'expectedParentHeadGitlinkOid': scope.parentHeadGitlinkOidForUnstage,
+      },
+    };
   }
 
-  static bool _matches(Map<String, Object?> raw, MobileNestedGitScope scope) =>
-      request(scope).entries.every(
-        (entry) => raw.containsKey(entry.key) && raw[entry.key] == entry.value,
-      );
+  static bool _matches(
+    Map<String, Object?> raw,
+    MobileNestedGitScope scope,
+    bool unstage,
+  ) => request(scope, unstage: unstage).entries.every(
+    (entry) => raw.containsKey(entry.key) && raw[entry.key] == entry.value,
+  );
 
   factory MobileNestedGitlinkReview.parse(
     Map<String, Object?> raw,
-    MobileNestedGitScope scope,
-  ) {
+    MobileNestedGitScope scope, {
+    bool unstage = false,
+  }) {
     final plan = raw['plan'];
     final parent = scope.metadataOwner;
     final relative = parent == null || parent.isEmpty
         ? scope.gitRoot
         : scope.gitRoot.substring(parent.length + 1);
-    if (!canReview(scope) ||
-        !_matches(raw, scope) ||
+    if (!canReview(scope, unstage: unstage) ||
+        !_matches(raw, scope, unstage) ||
         raw['applied'] != false ||
         raw['newInspectionToken'] != null ||
         !_nestedGitToken(raw['reviewToken']) ||
@@ -533,7 +592,12 @@ class MobileNestedGitlinkReview {
         (plan['parentHeadGitlinkOid'] != null &&
             !_nestedGitOid(plan['parentHeadGitlinkOid'])) ||
         plan['previousGitlinkOid'] != scope.gitlinkOid ||
-        plan['newGitlinkOid'] != scope.localBranches!.headOid) {
+        (unstage
+            ? plan['parentHeadOid'] != scope.parentHeadOidForUnstage ||
+                  plan['parentHeadGitlinkOid'] !=
+                      scope.parentHeadGitlinkOidForUnstage ||
+                  plan['newGitlinkOid'] != scope.parentHeadGitlinkOidForUnstage
+            : plan['newGitlinkOid'] != scope.localBranches!.headOid)) {
       throw const FormatException('Parent gitlink review differs.');
     }
     return MobileNestedGitlinkReview._(
@@ -544,8 +608,11 @@ class MobileNestedGitlinkReview {
       plan['parentHeadOid'] as String,
       plan['parentHeadGitlinkOid'] as String?,
       scope.gitlinkOid!,
-      scope.localBranches!.headOid!,
+      (unstage
+          ? scope.parentHeadGitlinkOidForUnstage
+          : scope.localBranches!.headOid)!,
       raw['reviewToken'] as String,
+      unstage,
     );
   }
 
@@ -557,6 +624,166 @@ class MobileNestedGitlinkReview {
     'parentHeadGitlinkOid': parentHeadGitlinkOid,
     'previousGitlinkOid': previousGitlinkOid,
     'newGitlinkOid': newGitlinkOid,
+  };
+  Map<String, Object?> get applyRequest => {
+    ...request(scope, unstage: unstage),
+    'expectedToken': token,
+    'confirmed': true,
+  };
+
+  String verifyReceipt(Map<String, Object?> raw) {
+    final actual = raw['plan'];
+    if (!_matches(raw, scope, unstage) ||
+        raw['applied'] != true ||
+        raw['reviewToken'] != token ||
+        !_nestedGitToken(raw['newInspectionToken']) ||
+        raw['newInspectionToken'] == scope.inspectionToken ||
+        actual is! Map ||
+        actual.length != plan.length ||
+        !plan.entries.every(
+          (entry) =>
+              actual.containsKey(entry.key) && actual[entry.key] == entry.value,
+        )) {
+      throw const FormatException('Parent gitlink receipt differs.');
+    }
+    return raw['newInspectionToken'] as String;
+  }
+}
+
+/// A recorded submodule checkout is always detached; it never updates the
+/// parent's index or the previous local branch.
+class MobileNestedSubmoduleCheckoutReview {
+  const MobileNestedSubmoduleCheckoutReview._(
+    this.scope,
+    this.token,
+    this.parentBranch,
+    this.parentHeadOid,
+    this.targetTreeOid,
+    this.retainedRef,
+    this.retainedOid,
+    this.changes,
+  );
+  final MobileNestedGitScope scope;
+  final String token, parentHeadOid, targetTreeOid;
+  final String? parentBranch, retainedRef, retainedOid;
+  final List<Map<String, Object?>> changes;
+  String get previousHeadOid => scope.localBranches!.headOid!;
+  String get targetOid => scope.gitlinkOid!;
+
+  static bool canReview(MobileNestedGitScope scope) =>
+      scope.kind == MobileNestedGitKind.submodule &&
+      scope.submoduleCheckoutSupported &&
+      scope.linkedIndexSupported &&
+      scope.items.isEmpty &&
+      !scope.truncated &&
+      _nestedGitToken(scope.inspectionToken) &&
+      _nestedGitOid(scope.gitlinkOid) &&
+      _nestedGitOid(scope.localBranches?.headOid) &&
+      scope.gitlinkOid != scope.localBranches?.headOid;
+
+  static Map<String, Object?> request(MobileNestedGitScope scope) {
+    if (!canReview(scope)) {
+      throw ArgumentError('Select a clean verified submodule.');
+    }
+    return {
+      ...scope.writeAnchor,
+      'expectedGitlinkOid': scope.gitlinkOid,
+      'action': 'checkoutRecorded',
+    };
+  }
+
+  static bool _matches(Map<String, Object?> raw, MobileNestedGitScope scope) =>
+      request(scope).entries.every(
+        (entry) => raw.containsKey(entry.key) && raw[entry.key] == entry.value,
+      );
+
+  factory MobileNestedSubmoduleCheckoutReview.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitScope scope,
+  ) {
+    final plan = raw['plan'];
+    if (!canReview(scope) ||
+        !_matches(raw, scope) ||
+        raw['applied'] != false ||
+        raw['newInspectionToken'] != null ||
+        !_nestedGitToken(raw['reviewToken']) ||
+        plan is! Map ||
+        plan.length != 10 ||
+        plan['parentRoot'] != scope.metadataOwner ||
+        !plan.containsKey('parentBranch') ||
+        (plan['parentBranch'] != null &&
+            !_nestedGitBranch(plan['parentBranch'])) ||
+        !_nestedGitOid(plan['parentHeadOid']) ||
+        plan['previousHeadOid'] != scope.localBranches!.headOid ||
+        plan['targetOid'] != scope.gitlinkOid ||
+        !_nestedGitOid(plan['targetTreeOid']) ||
+        plan['detached'] != true ||
+        !plan.containsKey('retainedRef') ||
+        !plan.containsKey('retainedOid') ||
+        plan['changes'] is! List ||
+        (plan['changes'] as List).length > maxScopedGitStatusItems) {
+      throw const FormatException(
+        'Recorded submodule checkout review differs.',
+      );
+    }
+    final retained = plan['retainedRef'], retainedOid = plan['retainedOid'];
+    if (scope.branch != null) {
+      if (retained != 'refs/heads/${scope.branch}' ||
+          retainedOid != scope.localBranches!.headOid) {
+        throw const FormatException(
+          'Previous submodule branch is not retained.',
+        );
+      }
+    } else if (retained == null
+        ? retainedOid != null
+        : retained is! String ||
+              !_nestedGitOid(retainedOid) ||
+              !((retained.startsWith('refs/heads/') &&
+                      _nestedGitBranch(retained.substring(11))) ||
+                  (retained.startsWith('refs/tags/') &&
+                      _nestedGitBranch(retained.substring(10))))) {
+      throw const FormatException('Invalid retained submodule ref.');
+    }
+    final seen = <String>{};
+    final changes = <Map<String, Object?>>[];
+    for (final row in plan['changes'] as List) {
+      if (row is! Map ||
+          row.length != 4 ||
+          row['path'] is! String ||
+          !validNestedGitPath(row['path'] as String) ||
+          !seen.add(row['path'] as String) ||
+          !const {'added', 'deleted', 'modified'}.contains(row['status']) ||
+          !_nestedGitOid(row['oldOid']) ||
+          !_nestedGitOid(row['newOid'])) {
+        throw const FormatException('Invalid recorded checkout path.');
+      }
+      changes.add(
+        Map<String, Object?>.unmodifiable(Map<String, Object?>.from(row)),
+      );
+    }
+    return MobileNestedSubmoduleCheckoutReview._(
+      scope,
+      raw['reviewToken'] as String,
+      plan['parentBranch'] as String?,
+      plan['parentHeadOid'] as String,
+      plan['targetTreeOid'] as String,
+      retained as String?,
+      retainedOid as String?,
+      List.unmodifiable(changes),
+    );
+  }
+
+  Map<String, Object?> get plan => {
+    'parentRoot': scope.metadataOwner,
+    'parentBranch': parentBranch,
+    'parentHeadOid': parentHeadOid,
+    'previousHeadOid': previousHeadOid,
+    'targetOid': targetOid,
+    'targetTreeOid': targetTreeOid,
+    'detached': true,
+    'retainedRef': retainedRef,
+    'retainedOid': retainedOid,
+    'changes': changes,
   };
   Map<String, Object?> get applyRequest => {
     ...request(scope),
@@ -573,11 +800,32 @@ class MobileNestedGitlinkReview {
         raw['newInspectionToken'] == scope.inspectionToken ||
         actual is! Map ||
         actual.length != plan.length ||
-        !plan.entries.every(
-          (entry) =>
-              actual.containsKey(entry.key) && actual[entry.key] == entry.value,
-        )) {
-      throw const FormatException('Parent gitlink receipt differs.');
+        !plan.entries
+            .where((entry) => entry.key != 'changes')
+            .every(
+              (entry) =>
+                  actual.containsKey(entry.key) &&
+                  actual[entry.key] == entry.value,
+            ) ||
+        actual['changes'] is! List ||
+        (actual['changes'] as List).length != changes.length) {
+      throw const FormatException(
+        'Recorded submodule checkout receipt differs.',
+      );
+    }
+    final actualChanges = actual['changes'] as List;
+    for (var i = 0; i < changes.length; i++) {
+      final row = actualChanges[i];
+      if (row is! Map ||
+          row.length != changes[i].length ||
+          !changes[i].entries.every(
+            (entry) =>
+                row.containsKey(entry.key) && row[entry.key] == entry.value,
+          )) {
+        throw const FormatException(
+          'Recorded submodule checkout paths differ.',
+        );
+      }
     }
     return raw['newInspectionToken'] as String;
   }

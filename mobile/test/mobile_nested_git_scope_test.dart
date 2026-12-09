@@ -62,6 +62,10 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsNestedGitGitlink => false;
   @override
+  bool get supportsNestedGitGitlinkUnstage => false;
+  @override
+  bool get supportsNestedGitSubmoduleCheckout => false;
+  @override
   bool get supportsNestedGitWrites => false;
   @override
   bool get supportsNestedGitBranchWrites => false;
@@ -534,6 +538,133 @@ class _GitlinkClient extends _LinkedReadClient {
       'newInspectionToken': '9' * 64,
     });
     staged = true;
+    return token;
+  }
+}
+
+class _SubmoduleCheckoutClient extends _GitlinkClient {
+  bool unstageEnabled = true,
+      checkoutEnabled = true,
+      checkedOut = false,
+      dirty = false;
+  bool unstageStaged = true;
+  String childHead = _head;
+  final checkoutReviews = <MobileNestedSubmoduleCheckoutReview>[];
+  final checkoutApplies = <MobileNestedSubmoduleCheckoutReview>[];
+  @override
+  bool get supportsNestedGitLinkedIndex => true;
+  @override
+  bool get supportsNestedGitGitlinkUnstage => unstageEnabled;
+  @override
+  bool get supportsNestedGitSubmoduleCheckout => checkoutEnabled;
+  @override
+  Map<String, Object?> linkedJson(String root) => {
+    ...super.linkedJson(root),
+    'gitlinkOid': unstageStaged ? _head : _commit,
+    'inspectionToken': checkedOut
+        ? 'a' * 64
+        : unstageStaged
+        ? '8' * 64
+        : '9' * 64,
+    'items': dirty ? scopeJson(root: root)['items'] : [],
+    'linkedIndexSupported': true,
+    if (unstageStaged)
+      'parentGitlinkUnstage': {
+        'parentHeadOid': '6' * 40,
+        'parentHeadGitlinkOid': _commit,
+      },
+    'submoduleCheckoutSupported': !unstageStaged && !checkedOut && !dirty,
+    'localBranches': {
+      'branch': null,
+      'headOid': childHead,
+      'truncated': false,
+      'items': [],
+    },
+  };
+  Map<String, Object?> unstageJson(MobileNestedGitScope scope) => {
+    ...MobileNestedGitlinkReview.request(scope, unstage: true),
+    'reviewToken': _token,
+    'applied': false,
+    'newInspectionToken': null,
+    'plan': {
+      'parentRoot': scope.metadataOwner,
+      'relativePath': scope.gitRoot,
+      'parentBranch': 'main',
+      'parentHeadOid': '6' * 40,
+      'parentHeadGitlinkOid': _commit,
+      'previousGitlinkOid': scope.gitlinkOid,
+      'newGitlinkOid': _commit,
+    },
+  };
+  @override
+  Future<MobileNestedGitlinkReview> reviewNestedGitlinkUnstage(
+    MobileNestedGitScope scope,
+  ) async =>
+      MobileNestedGitlinkReview.parse(unstageJson(scope), scope, unstage: true);
+  @override
+  Future<String> applyNestedGitlink(MobileNestedGitlinkReview review) async {
+    if (!review.unstage) return super.applyNestedGitlink(review);
+    applies.add(review);
+    if (failApply) throw StateError('Unknown gitlink result');
+    final token = review.verifyReceipt({
+      ...unstageJson(review.scope),
+      'applied': true,
+      'newInspectionToken': '9' * 64,
+    });
+    unstageStaged = false;
+    return token;
+  }
+
+  Map<String, Object?> checkoutJson(MobileNestedGitScope scope) => {
+    ...MobileNestedSubmoduleCheckoutReview.request(scope),
+    'reviewToken': _token,
+    'applied': false,
+    'newInspectionToken': null,
+    'plan': {
+      'parentRoot': scope.metadataOwner,
+      'parentBranch': 'main',
+      'parentHeadOid': '6' * 40,
+      'previousHeadOid': scope.localBranches!.headOid,
+      'targetOid': scope.gitlinkOid,
+      'targetTreeOid': '5' * 40,
+      'detached': true,
+      'retainedRef': 'refs/heads/mobile/saved',
+      'retainedOid': _head,
+      'changes': [
+        {
+          'path': 'note.txt',
+          'status': 'modified',
+          'oldOid': '3' * 40,
+          'newOid': '4' * 40,
+        },
+      ],
+    },
+  };
+  @override
+  Future<MobileNestedSubmoduleCheckoutReview> reviewNestedSubmoduleCheckout(
+    MobileNestedGitScope scope,
+  ) async {
+    final review = MobileNestedSubmoduleCheckoutReview.parse(
+      checkoutJson(scope),
+      scope,
+    );
+    checkoutReviews.add(review);
+    return review;
+  }
+
+  @override
+  Future<String> applyNestedSubmoduleCheckout(
+    MobileNestedSubmoduleCheckoutReview review,
+  ) async {
+    checkoutApplies.add(review);
+    if (failApply) throw StateError('Unknown checkout result');
+    final token = review.verifyReceipt({
+      ...checkoutJson(review.scope),
+      'applied': true,
+      'newInspectionToken': 'a' * 64,
+    });
+    checkedOut = true;
+    childHead = review.targetOid;
     return token;
   }
 }
@@ -1658,6 +1789,160 @@ Future<void> _mount(
 }
 
 void main() {
+  test('parent gitlink unstage pins committed parent HEAD and leaves child HEAD unchanged', () async {
+    final client = _SubmoduleCheckoutClient();
+    final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+    expect(MobileNestedGitlinkReview.canReview(scope), isFalse);
+    expect(MobileNestedGitlinkReview.canReview(scope, unstage: true), isTrue);
+    final review = await client.reviewNestedGitlinkUnstage(scope);
+    expect(review.unstage, isTrue);
+    expect(review.newGitlinkOid, _commit);
+    expect(review.applyRequest['expectedParentHeadOid'], '6' * 40);
+    final raw = client.unstageJson(scope);
+    expect(
+      () => MobileNestedGitlinkReview.parse(
+        {
+          ...raw,
+          'plan': {...review.plan, 'parentHeadOid': '7' * 40},
+        },
+        scope,
+        unstage: true,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => MobileNestedGitlinkReview.parse(
+        {
+          ...raw,
+          'plan': {...review.plan, 'newGitlinkOid': _head},
+        },
+        scope,
+        unstage: true,
+      ),
+      throwsFormatException,
+    );
+    await client.applyNestedGitlink(review);
+    final fresh = await client.loadNestedGitScope('ws', 'packages/inner');
+    expect(fresh.gitlinkOid, _commit);
+    expect(fresh.localBranches!.headOid, _head);
+    expect(MobileNestedGitlinkReview.canReview(fresh, unstage: true), isFalse);
+    expect(MobileNestedSubmoduleCheckoutReview.canReview(fresh), isTrue);
+  });
+
+  test('recorded checkout review and receipt bind detached target and exact file paths', () async {
+    final client = _SubmoduleCheckoutClient()..unstageStaged = false;
+    final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+    final review = await client.reviewNestedSubmoduleCheckout(scope);
+    expect(review.targetOid, _commit);
+    expect(review.previousHeadOid, _head);
+    expect(review.retainedRef, 'refs/heads/mobile/saved');
+    final raw = client.checkoutJson(scope);
+    expect(
+      () => MobileNestedSubmoduleCheckoutReview.parse({
+        ...raw,
+        'plan': {...review.plan, 'targetOid': _head},
+      }, scope),
+      throwsFormatException,
+    );
+    expect(
+      () => review.verifyReceipt({
+        ...raw,
+        'applied': true,
+        'newInspectionToken': 'a' * 64,
+        'plan': {...review.plan, 'changes': []},
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => review.verifyReceipt({
+        ...raw,
+        'applied': true,
+        'newInspectionToken': scope.inspectionToken,
+      }),
+      throwsFormatException,
+    );
+    await client.applyNestedSubmoduleCheckout(review);
+    final fresh = await client.loadNestedGitScope('ws', 'packages/inner');
+    expect(fresh.localBranches!.headOid, _commit);
+    expect(fresh.gitlinkOid, _commit);
+    expect(fresh.detachedHead, isTrue);
+    expect(MobileNestedSubmoduleCheckoutReview.canReview(fresh), isFalse);
+  });
+
+  testWidgets(
+    'submodule unstage and recorded checkout have independent confirmations',
+    (tester) async {
+      final client = _SubmoduleCheckoutClient();
+      await _mount(tester, client, () => true);
+      final unstage = find.byKey(const ValueKey('nested-gitlink-unstage'));
+      await tester.ensureVisible(unstage);
+      await tester.tap(unstage);
+      await tester.pumpAndSettle();
+      expect(find.text('Unstage parent gitlink?'), findsOneWidget);
+      expect(client.applies, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('nested-gitlink-confirm')));
+      await tester.pumpAndSettle();
+      expect(client.applies.single.unstage, isTrue);
+      expect(client.childHead, _head);
+      final checkout = find.byKey(const ValueKey('nested-submodule-checkout'));
+      await tester.ensureVisible(checkout);
+      await tester.pumpAndSettle();
+      await tester.tap(checkout);
+      await tester.pumpAndSettle();
+      expect(find.text('Checkout recorded commit?'), findsOneWidget);
+      expect(client.checkoutApplies, isEmpty);
+      await tester.tap(
+        find.byKey(const ValueKey('nested-submodule-checkout-confirm')),
+      );
+      await tester.pumpAndSettle();
+      expect(client.checkoutApplies.single.targetOid, _commit);
+      expect(client.childHead, _commit);
+      expect(
+        find.byKey(const ValueKey('nested-submodule-checkout')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'dirty, unsupported or retired Host cannot perform recorded submodule checkout',
+    (tester) async {
+      final client = _SubmoduleCheckoutClient()
+        ..unstageStaged = false
+        ..dirty = true
+        ..checkoutEnabled = false;
+      var current = true;
+      await _mount(tester, client, () => current);
+      expect(
+        find.byKey(const ValueKey('nested-submodule-checkout')),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      client.checkoutEnabled = true;
+      await _mount(tester, client, () => current);
+      final checkout = find.byKey(const ValueKey('nested-submodule-checkout'));
+      expect(tester.widget<OutlinedButton>(checkout).onPressed, isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      client.dirty = false;
+      await _mount(tester, client, () => current);
+      await tester.ensureVisible(checkout);
+      await tester.tap(checkout);
+      await tester.pumpAndSettle();
+      expect(find.text('Checkout recorded commit?'), findsOneWidget);
+      current = false;
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(
+        find.byKey(const ValueKey('nested-submodule-checkout-confirm')),
+      );
+      await tester.pumpAndSettle();
+      expect(client.checkoutApplies, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('parent gitlink review and receipt bind the exact parent, path and checkout', () async {
     final client = _GitlinkClient();
     final scope = await client.loadNestedGitScope('ws', 'packages/inner');

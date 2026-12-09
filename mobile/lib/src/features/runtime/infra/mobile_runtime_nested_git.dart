@@ -497,6 +497,67 @@ mixin MobileRuntimeNestedGitRequests {
       supportsNestedGitLinkedRead &&
       runtimeCapabilities.contains(mobileGitScopeGitlinkCapability);
 
+  bool get supportsNestedGitGitlinkUnstage =>
+      supportsNestedGitGitlink &&
+      runtimeCapabilities.contains(mobileGitScopeGitlinkUnstageCapability);
+
+  bool get supportsNestedGitSubmoduleCheckout =>
+      supportsNestedGitLinkedIndex &&
+      supportsNestedGitGitlink &&
+      runtimeCapabilities.contains(mobileGitScopeSubmoduleCheckoutCapability);
+
+  Future<MobileNestedGitlinkReview> reviewNestedGitlinkUnstage(
+    MobileNestedGitScope scope,
+  ) async {
+    if (!supportsNestedGitGitlinkUnstage) {
+      throw UnsupportedError('Update Host to unstage parent gitlinks.');
+    }
+    return MobileNestedGitlinkReview.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeGitlinkReview',
+        MobileNestedGitlinkReview.request(scope, unstage: true),
+        const Duration(seconds: 60),
+      ),
+      scope,
+      unstage: true,
+    );
+  }
+
+  Future<MobileNestedSubmoduleCheckoutReview> reviewNestedSubmoduleCheckout(
+    MobileNestedGitScope scope,
+  ) async {
+    if (!supportsNestedGitSubmoduleCheckout) {
+      throw UnsupportedError(
+        'Update Host to checkout recorded submodule commits.',
+      );
+    }
+    return MobileNestedSubmoduleCheckoutReview.parse(
+      await requestMap(
+        'mobile.workspaceGit.scopeGitlinkReview',
+        MobileNestedSubmoduleCheckoutReview.request(scope),
+        const Duration(seconds: 90),
+      ),
+      scope,
+    );
+  }
+
+  Future<String> applyNestedSubmoduleCheckout(
+    MobileNestedSubmoduleCheckoutReview review,
+  ) async {
+    if (!supportsNestedGitSubmoduleCheckout) {
+      throw UnsupportedError(
+        'Update Host to checkout recorded submodule commits.',
+      );
+    }
+    return review.verifyReceipt(
+      await requestMap(
+        'mobile.workspaceGit.scopeGitlinkApply',
+        review.applyRequest,
+        const Duration(seconds: 120),
+      ),
+    );
+  }
+
   Future<MobileNestedGitlinkReview> reviewNestedGitlink(
     MobileNestedGitScope scope,
   ) async {
@@ -514,8 +575,9 @@ mixin MobileRuntimeNestedGitRequests {
   }
 
   Future<String> applyNestedGitlink(MobileNestedGitlinkReview review) async {
-    if (!supportsNestedGitGitlink) {
-      throw UnsupportedError('Update Host to stage a parent gitlink.');
+    if (!supportsNestedGitGitlink ||
+        (review.unstage && !supportsNestedGitGitlinkUnstage)) {
+      throw UnsupportedError('Update Host to update a parent gitlink.');
     }
     return review.verifyReceipt(
       await requestMap(

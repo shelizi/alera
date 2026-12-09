@@ -1,9 +1,11 @@
 //! Review and stage precisely one verified submodule commit in its parent's
 //! index. Never checks out either repository or advances any ref.
 use super::*;
+#[path = "mobile_workspace_git_scope_submodule_checkout.rs"]
+pub(in super::super::super) mod checkout;
 
 fn denied() -> HostError {
-    state("Submodule gitlink changed or cannot be safely staged. Refresh and review again.")
+    state("Submodule gitlink changed or cannot be safely updated. Refresh and review again.")
 }
 
 fn parent_head(repo: &Repository, git: &Path) -> HostResult<(Option<String>, Oid)> {
@@ -70,6 +72,7 @@ fn prepare(
     root: &WorkspaceNestedGitRoot,
     observed: &inspection::Inspection,
     parent: &Repository,
+    unstage: bool,
 ) -> HostResult<Candidate> {
     if root.kind() != WorkspaceNestedGitKind::Submodule
         || observed.repo.state() != git2::RepositoryState::Clean
@@ -102,7 +105,7 @@ fn prepare(
         })
         .ok_or_else(denied)?;
     let previous = entry.id;
-    if previous == head || observed.info["gitlinkOid"] != previous.to_string() {
+    if observed.info["gitlinkOid"] != previous.to_string() {
         return Err(denied());
     }
     let committed = parent
@@ -113,9 +116,20 @@ fn prepare(
         .get_path(Path::new(&relative))
         .ok()
         .filter(|item| item.filemode() == 0o160000)
-        .map(|item| item.id().to_string());
+        .map(|item| item.id());
+    // Unstage restores only an existing stage-0 gitlink from parent HEAD.
+    // Removing a newly added gitlink would invalidate ownership and is
+    // intentionally a separate desktop operation.
+    let target = if unstage {
+        committed.ok_or_else(denied)?
+    } else {
+        head
+    };
+    if previous == target {
+        return Err(denied());
+    }
     // Keep all other entries exactly as reviewed; only change the gitlink OID.
-    entry.id = head;
+    entry.id = target;
     index.add(&entry).map_err(|_| denied())?;
     let candidate_semantic = index_fingerprint(&index);
     let modules = owner.join(".gitmodules");
@@ -123,8 +137,8 @@ fn prepare(
     let mapping = std::fs::read(&modules).map_err(|_| denied())?;
     let plan = Plan {
         receipt: json!({"parentRoot":observed.info["metadataOwner"],"relativePath":relative,
-            "parentBranch":branch,"parentHeadOid":parent_oid.to_string(),"parentHeadGitlinkOid":committed,
-            "previousGitlinkOid":previous.to_string(),"newGitlinkOid":head.to_string()}),
+            "parentBranch":branch,"parentHeadOid":parent_oid.to_string(),"parentHeadGitlinkOid":committed.map(|id|id.to_string()),
+            "previousGitlinkOid":previous.to_string(),"newGitlinkOid":target.to_string()}),
         parent_sha: hex::encode(Sha256::digest(&original)),
         original_semantic,
         candidate_semantic,
@@ -138,6 +152,17 @@ fn prepare(
         original,
         entry,
     })
+}
+
+pub(in super::super::super) fn unstage_info(
+    root: &WorkspaceNestedGitRoot,
+    observed: &inspection::Inspection,
+) -> HostResult<Value> {
+    let candidate = prepare(root, observed, &open_parent(root)?, true)?;
+    Ok(
+        json!({"parentHeadOid":candidate.plan.receipt["parentHeadOid"],
+        "parentHeadGitlinkOid":candidate.plan.receipt["parentHeadGitlinkOid"]}),
+    )
 }
 
 fn serialize(git: &Path, candidate: &Candidate) -> HostResult<Vec<u8>> {
@@ -175,6 +200,9 @@ pub(in super::super) async fn handle(
     operation: MobileWorkspaceFileOperation,
     payload: &Value,
 ) -> HostResult<Value> {
+    if payload["action"] == "checkoutRecorded" {
+        return checkout::handle(owner, store, operation, payload).await;
+    }
     use MobileWorkspaceFileOperation::*;
     let applying = operation == WorkspaceGitScopeGitlinkApply;
     let mut keys = vec![
@@ -185,6 +213,17 @@ pub(in super::super) async fn handle(
         "expectedHeadOid",
         "expectedGitlinkOid",
     ];
+    let unstage = payload.get("action").is_some();
+    if unstage {
+        if payload["action"] != "unstage" {
+            return Err(denied());
+        }
+        keys.extend([
+            "action",
+            "expectedParentHeadOid",
+            "expectedParentHeadGitlinkOid",
+        ]);
+    }
     if applying {
         keys.extend(["expectedToken", "confirmed"]);
     }
@@ -233,8 +272,12 @@ pub(in super::super) async fn handle(
             return Err(denied());
         }
         let parent = open_parent(&root)?;
-        let candidate = prepare(&root, &observed, &parent)?;
+        let candidate = prepare(&root, &observed, &parent,unstage)?;
         let plan = &candidate.plan;
+        if unstage&&(payload["expectedParentHeadOid"]!=plan.receipt["parentHeadOid"]||
+            payload["expectedParentHeadGitlinkOid"]!=plan.receipt["parentHeadGitlinkOid"]){
+            return Err(denied());
+        }
         let review = token(
             owner,
             &workspace,
@@ -243,6 +286,7 @@ pub(in super::super) async fn handle(
             "parentGitlink",
             &json!([
                 inspect,
+                unstage,
                 plan.receipt,
                 plan.parent_sha,
                 plan.original_semantic,
@@ -301,7 +345,7 @@ pub(in super::super) async fn handle(
             Ok(fresh)
         };
         let fresh = checked()?;
-        if prepare(&root, &fresh, &open_parent(&root)?)?.plan != *plan {
+        if prepare(&root, &fresh, &open_parent(&root)?,unstage)?.plan != *plan {
             return Err(denied());
         }
         let mut new_inspection = Value::Null;
@@ -328,19 +372,19 @@ pub(in super::super) async fn handle(
             }
             let fresh = checked()?;
             let parent = open_parent(&root)?;
-            let current = prepare(&root, &fresh, &parent)?;
+            let current = prepare(&root, &fresh, &parent,unstage)?;
             if current.plan != *plan {
                 return Err(denied());
             }
             let bytes = serialize(&git, &current)?;
-            if prepare(&root, &checked()?, &open_parent(&root)?)?.plan != *plan {
+            if prepare(&root, &checked()?, &open_parent(&root)?,unstage)?.plan != *plan {
                 return Err(denied());
             }
             lock.publish(&git.join("index"), &bytes)?;
             let after = reopen()?;
             let parent = open_parent(&root)?;
             let index = normal_index(&parent)?;
-            if after.info["gitlinkOid"] != head.to_string()
+            if after.info["gitlinkOid"] != plan.receipt["newGitlinkOid"]
                 || after.info["metadataOwner"] != observed.info["metadataOwner"]
                 || index_bytes_at(&git, &parent)? != bytes
                 || index_fingerprint(&index) != plan.candidate_semantic
@@ -353,13 +397,17 @@ pub(in super::super) async fn handle(
             drop(child_refs);
             drop(parent_refs);
         }
-        Ok(
-            json!({"workspaceId":workspace.id,"gitRoot":relative,"inspectionToken":inspect,
+        let mut receipt=json!({"workspaceId":workspace.id,"gitRoot":relative,"inspectionToken":inspect,
             "expectedBranch":branch,"expectedHeadOid":head.to_string(),
             "expectedGitlinkOid":payload["expectedGitlinkOid"],
             "reviewToken":review,"applied":applying,"plan":plan.receipt,
-            "newInspectionToken":new_inspection}),
-        )
+            "newInspectionToken":new_inspection});
+        if unstage {
+            for key in ["action","expectedParentHeadOid","expectedParentHeadGitlinkOid"] {
+                receipt[key]=payload[key].clone();
+            }
+        }
+        Ok(receipt)
     })
     .await
 }
