@@ -2,7 +2,7 @@
 //! Never forwards to workspace-root branch routes or updates registry metadata.
 use super::super::mobile_workspace_git_branches as branch_rules;
 use super::*;
-use git2::{BranchType, ErrorCode, FileMode, StatusOptions, build::CheckoutBuilder};
+use git2::{build::CheckoutBuilder, BranchType, ErrorCode, FileMode, StatusOptions};
 
 fn unavailable() -> HostError {
     HostError::state("Nested branch state changed or is unsupported. Refresh and review again.")
@@ -389,6 +389,246 @@ fn verify_applied(repo: &Repository, plan: &Plan) -> HostResult<()> {
     Ok(())
 }
 
+// Linked creation only publishes a new shared ref. HEAD and indexes stay intact.
+fn linked_create_plan(
+    root: &WorkspaceNestedGitRoot,
+    repo: &Repository,
+    payload: &Value,
+) -> HostResult<Value> {
+    write::linked::index_eligible(root, repo)?;
+    let (branch, head) = inspection::observed_head(root, repo)?;
+    if payload["action"] != "create"
+        || payload["expectedBranch"] != json!(branch)
+        || payload["expectedHeadOid"] != head.to_string()
+    {
+        return Err(unavailable());
+    }
+    let source = require_string_key(payload, "sourceBranch")?;
+    let destination = require_string_key(payload, "newBranch")?;
+    let oid = branch_rules::exact_oid(&require_string_key(payload, "sourceOid")?)?;
+    let common = root.common_path();
+    metadata_branch(&common, &source)?;
+    metadata_branch(&common, &destination)?;
+    metadata_path(&root.git_path(), "logs/HEAD")?;
+    let catalog = local_branch_catalog(repo)?;
+    let entries = catalog["items"].as_array().ok_or_else(unavailable)?;
+    if catalog["truncated"] != false
+        || !entries
+            .iter()
+            .any(|item| item["name"] == source && item["oid"] == oid.to_string())
+    {
+        return Err(unavailable());
+    }
+    let lower = destination.to_lowercase();
+    if entries.iter().any(|item| {
+        item["name"].as_str().is_none_or(|name| {
+            let existing = name.to_lowercase();
+            existing == lower
+                || existing.starts_with(&format!("{lower}/"))
+                || lower.starts_with(&format!("{existing}/"))
+        })
+    }) {
+        return Err(HostError::state(
+            "Local branch name already exists or overlaps an existing ref.",
+        ));
+    }
+    let reference = repo
+        .find_reference(&format!("refs/heads/{source}"))
+        .map_err(git_error)?;
+    if reference.symbolic_target().map_err(git_error)?.is_some() || reference.target() != Some(oid)
+    {
+        return Err(unavailable());
+    }
+    repo.find_commit(oid).map_err(git_error)?;
+    match repo.find_reference(&format!("refs/heads/{destination}")) {
+        Err(e) if e.code() == ErrorCode::NotFound => {}
+        _ => return Err(unavailable()),
+    }
+    Ok(json!([catalog, stash::config_hash(repo)?]))
+}
+
+async fn handle_linked_create(
+    owner: u64,
+    store: &RuntimeStore,
+    applying: bool,
+    payload: &Value,
+) -> HostResult<Value> {
+    let mut keys = vec![
+        "workspaceId",
+        "gitRoot",
+        "action",
+        "expectedBranch",
+        "expectedHeadOid",
+        "sourceBranch",
+        "sourceOid",
+        "newBranch",
+        "inspectionToken",
+    ];
+    if applying {
+        keys.extend(["expectedToken", "confirmed"]);
+    }
+    if !write::keys_exact(payload, &keys)
+        || payload["action"] != "create"
+        || (applying && payload["confirmed"] != true)
+    {
+        return Err(unavailable());
+    }
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    let relative = require_string_key(payload, "gitRoot")?;
+    if workspace.status != WorkspaceStatus::Active
+        || workspace.archived_at.is_some()
+        || !portable_path(&relative)
+    {
+        return Err(unavailable());
+    }
+    let roots = known_workspace_paths(store).await?;
+    let store = store.clone();
+    let payload = payload.clone();
+    let runtime = tokio::runtime::Handle::current();
+    spawn_blocking_workspace("Reviewed linked branch creation", move || {
+        let _gate = SCOPE_GATE.try_lock().map_err(|_| unavailable())?;
+        let workspace_root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
+        mobile_workspace_directory_relocate::check_registered_boundaries(
+            &workspace_root,
+            &roots,
+            &relative,
+            "",
+        )?;
+        let root = open_workspace_nested_git_inspection_root(&workspace_root, &relative)
+            .map_err(workspace_file_error)?;
+        if root.kind() == WorkspaceNestedGitKind::Independent {
+            return Err(unavailable());
+        }
+        let observed = inspection::open(&root, &workspace_root, &roots)?;
+        let inspect = inspection::token(&workspace, &root, &relative, &observed)?;
+        if payload["inspectionToken"] != inspect {
+            return Err(unavailable());
+        }
+        let plan = linked_create_plan(&root, &observed.repo, &payload)?;
+        let info = observed.info.clone();
+        let mut receipt = payload.clone();
+        receipt
+            .as_object_mut()
+            .ok_or_else(unavailable)?
+            .remove("expectedToken");
+        receipt
+            .as_object_mut()
+            .ok_or_else(unavailable)?
+            .remove("confirmed");
+        let review = write::token(
+            owner,
+            &workspace,
+            &root,
+            &relative,
+            "linkedBranchCreate",
+            &json!([receipt, plan]),
+        )?;
+        let reopen = || -> HostResult<inspection::Inspection> {
+            let current = runtime
+                .block_on(store.find_workspace(&workspace.id))
+                .map_err(|_| unavailable())?
+                .ok_or_else(unavailable)?;
+            if current.instance_id != workspace.instance_id
+                || current.path != workspace.path
+                || current.project_id != workspace.project_id
+                || current.status != WorkspaceStatus::Active
+                || current.archived_at.is_some()
+            {
+                return Err(unavailable());
+            }
+            let current_roots = runtime.block_on(known_workspace_paths(&store))?;
+            if current_roots.len() != roots.len()
+                || current_roots.iter().any(|p| !roots.contains(p))
+            {
+                return Err(unavailable());
+            }
+            let current_workspace =
+                open_validated_mobile_workspace_root(&current.path, current_roots.clone())?;
+            mobile_workspace_directory_relocate::check_registered_boundaries(
+                &current_workspace,
+                &current_roots,
+                &relative,
+                "",
+            )?;
+            let fresh = open_workspace_nested_git_inspection_root(&current_workspace, &relative)
+                .map_err(workspace_file_error)?;
+            if !root.same_identity(&fresh).map_err(workspace_file_error)? {
+                return Err(unavailable());
+            }
+            let checked = inspection::open(&fresh, &current_workspace, &current_roots)?;
+            if checked.info != info
+                || inspection::token(&workspace, &root, &relative, &checked)? != inspect
+            {
+                return Err(unavailable());
+            }
+            Ok(checked)
+        };
+        let fresh = reopen()?;
+        if linked_create_plan(&root, &fresh.repo, &payload)? != plan {
+            return Err(unavailable());
+        }
+        if applying {
+            write::check_token(&payload, &review)?;
+            let source = format!(
+                "refs/heads/{}",
+                require_string_key(&payload, "sourceBranch")?
+            );
+            let destination = format!("refs/heads/{}", require_string_key(&payload, "newBranch")?);
+            let oid = branch_rules::exact_oid(&require_string_key(&payload, "sourceOid")?)?;
+            let mut refs = std::collections::BTreeSet::from([
+                "HEAD".to_owned(),
+                source.clone(),
+                destination.clone(),
+            ]);
+            if let Some(branch) = payload["expectedBranch"].as_str() {
+                refs.insert(format!("refs/heads/{branch}"));
+            }
+            let mut transaction = fresh.repo.transaction().map_err(git_error)?;
+            for reference in refs {
+                transaction.lock_ref(&reference).map_err(git_error)?;
+            }
+            let checked = reopen()?;
+            if linked_create_plan(&root, &checked.repo, &payload)? != plan {
+                return Err(unavailable());
+            }
+            let signature = fresh.repo.signature().map_err(|_| {
+                HostError::state("Configure Git user.name and user.email before creating a branch.")
+            })?;
+            transaction
+                .set_target(
+                    &destination,
+                    oid,
+                    Some(&signature),
+                    "branch: mobile reviewed linked branch creation",
+                )
+                .map_err(git_error)?;
+            transaction.commit().map_err(git_error)?;
+            let after = reopen()?;
+            if after
+                .repo
+                .find_reference(&destination)
+                .map_err(git_error)?
+                .target()
+                != Some(oid)
+                || after
+                    .repo
+                    .find_reference(&source)
+                    .map_err(git_error)?
+                    .target()
+                    != Some(oid)
+            {
+                return Err(HostError::state("Linked branch creation result unconfirmed; refresh."));
+            }
+        }
+        receipt["reviewToken"] = json!(review);
+        receipt["applied"] = json!(applying);
+        receipt["resultBranch"] = payload["expectedBranch"].clone();
+        receipt["resultHeadOid"] = payload["expectedHeadOid"].clone();
+        Ok(receipt)
+    })
+    .await
+}
+
 pub(in super::super) async fn handle(
     owner: u64,
     store: &RuntimeStore,
@@ -401,6 +641,9 @@ pub(in super::super) async fn handle(
         WorkspaceGitScopeBranchReview => false,
         _ => return Err(HostError::format("Unknown nested branch operation.")),
     };
+    if payload.get("inspectionToken").is_some() {
+        return handle_linked_create(owner, store, applying, payload).await;
+    }
     let mut keys = vec![
         "workspaceId",
         "gitRoot",

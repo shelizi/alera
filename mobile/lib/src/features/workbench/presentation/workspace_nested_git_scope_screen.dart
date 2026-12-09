@@ -765,7 +765,13 @@ class _WorkspaceNestedGitScopeScreenState
         builder: (_) => _NestedGitBranchScreen(
           scope: scope,
           client: widget.client,
-          allowWrites: _canWrite(scope),
+          allowWrites:
+              _canWrite(scope) ||
+              (_current &&
+                  !_busy &&
+                  !_writeUnconfirmed &&
+                  scope.linkedBranchCreateSupported &&
+                  widget.client.supportsNestedGitBranchWrites),
           isCurrent: () => _current && identical(scope, _scope),
         ),
       ),
@@ -1178,7 +1184,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
   late MobileNestedGitScope _scope;
   bool get _current => mounted && !_retired && widget.isCurrent();
   bool get _writeSupported =>
-      !_scope.readOnly &&
+      (!_scope.readOnly || _scope.linkedBranchCreateSupported) &&
       widget.allowWrites &&
       widget.client.supportsNestedGitBranchWrites;
   bool get _canWrite =>
@@ -1186,9 +1192,8 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
       !_busy &&
       !_unconfirmed &&
       _writeSupported &&
-      _scope.localBranches?.truncated == false &&
-      _scope.branch != null &&
-      !_scope.detachedHead;
+      _scope.displayBranches?.truncated == false &&
+      (_scope.readOnly || (_scope.branch != null && !_scope.detachedHead));
 
   @override
   void initState() {
@@ -1330,10 +1335,10 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
           title: Text('${_label(action)}?'),
           content: SingleChildScrollView(
             child: Text(
-              '/${scope.gitRoot}\nCurrent: ${scope.branch}\n'
+              '/${scope.gitRoot}\nCurrent: ${scope.branch ?? "Detached HEAD"}\n'
               'Selected: ${source.name}\nCommit: ${source.oid}\n'
               '${destination == null ? "" : "New: $destination\n"}\n'
-              'Only this independent repository will change. '
+              '${scope.readOnly ? "Create a shared local branch in the verified repository. HEAD, indexes and working files remain unchanged.\n" : "Only this independent repository will change. "}'
               'No remote operations or forced checkout.',
             ),
           ),
@@ -1422,12 +1427,15 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                         ),
                         Text(
                           _writeSupported
-                              ? 'Local branches · Independent repository'
+                              ? (_scope.readOnly
+                                    ? 'Local branches · Create only'
+                                    : 'Local branches · Independent repository')
                               : 'Local branches · Read-only',
                         ),
                         if (catalog.truncated)
                           const Text('First 512 branches only.'),
                         if (_writeSupported &&
+                            !_scope.readOnly &&
                             (_scope.items.isNotEmpty || _scope.truncated))
                           const Text(
                             'Commit pending changes before switching branches.',
@@ -1499,54 +1507,57 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                               ),
                                             ),
                                           ),
-                                          PopupMenuItem(
-                                            value: MobileNestedGitBranchAction
-                                                .checkout,
-                                            enabled: validNestedBranchAction(
-                                              _scope,
-                                              branch,
-                                              MobileNestedGitBranchAction
+                                          if (!_scope.readOnly)
+                                            PopupMenuItem(
+                                              value: MobileNestedGitBranchAction
                                                   .checkout,
-                                              null,
-                                            ),
-                                            child: Text(
-                                              _label(
+                                              enabled: validNestedBranchAction(
+                                                _scope,
+                                                branch,
                                                 MobileNestedGitBranchAction
                                                     .checkout,
+                                                null,
+                                              ),
+                                              child: Text(
+                                                _label(
+                                                  MobileNestedGitBranchAction
+                                                      .checkout,
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                          PopupMenuItem(
-                                            value: MobileNestedGitBranchAction
-                                                .rename,
-                                            enabled:
-                                                !branch.current &&
-                                                branch.name != 'main' &&
-                                                branch.name != 'master',
-                                            child: Text(
-                                              _label(
-                                                MobileNestedGitBranchAction
-                                                    .rename,
+                                          if (!_scope.readOnly)
+                                            PopupMenuItem(
+                                              value: MobileNestedGitBranchAction
+                                                  .rename,
+                                              enabled:
+                                                  !branch.current &&
+                                                  branch.name != 'main' &&
+                                                  branch.name != 'master',
+                                              child: Text(
+                                                _label(
+                                                  MobileNestedGitBranchAction
+                                                      .rename,
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                          PopupMenuItem(
-                                            value: MobileNestedGitBranchAction
-                                                .delete,
-                                            enabled: validNestedBranchAction(
-                                              _scope,
-                                              branch,
-                                              MobileNestedGitBranchAction
+                                          if (!_scope.readOnly)
+                                            PopupMenuItem(
+                                              value: MobileNestedGitBranchAction
                                                   .delete,
-                                              null,
-                                            ),
-                                            child: Text(
-                                              _label(
+                                              enabled: validNestedBranchAction(
+                                                _scope,
+                                                branch,
                                                 MobileNestedGitBranchAction
                                                     .delete,
+                                                null,
+                                              ),
+                                              child: Text(
+                                                _label(
+                                                  MobileNestedGitBranchAction
+                                                      .delete,
+                                                ),
                                               ),
                                             ),
-                                          ),
                                         ],
                                       ),
                               );

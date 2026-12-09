@@ -327,6 +327,11 @@ pub(super) async fn handle(
             {
                 response.as_object_mut().expect("scope response").remove("linkedLocalBranches");
             }
+            if response["linkedLocalBranches"]["truncated"] == false
+                && write::linked::index_eligible(&fresh, &observed.repo).is_ok()
+            {
+                response["linkedBranchCreateSupported"] = json!(true);
+            }
             response["inspectionToken"]=json!(token);
         }
         response["workspaceId"] = json!(workspace.id);
@@ -2811,6 +2816,11 @@ mod tests {
             .unwrap()
             .set_bool("core.autocrlf", false)
             .unwrap();
+        for repo in [&linked_repo, &module_repo] {
+            let mut config = repo.config().unwrap();
+            config.set_str("user.name", "Test").unwrap();
+            config.set_str("user.email", "test@example.invalid").unwrap();
+        }
         assert!(linked_repo.is_worktree());
         assert!(module_repo.head_detached().unwrap());
         std::fs::write(linked.join("note.txt"), "linked working\n").unwrap();
@@ -2907,6 +2917,41 @@ mod tests {
                 local_refs.iter().filter(|item| item["current"] == true).count(),
                 usize::from(branch.is_some())
             );
+            assert_eq!(status["linkedBranchCreateSupported"], true);
+            let selected = local_refs.iter().find(|item| item["current"] == false).unwrap();
+            let mut create = json!({
+                "workspaceId":"ws","gitRoot":root,"action":"create",
+                "expectedBranch":branch,"expectedHeadOid":head.to_string(),
+                "sourceBranch":selected["name"],"sourceOid":selected["oid"],
+                "newBranch":"mobile/new-linked","inspectionToken":status["inspectionToken"]
+            });
+            let child = if kind == "submodule" { &module_repo } else { &linked_repo };
+            let destination = "refs/heads/mobile/new-linked";
+            let review = branches::handle(10, &store, WorkspaceGitScopeBranchReview, &create)
+                .await.unwrap();
+            assert_eq!(review["applied"], false);
+            assert!(child.find_reference(destination).is_err());
+            let mut forbidden = create.clone();
+            forbidden["action"] = json!("checkout");
+            assert!(branches::handle(10,&store,WorkspaceGitScopeBranchReview,&forbidden).await.is_err());
+            forbidden = create.clone();
+            forbidden["newBranch"] = json!(selected["name"].as_str().unwrap().to_uppercase());
+            assert!(branches::handle(10,&store,WorkspaceGitScopeBranchReview,&forbidden).await.is_err());
+            create["confirmed"] = json!(true);
+            create["expectedToken"] = json!("0".repeat(64));
+            assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&create).await.is_err());
+            assert!(child.find_reference(destination).is_err());
+            create["expectedToken"] = review["reviewToken"].clone();
+            let applied = branches::handle(10,&store,WorkspaceGitScopeBranchApply,&create).await.unwrap();
+            assert_eq!(applied["resultBranch"], json!(branch));
+            assert_eq!(applied["resultHeadOid"], head.to_string());
+            assert_eq!(applied["applied"], true);
+            assert_eq!(child.find_reference(destination).unwrap().target().unwrap().to_string(), selected["oid"].as_str().unwrap());
+            assert_eq!(child.head().unwrap().peel_to_commit().unwrap().id(), head);
+            assert_eq!(child.head_detached().unwrap(), branch.is_none());
+            assert!(branches::handle(10,&store,WorkspaceGitScopeBranchApply,&create).await.is_err());
+            // Remove only the fixture-created ref before the remaining tests.
+            child.find_reference(destination).unwrap().delete().unwrap();
             if kind == "submodule" {
                 assert_eq!(status["gitlinkOid"], source_oid.to_string());
                 saved_module_status = status.clone();

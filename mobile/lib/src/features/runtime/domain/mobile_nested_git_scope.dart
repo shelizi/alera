@@ -50,6 +50,7 @@ class MobileNestedGitScope {
     this.parentHeadGitlinkOidForUnstage,
     this.submoduleCheckoutSupported,
     this.linkedLocalBranches,
+    this.linkedBranchCreateSupported,
   );
   final String workspaceId;
   final String gitRoot;
@@ -64,8 +65,10 @@ class MobileNestedGitScope {
   final String? parentHeadOidForUnstage, parentHeadGitlinkOidForUnstage;
   final bool submoduleCheckoutSupported;
 
-  /// Display-only shared refs; never used as a mutation anchor.
+  /// Shared local refs. Creation additionally requires a verified inspection
+  /// anchor; the legacy identity catalog remains unchanged.
   final MobileNestedGitBranchCatalog? linkedLocalBranches;
+  final bool linkedBranchCreateSupported;
   MobileNestedGitBranchCatalog? get displayBranches =>
       readOnly ? linkedLocalBranches : localBranches;
   bool get readOnly => kind != MobileNestedGitKind.independent;
@@ -204,6 +207,14 @@ class MobileNestedGitScope {
             linkedLocalBranches.headOid != localBranches?.headOid)) {
       throw const FormatException('Invalid linked Git branch catalog.');
     }
+    final linkedBranchCreate = raw['linkedBranchCreateSupported'] ?? false;
+    if (linkedBranchCreate is! bool ||
+        (linkedBranchCreate &&
+            (kind == MobileNestedGitKind.independent ||
+                linkedLocalBranches?.truncated != false ||
+                !linkedIndex))) {
+      throw const FormatException('Invalid linked branch creation capability.');
+    }
     if (checkout &&
         (!linkedIndex ||
             localBranches?.headOid == null ||
@@ -235,6 +246,7 @@ class MobileNestedGitScope {
           : (parentUnstage as Map)['parentHeadGitlinkOid'] as String,
       checkout,
       linkedLocalBranches,
+      linkedBranchCreate,
     );
   }
 
@@ -317,12 +329,13 @@ bool validNestedBranchAction(
   MobileNestedGitBranchAction action,
   String? destination,
 ) {
-  final catalog = scope.localBranches;
-  if (scope.readOnly ||
+  final catalog = scope.displayBranches;
+  if ((scope.readOnly &&
+          (!scope.linkedBranchCreateSupported ||
+              action != MobileNestedGitBranchAction.create)) ||
       catalog == null ||
       catalog.truncated ||
-      scope.detachedHead ||
-      scope.branch == null ||
+      (!scope.readOnly && (scope.detachedHead || scope.branch == null)) ||
       !_nestedGitOid(catalog.headOid) ||
       !validMobileLocalBranchName(source.name) ||
       !catalog.items.any(
@@ -348,7 +361,14 @@ bool validNestedBranchAction(
       action == MobileNestedGitBranchAction.rename) {
     return destination != null &&
         validMobileLocalBranchName(destination) &&
-        !catalog.items.any((item) => item.name == destination);
+        !catalog.items.any((item) {
+          if (!scope.readOnly) return item.name == destination;
+          final name = item.name.toLowerCase();
+          final proposed = destination.toLowerCase();
+          return name == proposed ||
+              name.startsWith('$proposed/') ||
+              proposed.startsWith('$name/');
+        });
   }
   return destination == null;
 }
@@ -387,6 +407,7 @@ class MobileNestedGitBranchReview {
       'sourceBranch': source.name,
       'sourceOid': source.oid,
       'newBranch': destination,
+      if (scope.readOnly) 'inspectionToken': scope.inspectionToken,
     };
   }
 

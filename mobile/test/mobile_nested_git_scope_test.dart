@@ -502,6 +502,69 @@ class _LinkedReadClient extends _HistoryClient {
   }
 }
 
+class _LinkedBranchCreateClient extends _LinkedReadClient {
+  _LinkedBranchCreateClient({super.submodule})
+    : super(includeLinkedBranches: true);
+  final created = <String, String>{};
+  final reviews = <MobileNestedGitBranchReview>[];
+  final applied = <MobileNestedGitBranchReview>[];
+  @override
+  Map<String, Object?> linkedJson(String root) {
+    final raw = super.linkedJson(root);
+    raw['linkedIndexSupported'] = true;
+    raw['linkedBranchCreateSupported'] = true;
+    final catalog = raw['linkedLocalBranches'] as Map;
+    catalog['items'] = [
+      ...(catalog['items'] as List),
+      for (final entry in created.entries)
+        {'name': entry.key, 'oid': entry.value, 'current': false},
+    ];
+    return raw;
+  }
+
+  @override
+  Future<MobileNestedGitBranchReview> reviewNestedGitBranch(
+    MobileNestedGitScope scope,
+    MobileNestedGitBranch source,
+    MobileNestedGitBranchAction action,
+    String? destination,
+  ) async {
+    final review = MobileNestedGitBranchReview.parse(
+      {
+        ...MobileNestedGitBranchReview.buildRequest(
+          scope,
+          source,
+          action,
+          destination,
+        ),
+        'reviewToken': _token,
+        'applied': false,
+        'resultBranch': scope.branch,
+        'resultHeadOid': scope.localBranches!.headOid,
+      },
+      scope,
+      source,
+      action,
+      destination,
+    );
+    reviews.add(review);
+    return review;
+  }
+
+  @override
+  Future<void> applyNestedGitBranch(MobileNestedGitBranchReview review) async {
+    applied.add(review);
+    created[review.destination!] = review.source.oid;
+    review.verifyApplied({
+      ...review.request,
+      'reviewToken': review.reviewToken,
+      'applied': true,
+      'resultBranch': review.scope.branch,
+      'resultHeadOid': review.scope.localBranches!.headOid,
+    });
+  }
+}
+
 class _GitlinkClient extends _LinkedReadClient {
   _GitlinkClient({super.submodule = true});
   bool gitlinkEnabled = true, failApply = false, staged = false;
@@ -4806,6 +4869,106 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey('nested-branch-topic/feature')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  test('linked branch create is exact and cannot switch or overwrite existing refs', () async {
+    for (final detached in [false, true]) {
+      final client = _LinkedBranchCreateClient(submodule: detached);
+      final scope = await client.loadNestedGitScope('ws', 'packages/inner');
+      final source = scope.displayBranches!.items.last;
+      expect(scope.linkedBranchCreateSupported, isTrue);
+      final request = MobileNestedGitBranchReview.buildRequest(
+        scope,
+        source,
+        MobileNestedGitBranchAction.create,
+        'mobile/new',
+      );
+      expect(request['inspectionToken'], scope.inspectionToken);
+      expect(request['expectedBranch'], detached ? null : 'linked/mobile');
+      expect(request['expectedHeadOid'], _head);
+      expect(request['sourceOid'], _commit);
+      for (final name in ['TOPIC/FEATURE', 'topic', 'topic/feature/nested']) {
+        expect(
+          validNestedBranchAction(
+            scope,
+            source,
+            MobileNestedGitBranchAction.create,
+            name,
+          ),
+          isFalse,
+        );
+      }
+      for (final action in [
+        MobileNestedGitBranchAction.checkout,
+        MobileNestedGitBranchAction.delete,
+        MobileNestedGitBranchAction.rename,
+      ]) {
+        expect(validNestedBranchAction(scope, source, action, null), isFalse);
+      }
+      final raw = client.linkedJson('packages/inner')
+        ..remove('linkedLocalBranches');
+      expect(
+        () => MobileNestedGitScope.parse(raw, 'ws', 'packages/inner'),
+        throwsFormatException,
+      );
+      final review = await client.reviewNestedGitBranch(
+        scope,
+        source,
+        MobileNestedGitBranchAction.create,
+        'mobile/new',
+      );
+      expect(
+        () => review.verifyApplied({
+          ...request,
+          'inspectionToken': '0' * 64,
+          'reviewToken': _token,
+          'applied': true,
+          'resultBranch': scope.branch,
+          'resultHeadOid': _head,
+        }),
+        throwsFormatException,
+      );
+    }
+  });
+
+  for (final detached in [false, true]) {
+    testWidgets(
+      'linked local branch create confirms without checkout (detached=$detached)',
+      (tester) async {
+        final client = _LinkedBranchCreateClient(submodule: detached);
+        await _mount(tester, client, () => true);
+        final entry = find.byKey(const ValueKey('nested-git-branches'));
+        await tester.ensureVisible(entry);
+        await tester.tap(entry);
+        await tester.pumpAndSettle();
+        expect(find.text('Local branches · Create only'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('nested-branch-actions-topic/feature')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Switch branch'), findsNothing);
+        expect(find.text('Rename branch'), findsNothing);
+        expect(find.text('Delete merged branch'), findsNothing);
+        await tester.tap(find.text('Create branch'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('nested-branch-name')),
+          'mobile/new',
+        );
+        await tester.tap(find.text('Review'));
+        await tester.pumpAndSettle();
+        expect(find.text('Create branch?'), findsOneWidget);
+        expect(client.applied, isEmpty);
+        await tester.tap(find.byKey(const ValueKey('nested-branch-confirm')));
+        await tester.pumpAndSettle();
+        expect(client.applied.single.source.oid, _commit);
+        expect(
+          find.byKey(const ValueKey('nested-branch-mobile/new')),
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);

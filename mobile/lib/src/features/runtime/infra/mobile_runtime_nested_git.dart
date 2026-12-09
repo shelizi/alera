@@ -645,7 +645,8 @@ mixin MobileRuntimeNestedGitRequests {
     MobileNestedGitBranchAction action,
     String? destination,
   ) async {
-    if (!supportsNestedGitBranchWrites || scope.readOnly) {
+    if (!supportsNestedGitBranchWrites ||
+        !validNestedBranchAction(scope, source, action, destination)) {
       throw UnsupportedError('Update Host to manage nested branches.');
     }
     final raw = await requestMap(
@@ -668,7 +669,13 @@ mixin MobileRuntimeNestedGitRequests {
   }
 
   Future<void> applyNestedGitBranch(MobileNestedGitBranchReview review) async {
-    if (!supportsNestedGitBranchWrites) {
+    if (!supportsNestedGitBranchWrites ||
+        !validNestedBranchAction(
+          review.scope,
+          review.source,
+          review.action,
+          review.destination,
+        )) {
       throw UnsupportedError('Update Host to manage nested branches.');
     }
     final raw = await requestMap('mobile.workspaceGit.scopeBranchApply', {
