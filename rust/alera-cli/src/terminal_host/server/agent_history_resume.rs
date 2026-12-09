@@ -467,6 +467,13 @@ fn parse_messages_request(payload: &Value) -> HostResult<(String, String, Option
     }
     let workspace = bounded_identifier(payload, "workspaceId", 256)?;
     let tab_id = bounded_identifier(payload, "tabId", 256)?;
+    let (before, limit) = parse_history_page(payload)?;
+    Ok((workspace, tab_id, before, limit))
+}
+
+/// Cursor/limit validation is shared by exact local Tabs and the independently
+/// verified paired-device mobile history route; local Tab consent stays above.
+fn parse_history_page(payload: &Value) -> HostResult<(Option<u64>, usize)> {
     let before = match payload.get("before") {
         None | Some(Value::Null) => None,
         Some(Value::Number(value)) => Some(
@@ -488,7 +495,7 @@ fn parse_messages_request(payload: &Value) -> HostResult<(String, String, Option
             as usize,
         _ => return Err(HostError::format("Invalid history page size")),
     };
-    Ok((workspace, tab_id, before, limit))
+    Ok((before, limit))
 }
 
 async fn resolve_mobile_history_account(store: &RuntimeStore, mut target: ExactResumeRequest) -> HostResult<(ExactResumeRequest, String)> {
@@ -510,11 +517,10 @@ fn mobile_history_owner(target: &ExactResumeRequest, opaque_account: &str) -> Va
 
 pub(super) async fn preview_mobile_history(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     let (target, opaque_account) = resolve_mobile_history_account(store, ExactResumeRequest::parse_source(payload)?).await?;
-    let mut page_payload = payload.clone();
-    // The existing bounded cursor parser requires a Tab id for resumed Tabs.
-    // Preview instead uses the independently verified native source identity.
-    page_payload["tabId"] = json!("preview-only");
-    let (_, _, before, limit) = parse_messages_request(&page_payload)?;
+    // The paired-device route checks the connection identity before and
+    // after this read. Its exact source proof is independent of a local Tab;
+    // reuse only the bounded page parser, not the local Tab consent contract.
+    let (before, limit) = parse_history_page(payload)?;
     let verified = verify_native_source_impl(store, &target, false).await?;
     let path = verified.source_file;
     let provider = target.provider.clone();
