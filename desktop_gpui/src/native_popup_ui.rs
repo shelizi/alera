@@ -412,7 +412,7 @@ impl Workbench {
             || view.settings_section.is_some()
             || view.settings_shared_busy
             || view.settings_shared_error.is_some()
-            || (matches!(&target, SelectedExternalEditorTarget::GitChange(_)) && view.scoped_git.active())
+            || !target.current(view, cx)
         {
             return menu;
         }
@@ -461,6 +461,22 @@ impl Workbench {
                 }));
         }
         menu
+    }
+
+    pub(super) fn kit_selected_external_editor_menu(
+        owner: gpui::WeakEntity<Self>,
+        target: SelectedExternalEditorTarget,
+        generation: u64,
+    ) -> impl Fn(
+        gpui_kit::component::menu::PopupMenu,
+        &mut Window,
+        &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) -> gpui_kit::component::menu::PopupMenu + 'static {
+        move |menu, _, cx| {
+            let locale = owner.upgrade().map(|entity| entity.read(cx).settings_menu_locale)
+                .unwrap_or_else(|| UiLocale::from_preference("system"));
+            Self::append_selected_external_editor_items(menu, &owner, target.clone(), generation, locale, cx)
+        }
     }
 
     /// GPUI Kit positions, focuses, and dismisses this menu. The callback
@@ -597,6 +613,12 @@ impl Workbench {
             }
             let pinned = view.mixed_tabs.is_pinned(&identity);
             let file = view.mixed_editor_file(&identity, cx);
+            let external_tab_target = file.as_ref().and_then(|path| {
+                Some(SelectedExternalEditorTarget::EditorTab {
+                    identity: identity.clone(), pane: expected,
+                    relative: path.strip_prefix(view.model.root()).ok()?.to_path_buf(), generation,
+                })
+            });
             let title_generation = view.agent_title_for_tab(&identity).cloned();
             let can_split = view.can_request_directional_split(&identity, cx);
             let close_others = !view
@@ -696,6 +718,13 @@ impl Workbench {
                     menu = menu.separator();
                 }
                 for (action, label, enabled) in group {
+                    if action == MixedContextAction::OpenDefaultApplication {
+                        if let Some(target) = external_tab_target.clone() {
+                            menu = Self::append_selected_external_editor_items(
+                                menu, &owner, target, generation, locale, cx,
+                            );
+                        }
+                    }
                     let owner = owner.clone();
                     let identity = identity.clone();
                     let file = file.clone();

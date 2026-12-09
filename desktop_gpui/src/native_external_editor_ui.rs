@@ -14,6 +14,23 @@ pub(super) enum SelectedExternalEditorTarget {
     File(PathBuf),
     Directory(PathBuf),
     GitChange(alera_gpui_desktop::git_inspect::GitChangeRow),
+    ScopedGitChange {
+        scope: alera_gpui_desktop::git_inspect::GitSourceControlScope,
+        row: alera_gpui_desktop::git_inspect::GitChangeRow,
+        relative: PathBuf,
+        ticket: u64,
+    },
+    EditorTab {
+        identity: WorkbenchTabIdentity,
+        pane: PaneSlot,
+        relative: PathBuf,
+        generation: u64,
+    },
+    QuickOpen {
+        input: gpui::EntityId,
+        query: String,
+        relative: PathBuf,
+    },
 }
 
 impl SelectedExternalEditorTarget {
@@ -21,6 +38,9 @@ impl SelectedExternalEditorTarget {
         match self {
             Self::File(path) | Self::Directory(path) => path,
             Self::GitChange(row) => &row.relative,
+            Self::ScopedGitChange { relative, .. }
+            | Self::EditorTab { relative, .. }
+            | Self::QuickOpen { relative, .. } => relative,
         }
     }
 
@@ -28,23 +48,39 @@ impl SelectedExternalEditorTarget {
         matches!(self, Self::Directory(_))
     }
 
-    fn current(&self, view: &Workbench, cx: &mut Context<Workbench>) -> bool {
+    pub(super) fn current(&self, view: &Workbench, cx: &App) -> bool {
         if view.settings_section.is_some() {
             return false;
         }
-        if let Self::GitChange(row) = self {
-            if view.scoped_git.active() {
-                return false;
+        match self {
+            Self::GitChange(row) => {
+                if view.scoped_git.active() {
+                    return false;
+                }
+                let mut options = view.git_sidebar_options.clone();
+                options.filter = view.git_filter_input.read(cx).query().to_owned();
+                view.git_snapshot.as_ref().is_some_and(|snapshot| {
+                    layout_git_sidebar(&snapshot.visible_rows(""), &options)
+                        .visible_files()
+                        .contains(row)
+                })
             }
-            let mut options = view.git_sidebar_options.clone();
-            options.filter = view.git_filter_input.read(cx).query().to_owned();
-            return view.git_snapshot.as_ref().is_some_and(|snapshot| {
-                layout_git_sidebar(&snapshot.visible_rows(""), &options)
-                    .visible_files()
-                    .contains(row)
-            });
+            Self::ScopedGitChange { scope, row, relative, ticket } => {
+                view.scoped_git.external_row_is_current(scope, row, relative, *ticket)
+            }
+            Self::EditorTab { identity, pane, relative, generation } => {
+                view.mixed_tab_menu_target_is_current(identity, *pane, *generation, cx)
+                    && view.mixed_editor_file(identity, cx).as_deref() == Some(view.model.root().join(relative).as_path())
+            }
+            Self::QuickOpen { input, query, relative } => {
+                view.explorer_action.is_none()
+                    && view.quick_open.as_ref().is_some_and(|field| {
+                        field.entity_id() == *input && field.read(cx).query() == query && !field.read(cx).composing()
+                    })
+                    && view.quick_open_matches(query).contains(&view.model.root().join(relative))
+            }
+            Self::File(_) | Self::Directory(_) => true,
         }
-        true
     }
 }
 
@@ -829,6 +865,11 @@ impl Workbench {
                             external::prepare_selected_local_external_directory(
                                 &launch_root, target.relative(), &selected, &local,
                             ).map(PreparedLocalExternalOpen::Directory)
+                        }
+                        LocalExternalOpenRequest::Selected(SelectedExternalEditorTarget::ScopedGitChange { scope, row, .. }) => {
+                            external::prepare_selected_scoped_external_file(
+                                &launch_root, &scope, &row.relative, &selected, &local,
+                            ).map(PreparedLocalExternalOpen::Files)
                         }
                         LocalExternalOpenRequest::Selected(target) => {
                             external::prepare_selected_local_external_file(

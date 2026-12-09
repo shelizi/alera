@@ -23,6 +23,12 @@ pub(super) struct ScopedGitUi {
 
 impl ScopedGitUi {
     pub(super) fn active(&self) -> bool { self.scope.is_some() || self.pending.is_some() || self.unavailable.is_some() }
+    pub(super) fn external_row_is_current(&self, scope: &GitSourceControlScope, row: &GitChangeRow, relative: &Path, ticket: u64) -> bool {
+        !self.busy && self.pending.is_none() && self.unavailable.is_none()
+            && self.ticket == ticket && self.scope.as_ref() == Some(scope)
+            && scope.to_workspace_relative(&row.relative).as_deref() == Some(relative)
+            && self.snapshot.as_ref().is_some_and(|snapshot| snapshot.visible_rows("").contains(row))
+    }
     pub(super) fn reset(&mut self) {
         let ticket = self.ticket.wrapping_add(1);
         *self = Self { ticket, ..Self::default() };
@@ -412,6 +418,12 @@ impl Workbench {
             list = list.child(div().px_2().py_1().bg(rgb(ACTIVE)).text_xs().child(format!("{} ({})",tr(locale,area.title()),group.len())));
             for (index,row) in group.into_iter().enumerate() {
                 let row = row.clone(); let preview = row.clone(); let open = row.clone();
+                let external_target = ui.scope.as_ref().and_then(|scope| {
+                    let relative = scope.to_workspace_relative(&row.relative)?;
+                    Some(crate::native_external_editor_ui::SelectedExternalEditorTarget::ScopedGitChange {
+                        scope: scope.clone(), row: row.clone(), relative, ticket,
+                    })
+                });
                 let label = row.relative.to_string_lossy().into_owned();
                 let id = format!("scoped-git-{}-{index}",area.title());
                 let mut item = div().id(id.clone()).px_2().py_1().flex().items_center().gap_1().min_w_0()
@@ -428,7 +440,13 @@ impl Workbench {
                     item = item.child(native_components::compact_action(format!("{id}-action"),tr(locale,if area.can_stage(){"Stage"}else{"Unstage"}),enabled)
                         .on_click(cx.listener(move |view,_,_,cx| view.run_scoped_git_action(action.clone(),ticket,cx))));
                 }
-                list = list.child(item);
+                if let Some(target) = external_target.filter(|_| enabled) {
+                    list = list.child(item.context_menu(Self::kit_selected_external_editor_menu(
+                        cx.entity().downgrade(), target, self.workspace_generation,
+                    )));
+                } else {
+                    list = list.child(item);
+                }
             }
         }
         if rows.is_empty() && snapshot.is_some() { list = list.child(div().p_2().text_xs().child("No changes")); }
