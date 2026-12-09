@@ -3566,6 +3566,22 @@ impl Default for TerminalDock {
 }
 
 impl TerminalDock {
+    /// Preserve the immutable process-start choice across workspace changes.
+    /// Saving a preference never changes a live parser or a Host PTY.
+    pub fn for_workspace_with_backend(
+        generation: u64, backend: crate::ghostty_backend_policy::GhosttyBackendPolicy,
+    ) -> Self {
+        let mut dock = Self::for_workspace(generation);
+        #[cfg(feature = "ghostty-vt-experiment")]
+        {
+            dock.ghostty_stream_experiment = backend.stream_enabled();
+            dock.ghostty_visible_experiment = backend.visible_enabled();
+        }
+        #[cfg(not(feature = "ghostty-vt-experiment"))]
+        let _ = backend;
+        dock
+    }
+
     pub fn for_workspace(generation: u64) -> Self {
         Self {
             workspace_generation: generation,
@@ -5777,6 +5793,41 @@ mod tests {
         assert!(terminal_clipboard_payload_on_screen(&screen,"bad\x1b[201~").is_err());
         screen.disable_ghostty();
         assert_eq!(encode_terminal_key_on_screen(&screen,"up",None,false,false,false,false).as_deref(),Some("\x1b[A"));
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_persisted_engine_requires_restart_and_new_authoritative_snapshot() {
+        use crate::ghostty_backend_policy::GhosttyBackendPolicy::{self, Alacritty, Visible, Mirror};
+        use crate::terminal_engine_preference::{TerminalEnginePreference, TerminalEngineStore};
+        let state = tempfile::tempdir().unwrap();
+        let store = TerminalEngineStore::new(state.path());
+        store.compare_and_set(TerminalEnginePreference::Automatic, TerminalEnginePreference::Ghostty).unwrap();
+        let launch = |generation, backend: GhosttyBackendPolicy| {
+            let mut dock = TerminalDock::for_workspace_with_backend(generation, backend);
+            dock.update_sessions(vec![session("pty-1")]);
+            assert!(dock.open("pty-1"));
+            assert!(!dock.active().unwrap().screen.uses_ghostty());
+            assert!(dock.apply_stream_snapshot("pty-1", "workspace-1", "tab-pty-1", 5, 5, 40, b"hello"));
+            dock
+        };
+        let startup = Visible;
+        let mut current = launch(1, startup);
+        assert!(current.active().unwrap().screen.uses_ghostty());
+        let target = current.context_target_at(0).unwrap();
+        store.compare_and_set(TerminalEnginePreference::Ghostty, TerminalEnginePreference::Alacritty).unwrap();
+        assert_eq!(store.read().unwrap(), TerminalEnginePreference::Alacritty);
+        assert!(current.apply_stream_output("pty-1", "workspace-1", "tab-pty-1", b" world"));
+        assert!(current.active().unwrap().screen.uses_ghostty());
+        assert_eq!(current.context_target_at(0).unwrap(), target);
+        assert_eq!(current.active().unwrap().next_cursor, Some(11));
+        assert!(launch(2, startup).active().unwrap().screen.uses_ghostty());
+        let rollback = launch(3, Alacritty);
+        assert!(!rollback.active().unwrap().screen.uses_ghostty());
+        assert!(rollback.active().unwrap().screen.contents().contains("hello"));
+        let mirror = launch(4, Mirror);
+        assert!(!mirror.active().unwrap().screen.uses_ghostty());
+        assert!(mirror.active().unwrap().screen.ghostty.borrow().is_some());
     }
 
     #[cfg(feature = "ghostty-vt-experiment")]
