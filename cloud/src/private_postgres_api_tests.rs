@@ -101,7 +101,7 @@ impl Fixture {
             oauth.clone(),
             Url::parse(&format!("ws://{address}/v1/relay")).unwrap(),
             admission,
-            socket_limit,
+            RelayMonitor::new(socket_limit),
         )
         .unwrap();
         let server = tokio::spawn(async move {

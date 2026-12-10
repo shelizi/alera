@@ -1,0 +1,360 @@
+//! Optional aggregate-only operator diagnostics over a protected local file.
+//! No public or loopback HTTP administration route is added.
+use crate::{
+    database::DatabaseDriver,
+    mcp_websocket::{RelayMonitor, RelayObservation},
+};
+use anyhow::{ensure, Context};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{ErrorKind, Read, Write},
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{sync::oneshot, task::JoinHandle};
+use uuid::Uuid;
+
+const DIRECTORY: &str = "alera-live-v1";
+const RECORD: &str = "live.json";
+const LOCK: &str = "owner.lock";
+const INTERVAL: Duration = Duration::from_secs(5);
+const MAX_AGE: i64 = 15;
+const MAX_BYTES: u64 = 8192;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Scope {
+    storage: String,
+    bind: SocketAddr,
+    sqlite_path_digest: Option<String>,
+}
+
+impl Scope {
+    fn new(
+        driver: DatabaseDriver,
+        bind: SocketAddr,
+        sqlite: Option<&Path>,
+    ) -> anyhow::Result<Self> {
+        ensure!(
+            bind.ip().is_loopback() && bind.port() != 0,
+            "diagnostics require an explicit loopback port"
+        );
+        let sqlite_path_digest = match (driver, sqlite) {
+            (DatabaseDriver::Sqlite, Some(path)) => {
+                let path = fs::canonicalize(path)?;
+                Some(hex::encode(Sha256::digest(
+                    path.as_os_str().as_encoded_bytes(),
+                )))
+            }
+            (DatabaseDriver::Postgres, None) => None,
+            _ => anyhow::bail!("invalid diagnostics database scope"),
+        };
+        Ok(Self {
+            storage: driver.as_str().into(),
+            bind,
+            sqlite_path_digest,
+        })
+    }
+    fn from_env(driver: DatabaseDriver, bind: SocketAddr) -> anyhow::Result<Self> {
+        let path = if driver == DatabaseDriver::Sqlite {
+            Some(super::database_path()?)
+        } else {
+            None
+        };
+        Self::new(driver, bind, path.as_deref())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Record {
+    version: u32,
+    scope: Scope,
+    instance_id: Uuid,
+    observed_at: i64,
+    running: bool,
+    relay: Option<RelayObservation>,
+}
+
+fn ordinary(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    !metadata.file_type().is_symlink()
+}
+
+fn private_directory(path: &Path) -> anyhow::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    ensure!(
+        ordinary(&metadata) && metadata.is_dir(),
+        "invalid diagnostics directory"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        ensure!(
+            metadata.permissions().mode() & 0o077 == 0,
+            "diagnostics directory must be private (0700)"
+        );
+    }
+    Ok(())
+}
+
+fn regular_file(path: &Path) -> anyhow::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    ensure!(
+        ordinary(&metadata) && metadata.is_file(),
+        "invalid diagnostics file"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        ensure!(
+            metadata.permissions().mode() & 0o077 == 0,
+            "diagnostics file must be private"
+        );
+    }
+    Ok(())
+}
+
+fn read_record(path: &Path) -> anyhow::Result<Record> {
+    regular_file(path)?;
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() as u64 <= MAX_BYTES,
+        "diagnostics record too large"
+    );
+    let record: Record = serde_json::from_slice(&bytes)?;
+    ensure!(
+        record.version == 1 && !record.instance_id.is_nil() && record.observed_at >= 0,
+        "invalid diagnostics record"
+    );
+    ensure!(
+        record.running || record.relay.is_none(),
+        "stopped diagnostics cannot contain live counts"
+    );
+    if let Some(relay) = record.relay {
+        let peers = relay.peers;
+        ensure!(
+            relay.socket_limit > 0
+                && relay.occupied_socket_slots <= relay.socket_limit
+                && peers.runtimes.saturating_add(peers.mobiles) <= relay.occupied_socket_slots
+                && peers.ready_mobiles <= peers.mobiles
+                && peers.charged_bytes <= peers.byte_limit,
+            "invalid diagnostics counters"
+        );
+    }
+    Ok(record)
+}
+
+fn unavailable(state: &str) -> Value {
+    json!({"state":state,"liveWebSocketCount":null})
+}
+
+fn read(root: &Path, scope: &Scope, now: i64) -> anyhow::Result<Value> {
+    private_directory(root)?;
+    let managed = root.join(DIRECTORY);
+    match fs::symlink_metadata(&managed) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(unavailable("unavailable")),
+        Err(error) => return Err(error.into()),
+        Ok(_) => private_directory(&managed)?,
+    }
+    let path = managed.join(RECORD);
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(unavailable("unavailable")),
+        Err(error) => return Err(error.into()),
+        Ok(_) => {}
+    }
+    let record = read_record(&path)?;
+    if record.scope != *scope {
+        return Ok(unavailable("scopeMismatch"));
+    }
+    let age = now.saturating_sub(record.observed_at);
+    if age < 0 || age > MAX_AGE {
+        return Ok(unavailable("stale"));
+    }
+    if !record.running {
+        return Ok(unavailable("stopped"));
+    }
+    let Some(relay) = record.relay else {
+        return Ok(unavailable("unavailable"));
+    };
+    Ok(json!({
+        "state":"fresh",
+        "observedAt":record.observed_at,
+        "ageSeconds":age,
+        "liveWebSocketCount":relay.peers.runtimes + relay.peers.mobiles,
+        "registeredRuntimes":relay.peers.runtimes,
+        "registeredMobileConnections":relay.peers.mobiles,
+        "readyMobileConnections":relay.peers.ready_mobiles,
+        "occupiedSocketSlots":relay.occupied_socket_slots,
+        "socketLimit":relay.socket_limit,
+        "chargedQueueBytes":relay.peers.charged_bytes,
+        "queueByteLimit":relay.peers.byte_limit,
+    }))
+}
+
+pub(super) fn read_from_env(driver: DatabaseDriver, bind: Option<SocketAddr>, now: i64) -> Value {
+    let result = (|| {
+        let Some(root) = super::optional_value("ALERA_PRIVATE_DIAGNOSTICS_DIR")? else {
+            return Ok(unavailable("disabled"));
+        };
+        let scope = Scope::from_env(driver, bind.context("invalid diagnostics bind")?)?;
+        read(Path::new(&root), &scope, now)
+    })();
+    result.unwrap_or_else(|_: anyhow::Error| unavailable("unavailable"))
+}
+
+pub(super) struct Writer {
+    managed: PathBuf,
+    scope: Scope,
+    instance_id: Uuid,
+    _lock: File,
+}
+
+impl Writer {
+    pub(super) fn from_env(
+        driver: DatabaseDriver,
+        bind: SocketAddr,
+    ) -> anyhow::Result<Option<Self>> {
+        let Some(root) = super::optional_value("ALERA_PRIVATE_DIAGNOSTICS_DIR")? else {
+            return Ok(None);
+        };
+        Ok(Some(Self::new(
+            Path::new(&root),
+            Scope::from_env(driver, bind)?,
+        )?))
+    }
+
+    fn new(root: &Path, scope: Scope) -> anyhow::Result<Self> {
+        private_directory(root)?;
+        let managed = root.join(DIRECTORY);
+        let builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = builder;
+            builder.mode(0o700);
+            builder
+        };
+        match builder.create(&managed) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+        private_directory(&managed)?;
+        let path = managed.join(LOCK);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => regular_file(&path)?,
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let lock = options.open(&path)?;
+        lock.try_lock().map_err(|_| {
+            anyhow::anyhow!("diagnostics directory already in use or locking unavailable")
+        })?;
+        // Never overwrite a manual/unrecognized file or another configured instance.
+        let writer = Self {
+            managed,
+            scope,
+            instance_id: Uuid::new_v4(),
+            _lock: lock,
+        };
+        writer.check_destination()?;
+        Ok(writer)
+    }
+
+    fn check_destination(&self) -> anyhow::Result<()> {
+        private_directory(&self.managed)?;
+        let path = self.managed.join(RECORD);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => ensure!(
+                read_record(&path)?.scope == self.scope,
+                "diagnostics directory belongs to another configuration"
+            ),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        Ok(())
+    }
+
+    fn publish(
+        &self,
+        now: i64,
+        running: bool,
+        relay: Option<RelayObservation>,
+    ) -> anyhow::Result<()> {
+        self.check_destination()?;
+        ensure!(now >= 0, "invalid system clock");
+        let record = Record {
+            version: 1,
+            scope: self.scope.clone(),
+            instance_id: self.instance_id,
+            observed_at: now,
+            running,
+            relay,
+        };
+        let mut temporary = tempfile::Builder::new()
+            .prefix(".live-")
+            .tempfile_in(&self.managed)?;
+        serde_json::to_writer(&mut temporary, &record)?;
+        temporary.write_all(b"\n")?;
+        temporary.as_file().sync_all()?;
+        temporary
+            .persist(self.managed.join(RECORD))
+            .context("publish local diagnostics")?;
+        Ok(())
+    }
+
+    pub(super) fn spawn(self, monitor: RelayMonitor) -> (oneshot::Sender<()>, JoinHandle<()>) {
+        let (stop, mut stopped) = oneshot::channel();
+        let writer = Arc::new(self);
+        let task = tokio::spawn(async move {
+            let mut interval = tokio::time::interval(INTERVAL);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    _ = &mut stopped => break,
+                    _ = interval.tick() => {}
+                }
+                let writer = writer.clone();
+                let observation = monitor.observe().ok();
+                let result = tokio::task::spawn_blocking(move || {
+                    writer.publish(chrono::Utc::now().timestamp(), true, observation)
+                })
+                .await;
+                if !matches!(result, Ok(Ok(()))) {
+                    tracing::warn!("unable to publish local Relay diagnostics");
+                }
+            }
+            let _ = tokio::task::spawn_blocking(move || {
+                writer.publish(chrono::Utc::now().timestamp(), false, None)
+            })
+            .await;
+        });
+        (stop, task)
+    }
+}
+
+#[cfg(test)]
+#[path = "private_live_diagnostics_tests.rs"]
+mod tests;

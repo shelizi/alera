@@ -119,6 +119,7 @@ pub(super) trait PrivateStore: CredentialRepository + Clone + Send + Sync + 'sta
         oauth: OAuthProviderRegistry,
         relay: Url,
         trust: bool,
+        monitor: crate::mcp_websocket::RelayMonitor,
     ) -> anyhow::Result<Router>;
     async fn cleanup(&self) -> anyhow::Result<()>;
     fn spawn_cleanup(&self) -> JoinHandle<()>;
@@ -274,8 +275,9 @@ impl PrivateStore for SqliteStore {
         oauth: OAuthProviderRegistry,
         relay: Url,
         trust: bool,
+        monitor: crate::mcp_websocket::RelayMonitor,
     ) -> anyhow::Result<Router> {
-        crate::sqlite_api::router(self.clone(), tokens, oauth, relay, trust)
+        crate::sqlite_api::router(self.clone(), tokens, oauth, relay, trust, monitor)
     }
     async fn cleanup(&self) -> anyhow::Result<()> {
         crate::private_maintenance::run_once(self, chrono::Utc::now().timestamp()).await?;
@@ -404,8 +406,9 @@ impl PrivateStore for PrivatePostgresStore {
         oauth: OAuthProviderRegistry,
         relay: Url,
         trust: bool,
+        monitor: crate::mcp_websocket::RelayMonitor,
     ) -> anyhow::Result<Router> {
-        crate::private_postgres_api::router(self.clone(), tokens, oauth, relay, trust)
+        crate::private_postgres_api::router(self.clone(), tokens, oauth, relay, trust, monitor)
     }
     async fn cleanup(&self) -> anyhow::Result<()> {
         crate::private_postgres_maintenance::run_once(self, chrono::Utc::now().timestamp()).await?;

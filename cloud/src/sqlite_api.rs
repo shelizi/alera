@@ -8,7 +8,7 @@ use crate::{
     database::DatabaseDriver,
     error::ApiError,
     mcp_relay::{McpAccess, McpRelay, RuntimeIdentity},
-    mcp_websocket::RuntimeAuthorizer,
+    mcp_websocket::{RelayMonitor, RuntimeAuthorizer},
     mobile_relay::PeerIdentity,
     oauth::OAuthProviderRegistry,
     private_admission::PrivateAdmission,
@@ -202,6 +202,7 @@ pub(crate) fn router(
     oauth: OAuthProviderRegistry,
     relay_base: Url,
     trust_local_proxy: bool,
+    monitor: RelayMonitor,
 ) -> anyhow::Result<Router> {
     router_with_limits(
         store,
@@ -209,7 +210,7 @@ pub(crate) fn router(
         oauth,
         relay_base,
         PrivateAdmission::new().trust_local_proxy(trust_local_proxy),
-        64,
+        monitor,
     )
 }
 
@@ -219,7 +220,7 @@ fn router_with_limits(
     oauth: OAuthProviderRegistry,
     relay_base: Url,
     admission: PrivateAdmission,
-    socket_limit: usize,
+    monitor: RelayMonitor,
 ) -> anyhow::Result<Router> {
     let relay = McpRelay::new(tokens.clone());
     let backend = Arc::new(SqliteBackend {
@@ -236,7 +237,7 @@ fn router_with_limits(
         &relay_base,
         Arc::new(PrivateAuthorizer(store)),
         admission,
-        socket_limit,
+        monitor,
     )
 }
 #[cfg(test)]

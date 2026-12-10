@@ -1,0 +1,11 @@
+# Optional local operator-only aggregate Relay diagnostics.
+services:
+  cloud:
+    environment:
+      ALERA_PRIVATE_DIAGNOSTICS_DIR: /var/lib/alera-diagnostics
+    volumes:
+      - type: bind
+        source: ./private-diagnostics
+        target: /var/lib/alera-diagnostics
+        bind:
+          create_host_path: false

@@ -37,6 +37,8 @@ mod backup_schedule;
 mod storage;
 #[path = "private_admin_console.rs"]
 mod admin_console;
+#[path = "private_live_diagnostics.rs"]
+mod live_diagnostics;
 use storage::PrivateStore;
 
 const HELP: &str = "alera-cloud private init
@@ -285,16 +287,20 @@ async fn serve<S: PrivateStore>(
         Some("local") => true,
         Some(_) => bail!("ALERA_PRIVATE_PROXY_SOURCE must be direct or local"),
     };
+    let monitor = crate::mcp_websocket::RelayMonitor::new(64);
     let app = store.router(
         tokens,
         OAuthProviderRegistry::new(providers),
         relay,
         trust_local_proxy,
+        monitor.clone(),
     )?;
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("bind {bind}"))?;
     store.cleanup().await?;
+    let diagnostics_task = live_diagnostics::Writer::from_env(store.driver(), bind)?
+        .map(|writer| writer.spawn(monitor));
     let maintenance = store.spawn_cleanup();
     let backup_task = backup_schedule.map(backup_schedule::Schedule::spawn);
     tracing::info!(address=%listener.local_addr()?, storage=store.driver().as_str(), "Alera private server listening");
@@ -308,6 +314,10 @@ async fn serve<S: PrivateStore>(
     .await;
     maintenance.abort();
     let _ = maintenance.await;
+    if let Some((stop, task)) = diagnostics_task {
+        let _ = stop.send(());
+        let _ = task.await;
+    }
     if let Some((stop, task)) = backup_task {
         let _ = stop.send(());
         // Do not cancel an in-progress SQLite snapshot on graceful shutdown.

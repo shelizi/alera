@@ -55,6 +55,7 @@ impl RuntimeAuthorizer for Policy {
 struct Fixture {
     tokens: TokenService,
     relay: McpRelay,
+    monitor: RelayMonitor,
     policy: Arc<Policy>,
     origin: String,
     server: JoinHandle<()>,
@@ -85,13 +86,15 @@ impl Fixture {
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("ws://{}", listener.local_addr().unwrap());
-        let app = router(relay.clone(), policy.clone());
+        let monitor = RelayMonitor::new(64);
+        let app = router_with_monitor(relay.clone(), policy.clone(), monitor.clone());
         let server = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
         Self {
             tokens,
             relay,
+            monitor,
             policy,
             origin,
             server,
@@ -382,6 +385,54 @@ async fn send_bytes(socket: &mut Socket, frame: &[u8]) {
         .send(WireMessage::Binary(frame.to_vec().into()))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn monitor_observes_live_websocket_registration_readiness_and_teardown() {
+    let fixture = Fixture::start().await;
+    fixture.policy.mobile.store(1, Ordering::Release);
+    assert_eq!(fixture.monitor.observe().unwrap().peers.runtimes, 0);
+    let lease = fixture.lease("runtime", fixture.policy.account, 1).await;
+    let mut runtime = fixture.connect(&lease, "runtime").await.unwrap();
+    let initial = fixture.monitor.observe().unwrap();
+    assert_eq!(initial.peers.runtimes, 1);
+    assert_eq!(initial.occupied_socket_slots, 1);
+    let token = fixture.mobile_lease("mobile-one").await;
+    let mut mobile = fixture.raw_connect(&token, "runtime").await.unwrap();
+    let hello = mobile_frame("mobile-one", b"handshake fixture");
+    send_bytes(&mut mobile, &hello).await;
+    assert_eq!(receive(&mut runtime).await, hello);
+    let before_ready = fixture.monitor.observe().unwrap();
+    assert_eq!(before_ready.peers.mobiles, 1);
+    assert_eq!(before_ready.peers.ready_mobiles, 0);
+    assert_eq!(before_ready.occupied_socket_slots, 2);
+    let identity = fixture.relay.authenticate_peer(&token, "runtime").unwrap();
+    send_control(
+        &mut runtime,
+        json!({"type":"peer.ready","clientId":"mobile-one","connectionId":identity.jti}),
+    )
+    .await;
+    let payload = mobile_frame("mobile-one", b"ready fixture");
+    send_bytes(&mut runtime, &payload).await;
+    assert_eq!(receive(&mut mobile).await, payload);
+    assert_eq!(fixture.monitor.observe().unwrap().peers.ready_mobiles, 1);
+    mobile.close(None).await.unwrap();
+    runtime.close(None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Ok(counts) = fixture.monitor.observe() {
+                if counts.occupied_socket_slots == 0 {
+                    assert_eq!(counts.peers.runtimes, 0);
+                    assert_eq!(counts.peers.mobiles, 0);
+                    assert_eq!(counts.peers.ready_mobiles, 0);
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

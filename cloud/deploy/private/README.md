@@ -376,7 +376,8 @@ The status probe checks only the configured loopback health endpoint with
 a bounded timeout and no redirects or proxy. An available health endpoint
 does not prove that it belongs to the same database. Login-family counts
 describe persisted, unexpired credentials, not active WebSocket connections;
-the live socket count is explicitly unavailable. Backup inventory reports
+the live socket count is unavailable unless the optional local diagnostics
+below are enabled. Backup inventory reports
 completed records and sizes, not a fresh integrity verification; it may
 need to be retried if retention rotates a snapshot concurrently.
 
@@ -387,6 +388,56 @@ and review again. Full MCP requires the separate confirmation
 and account revocation require their own explicit confirmation and cannot
 be undone from the menu. Keep access to the operator console restricted
 to trusted server administrators; ordinary Relay accounts do not grant it.
+
+### Optional live Relay diagnostics
+
+Set `ALERA_PRIVATE_DIAGNOSTICS_DIR` to an existing protected local
+directory, dedicated to one server instance (0700 on Unix, restricted ACL
+on Windows). Restart the private server with that setting; use the same
+setting and database configuration when running `private status` or
+`private manage`. Diagnostics are disabled by default. The configured
+loopback bind must have an explicit nonzero port.
+
+For Docker, a dedicated runtime directory can be mounted only into the
+cloud container, not the proxy. Add the following optional overlay to the
+same Compose files you already use:
+
+```sh
+mkdir -p private-diagnostics
+sudo chown 65532:65532 private-diagnostics
+sudo chmod 700 private-diagnostics
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private-diagnostics.yml up -d --build --wait
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private-diagnostics.yml exec -T cloud alera-cloud private status
+```
+
+Adjust mapped UID/GID for rootless Docker. Include existing proxy and
+storage overlays as appropriate. Keep this directory on local storage
+outside Git and do not expose it through a file server.
+
+The server atomically replaces a small aggregate-only status record every
+5 seconds. The record contains no account identifiers, device names, keys,
+tokens or traffic contents. The local operator report distinguishes:
+
+- Registered runtime and mobile WebSocket connections, with mobile
+  handshake-ready connections counted separately. These count
+  connections, not distinct physical devices.
+- Occupied socket slots, including pending upgrades and retiring sockets,
+  versus the configured socket capacity.
+- The charged Relay queue bytes (including packet overhead and in-flight
+  writes) versus its byte budget.
+- Fresh, unavailable, disabled, stale, stopped and configuration-mismatch
+  observations. A missing or more-than-15-second-old record is never
+  reported as zero active connections. A graceful stop marks the record
+  stopped; after a crash the last observation expires.
+
+Each directory has an exclusive OS writer lock. The record is scoped to
+the storage driver and loopback bind, and to the canonical SQLite file
+path for SQLite. PostgreSQL deployments must use a separate dedicated
+directory per server/database; the report does not contain the database
+URL or its hash. Choose a new directory when changing storage or bind
+configuration. The status record is an observation, not an authorization
+decision or proof of end-to-end availability. The public health endpoint
+is unchanged; there is no new diagnostics HTTP route.
 
 ## Stop, upgrade, backup
 

@@ -56,17 +56,21 @@ pub(super) async fn status_report(
     now: i64,
 ) -> anyhow::Result<Value> {
     let bind = optional_value("ALERA_BIND")?.unwrap_or_else(|| "127.0.0.1:6769".into());
+    let address = bind.parse::<SocketAddr>().ok();
     let health = match bind.parse::<SocketAddr>() {
         Ok(bind) => health_probe(bind, driver).await,
         Err(_) => "invalidLoopbackBind",
     };
+    let live =
+        super::live_diagnostics::read_from_env(driver, address, chrono::Utc::now().timestamp());
     Ok(json!({
         "storage":driver.as_str(),
         "observedAt":now,
         "database":overview,
         "healthProbe":health,
         "healthProbeScope":"configuredLoopbackEndpointOnly",
-        "liveWebSocketCount":null,
+        "liveWebSocketCount":live["liveWebSocketCount"],
+        "liveRelay":live,
     }))
 }
 

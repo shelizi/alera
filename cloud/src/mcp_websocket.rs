@@ -2,7 +2,9 @@
 //! MCP calls use their separate reserved channel. Not mounted in production.
 use crate::{
     mcp_relay::{McpAccess, McpRelay, RelayError, RuntimeIdentity, RuntimeLink},
-    mobile_relay::{frame_parts, MobileRelay, PeerGuard, PeerIdentity, Role, FRAME_LIMIT, MCP_ID},
+    mobile_relay::{
+        frame_parts, LivePeers, MobileRelay, PeerGuard, PeerIdentity, Role, FRAME_LIMIT, MCP_ID,
+    },
 };
 use async_trait::async_trait;
 use axum::{
@@ -82,6 +84,51 @@ struct RelayState {
     sockets: Arc<Semaphore>,
 }
 
+#[derive(Clone)]
+pub(crate) struct RelayMonitor {
+    mobile: MobileRelay,
+    admission: Arc<Mutex<()>>,
+    sockets: Arc<Semaphore>,
+    socket_limit: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RelayObservation {
+    pub(crate) peers: LivePeers,
+    pub(crate) occupied_socket_slots: usize,
+    pub(crate) socket_limit: usize,
+}
+
+impl RelayMonitor {
+    pub(crate) fn new(socket_limit: usize) -> Self {
+        Self {
+            mobile: MobileRelay::new(),
+            admission: Arc::new(Mutex::new(())),
+            sockets: Arc::new(Semaphore::new(socket_limit)),
+            socket_limit,
+        }
+    }
+
+    pub(crate) fn observe(&self) -> Result<RelayObservation, RelayError> {
+        let _guard = self.admission.lock().map_err(|_| RelayError::Busy)?;
+        let peers = self.mobile.live_peers()?;
+        let occupied_socket_slots = self
+            .socket_limit
+            .saturating_sub(self.sockets.available_permits());
+        // Teardown may complete after the registry was sampled. Never emit
+        // contradictory counters; the next observation will retry.
+        if peers.runtimes.saturating_add(peers.mobiles) > occupied_socket_slots {
+            return Err(RelayError::Busy);
+        }
+        Ok(RelayObservation {
+            peers,
+            occupied_socket_slots,
+            socket_limit: self.socket_limit,
+        })
+    }
+}
+
 pub(crate) fn router(relay: McpRelay, authorizer: Arc<dyn RuntimeAuthorizer>) -> Router {
     router_with_limit(relay, authorizer, 64)
 }
@@ -91,14 +138,22 @@ pub(crate) fn router_with_limit(
     authorizer: Arc<dyn RuntimeAuthorizer>,
     socket_limit: usize,
 ) -> Router {
+    router_with_monitor(relay, authorizer, RelayMonitor::new(socket_limit))
+}
+
+pub(crate) fn router_with_monitor(
+    relay: McpRelay,
+    authorizer: Arc<dyn RuntimeAuthorizer>,
+    monitor: RelayMonitor,
+) -> Router {
     Router::new()
         .route("/v1/relay/{runtime_id}", get(upgrade))
         .with_state(RelayState {
             relay,
-            mobile: MobileRelay::new(),
+            mobile: monitor.mobile,
             authorizer,
-            admission: Arc::new(Mutex::new(())),
-            sockets: Arc::new(Semaphore::new(socket_limit)),
+            admission: monitor.admission,
+            sockets: monitor.sockets,
         })
 }
 
