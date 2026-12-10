@@ -6,6 +6,7 @@ use alera_gpui_desktop::git_inspect::{GitChangeArea, GitChangeRow, GitSourceCont
 use super::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
 use std::rc::Rc;
 use alera_gpui_desktop::git_actions::{GitTrackedDiscardPlan, ScopedRemoteAction};
+use alera_gpui_desktop::git_stash_review::{ScopedStashRepository, ScopedStashSavePlan, StashRestoreMode, StashTarget};
 
 #[derive(Default)]
 pub(super) struct ScopedGitUi {
@@ -23,6 +24,8 @@ pub(super) struct ScopedGitUi {
     filter: ScopedChangeFilter,
     filter_input: Option<Entity<QuickOpenInput>>,
     discard_review: Option<(Vec<GitChangeRow>, GitTrackedDiscardPlan)>,
+    stash_save_review: Option<ScopedStashSavePlan>,
+    stash_message: Option<Entity<QuickOpenInput>>,
 }
 
 impl ScopedGitUi {
@@ -43,6 +46,16 @@ impl ScopedGitUi {
             .unwrap_or_default()
     }
 
+    pub(super) fn stash_route_is_current(&self, scope: &GitSourceControlScope, ticket: u64) -> bool {
+        self.ticket == ticket && !self.busy && self.pending.is_none() && self.unavailable.is_none()
+            && self.scope.as_ref() == Some(scope)
+    }
+
+    fn clear_stash_save_review(&mut self) {
+        self.stash_save_review = None;
+        self.stash_message = None;
+    }
+
     pub(super) fn reset(&mut self) {
         let ticket = self.ticket.wrapping_add(1);
         *self = Self { ticket, ..Self::default() };
@@ -54,6 +67,8 @@ enum ScopedAction {
     Stage(Vec<GitChangeRow>),
     Unstage(Vec<GitChangeRow>),
     Discard(GitTrackedDiscardPlan),
+    StashSave(ScopedStashSavePlan, String),
+    StashRestore(ScopedStashRepository, StashTarget, StashRestoreMode),
     Commit(String),
     SwitchBranch(ScopedLocalBranch),
     Remote(ScopedRemoteAction),
@@ -98,6 +113,7 @@ impl Workbench {
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
         self.scoped_git.pending = Some(root.join(&relative));
+        self.scoped_git.clear_stash_save_review();
         self.scoped_git.discard_review = None;
         self.scoped_git.selection.clear();
         self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
@@ -197,6 +213,7 @@ impl Workbench {
         };
         self.scoped_git.busy = true;
         self.scoped_git.patch = None;
+        self.scoped_git.clear_stash_save_review();
         self.scoped_git.discard_review = None;
         self.scoped_git.selection.clear();
         self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
@@ -302,7 +319,14 @@ impl Workbench {
             self.scoped_git.status = "Save editor buffers and resolve conflicts before discarding reviewed edits".into();
             cx.notify(); return;
         }
+        if matches!(&action, ScopedAction::StashSave(_, _) | ScopedAction::StashRestore(_, _, _))
+            && (self.editor_dirty(cx) || snapshot.truncated || reviewed.iter().any(|r| r.area == GitChangeArea::Conflicts)) {
+            self.scoped_git.status = "Save editor buffers and resolve Git conflicts before Stash".into();
+            cx.notify(); return;
+        }
         match &action {
+            ScopedAction::StashSave(plan, _) if plan.repository().scope() != &scope => return,
+            ScopedAction::StashRestore(repository, _, _) if repository.scope() != &scope => return,
             ScopedAction::Stage(rows) | ScopedAction::Unstage(rows) => {
                 if let Err(error) = reviewed_scoped_batch_paths(&reviewed, &reviewed, rows, matches!(&action, ScopedAction::Stage(_))) {
                     self.scoped_git.status = error;
@@ -322,6 +346,7 @@ impl Workbench {
         self.scoped_git.busy = true;
         self.git_action_busy = true;
         self.scoped_git.patch = None;
+        self.scoped_git.clear_stash_save_review();
         self.scoped_git.discard_review = None;
         self.scoped_git.selection.clear();
         self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
@@ -345,6 +370,8 @@ impl Workbench {
                         }
                         ScopedAction::Discard(plan) => writer.apply_reviewed_tracked_discard(&plan)
                             .map(|count| format!("Restored {count} reviewed unstaged file(s); staged content and untracked files kept")),
+                        ScopedAction::StashSave(plan, message) => plan.repository().save(&plan, &message),
+                        ScopedAction::StashRestore(repository, target, mode) => repository.restore(&target, mode),
                         ScopedAction::Remote(action) => writer.run_scoped_remote(action, &branch, expected_upstream.as_deref()),
                         ScopedAction::SwitchBranch(target) => {
                             writer.switch_reviewed_branch(&target.name, &target.oid)?;
@@ -380,6 +407,66 @@ impl Workbench {
             }).ok();
         }).detach();
         cx.notify();
+    }
+
+    fn prepare_scoped_stash_save(&mut self, expected: u64, cx: &mut Context<Self>) {
+        if self.git_action_busy || self.scoped_git.busy || self.scoped_git.pending.is_some()
+            || self.scoped_git.ticket != expected || self.editor_dirty(cx) {
+            self.scoped_git.status = "Save editor buffers before Stash".into();
+            cx.notify(); return;
+        }
+        let Some(scope) = self.scoped_git.scope.clone() else { return; };
+        let Some(snapshot) = self.scoped_git.snapshot.as_ref() else { return; };
+        let tracked: Vec<_> = snapshot.visible_rows("").into_iter().filter(|r| r.area != GitChangeArea::Untracked).collect();
+        if snapshot.truncated || tracked.is_empty() || tracked.iter().any(|r| r.area == GitChangeArea::Conflicts) { return; }
+        self.scoped_git.busy = true;
+        self.scoped_git.discard_review = None;
+        self.scoped_git.clear_stash_save_review();
+        self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
+        let ticket = self.scoped_git.ticket;
+        let generation = self.workspace_generation;
+        cx.spawn(async move |owner, cx| {
+            let result = cx.background_spawn(async move {
+                let plan = ScopedStashRepository::new(&scope)?.prepare_save()?;
+                if plan.rows() != tracked.as_slice() {
+                    return Err("Tracked changes changed; refresh Source Control".into());
+                }
+                Ok::<_, String>(plan)
+            }).await;
+            owner.update(cx, |view, cx| {
+                if view.workspace_generation != generation || view.scoped_git.ticket != ticket { return; }
+                view.scoped_git.busy = false;
+                match result {
+                    Ok(plan) => {
+                        view.scoped_git.stash_save_review = Some(plan);
+                        let placeholder = tr(view.settings_menu_locale, "Stash description (optional)");
+                        view.scoped_git.stash_message = Some(cx.new(|cx| QuickOpenInput::with_placeholder(placeholder, cx)));
+                        view.scoped_git.status.clear();
+                    }
+                    Err(error) => view.scoped_git.status = format!("Stash review refused: {error}"),
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+        cx.notify();
+    }
+
+    fn confirm_scoped_stash_save(&mut self, expected: u64, cx: &mut Context<Self>) {
+        if self.git_action_busy || self.scoped_git.busy || self.scoped_git.pending.is_some()
+            || self.scoped_git.ticket != expected { return; }
+        let Some(plan) = self.scoped_git.stash_save_review.clone() else { return; };
+        let message = self.scoped_git.stash_message.as_ref().map(|input| input.read(cx).query().to_owned()).unwrap_or_default();
+        if message.len() > 512 || message.contains(['\0', '\n', '\r']) {
+            self.scoped_git.status = "Stash description must be a single line of at most 512 bytes".into();
+            cx.notify(); return;
+        }
+        self.run_scoped_git_action(ScopedAction::StashSave(plan, message), expected, cx);
+    }
+
+    pub(super) fn run_scoped_stash_restore(&mut self, repository: ScopedStashRepository, target: StashTarget, mode: StashRestoreMode, ticket: u64, cx: &mut Context<Self>) -> bool {
+        if !self.scoped_git.stash_route_is_current(repository.scope(), ticket) || self.git_action_busy { return false; }
+        self.run_scoped_git_action(ScopedAction::StashRestore(repository, target, mode), ticket, cx);
+        self.git_action_busy
     }
 
     fn prepare_scoped_discard(&mut self, selected: Vec<GitChangeRow>, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
@@ -554,6 +641,35 @@ impl Workbench {
                 })));
             }
             panel = panel.child(remote);
+        }
+        if let (Some(snapshot), Some(scope)) = (snapshot, ui.scope.as_ref()) {
+            let scope = scope.clone();
+            let can_save = enabled && snapshot.has_head_commit && !snapshot.truncated
+                && all_rows.iter().any(|r| r.area == GitChangeArea::Changes || r.area == GitChangeArea::Staged)
+                && !all_rows.iter().any(|r| r.area == GitChangeArea::Conflicts);
+            panel = panel.child(div().px_2().py_1().flex().items_center().gap_1()
+                .child(native_components::compact_action("scoped-git-stash-save",tr(locale,"Stash"),can_save && ui.stash_save_review.is_none())
+                    .on_click(cx.listener(move |view,_,_,cx| view.prepare_scoped_stash_save(ticket,cx))))
+                .child(native_components::compact_action("scoped-git-stash-list",tr(locale,"Restore Stash"),enabled)
+                    .on_click(cx.listener(move |view,_,window,cx| view.open_scoped_git_stash_review(scope.clone(),ticket,window,cx)))));
+        }
+        if let Some(plan) = &ui.stash_save_review {
+            panel = panel.child(div().id("scoped-stash-save-review").px_2().py_2().flex().flex_col().gap_1()
+                .border_b_1().border_color(rgb(BORDER))
+                .child(div().text_xs().child(tr(locale,"Stash all reviewed tracked changes? Untracked files stay in place.")))
+                .child(div().id("scoped-stash-save-rows").max_h(px(120.)).overflow_y_scroll().flex().flex_col()
+                    .children(plan.rows().iter().map(|row| div().text_xs().child(format!("{} {} {}",tr(locale,row.area.title()),row.label,row.relative.display())))))
+                .when_some(ui.stash_message.clone(), |body,input| body.child(input))
+                .child(div().flex().items_center().gap_1()
+                    .child(native_components::compact_action("scoped-stash-confirm",tr(locale,"Confirm Stash"),enabled)
+                        .on_click(cx.listener(move |view,_,_,cx| view.confirm_scoped_stash_save(ticket,cx))))
+                    .child(native_components::compact_action("scoped-stash-cancel",tr(locale,"Cancel"),enabled)
+                        .on_click(cx.listener(move |view,_,_,cx| {
+                            if view.scoped_git.ticket == ticket && !view.scoped_git.busy {
+                                view.scoped_git.clear_stash_save_review();
+                                cx.notify();
+                            }
+                        })))));
         }
         if let Some(input) = ui.commit_input.clone() {
             panel = panel.child(div().p_2().flex().flex_col().gap_1()
