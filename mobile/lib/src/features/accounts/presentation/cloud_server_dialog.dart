@@ -97,7 +97,7 @@ class _CloudServerDialogState extends State<CloudServerDialog> {
                       _controller.text = AleraCloudConfiguration.defaultBaseUrl;
                       _error = null;
                     }),
-              child: const Text('Use Official Server'),
+              child: const Text('Disable Cloud'),
             ),
             const SizedBox(height: 8),
             const Text(

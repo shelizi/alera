@@ -14,6 +14,7 @@ class _Client implements MobileRuntimeClient {
   int reads = 0;
   Completer<MobileWorkspaceFileRange>? pending;
   bool delay = false;
+  bool binary = false;
 
   @override
   bool get supportsWorkspaceTextEdit => writable;
@@ -26,6 +27,10 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceTextTrash => writable;
   @override
+  bool get supportsWorkspaceNativeTrash => false;
+  @override
+  bool get supportsWorkspaceCrossVolumeTrash => false;
+  @override
   bool get supportsWorkspaceFileDiff => true;
   @override
   bool get supportsWorkspaceGitFileHistory => false;
@@ -37,6 +42,12 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceGitBlame => false;
 
   MobileWorkspaceFileRange range(String path) {
+    if (binary) {
+      return MobileWorkspaceFileRange(
+        relativePath: path, offset: 0, nextOffset: 4, totalBytes: 4,
+        mimeType: 'application/octet-stream', isText: false, bytes: [80, 75, 3, 4],
+      );
+    }
     final bytes = utf8.encode('# Heading\n\nReadable body.\n');
     return MobileWorkspaceFileRange(
       relativePath: path,
@@ -75,7 +86,7 @@ class _Connection extends HostConnectionController {
 
 const path = 'docs/agent-capability-matrix.md';
 
-Future<void> _mount(WidgetTester tester, _Client client) async {
+Future<void> _mount(WidgetTester tester, _Client client, {String filePath = path}) async {
   tester.view.physicalSize = const Size(320, 640);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -87,11 +98,11 @@ Future<void> _mount(WidgetTester tester, _Client client) async {
           (_) => _Connection(client),
         ),
       ],
-      child: const MaterialApp(
+      child: MaterialApp(
         home: WorkspaceFileViewerScreen(
           hostId: 'host',
           workspaceId: 'workspace',
-          relativePath: path,
+          relativePath: filePath,
         ),
       ),
     ),
@@ -100,6 +111,18 @@ Future<void> _mount(WidgetTester tester, _Client client) async {
 }
 
 void main() {
+  testWidgets('unsupported binary viewer offers system export without downloading automatically', (tester) async {
+    final client = _Client()..binary = true;
+    await _mount(tester, client, filePath: 'docs/report.docx');
+    expect(find.text('This binary file type cannot be previewed.'), findsOneWidget);
+    expect(find.text('Download / open with system'), findsOneWidget);
+    expect(client.reads, 1);
+    await tester.tap(find.text('Download / open with system'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('workspace-export-download')), findsOneWidget);
+    expect(find.text('report.docx'), findsOneWidget);
+    expect(client.reads, 1);
+  });
   testWidgets(
     'compact viewer exposes text immediately and secondary actions only in menu',
     (tester) async {

@@ -26,7 +26,7 @@ function Write-Text([string]$Path,[string]$Text){
 }
 $commit='a'*40
 $version='1.2.3+4'
-function Make-Kit([string]$Name,[string]$Edition,[string]$Cli,[string]$Source=$commit,[switch]$MissingLauncher,[switch]$Complete,[switch]$BadHash){
+function Make-Kit([string]$Name,[string]$Edition,[string]$Cli,[string]$Source=$commit,[switch]$MissingLauncher,[switch]$Complete,[switch]$BadHash,[string]$Worker,[switch]$BadWorkerHash){
     $dir=Join-Path $root $Name
     New-Item -ItemType Directory -Path $dir | Out-Null
     if($Edition -eq 'Classic'){
@@ -45,11 +45,14 @@ function Make-Kit([string]$Name,[string]$Edition,[string]$Cli,[string]$Source=$c
         Write-Text (Join-Path $dir $f) "fixture $f"
     }
     Write-Text (Join-Path $dir $cliPath) $Cli
+    $workerPath=if($Edition -eq 'Classic'){'payload/resources/alera/alera-terminal-checkpoint.exe'}else{'alera-terminal-checkpoint.exe'}
+    if($Worker){Write-Text (Join-Path $dir $workerPath) $Worker}
     Write-Text (Join-Path $dir 'kit-manifest.json') ($m|ConvertTo-Json)
     $records=@(Get-ChildItem -LiteralPath $dir -File -Recurse | ForEach-Object {
         [pscustomobject]@{path=$_.FullName.Substring($dir.Length+1).Replace('\','/');size=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
     })
     if($BadHash){($records | Where-Object {$_.path -eq $cliPath}).sha256='b'*64}
+    if($BadWorkerHash){($records | Where-Object {$_.path -eq $workerPath}).sha256='b'*64}
     if($Edition -eq 'Classic'){
         Write-Text (Join-Path $dir 'sha256sums.json') (ConvertTo-Json -InputObject $records -Depth 5)
     }else{
@@ -89,6 +92,25 @@ Reject {Get-DesktopArchiveInfo (Make-Kit 'full-native' GPUI 'identical runtime' 
 Reject {Get-DesktopArchiveInfo (Make-Kit 'bad-cli-hash' GPUI 'identical runtime' -BadHash) $commit GPUI $version ''} 'mismatched shared CLI manifest hash rejected'
 Reject {Assert-DesktopBundle $bundle $c $n ('f'*64)} 'wrong combined archive digest rejected'
 Reject {New-DesktopBundle $bundle $c $n} 'existing verified bundle cannot be overwritten'
+# New kits must carry the helper in the correct CLI directory and reuse
+# its exact bytes. Old validated kits are still readable without opt-in.
+$cw=Get-DesktopArchiveInfo (Make-Kit 'classic-worker' Classic 'identical runtime' -Worker 'same compiled worker') $commit Classic $version '' -RequireCheckpointWorker
+$nw=Get-DesktopArchiveInfo (Make-Kit 'native-worker' GPUI 'identical runtime' -Worker 'same compiled worker') $commit GPUI $version '' -RequireCheckpointWorker
+Assert-DesktopPair $cw $nw
+Check ($cw.workerSha256 -eq $nw.workerSha256 -and $cw.workerSize -gt 0) 'both kits validate identical checkpoint worker'
+$workerExtracted=Join-Path $root 'shared-alera-terminal-checkpoint.exe'
+Copy-DesktopSharedCheckpointWorker $cw $workerExtracted
+Check ((Get-FileHash -LiteralPath $workerExtracted -Algorithm SHA256).Hash -eq $cw.workerSha256) 'GPUI extracts exact Classic helper bytes'
+$workerBundle=Join-Path $root 'desktop-worker.zip'
+$workerSha=New-DesktopBundle $workerBundle $cw $nw
+Assert-DesktopBundle $workerBundle $cw $nw $workerSha
+Check ((Get-DesktopSharedRuntimeKey 'aaaaaaaaaaaa' $cw) -ne (Get-DesktopSharedRuntimeKey 'aaaaaaaaaaaa' $c)) 'worker changes coordinated cache identity'
+Check ($workerSha -match '^[a-f0-9]{64}$') 'combined archive verifies helper in both edition layouts'
+$wrongWorker=Get-DesktopArchiveInfo (Make-Kit 'different-worker' GPUI 'identical runtime' -Worker 'different worker') $commit GPUI $version '' -RequireCheckpointWorker
+Reject {Assert-DesktopPair $cw $wrongWorker} 'mismatched helper rejected before release'
+Reject {Assert-DesktopPair $cw $n} 'missing helper in one edition rejected'
+Reject {Get-DesktopArchiveInfo $cZip $commit Classic $version '' -RequireCheckpointWorker} 'new Classic release must include helper'
+Reject {Get-DesktopArchiveInfo (Make-Kit 'bad-worker-hash' GPUI 'identical runtime' -Worker 'same compiled worker' -BadWorkerHash) $commit GPUI $version '' -RequireCheckpointWorker} 'helper hash checked even without VerifyAll'
 # Extract just the publisher function, without running production commands.
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'publish_desktop_final_link.ps1'),[ref]$tokens,[ref]$errors)

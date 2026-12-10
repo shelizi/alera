@@ -203,7 +203,7 @@ async fn start_terminal(
         &[],
         0,
         &fixture.actor.history,
-        |_| {},
+        |_,_| {},
     )
     .await
     .unwrap();

@@ -3,9 +3,22 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as upload_crypto;
+import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
+
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portable_checkpoint.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
@@ -49,6 +62,15 @@ export 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces
 export 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_history.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_git_blame.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_compare.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_zip.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portable_checkpoint.dart';
 
 part 'mobile_runtime_client_host_tools.dart';
 part 'mobile_runtime_client_lifecycle.dart';
@@ -60,6 +82,11 @@ part 'mobile_runtime_terminal_requests.dart';
 part 'mobile_terminal_attachment_output.dart';
 part 'mobile_terminal_output_resync.dart';
 part 'mobile_runtime_codex_workspace_requests.dart';
+part 'mobile_runtime_workspace_upload.dart';
+part 'mobile_runtime_workspace_zip.dart';
+part 'mobile_runtime_workspace_entry_details.dart';
+part 'mobile_runtime_desktop_navigation.dart';
+part 'mobile_runtime_nested_git.dart';
 
 final class const MobileRuntimeConflictException({
   required final String code,
@@ -83,7 +110,12 @@ class MobileRuntimeClient._(
         MobileRuntimeDictationRequests,
         MobileRuntimeTerminalRequests,
         MobileRuntimeTerminalOutputResync,
-        MobileRuntimeCodexWorkspaceRequests
+        MobileRuntimeCodexWorkspaceRequests,
+        MobileRuntimeWorkspaceUploadRequests,
+        MobileRuntimeWorkspaceZipRequests,
+        MobileRuntimeWorkspaceEntryDetailsRequests,
+        MobileRuntimeDesktopNavigationRequests,
+        MobileRuntimeNestedGitRequests
     implements
         MobileTerminalClient,
         MobileWorkspaceClient,
@@ -152,6 +184,7 @@ class MobileRuntimeClient._(
   late final StreamSubscription<Object?> _subscription;
   int _nextRequestId = 1;
   bool _disposed = false;
+  Future<void>? _disposeFuture;
   DateTime? lastActivityAt;
   Object? _closedError;
   StackTrace? _closedStackTrace;
@@ -163,6 +196,7 @@ class MobileRuntimeClient._(
   Future<CloudRelayGrant> Function()? _requestRelayGrant;
   Timer? _relayRenewalTimer;
   Timer? _relayExpiryTimer;
+  int _relayRenewalRetryIndex = 0;
   ConnectionAttempt? _renewalAttempt;
   Completer<Map<String, Object?>>? _relayAuthorizationReply;
   int _relayAuthorizationId = 0;

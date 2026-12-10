@@ -67,6 +67,8 @@ class FakeTerminalClient
   /// stand in for a host that predates the field.
   int? attachmentSnapshotCols;
   int? attachmentSnapshotRows;
+  MobileTerminalLineHistory? attachmentLineHistory;
+  MobileTerminalPortableHistory? attachmentPortableHistory;
   List<WorkspaceTabSummary> tabs = <WorkspaceTabSummary>[];
   List<String> projectBranches = const <String>[];
   List<AgentProfileSummary> agentProfiles = const <AgentProfileSummary>[
@@ -265,6 +267,8 @@ class FakeTerminalClient
         snapshot: attachmentSnapshot,
         snapshotCols: attachmentSnapshotCols,
         snapshotRows: attachmentSnapshotRows,
+        lineHistory: attachmentLineHistory,
+        portableHistory: attachmentPortableHistory,
       ),
     );
   }

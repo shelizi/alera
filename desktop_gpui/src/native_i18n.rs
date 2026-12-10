@@ -121,6 +121,9 @@ mod tests {
     fn terminal_search_and_composer_controls_translate() {
         for source in [
             "Search Terminal",
+            "Clear Search",
+            "Searching...",
+            "Search query is too long",
             "Terminal Composer",
             "Type a prompt",
             "Refresh Search",
@@ -920,6 +923,7 @@ mod tests {
             "Copy",
             "Cut",
             "Paste into containing folder",
+            "Reveal in Explorer",
             "Reveal worktree file in file manager",
             "Open Git original in read-only tab (HEAD / Index)",
             "View File History",

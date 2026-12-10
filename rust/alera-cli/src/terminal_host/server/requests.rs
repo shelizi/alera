@@ -403,6 +403,9 @@ impl ServerActor {
             RequestHandlerFamily::Core | RequestHandlerFamily::Orchestration => {}
         }
         match request_type {
+            "mobile.desktopNavigation.windows" | "mobile.desktopNavigation.request" | "mobile.desktopNavigation.status" => {
+                self.handle_mobile_desktop_navigation(client_id, request_type, payload).await
+            }
             "uiControl.register"
             | "uiControl.unregister"
             | "uiControl.request"
@@ -412,7 +415,7 @@ impl ServerActor {
                 self.handle_mcp_ui_request(client_id, request_type, payload)
                     .await
             }
-            "agentControl.scope" | "agentControl.send" | "agentControl.messageStatus" => {
+            "agentControl.scope" | "agentControl.send" | "agentControl.messageStatus" | "agentControl.searchTabTerminal" | "agentControl.searchTabAgentHistory" => {
                 self.handle_mcp_agent_request(client_id, request_type, payload)
                     .await
             }
@@ -420,12 +423,7 @@ impl ServerActor {
             "mobile.workspaceContent.cancel" => self.cancel_mobile_workspace_content(client_id, payload),
             "configure" => {
                 self.require_auth(client_id)?;
-                // Crash reporting is a live switch rather than a start-up flag:
-                // the sidecar outlives the app, so requiring a restart would
-                // leave the setting lying about what is actually happening.
-                if let Some(enabled) = payload.get("crashReporting").and_then(Value::as_bool) {
-                    crate::terminal_host::diagnostics::sentry_reporting::set_enabled(enabled);
-                }
+                // Legacy configure flags cannot enable third-party reporting.
                 let config = TerminalHostConfig::from_json(payload)?;
                 self.apply_config(config).await;
                 Ok(json!({}))
@@ -876,6 +874,20 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 self.attach_mobile_terminal(client_id, payload).await
             }
+            "terminal.historyPage" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                let session_id = require_string_key(payload, "sessionId")?;
+                let session = self.sessions.get(&session_id)
+                    .ok_or_else(|| HostError::state("Terminal history attachment is unavailable"))?;
+                if payload.get("encoding").and_then(Value::as_str) == Some("portableCellsV1") {
+                    session.mobile_portable_history_page(client_id, self.config.restore_snapshot_bytes as usize, payload)
+                } else if payload.get("encoding").and_then(Value::as_str) == Some("isolatedLinesV1") {
+                    session.mobile_line_history_page(client_id, self.config.restore_snapshot_bytes as usize, payload)
+                } else {
+                    session.mobile_history_page(client_id, self.config.restore_snapshot_bytes as usize, payload)
+                }
+            }
             "terminal.restart" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, "terminal.restart")?;
@@ -945,6 +957,7 @@ impl ServerActor {
                     .desktop_shared_seed_local(&payload["values"])
                     .await
                     .map_err(|error| HostError::state(error.to_string()))?;
+                self.apply_shared_terminal_host_settings(&result).await;
                 // Idempotent migration runs on each Classic settings reload.
                 // Broadcasting here would cause an infinite reload/seed loop.
                 Ok(result)
@@ -996,6 +1009,7 @@ impl ServerActor {
                     .desktop_shared_compare_and_set_batch(&changes)
                     .await
                     .map_err(shared_desktop_settings_error)?;
+                self.apply_shared_terminal_host_settings(&result).await;
                 result["builtinMcpDiagnostics"] = self.builtin_mcp_diagnostics();
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
                 Ok(result)
@@ -1016,6 +1030,7 @@ impl ServerActor {
                     .desktop_shared_compare_and_set(path, expected, next)
                     .await
                     .map_err(shared_desktop_settings_error)?;
+                self.apply_shared_terminal_host_settings(&result).await;
                 result["builtinMcpDiagnostics"] = self.builtin_mcp_diagnostics();
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
                 Ok(result)
@@ -1833,7 +1848,7 @@ fn terminal_read_window(
 /// cursor that lands inside a UTF-8 scalar. The trailing suffix may need more
 /// bytes (including malformed sequences); extend only as needed and never
 /// revalidate an already settled prefix.
-fn read_terminal_text_page(
+pub(super) fn read_terminal_text_page(
     buffer: &crate::terminal_host::buffer::ScrollbackBuffer,
     base_cursor: u64,
     start_cursor: u64,

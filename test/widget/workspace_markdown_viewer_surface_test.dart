@@ -8,6 +8,8 @@ import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_dialog.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.dart';
+import 'package:alera/src/features/workbench/application/mcp_editor_snapshot.dart';
 import 'package:alera/src/features/workbench/infra/markdown_rich_clipboard.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
@@ -435,6 +437,196 @@ $wideLine
       isNull,
     );
   });
+
+  test('MCP unmounted Markdown prefers a unique ready dirty buffer', () async {
+    final editors = EditorSessionRegistry();
+    final service = _UnmountedMarkdownFileService('# Saved');
+    addTearDown(editors.dispose);
+    final workspace = _workspace();
+    final tab = _tab();
+    final doc = editors.documentFor('editor-1')
+      ..attachFile(workspacePath: workspace.path, relativePath: tab.filePath!)
+      ..acceptLoaded(_editorFile(rawContent: '# Saved', displayContent: '# Saved'))
+      ..updateCurrentText('# Unsaved 😀');
+    Future<McpPreviewSnapshot?> read() => readUnmountedMarkdownSnapshot(
+      workspace: workspace, tab: tab, files: service, editors: editors,
+      isCurrent: () => true,
+    );
+    expect(await read(), (text: '# Unsaved 😀', dirty: true));
+    expect(service.reads, isEmpty);
+    editors.register('editor-1', EditorSessionHandle(
+      isDirty: () => true, save: () async {}, discard: () async {},
+      isReadyForMcpRead: () => false,
+    ));
+    expect(await read(), isNull, reason: 'unavailable dirty text cannot fall back to disk');
+    editors.documentFor('editor-2')
+      ..attachFile(workspacePath: workspace.path, relativePath: tab.filePath!)
+      ..acceptLoaded(_editorFile(rawContent: '# Saved', displayContent: '# Saved'))
+      ..updateCurrentText('# Other dirty');
+    expect(await read(), isNull, reason: 'multiple dirty owners are ambiguous');
+    expect(service.reads, isEmpty);
+    expect(doc.currentText, '# Unsaved 😀');
+  });
+
+  test('MCP unmounted Markdown bounds disk reads and rejects changed identity', () async {
+    final editors = EditorSessionRegistry();
+    final service = _UnmountedMarkdownFileService('# Saved');
+    addTearDown(editors.dispose);
+    final workspace = _workspace();
+    final tab = _tab();
+    var live = true;
+    Future<McpPreviewSnapshot?> read() => readUnmountedMarkdownSnapshot(
+      workspace: workspace, tab: tab, files: service, editors: editors,
+      isCurrent: () => live,
+    );
+    expect(await read(), (text: '# Saved', dirty: false));
+    expect(service.reads, [tab.filePath]);
+    service.lengthOverride = 5 * 1024 * 1024;
+    expect(await read(), isNull);
+    expect(service.reads.length, 1);
+    service.lengthOverride = null;
+    service.denyResolution = true;
+    expect(await read(), isNull);
+    expect(service.reads.length, 1);
+    service.denyResolution = false;
+    final pending = Completer<void>();
+    service.blockNextRead = pending;
+    final request = read();
+    await Future<void>.delayed(Duration.zero);
+    service.modified++;
+    pending.complete();
+    expect(await request, isNull);
+    live = false;
+    expect(await read(), isNull);
+  });
+
+  test('MCP unmounted Markdown discards disk read when editor becomes dirty', () async {
+    final editors = EditorSessionRegistry();
+    final service = _UnmountedMarkdownFileService('# Saved');
+    addTearDown(editors.dispose);
+    final workspace = _workspace();
+    final tab = _tab();
+    final pending = Completer<void>();
+    service.blockNextRead = pending;
+    final request = readUnmountedMarkdownSnapshot(workspace: workspace, tab: tab,
+        files: service, editors: editors, isCurrent: () => true);
+    await Future<void>.delayed(Duration.zero);
+    editors.documentFor('editor')
+      ..attachFile(workspacePath: workspace.path, relativePath: tab.filePath!)
+      ..acceptLoaded(_editorFile(rawContent: '# Saved', displayContent: '# Saved'))
+      ..updateCurrentText('# New dirty');
+    pending.complete();
+    expect(await request, isNull);
+  });
+
+  testWidgets(
+    'MCP reads only the loaded Markdown preview and reports dirty source',
+    (tester) async {
+      final editors = EditorSessionRegistry();
+      final service = _FakeWorkspaceFileService(
+        '# Saved markdown\n😀 disk text',
+      );
+      final workspace = _workspace();
+      final tab = _tab();
+      await tester.pumpWidget(
+        _surface(registry: editors, workspaceFiles: service),
+      );
+      await tester.pumpAndSettle();
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceMarkdownViewerSurface)),
+        listen: false,
+      );
+      final previews = scope.read(mcpPreviewRegistryProvider);
+      final clean = previews.snapshot(workspace, tab)!;
+      expect(clean.text, '# Saved markdown\n😀 disk text');
+      expect(clean.dirty, isFalse);
+      final reads = service.reads.length;
+      final doc = editors.documentFor('editor-tab')
+        ..attachFile(workspacePath: workspace.path, relativePath: tab.filePath!)
+        ..acceptLoaded(
+          _editorFile(rawContent: clean.text, displayContent: clean.text),
+        )
+        ..updateCurrentText('# Unsaved markdown\n😀 unique preview needle');
+      expect(
+        previews.snapshot(workspace, tab),
+        isNull,
+        reason: 'editor update is still debounced',
+      );
+      await tester.pump(workspaceMarkdownViewerEditorUpdateDebounce);
+      await tester.pumpAndSettle();
+      final dirty = previews.snapshot(workspace, tab)!;
+      expect(dirty.dirty, isTrue);
+      final hit = inspectMcpEditorText(
+        text: dirty.text,
+        dirty: dirty.dirty,
+        action: 'search_editor_tab',
+        arguments: {'query': 'unique preview needle'},
+      );
+      expect(hit?['found'], isTrue);
+      expect(hit?['line'], 2);
+      expect(hit?['column'], 3);
+      expect(service.reads.length, reads, reason: 'MCP must not read disk');
+      doc.updateCurrentText('# New editor text');
+      expect(previews.snapshot(workspace, tab), isNull);
+      await tester.pump(workspaceMarkdownViewerEditorUpdateDebounce);
+      await tester.pumpAndSettle();
+      expect(previews.snapshot(workspace, tab)?.text, '# New editor text');
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(previews.snapshot(workspace, tab), isNull);
+    },
+  );
+
+  testWidgets(
+    'MCP rejects loading, stale identity, and duplicate preview owners',
+    (tester) async {
+      final editors = EditorSessionRegistry();
+      final service = _FakeWorkspaceFileService('# Previous file');
+      final workspace = _workspace();
+      final tab = _tab();
+      await tester.pumpWidget(
+        _surface(registry: editors, workspaceFiles: service, tab: tab),
+      );
+      await tester.pumpAndSettle();
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceMarkdownViewerSurface)),
+        listen: false,
+      );
+      final previews = scope.read(mcpPreviewRegistryProvider);
+      expect(previews.snapshot(workspace, tab)?.text, '# Previous file');
+      final duplicate = Object();
+      previews.register(
+        workspace,
+        tab,
+        duplicate,
+        () => (text: 'foreign duplicate', dirty: false),
+      );
+      expect(previews.snapshot(workspace, tab), isNull);
+      previews.unregister(workspace, tab, duplicate);
+      final other = WorkspaceTabRecord(
+        id: tab.id,
+        workspaceId: tab.workspaceId,
+        kind: tab.kind,
+        title: 'Other Markdown',
+        createdAt: tab.createdAt,
+        updatedAt: tab.updatedAt,
+        payload: {workspaceTabFilePathPayloadKey: 'docs/other.md'},
+      );
+      expect(previews.snapshot(workspace, other), isNull);
+      final pending = Completer<void>();
+      service.blockNextRead = pending;
+      service.content = '# Current file';
+      await tester.pumpWidget(
+        _surface(registry: editors, workspaceFiles: service, tab: other),
+      );
+      await tester.pump();
+      expect(previews.snapshot(workspace, tab), isNull);
+      expect(previews.snapshot(workspace, other), isNull);
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(previews.snapshot(workspace, other)?.text, '# Current file');
+      expect(previews.snapshot(workspace, tab), isNull);
+    },
+  );
 
   testWidgets('renders dirty editor content instead of saved disk content', (
     tester,
@@ -1314,6 +1506,7 @@ Widget _surface({
   required WorkspaceFileService workspaceFiles,
   ExternalUriLauncher? externalUriLauncher,
   Workspace? workspace,
+  WorkspaceTabRecord? tab,
 }) {
   return ProviderScope(
     overrides: [
@@ -1326,7 +1519,7 @@ Widget _surface({
       home: Scaffold(
         body: WorkspaceMarkdownViewerSurface(
           workspace: workspace ?? _workspace(),
-          tab: _tab(),
+          tab: tab ?? _tab(),
           onOpenEditorTab: (_) {},
         ),
       ),
@@ -1453,6 +1646,23 @@ class _FakeWorkspaceFileService(var String content)
     return '<svg viewBox="0 0 10 10">'
         '<rect x="1" y="1" width="8" height="8" />'
         '</svg>';
+  }
+}
+
+class _UnmountedMarkdownFileService extends _FakeWorkspaceFileService {
+  _UnmountedMarkdownFileService(super.content);
+  int modified = 1;
+  int? lengthOverride;
+  bool denyResolution = false;
+
+  @override
+  Future<ResolvedWorkspaceFile> resolveWorkspaceFilePath({
+    required String workspacePath,
+    required String relativePath,
+  }) async {
+    if (denyResolution) throw StateError('outside workspace');
+    return ResolvedWorkspaceFile(path: '$workspacePath/$relativePath',
+        modifiedMicros: modified, length: lengthOverride ?? content.length);
   }
 }
 

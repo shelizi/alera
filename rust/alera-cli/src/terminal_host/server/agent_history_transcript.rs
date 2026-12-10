@@ -7,7 +7,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 const PAGE_BYTES: u64 = 1024 * 1024;
-const MAX_LINE_BYTES: usize = 128 * 1024;
+pub(super) const MAX_LINE_BYTES: usize = 128 * 1024;
 const MAX_TEXT_CHARS: usize = 8000;
 pub(super) const MAX_MESSAGES: usize = 60;
 

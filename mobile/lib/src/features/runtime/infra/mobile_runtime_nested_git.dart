@@ -1,0 +1,267 @@
+part of 'mobile_runtime_client.dart';
+
+mixin MobileRuntimeNestedGitRequests {
+  Set<String> get runtimeCapabilities;
+  Future<Map<String, Object?>> requestMap(
+    String type, [
+    Map<String, Object?> payload = const {},
+    Duration? timeout,
+  ]);
+
+  bool get supportsNestedGitScope =>
+      runtimeCapabilities.contains(mobileGitScopeReadCapability);
+
+  bool get supportsNestedGitHistory =>
+      supportsNestedGitScope &&
+      runtimeCapabilities.contains(mobileGitScopeHistoryCapability);
+
+  bool get supportsNestedGitFileHistory =>
+      supportsNestedGitHistory &&
+      runtimeCapabilities.contains(mobileGitScopeFileHistoryCapability);
+
+  Future<MobileNestedGitFileHistoryPage> loadNestedGitFileHistory(
+    MobileNestedGitHistoryPage anchor,
+    String path, {
+    int offset = 0,
+  }) async {
+    if (!supportsNestedGitFileHistory) {
+      throw UnsupportedError('Update Host to inspect nested file history.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeFileHistory',
+      nestedFileInspectionRequest(anchor, path, offset, blame: false),
+      const Duration(seconds: 30),
+    );
+    return MobileNestedGitFileHistoryPage.parse(raw, anchor, path, offset);
+  }
+
+  Future<MobileNestedGitBlamePage> loadNestedGitBlame(
+    MobileNestedGitHistoryPage anchor,
+    String path, {
+    int offset = 0,
+  }) async {
+    if (!supportsNestedGitFileHistory) {
+      throw UnsupportedError('Update Host to inspect nested blame.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeBlame',
+      nestedFileInspectionRequest(anchor, path, offset, blame: true),
+      const Duration(seconds: 30),
+    );
+    return MobileNestedGitBlamePage.parse(raw, anchor, path, offset);
+  }
+
+  Future<MobileNestedGitHistoryPage> loadNestedGitHistory(
+    MobileNestedGitScope scope, {
+    int offset = 0,
+    String? scopeToken,
+  }) async {
+    if (!supportsNestedGitHistory) {
+      throw UnsupportedError('Update Host to inspect nested history.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeHistory',
+      MobileNestedGitHistoryPage.request(scope, offset, scopeToken),
+      const Duration(seconds: 30),
+    );
+    return MobileNestedGitHistoryPage.parse(raw, scope, offset, scopeToken);
+  }
+
+  Future<MobileNestedGitRevisionFiles> loadNestedGitRevision(
+    MobileNestedGitRevisionSelection selection,
+  ) async {
+    if (!supportsNestedGitHistory) {
+      throw UnsupportedError('Update Host to inspect nested revisions.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeRevisionFiles',
+      selection.request,
+      const Duration(seconds: 30),
+    );
+    return MobileNestedGitRevisionFiles.parse(raw, selection);
+  }
+
+  Future<MobileNestedGitRevisionPatch> loadNestedGitRevisionPatch(
+    MobileNestedGitRevisionFiles files,
+    String path,
+  ) async {
+    if (!supportsNestedGitHistory) {
+      throw UnsupportedError('Update Host to inspect nested patches.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeRevisionPatch',
+      files.patchRequest(path),
+      const Duration(seconds: 30),
+    );
+    return files.parsePatch(raw, path);
+  }
+
+  Future<MobileNestedGitScope> loadNestedGitScope(
+    String workspaceId,
+    String gitRoot,
+  ) async {
+    if (!supportsNestedGitScope || !validNestedGitPath(gitRoot)) {
+      throw ArgumentError('Unsupported nested Git root.');
+    }
+    final response = await requestMap('mobile.workspaceGit.scopeStatus', {
+      'workspaceId': workspaceId,
+      'gitRoot': gitRoot,
+    }, const Duration(seconds: 30));
+    return MobileNestedGitScope.parse(response, workspaceId, gitRoot);
+  }
+
+  Future<MobileWorkspaceFileDiff> loadNestedGitPatch(
+    MobileNestedGitScope scope,
+    String path,
+    MobileGitDiffArea area,
+  ) async {
+    if (!supportsNestedGitScope ||
+        !validNestedGitPath(scope.gitRoot) ||
+        !validNestedGitPath(path) ||
+        !scope.changes(area).any((item) => item.relativePath == path)) {
+      throw ArgumentError('Invalid nested Git change.');
+    }
+    final response = await requestMap('mobile.workspaceGit.scopePatch', {
+      'workspaceId': scope.workspaceId,
+      'gitRoot': scope.gitRoot,
+      'relativePath': path,
+      'area': area.name,
+    }, const Duration(seconds: 30));
+    return parseNestedGitPatch(response, scope, path, area);
+  }
+
+  bool get supportsNestedGitWrites =>
+      supportsNestedGitScope &&
+      runtimeCapabilities.contains(mobileGitScopeWriteCapability);
+
+  bool get supportsNestedGitBranchWrites =>
+      supportsNestedGitWrites &&
+      runtimeCapabilities.contains(mobileGitScopeBranchCapability);
+
+  Future<MobileNestedGitBranchReview> reviewNestedGitBranch(
+    MobileNestedGitScope scope,
+    MobileNestedGitBranch source,
+    MobileNestedGitBranchAction action,
+    String? destination,
+  ) async {
+    if (!supportsNestedGitBranchWrites) {
+      throw UnsupportedError('Update Host to manage nested branches.');
+    }
+    final raw = await requestMap(
+      'mobile.workspaceGit.scopeBranchReview',
+      MobileNestedGitBranchReview.buildRequest(
+        scope,
+        source,
+        action,
+        destination,
+      ),
+      const Duration(seconds: 60),
+    );
+    return MobileNestedGitBranchReview.parse(
+      raw,
+      scope,
+      source,
+      action,
+      destination,
+    );
+  }
+
+  Future<void> applyNestedGitBranch(MobileNestedGitBranchReview review) async {
+    if (!supportsNestedGitBranchWrites) {
+      throw UnsupportedError('Update Host to manage nested branches.');
+    }
+    final raw = await requestMap('mobile.workspaceGit.scopeBranchApply', {
+      ...review.request,
+      'expectedToken': review.reviewToken,
+      'confirmed': true,
+    }, const Duration(seconds: 60));
+    review.verifyApplied(raw);
+  }
+
+  Future<MobileNestedGitStageReview> reviewNestedGitStage(
+    MobileNestedGitScope scope,
+    List<String> paths,
+    bool stage,
+  ) async {
+    if (!supportsNestedGitWrites ||
+        !validNestedGitStageSelection(scope, paths, stage)) {
+      throw ArgumentError('Invalid nested Git stage selection.');
+    }
+    final selected = List<String>.unmodifiable(paths);
+    final raw = await requestMap('mobile.workspaceGit.scopeStageReview', {
+      'workspaceId': scope.workspaceId,
+      'gitRoot': scope.gitRoot,
+      'relativePaths': selected,
+      'stage': stage,
+    }, const Duration(seconds: 60));
+    return MobileNestedGitStageReview.parse(raw, scope, selected, stage);
+  }
+
+  Future<void> applyNestedGitStage(MobileNestedGitStageReview review) async {
+    if (!supportsNestedGitWrites) {
+      throw UnsupportedError('Update Host to write nested Git changes.');
+    }
+    final raw = await requestMap('mobile.workspaceGit.scopeStageApply', {
+      'workspaceId': review.scope.workspaceId,
+      'gitRoot': review.scope.gitRoot,
+      'relativePaths': review.paths,
+      'stage': review.stage,
+      'expectedToken': review.reviewToken,
+      'confirmed': true,
+    }, const Duration(seconds: 60));
+    review.verifyApplied(raw);
+  }
+
+  Future<MobileNestedGitCommitPreview> loadNestedGitCommitPreview(
+    MobileNestedGitScope scope,
+  ) async {
+    if (!supportsNestedGitWrites ||
+        scope.branch == null ||
+        scope.detachedHead) {
+      throw ArgumentError('Select a local branch in the nested repository.');
+    }
+    final raw = await requestMap('mobile.workspaceGit.scopeCommitPreview', {
+      'workspaceId': scope.workspaceId,
+      'gitRoot': scope.gitRoot,
+    }, const Duration(seconds: 30));
+    return MobileNestedGitCommitPreview.parse(raw, scope);
+  }
+
+  Future<MobileWorkspaceFileDiff> loadNestedGitCommitPatch(
+    MobileNestedGitCommitPreview preview,
+    String path,
+  ) async {
+    if (!supportsNestedGitWrites || !preview.paths.contains(path)) {
+      throw ArgumentError('Select a reviewed nested Git path.');
+    }
+    final raw = await requestMap('mobile.workspaceGit.scopeCommitPatch', {
+      'workspaceId': preview.scope.workspaceId,
+      'gitRoot': preview.scope.gitRoot,
+      'relativePath': path,
+      'expectedToken': preview.reviewToken,
+    }, const Duration(seconds: 30));
+    return preview.parsePatch(raw, path);
+  }
+
+  Future<String> commitNestedGit(
+    MobileNestedGitCommitPreview preview,
+    String message,
+  ) async {
+    final trimmed = message.trim();
+    if (!supportsNestedGitWrites ||
+        preview.paths.isEmpty ||
+        trimmed.isEmpty ||
+        utf8.encode(trimmed).length > 64 * 1024 ||
+        trimmed.contains('\u0000')) {
+      throw ArgumentError('Invalid nested commit message or review.');
+    }
+    final raw = await requestMap('mobile.workspaceGit.scopeCommitApply', {
+      'workspaceId': preview.scope.workspaceId,
+      'gitRoot': preview.scope.gitRoot,
+      'expectedToken': preview.reviewToken,
+      'message': trimmed,
+      'confirmed': true,
+    }, const Duration(seconds: 60));
+    return preview.verifyCommit(raw);
+  }
+}

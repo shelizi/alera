@@ -28,6 +28,7 @@ class Win32DocumentPreview {
   using SearchStartFn = uint64_t (*)(const wchar_t*, size_t,
       const wchar_t*, size_t, const wchar_t*, size_t, const uint8_t*, size_t);
   using SearchPollFn = int32_t (*)(uint64_t, uint8_t*, size_t);
+  using NavigateFn = int32_t (*)(uint64_t, const uint8_t*, size_t);
   using SweepFn = void (*)();
   bool Load();
   HWND ResolveView(int64_t view_id) const;
@@ -45,6 +46,9 @@ class Win32DocumentPreview {
   SearchStartFn search_start_ = nullptr;
   SearchPollFn search_poll_ = nullptr;
   CloseFn search_cancel_ = nullptr;
+  NavigateFn navigate_ = nullptr;
+  FailureFn navigation_status_ = nullptr;
+  CloseFn navigation_cancel_ = nullptr;
   CloseFn close_ = nullptr;
   SweepFn sweep_ = nullptr;
   SweepFn close_all_ = nullptr;

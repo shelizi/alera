@@ -1,0 +1,1062 @@
+import 'dart:async';
+
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_commit_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_history_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// An explicit, route-local nested repository inspection. None of the legacy
+/// workspace-root mutation actions is mounted in this scoped view.
+class WorkspaceNestedGitScopeScreen extends ConsumerStatefulWidget {
+  const WorkspaceNestedGitScopeScreen({
+    super.key,
+    required this.hostId,
+    required this.workspaceId,
+    required this.workspaceName,
+    required this.gitRoot,
+    required this.client,
+    required this.isCurrent,
+    this.onVerified,
+  });
+  final String hostId;
+  final String workspaceId;
+  final String workspaceName;
+  final String gitRoot;
+  final MobileRuntimeClient client;
+  final bool Function() isCurrent;
+  final ValueChanged<MobileNestedGitScope>? onVerified;
+
+  @override
+  ConsumerState<WorkspaceNestedGitScopeScreen> createState() =>
+      _WorkspaceNestedGitScopeScreenState();
+}
+
+class _WorkspaceNestedGitScopeScreenState
+    extends ConsumerState<WorkspaceNestedGitScopeScreen> {
+  MobileNestedGitScope? _scope;
+  bool _loading = false;
+  bool _mutating = false;
+  bool _awaitingInteraction = false;
+  bool _writeUnconfirmed = false;
+  String? _writeNotice;
+  bool get _busy => _loading || _mutating;
+  bool _canWrite(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      widget.client.supportsNestedGitWrites &&
+      scope.branch != null &&
+      !scope.detachedHead;
+  bool _retired = false;
+  String? _error;
+  Timer? _guard;
+  int _epoch = 0;
+  bool get _current => mounted && !_retired && widget.isCurrent();
+
+  @override
+  void initState() {
+    super.initState();
+    _guard = Timer.periodic(
+      const Duration(milliseconds: 400),
+      (_) => _checkScope(),
+    );
+    unawaited(_refresh());
+  }
+
+  void _checkScope() {
+    if (!mounted || _retired || widget.isCurrent()) return;
+    setState(() {
+      _retired = true;
+      _epoch++;
+      _scope = null;
+      _loading = false;
+      _mutating = false;
+      _awaitingInteraction = false;
+      _error = 'Host or folder changed. Reopen Source Control from Explorer.';
+    });
+    _guard?.cancel();
+  }
+
+  @override
+  void dispose() {
+    _guard?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (!_current || _busy) return;
+    final epoch = ++_epoch;
+    setState(() {
+      _scope = null;
+      _error = null;
+      _writeUnconfirmed = false;
+      _writeNotice = null;
+      _loading = true;
+    });
+    try {
+      final scope = await widget.client.loadNestedGitScope(
+        widget.workspaceId,
+        widget.gitRoot,
+      );
+      if (!_current || epoch != _epoch) return;
+      if (scope.workspaceId != widget.workspaceId ||
+          scope.gitRoot != widget.gitRoot) {
+        throw const FormatException('Unexpected repository scope');
+      }
+      setState(() => _scope = scope);
+      widget.onVerified?.call(scope);
+    } on Object {
+      if (_current && epoch == _epoch) {
+        setState(
+          () => _error = 'Cannot inspect this folder as an independent Git repository. It may be a normal folder, a linked worktree, another registered workspace, or unavailable.',
+        );
+      }
+    } finally {
+      if (mounted && epoch == _epoch) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _openPatch(
+    MobileNestedGitScope scope,
+    MobileWorkspaceGitStatusEntry entry,
+    MobileGitDiffArea area,
+  ) async {
+    if (!_current || _busy || !identical(scope, _scope)) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _NestedGitPatchScreen(
+          scope: scope,
+          entry: entry,
+          area: area,
+          client: widget.client,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+  }
+
+  List<String> _groupPaths(
+    MobileNestedGitScope scope,
+    MobileGitDiffArea area,
+  ) => scope
+      .changes(area)
+      .where(
+        (entry) =>
+            canStageNestedGitChange(entry, area != MobileGitDiffArea.staged),
+      )
+      .map((entry) => entry.relativePath)
+      .toList(growable: false);
+
+  Future<void> _stage(
+    MobileNestedGitScope scope,
+    List<String> paths,
+    bool stage,
+  ) async {
+    if (!_canWrite(scope) ||
+        !identical(scope, _scope) ||
+        !validNestedGitStageSelection(scope, paths, stage)) {
+      return;
+    }
+    final epoch = _epoch;
+    setState(() {
+      _mutating = true;
+      _writeNotice = null;
+    });
+    var attempted = false;
+    var success = false;
+    try {
+      final review = await widget.client.reviewNestedGitStage(
+        scope,
+        paths,
+        stage,
+      );
+      if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
+      if (!identical(review.scope, scope) ||
+          review.stage != stage ||
+          review.paths.length != paths.length ||
+          List.generate(
+            paths.length,
+            (i) => paths[i] == review.paths[i],
+          ).any((same) => !same)) {
+        throw const FormatException('Unexpected nested stage review');
+      }
+      if (!mounted) return;
+      setState(() => _awaitingInteraction = true);
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: Text(
+            stage ? 'Stage selected files?' : 'Unstage selected files?',
+          ),
+          content: SingleChildScrollView(
+            child: Text(
+              '/${scope.gitRoot}\nBranch: ${review.branch}\n\n${paths.join('\n')}\n\nOnly this repository’s Git index changes. Working files are kept.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(stage ? 'Stage' : 'Unstage'),
+            ),
+          ],
+        ),
+      );
+      if (!_current ||
+          epoch != _epoch ||
+          approved != true ||
+          !identical(scope, _scope)) {
+        return;
+      }
+      attempted = true;
+      setState(() => _awaitingInteraction = false);
+      await widget.client.applyNestedGitStage(review);
+      if (!_current || epoch != _epoch) return;
+      success = true;
+    } on Object {
+      if (_current && epoch == _epoch) {
+        setState(() {
+          _writeUnconfirmed = true;
+          _writeNotice = attempted
+              ? 'Staging result unconfirmed. Refresh Git status before retrying.'
+              : 'Cannot review selected changes. Refresh Git status.';
+        });
+      }
+    } finally {
+      if (mounted && epoch == _epoch) {
+        setState(() {
+          _mutating = false;
+          _awaitingInteraction = false;
+        });
+      }
+    }
+    if (success && _current && epoch == _epoch) await _refresh();
+  }
+
+  Future<void> _openCommit(MobileNestedGitScope scope) async {
+    if (!_canWrite(scope) || !identical(scope, _scope)) return;
+    setState(() {
+      _mutating = true;
+      _awaitingInteraction = true;
+    });
+    try {
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceNestedGitCommitScreen(
+            scope: scope,
+            client: widget.client,
+            isCurrent: () => _current && identical(scope, _scope),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _mutating = false;
+          _awaitingInteraction = false;
+        });
+      }
+    }
+    if (_current) await _refresh();
+  }
+
+  Future<void> _openWorkspaceRoot() async {
+    if (!_current || _busy) return;
+    // This is an explicit switch back to the original workspace root. Never
+    // pass a nested-relative file or nested scope to the legacy write API.
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceGitStatusScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+          workspaceName: widget.workspaceName,
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
+  Future<void> _openHistory(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        scope.localBranches?.headOid == null ||
+        !widget.client.supportsNestedGitHistory) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitHistoryScreen(
+          scope: scope,
+          client: widget.client,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
+  Future<void> _openBranches(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        scope.localBranches == null) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _NestedGitBranchScreen(
+          scope: scope,
+          client: widget.client,
+          allowWrites: _canWrite(scope),
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(
+      hostConnectionControllerProvider(widget.hostId),
+      (_, _) => _checkScope(),
+    );
+    final scope = _current ? _scope : null;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Source Control Root'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh nested repository',
+            onPressed: _current && !_busy ? _refresh : null,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '/${widget.gitRoot}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    widget.client.supportsNestedGitWrites
+                        ? 'Nested repository'
+                        : 'Nested repository · Read-only',
+                  ),
+                  if (scope != null)
+                    Text(
+                      scope.detachedHead
+                          ? 'Detached HEAD'
+                          : scope.branch ?? 'No branch / unborn HEAD',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  if (scope?.truncated == true)
+                    const Text('First 200 changes only.'),
+                ],
+              ),
+            ),
+            if (_busy && !_awaitingInteraction) const LinearProgressIndicator(),
+            if (_writeNotice != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Text(_writeNotice!),
+              ),
+            Expanded(
+              child: _error != null
+                  ? ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        Text(_error!),
+                        if (_current)
+                          TextButton(
+                            onPressed: _refresh,
+                            child: const Text('Retry'),
+                          ),
+                      ],
+                    )
+                  : scope == null
+                  ? const SizedBox.shrink()
+                  : scope.items.isEmpty
+                  ? const Center(
+                      child: Text('No eligible changes in this repository.'),
+                    )
+                  : ListView(
+                      children: [
+                        for (final area in [
+                          MobileGitDiffArea.staged,
+                          MobileGitDiffArea.unstaged,
+                          MobileGitDiffArea.untracked,
+                        ])
+                          if (scope.changes(area).isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${area.label} · ${scope.changes(area).length}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                  ),
+                                  if (_canWrite(scope) &&
+                                      !scope.truncated &&
+                                      _groupPaths(scope, area).length > 1 &&
+                                      _groupPaths(scope, area).length <=
+                                          maxNestedGitStagePaths)
+                                    TextButton(
+                                      onPressed: () => _stage(
+                                        scope,
+                                        _groupPaths(scope, area),
+                                        area != MobileGitDiffArea.staged,
+                                      ),
+                                      child: Text(
+                                        area == MobileGitDiffArea.staged
+                                            ? 'Unstage all'
+                                            : 'Stage all',
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            for (final entry in scope.changes(area))
+                              ListTile(
+                                key: ValueKey(
+                                  'nested-git-${area.name}-${entry.relativePath}',
+                                ),
+                                leading: const Icon(Icons.difference_outlined),
+                                title: Text(
+                                  entry.relativePath,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(entry.status),
+                                trailing:
+                                    widget.client.supportsNestedGitWrites &&
+                                        canStageNestedGitChange(
+                                          entry,
+                                          area != MobileGitDiffArea.staged,
+                                        )
+                                    ? IconButton(
+                                        key: ValueKey(
+                                          'nested-stage-${area.name}-${entry.relativePath}',
+                                        ),
+                                        tooltip:
+                                            area == MobileGitDiffArea.staged
+                                            ? 'Unstage ${entry.relativePath}'
+                                            : 'Stage ${entry.relativePath}',
+                                        onPressed: _canWrite(scope)
+                                            ? () => _stage(
+                                                scope,
+                                                [entry.relativePath],
+                                                area !=
+                                                    MobileGitDiffArea.staged,
+                                              )
+                                            : null,
+                                        icon: Icon(
+                                          area == MobileGitDiffArea.staged
+                                              ? Icons.remove_circle_outline
+                                              : Icons.add_circle_outline,
+                                        ),
+                                      )
+                                    : const Icon(Icons.chevron_right),
+                                onTap: _busy
+                                    ? null
+                                    : () => _openPatch(scope, entry, area),
+                              ),
+                          ],
+                      ],
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (scope?.localBranches?.headOid != null &&
+                      widget.client.supportsNestedGitHistory)
+                    OutlinedButton.icon(
+                      key: const ValueKey('nested-git-history'),
+                      onPressed: _current && !_busy
+                          ? () => _openHistory(scope!)
+                          : null,
+                      icon: const Icon(Icons.history),
+                      label: const Text('Git history'),
+                    ),
+                  if (scope?.localBranches != null)
+                    OutlinedButton.icon(
+                      key: const ValueKey('nested-git-branches'),
+                      onPressed: _current && !_busy
+                          ? () => _openBranches(scope!)
+                          : null,
+                      icon: const Icon(Icons.account_tree_outlined),
+                      label: const Text('Local branches'),
+                    ),
+                  if (scope != null &&
+                      widget.client.supportsNestedGitWrites &&
+                      scope.items.any((item) => item.staged))
+                    FilledButton.icon(
+                      key: const ValueKey('nested-git-commit'),
+                      onPressed: _canWrite(scope)
+                          ? () => _openCommit(scope)
+                          : null,
+                      icon: const Icon(Icons.check),
+                      label: const Text('Review staged commit'),
+                    ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('nested-git-workspace-root'),
+                    onPressed: _current && !_busy ? _openWorkspaceRoot : null,
+                    icon: const Icon(Icons.account_tree_outlined),
+                    label: const Text('Open workspace-root Git'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NestedGitBranchScreen extends StatefulWidget {
+  const _NestedGitBranchScreen({
+    required this.scope,
+    required this.client,
+    required this.allowWrites,
+    required this.isCurrent,
+  });
+  final MobileNestedGitScope scope;
+  final MobileRuntimeClient client;
+  final bool allowWrites;
+  final bool Function() isCurrent;
+
+  @override
+  State<_NestedGitBranchScreen> createState() => _NestedGitBranchScreenState();
+}
+
+class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
+  Timer? _guard;
+  bool _retired = false;
+  bool _busy = false;
+  bool _interacting = false;
+  bool _unconfirmed = false;
+  String? _notice;
+  String _query = '';
+  late MobileNestedGitScope _scope;
+  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _writeSupported =>
+      widget.allowWrites && widget.client.supportsNestedGitBranchWrites;
+  bool get _canWrite =>
+      _current &&
+      !_busy &&
+      !_unconfirmed &&
+      _writeSupported &&
+      _scope.localBranches?.truncated == false &&
+      _scope.branch != null &&
+      !_scope.detachedHead;
+
+  @override
+  void initState() {
+    super.initState();
+    _scope = widget.scope;
+    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
+      if (mounted && !_retired && !widget.isCurrent()) {
+        setState(() => _retired = true);
+        _guard?.cancel();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _guard?.cancel();
+    super.dispose();
+  }
+
+  String _label(MobileNestedGitBranchAction action) => switch (action) {
+    MobileNestedGitBranchAction.create => 'Create branch',
+    MobileNestedGitBranchAction.checkout => 'Switch branch',
+    MobileNestedGitBranchAction.rename => 'Rename branch',
+    MobileNestedGitBranchAction.delete => 'Delete merged branch',
+  };
+
+  Future<void> _loadScope() async {
+    final scope = await widget.client.loadNestedGitScope(
+      widget.scope.workspaceId,
+      widget.scope.gitRoot,
+    );
+    if (!_current) return;
+    if (scope.workspaceId != widget.scope.workspaceId ||
+        scope.gitRoot != widget.scope.gitRoot ||
+        scope.localBranches == null) {
+      throw const FormatException('Nested branch catalog changed');
+    }
+    setState(() {
+      _scope = scope;
+      _unconfirmed = false;
+    });
+  }
+
+  Future<void> _refresh() async {
+    if (!_current || _busy) return;
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
+    try {
+      await _loadScope();
+    } on Object {
+      if (_current) {
+        setState(() {
+          _unconfirmed = true;
+          _notice = 'Cannot refresh branches. Return to Source Control.';
+        });
+      }
+    } finally {
+      if (_current) setState(() => _busy = false);
+    }
+  }
+
+  Future<String?> _newName(MobileNestedGitBranchAction action) async {
+    var name = '';
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(_label(action)),
+        content: TextField(
+          key: const ValueKey('nested-branch-name'),
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(labelText: 'New local branch name'),
+          onChanged: (value) => name = value,
+          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, name),
+            child: const Text('Review'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _operate(
+    MobileNestedGitBranch source,
+    MobileNestedGitBranchAction action,
+  ) async {
+    if (!_canWrite) return;
+    final scope = _scope;
+    setState(() {
+      _busy = true;
+      _interacting = true;
+      _notice = null;
+    });
+    var attempted = false;
+    try {
+      String? destination;
+      if (action == MobileNestedGitBranchAction.create ||
+          action == MobileNestedGitBranchAction.rename) {
+        destination = await _newName(action);
+        if (!_current || destination == null) return;
+      }
+      if (!_current || !identical(scope, _scope)) return;
+      if (!validNestedBranchAction(scope, source, action, destination)) {
+        setState(() => _notice = 'Invalid or unavailable branch selection.');
+        return;
+      }
+      setState(() => _interacting = false);
+      final review = await widget.client.reviewNestedGitBranch(
+        scope,
+        source,
+        action,
+        destination,
+      );
+      if (!_current || !identical(scope, _scope)) return;
+      if (!identical(review.scope, scope) ||
+          review.action != action ||
+          review.source.name != source.name ||
+          review.source.oid != source.oid ||
+          review.destination != destination) {
+        throw const FormatException('Unexpected nested branch review');
+      }
+      setState(() => _interacting = true);
+      if (!mounted) return;
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('${_label(action)}?'),
+          content: SingleChildScrollView(
+            child: Text(
+              '/${scope.gitRoot}\nCurrent: ${scope.branch}\n'
+              'Selected: ${source.name}\nCommit: ${source.oid}\n'
+              '${destination == null ? "" : "New: $destination\n"}\n'
+              'Only this independent repository will change. '
+              'No remote operations or forced checkout.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('nested-branch-confirm'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Confirm'),
+            ),
+          ],
+        ),
+      );
+      if (!_current || !identical(scope, _scope) || approved != true) return;
+      attempted = true;
+      setState(() => _interacting = false);
+      await widget.client.applyNestedGitBranch(review);
+      if (!_current) return;
+      await _loadScope();
+      if (_current) setState(() => _notice = 'Branch operation completed.');
+    } on Object {
+      if (_current) {
+        setState(() {
+          _unconfirmed = attempted;
+          _notice = attempted
+              ? 'Branch result unconfirmed. Refresh before retrying.'
+              : 'Branch review refused. Check for dirty files, protected or unmerged branches, or refresh.';
+        });
+      }
+    } finally {
+      if (_current) {
+        setState(() {
+          _busy = false;
+          _interacting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = _scope.localBranches!;
+    final items =
+        catalog.items
+            .where(
+              (item) => item.name.toLowerCase().contains(_query.toLowerCase()),
+            )
+            .toList()
+          ..sort((a, b) {
+            if (a.current != b.current) return a.current ? -1 : 1;
+            return a.name.compareTo(b.name);
+          });
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Local branches'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh local branches',
+            onPressed: _current && !_busy ? _refresh : null,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: _retired || !widget.isCurrent()
+            ? const Center(
+                child: Text(
+                  'Repository scope changed. Return to Source Control.',
+                ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '/${widget.scope.gitRoot}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          _writeSupported
+                              ? 'Local branches · Independent repository'
+                              : 'Local branches · Read-only',
+                        ),
+                        if (catalog.truncated)
+                          const Text('First 512 branches only.'),
+                        if (_scope.items.isNotEmpty || _scope.truncated)
+                          const Text(
+                            'Commit pending changes before switching branches.',
+                          ),
+                        TextField(
+                          key: const ValueKey('nested-branch-search'),
+                          decoration: const InputDecoration(
+                            labelText: 'Search local branches',
+                            prefixIcon: Icon(Icons.search),
+                          ),
+                          onChanged: (value) => setState(() => _query = value),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_busy && !_interacting) const LinearProgressIndicator(),
+                  if (_notice != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(_notice!),
+                    ),
+                  Expanded(
+                    child: items.isEmpty
+                        ? const Center(
+                            child: Text('No matching local branches.'),
+                          )
+                        : ListView.builder(
+                            itemCount: items.length,
+                            itemBuilder: (_, index) {
+                              final branch = items[index];
+                              return ListTile(
+                                key: ValueKey('nested-branch-${branch.name}'),
+                                leading: Icon(
+                                  branch.current
+                                      ? Icons.check_circle
+                                      : Icons.account_tree_outlined,
+                                ),
+                                selected: branch.current,
+                                title: Text(
+                                  branch.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  branch.current
+                                      ? 'Current · ${branch.oid.substring(0, 12)}'
+                                      : branch.oid.substring(0, 12),
+                                ),
+                                trailing: !_writeSupported
+                                    ? null
+                                    : PopupMenuButton<
+                                        MobileNestedGitBranchAction
+                                      >(
+                                        key: ValueKey(
+                                          'nested-branch-actions-${branch.name}',
+                                        ),
+                                        tooltip: 'Actions for ${branch.name}',
+                                        enabled: _canWrite,
+                                        onSelected: (action) =>
+                                            _operate(branch, action),
+                                        itemBuilder: (_) => [
+                                          PopupMenuItem(
+                                            value: MobileNestedGitBranchAction
+                                                .create,
+                                            child: Text(
+                                              _label(
+                                                MobileNestedGitBranchAction
+                                                    .create,
+                                              ),
+                                            ),
+                                          ),
+                                          PopupMenuItem(
+                                            value: MobileNestedGitBranchAction
+                                                .checkout,
+                                            enabled: validNestedBranchAction(
+                                              _scope,
+                                              branch,
+                                              MobileNestedGitBranchAction
+                                                  .checkout,
+                                              null,
+                                            ),
+                                            child: Text(
+                                              _label(
+                                                MobileNestedGitBranchAction
+                                                    .checkout,
+                                              ),
+                                            ),
+                                          ),
+                                          PopupMenuItem(
+                                            value: MobileNestedGitBranchAction
+                                                .rename,
+                                            enabled:
+                                                !branch.current &&
+                                                branch.name != 'main' &&
+                                                branch.name != 'master',
+                                            child: Text(
+                                              _label(
+                                                MobileNestedGitBranchAction
+                                                    .rename,
+                                              ),
+                                            ),
+                                          ),
+                                          PopupMenuItem(
+                                            value: MobileNestedGitBranchAction
+                                                .delete,
+                                            enabled: validNestedBranchAction(
+                                              _scope,
+                                              branch,
+                                              MobileNestedGitBranchAction
+                                                  .delete,
+                                              null,
+                                            ),
+                                            child: Text(
+                                              _label(
+                                                MobileNestedGitBranchAction
+                                                    .delete,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class _NestedGitPatchScreen extends StatefulWidget {
+  const _NestedGitPatchScreen({
+    required this.scope,
+    required this.entry,
+    required this.area,
+    required this.client,
+    required this.isCurrent,
+  });
+  final MobileNestedGitScope scope;
+  final MobileWorkspaceGitStatusEntry entry;
+  final MobileGitDiffArea area;
+  final MobileRuntimeClient client;
+  final bool Function() isCurrent;
+  @override
+  State<_NestedGitPatchScreen> createState() => _NestedGitPatchScreenState();
+}
+
+class _NestedGitPatchScreenState extends State<_NestedGitPatchScreen> {
+  MobileWorkspaceFileDiff? _patch;
+  Timer? _guard;
+  bool _retired = false;
+  bool _loading = true;
+  String? _error;
+  bool get _current => mounted && !_retired && widget.isCurrent();
+  @override
+  void initState() {
+    super.initState();
+    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
+      if (mounted && !_retired && !widget.isCurrent()) {
+        setState(() {
+          _retired = true;
+          _loading = false;
+          _patch = null;
+          _error = 'Repository scope changed. Return to Source Control.';
+        });
+        _guard?.cancel();
+      }
+    });
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _guard?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final patch = await widget.client.loadNestedGitPatch(
+        widget.scope,
+        widget.entry.relativePath,
+        widget.area,
+      );
+      if (!_current) return;
+      if (patch.relativePath != widget.entry.relativePath ||
+          patch.area != widget.area.name ||
+          patch.fullContext) {
+        throw const FormatException('Unexpected Git patch');
+      }
+      setState(() => _patch = patch);
+    } on Object {
+      if (_current) {
+        setState(
+          () => _error =
+              'Change unavailable. Return to Source Control and refresh.',
+        );
+      }
+    } finally {
+      if (_current) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(widget.entry.relativePath, overflow: TextOverflow.ellipsis),
+    ),
+    body: SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              '/${widget.scope.gitRoot} · ${widget.area.label}',
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(_error!),
+                    ),
+                  )
+                : _current && _patch != null
+                ? MobileGitPatchView(
+                    patch: _patch!.patch,
+                    truncated: _patch!.truncated,
+                    emptyMessage: 'No patch in this change area.',
+                  )
+                : const Center(child: Text('Repository scope unavailable.')),
+          ),
+        ],
+      ),
+    ),
+  );
+}

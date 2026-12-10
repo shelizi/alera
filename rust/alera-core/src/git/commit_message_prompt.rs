@@ -237,6 +237,14 @@ pub fn staged_commit_snapshot(workspace: &Path) -> Result<GitStagedCommitSnapsho
     reviewed_snapshot(&open_staged_repo(workspace)?)
 }
 
+/// Use the caller's already verified repository, never discover an ancestor.
+pub fn staged_commit_snapshot_in_repository(repo: &Repository) -> Result<GitStagedCommitSnapshot, GitError> {
+    if repo.is_bare() || repo.state() != RepositoryState::Clean {
+        return Err(GitError::new(GitErrorKind::Conflict, "Finish the current Git operation first"));
+    }
+    reviewed_snapshot(repo)
+}
+
 /// Commit the exact immutable tree the user reviewed. Lock HEAD and the
 /// local branch before comparing the current snapshot and advancing its ref.
 /// Never stage, rewrite files, amend, force-update, or run arbitrary commands.
@@ -244,11 +252,22 @@ pub fn commit_reviewed_staged(
     workspace: &Path, expected_branch: &str, expected_head: &str,
     expected_index: &str, message: &str,
 ) -> Result<String, GitError> {
+    let repo = open_staged_repo(workspace)?;
+    commit_reviewed_staged_in_repository(&repo, expected_branch, expected_head, expected_index, message)
+}
+
+/// Commit only in a previously validated repository handle.
+pub fn commit_reviewed_staged_in_repository(
+    repo: &Repository, expected_branch: &str, expected_head: &str,
+    expected_index: &str, message: &str,
+) -> Result<String, GitError> {
     let message = message.trim();
     if message.is_empty() || message.len() > 64 * 1024 || message.contains('\0') {
         return Err(GitError::new(GitErrorKind::Conflict, "Invalid commit message"));
     }
-    let repo = open_staged_repo(workspace)?;
+    if repo.is_bare() {
+        return Err(GitError::new(GitErrorKind::NotARepository, "Commit requires a working tree"));
+    }
     let reference = format!("refs/heads/{expected_branch}");
     if !git2::Reference::is_valid_name(&reference) {
         return Err(GitError::new(GitErrorKind::InvalidBranchName, "Invalid local branch"));
@@ -268,7 +287,7 @@ pub fn commit_reviewed_staged(
     if repo.state() != RepositoryState::Clean {
         return Err(GitError::new(GitErrorKind::Conflict, "Finish the current Git operation first"));
     }
-    let observed = reviewed_snapshot(&repo)?;
+    let observed = reviewed_snapshot(repo)?;
     if observed.branch != expected_branch || observed.head_oid != expected_head
         || observed.index_tree_oid != expected_index || observed.staged_files == 0 {
         return Err(GitError::new(GitErrorKind::Conflict, "Staged changes or HEAD changed. Review them again before committing"));

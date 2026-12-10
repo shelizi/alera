@@ -295,6 +295,46 @@ impl GraphMatchCache {
     pub fn examined(&self)->usize{self.examined}
 }
 
+/// Project the already prepared, filtered graph rows, not the repository.
+/// Exclude synthetic tracking boundaries and keep whole commit records.
+pub fn loaded_git_graph_text<'a>(
+    rows: impl IntoIterator<Item = &'a PreparedGitGraphRow>,
+    has_more: bool,
+    max_bytes: usize,
+) -> Option<String> {
+    use std::fmt::Write;
+    const HEADER: &str = "[Loaded Git History rows; retained full messages and graph metadata]\n";
+    const LIMIT: &str = "[Snapshot size limit reached; later loaded commits omitted]\n";
+    const MORE: &str = "[More history may exist; unloaded commits not searched]\n";
+    let budget = max_bytes.checked_sub(LIMIT.len() + MORE.len())?;
+    if budget < HEADER.len() { return None; }
+    let mut text = HEADER.to_owned();
+    let mut seen = std::collections::HashSet::new();
+    for row in rows {
+        let commit = &row.commit;
+        if !seen.insert(commit.oid.as_str()) { continue; }
+        let mut record = String::new();
+        let _ = write!(record, "\nCommit: {}\nSubject: {}\nParents: {}\nAuthor: {}\nTimestamp (Unix): {}\n",
+            commit.oid, commit.subject, commit.parent_ids.join(" "), commit.author, commit.timestamp);
+        for label in row.labels.iter() {
+            let _ = writeln!(record, "Ref: {label}");
+        }
+        match commit.full_message.as_deref() {
+            Some(message) => {
+                let _ = writeln!(record, "Message:\n{message}");
+            }
+            None => record.push_str("[Full commit message unavailable or omitted by retention limits]\n"),
+        }
+        if record.len() > budget.saturating_sub(text.len()) {
+            text.push_str(LIMIT);
+            break;
+        }
+        text.push_str(&record);
+    }
+    if has_more { text.push_str(MORE); }
+    Some(text)
+}
+
 impl PreparedGitGraph {
     pub fn new(
         history: &GitHistorySnapshot,
@@ -470,6 +510,7 @@ mod tests {
                     format!("commit {i}")
                 },
                 author: "Alera tester".into(),
+                full_message: Some(Arc::from(format!("commit {i}"))),
                 timestamp: 0,
                 parents: usize::from(i > 0),
                 parent_ids: if i > 0 {

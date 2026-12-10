@@ -100,7 +100,10 @@ impl ServerActor {
 
     pub(super) async fn restart_remote_relay(&mut self) {
         self.stop_remote_relay().await;
-        if !self.account_push.private_cloud_enabled || self.account_push.cloud_jobs != 0 {
+        if !self.account_push.private_cloud_enabled
+            || self.account_push.cloud_jobs != 0
+            || self.mobile_gateway.is_none()
+        {
             return;
         }
         let service = self.account_push.service.clone();
@@ -117,7 +120,7 @@ impl ServerActor {
                 return;
             }
         }
-        self.account_push.relay_status = json!({"state":"connecting"});
+        self.account_push.relay_status = json!({"state":"connecting","enabled":true});
         let (task, stop) = relay_runtime::spawn(
             service.clone(),
             service.runtime_id().to_owned(),

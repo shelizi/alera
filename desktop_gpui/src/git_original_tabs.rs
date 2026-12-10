@@ -45,6 +45,11 @@ impl GitOriginalTabs {
         &self.tabs
     }
 
+    /// Exact, already-open immutable snapshot, including inactive tabs.
+    pub fn get(&self, instance: u64) -> Option<&GitOriginalTab> {
+        self.tabs.iter().find(|tab| tab.instance == instance)
+    }
+
     pub fn active(&self) -> Option<&GitOriginalTab> {
         self.active
             .and_then(|id| self.tabs.iter().find(|tab| tab.instance == id))
@@ -159,6 +164,30 @@ mod tests {
         tabs.reset();
         assert!(tabs.active().is_none());
     }
+    #[test]
+    fn mcp_original_reads_exact_inactive_snapshot_and_never_reuses_closed_id() {
+        let mut tabs = GitOriginalTabs::default();
+        let mut first = snapshot(GitChangeArea::Staged, &"a".repeat(40));
+        first.content = "old revision needle".into();
+        let id = tabs.open(first.clone()).unwrap();
+        let second = tabs
+            .open(snapshot(GitChangeArea::Changes, &"b".repeat(40)))
+            .unwrap();
+        assert_eq!(tabs.active().unwrap().instance, second);
+        assert_eq!(
+            tabs.get(id).unwrap().snapshot.content,
+            "old revision needle"
+        );
+        assert_eq!(tabs.active().unwrap().instance, second);
+        assert!(tabs.close(id));
+        assert!(tabs.get(id).is_none());
+        let replacement = tabs.open(first.clone()).unwrap();
+        assert_ne!(id, replacement);
+        tabs.reset();
+        assert!(tabs.get(replacement).is_none());
+        assert_ne!(replacement, tabs.open(first).unwrap());
+    }
+
     #[test]
     fn g04_merge_base_tab_is_distinct_from_head_original_with_same_blob() {
         let mut tabs = GitOriginalTabs::default();

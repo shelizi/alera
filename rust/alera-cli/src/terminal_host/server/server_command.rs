@@ -80,8 +80,13 @@ pub enum ServerCommand {
         request_id: i64,
         result: HostResult<Value>,
     },
+    PortableAttachPrepared {
+        job: super::portable_attach::PortableAttachJob,
+        window: Option<crate::terminal_host::session::portable_checkpoint::PortableHistoryWindow>,
+    },
     Pty {
         session_id: String,
+        instance_id: u64,
         event: PtyEvent,
         handled: std::sync::mpsc::SyncSender<()>,
     },

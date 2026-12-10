@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
+import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.dart';
+import 'package:alera/src/features/workbench/application/mcp_editor_snapshot.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_history_surface.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
@@ -11,11 +13,74 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../unit/fake_git_backend.dart';
 import 'workspace_git_history_surface_test_harness.dart';
 
 void main() {
+  testWidgets('MCP reads loaded Git History only and does not query Git', (
+    tester,
+  ) async {
+    final tab = gitHistoryTab();
+    final backend = gitHistoryBackend([
+      GitHistoryItem(
+        id: 'abc123',
+        parentIds: ['parent123'],
+        subject: 'Loaded graph subject',
+        message: 'Loaded graph subject\n\n編譯😀 unique history message',
+        author: 'Developer',
+        timestamp: DateTime.utc(2026, 8, 10),
+        references: const [
+          GitHistoryItemRef(
+            id: 'refs/heads/topic',
+            name: 'topic',
+            revision: 'abc123',
+          ),
+        ],
+      ),
+    ]);
+    final repository = GitHistoryFakeWorkbenchRepository()..tabs.add(tab);
+    await pumpGitHistorySurface(
+      tester,
+      backend: backend,
+      repository: repository,
+    );
+    await tester.pumpAndSettle();
+    final element = tester.element(find.byType(WorkspaceGitHistorySurface));
+    final workspace = (element.widget as WorkspaceGitHistorySurface).workspace;
+    final registry = ProviderScope.containerOf(
+      element,
+      listen: false,
+    ).read(mcpPreviewRegistryProvider);
+    final calls = backend.calls.length;
+    final snapshot = registry.snapshot(workspace, tab)!;
+    expect(snapshot.dirty, isFalse);
+    expect(snapshot.text, contains('Commit: abc123'));
+    expect(snapshot.text, contains('Parents: parent123'));
+    expect(snapshot.text, contains('Ref: topic'));
+    final hit = inspectMcpEditorText(
+      text: snapshot.text,
+      dirty: snapshot.dirty,
+      action: 'search_editor_tab',
+      arguments: {'query': '編譯😀 unique history message'},
+    );
+    expect(hit?['found'], isTrue);
+    expect(backend.calls.length, calls, reason: 'MCP must not query Git');
+    final wrong = WorkspaceTabRecord(
+      id: tab.id,
+      workspaceId: tab.workspaceId,
+      kind: tab.kind,
+      title: tab.title,
+      createdAt: tab.createdAt,
+      updatedAt: tab.updatedAt,
+      payload: {workspaceTabGitDiffRootPayloadKey: 'nested'},
+    );
+    expect(registry.snapshot(workspace, wrong), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(registry.snapshot(workspace, tab), isNull);
+  });
+
   testWidgets('compare and merged visibility controls share right-side group', (
     tester,
   ) async {
@@ -1059,7 +1124,12 @@ void main() {
   ) async {
     final backend = gitHistoryBranchBackend();
     final controller = GitHistorySurfaceTestWorkbenchController(
-      WorkbenchState(projects: <Project>[gitHistoryProject()]),
+      // The worktree-aware facade rejects a branch switch from a stale
+      // workspace. This mounted graph belongs to the active workspace.
+      WorkbenchState(
+        projects: <Project>[gitHistoryProject()],
+        activeWorkspaceId: 'workspace-1',
+      ),
     );
     final toasts = captureAleraToasts();
     await pumpGitHistoryBranchSurface(

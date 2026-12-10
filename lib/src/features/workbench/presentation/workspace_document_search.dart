@@ -16,22 +16,265 @@ class WorkspaceDocumentSearch extends StatefulWidget {
     required this.root,
     required this.path,
     required this.channel,
+    this.previewId,
   });
   final String root, path;
   final MethodChannel channel;
+  final int? previewId;
   @override
   WorkspaceDocumentSearchState createState() => WorkspaceDocumentSearchState();
 }
 
 class _Hit {
-  const _Hit(this.location, this.before, this.matched, this.after);
+  const _Hit(
+    this.location,
+    this.before,
+    this.matched,
+    this.after,
+    this.cellContext,
+  );
   factory _Hit.fromJson(Map<String, dynamic> v) => _Hit(
     v['location'] as String,
     v['before'] as String,
     v['matched'] as String,
     v['after'] as String,
+    _CellContext.tryParse(v['cell_context'], v['location'] as String),
   );
   final String location, before, matched, after;
+  final _CellContext? cellContext;
+}
+
+class _CellContext {
+  const _CellContext(
+    this.sheet,
+    this.firstRow,
+    this.firstColumn,
+    this.selectedRow,
+    this.selectedColumn,
+    this.hiddenSheet,
+    this.values,
+  );
+  final String sheet;
+  final int firstRow, firstColumn, selectedRow, selectedColumn;
+  final bool hiddenSheet;
+  final List<String> values;
+
+  /// Absolute, quoted Excel Go To reference, not an external workbook link.
+  String? get excelReference => excelReferenceAt(selectedRow, selectedColumn);
+
+  String? excelReferenceAt(int row, int columnOffset) {
+    if (row < 0 ||
+        row >= 3 ||
+        columnOffset < 0 ||
+        columnOffset >= 3 ||
+        sheet.startsWith("'") ||
+        sheet.endsWith("'") ||
+        sheet.runes.any((r) => r < 32 || (r >= 127 && r <= 159)) ||
+        sheet.contains(RegExp(r'[\[\]:*?/\\]'))) {
+      return null;
+    }
+    final escaped = sheet.replaceAll("'", "''");
+    final column = columnName(firstColumn + columnOffset);
+    return "'$escaped'!\$$column\$${firstRow + row}";
+  }
+
+  static String columnName(int column) {
+    var name = '';
+    while (column > 0) {
+      column--;
+      name = String.fromCharCode(65 + column % 26) + name;
+      column ~/= 26;
+    }
+    return name;
+  }
+
+  static _CellContext? tryParse(Object? raw, String location) {
+    if (raw is! Map) return null;
+    final sheet = raw['sheet'];
+    final row = raw['first_row'], column = raw['first_column'];
+    final selectedRow = raw['selected_row'],
+        selectedColumn = raw['selected_column'];
+    final hidden = raw['hidden_sheet'], values = raw['values'];
+    if (sheet is! String ||
+        sheet.isEmpty ||
+        sheet.runes.length > 31 ||
+        row is! int ||
+        row < 1 ||
+        row > 1048574 ||
+        column is! int ||
+        column < 1 ||
+        column > 16382 ||
+        selectedRow is! int ||
+        selectedRow < 0 ||
+        selectedRow > 2 ||
+        selectedColumn is! int ||
+        selectedColumn < 0 ||
+        selectedColumn > 2 ||
+        hidden is! bool ||
+        values is! List ||
+        values.length != 9 ||
+        values.any((value) => value is! String || value.runes.length > 24)) {
+      return null;
+    }
+    if (location !=
+        '$sheet!${columnName(column + selectedColumn)}${row + selectedRow}') {
+      return null;
+    }
+    return _CellContext(
+      sheet,
+      row,
+      column,
+      selectedRow,
+      selectedColumn,
+      hidden,
+      List<String>.unmodifiable(values.cast<String>()),
+    );
+  }
+}
+
+/// A compact, independent view of stored XLSX values, not the Office HWND.
+/// It follows the selected search hit and never launches another search.
+class _CellContextGrid extends StatelessWidget {
+  const _CellContextGrid({
+    required this.data,
+    required this.selection,
+    required this.onSelect,
+  });
+  final _CellContext data;
+  final int? selection;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final chosen = selection ?? (data.selectedRow * 3 + data.selectedColumn);
+    final chosenReference = data.excelReferenceAt(chosen ~/ 3, chosen % 3);
+    final chosenAddress =
+        '${_CellContext.columnName(data.firstColumn + chosen % 3)}${data.firstRow + chosen ~/ 3}';
+    Widget cell(
+      String text, {
+      bool header = false,
+      bool selected = false,
+      int? offset,
+    }) {
+      final value = SizedBox(
+        height: 25,
+        child: Container(
+          key: selected
+              ? const ValueKey('document-cell-context-current')
+              : null,
+          alignment: header ? Alignment.center : Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          decoration: BoxDecoration(
+            color: selected
+                ? colors.primaryContainer
+                : header
+                ? colors.surfaceContainerHighest
+                : colors.surface,
+            border: Border.all(
+              color: offset != null && offset == chosen
+                  ? colors.primary
+                  : selected
+                  ? colors.primary
+                  : theme.dividerColor,
+              width: offset != null && offset == chosen ? 2 : 1,
+            ),
+          ),
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: selected || header
+                  ? FontWeight.w600
+                  : FontWeight.normal,
+              color: selected ? colors.onPrimaryContainer : null,
+            ),
+          ),
+        ),
+      );
+      final Widget content = offset == null
+          ? value
+          : InkWell(
+              key: ValueKey('document-cell-context-cell-$offset'),
+              onTap: () => onSelect(offset),
+              child: value,
+            );
+      return text.isEmpty ? content : Tooltip(message: text, child: content);
+    }
+
+    return Column(
+      key: const ValueKey('document-cell-context-grid'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '${context.tr('Read-only cell context')} · ${data.sheet}'
+          '${data.hiddenSheet ? ' · ${context.tr('Hidden sheet')}' : ''}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall,
+        ),
+        Row(
+          children: [
+            SizedBox(width: 58, child: cell('', header: true)),
+            for (var c = 0; c < 3; c++)
+              Expanded(
+                child: cell(
+                  _CellContext.columnName(data.firstColumn + c),
+                  header: true,
+                ),
+              ),
+          ],
+        ),
+        for (var r = 0; r < 3; r++)
+          Row(
+            children: [
+              SizedBox(
+                width: 58,
+                child: cell('${data.firstRow + r}', header: true),
+              ),
+              for (var c = 0; c < 3; c++)
+                Expanded(
+                  child: cell(
+                    data.values[r * 3 + c],
+                    selected: r == data.selectedRow && c == data.selectedColumn,
+                    offset: r * 3 + c,
+                  ),
+                ),
+            ],
+          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${context.tr('Selected cell')}: $chosenAddress',
+                key: const ValueKey('document-cell-context-selection'),
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            if (chosenReference != null)
+              TextButton(
+                key: const ValueKey('document-copy-selected-cell-reference'),
+                onPressed: () => unawaited(
+                  Clipboard.setData(ClipboardData(text: chosenReference)),
+                ),
+                child: Text(context.tr('Copy selected cell reference')),
+              ),
+          ],
+        ),
+        Text(
+          context.tr(
+            'Stored values, not Excel formatting. Office preview stays unchanged.',
+          ),
+          style: theme.textTheme.bodySmall,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+  }
 }
 
 String _errorMessage(Object? code) => switch (code) {
@@ -63,6 +306,113 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
   Timer? _timer;
   List<_Hit> _hits = const [];
   String? _error;
+  int _navGeneration = 0;
+  int? _navToken;
+  int _navStatus = 0;
+  Timer? _navTimer;
+  bool _navPolling = false;
+  bool _cellContextExpanded = false;
+  int? _cellContextSelection;
+
+  bool get _canNavigate => widget.path.toLowerCase().endsWith('.docx');
+
+  void _cancelNavigation([MethodChannel? oldChannel]) {
+    _navGeneration++;
+    _navTimer?.cancel();
+    _navTimer = null;
+    final token = _navToken;
+    _navToken = null;
+    _navStatus = 0;
+    if (token != null) {
+      unawaited(_sendNavigationCancel(oldChannel ?? widget.channel, token));
+    }
+  }
+
+  static Future<void> _sendNavigationCancel(
+    MethodChannel channel,
+    int token,
+  ) async {
+    try {
+      await channel.invokeMethod<void>('navigationCancel', {'id': token});
+    } catch (_) {
+      /* The preview's lease and cancellation guard also apply. */
+    }
+  }
+
+  Future<void> _locate() async {
+    if (!_canNavigate || _hits.isEmpty || !_visible || !mounted) return;
+    _cancelNavigation();
+    final token = widget.previewId;
+    if (token == null) {
+      setState(() => _navStatus = 3);
+      return;
+    }
+    final generation = _navGeneration;
+    final channel = widget.channel;
+    final hit = _hits[_index];
+    _navToken = token;
+    setState(() => _navStatus = 1);
+    try {
+      final status = await channel.invokeMethod<int>('navigate', {
+        'id': token,
+        'request': jsonEncode({
+          'location': hit.location,
+          'before': hit.before,
+          'matched': hit.matched,
+          'after': hit.after,
+        }),
+      });
+      if (!mounted || generation != _navGeneration) return;
+      setState(() => _navStatus = status ?? 3);
+      if (_navStatus == 1) {
+        _navTimer = Timer.periodic(
+          const Duration(milliseconds: 100),
+          (_) => unawaited(_pollNavigation(generation, channel, token)),
+        );
+      }
+    } catch (_) {
+      if (mounted && generation == _navGeneration)
+        setState(() => _navStatus = 3);
+    }
+  }
+
+  Future<void> _pollNavigation(
+    int generation,
+    MethodChannel channel,
+    int token,
+  ) async {
+    if (!mounted || generation != _navGeneration || _navPolling) return;
+    _navPolling = true;
+    try {
+      final status = await channel.invokeMethod<int>('navigationStatus', {
+        'id': token,
+      });
+      if (!mounted || generation != _navGeneration) return;
+      if (status != 1) {
+        _navTimer?.cancel();
+        _navTimer = null;
+        setState(() => _navStatus = status == null || status == 0 ? 3 : status);
+      }
+    } catch (_) {
+      if (mounted && generation == _navGeneration) {
+        _navTimer?.cancel();
+        _navTimer = null;
+        setState(() => _navStatus = 3);
+      }
+    } finally {
+      _navPolling = false;
+    }
+  }
+
+  String get _navigationMessage => switch (_navStatus) {
+    1 => 'Locating in Word preview…',
+    2 => 'Located in Word preview.',
+    3 => 'Native location is unavailable for this match.',
+    4 => 'Could not uniquely verify the rendered match.',
+    5 => 'Native location failed; use the search result above.',
+    6 => 'Native location timed out; use the search result above.',
+    _ => 'Word navigation is available for uniquely verified body text.',
+  };
 
   void open() {
     if (!mounted) return;
@@ -87,6 +437,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
   }
 
   void _invalidate([MethodChannel? previousChannel]) {
+    _cancelNavigation(previousChannel);
     _generation++;
     _timer?.cancel();
     _timer = null;
@@ -101,6 +452,8 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
     _hits = const [];
     _index = 0;
     _error = null;
+    _cellContextExpanded = false;
+    _cellContextSelection = null;
   }
 
   @override
@@ -113,6 +466,13 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
       _clearResults();
       _query.clear();
       _visible = false;
+    } else if (oldWidget.previewId != widget.previewId) {
+      _cancelNavigation(oldWidget.channel);
+      if (widget.previewId != null && _hits.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_locate());
+        });
+      }
     }
   }
 
@@ -207,8 +567,10 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
         _hits = hits;
         _total = total;
         _index = 0;
+        _cellContextSelection = null;
         _error = error == null ? null : _errorMessage(error);
       });
+      if (hits.isNotEmpty) unawaited(_locate());
     } catch (_) {
       if (mounted && generation == _generation) {
         _invalidate();
@@ -221,7 +583,11 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
 
   void _move(int delta) {
     if (_hits.isEmpty) return;
-    setState(() => _index = (_index + delta) % _hits.length);
+    setState(() {
+      _index = (_index + delta) % _hits.length;
+      _cellContextSelection = null;
+    });
+    unawaited(_locate());
   }
 
   @override
@@ -356,6 +722,20 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelMedium,
               ),
+              if (!_canNavigate && hit.cellContext?.excelReference != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    key: const ValueKey('document-copy-cell-reference'),
+                    onPressed: () => unawaited(
+                      Clipboard.setData(
+                        ClipboardData(text: hit.cellContext!.excelReference!),
+                      ),
+                    ),
+                    icon: const Icon(Icons.copy, size: 14),
+                    label: Text(context.tr('Copy cell reference')),
+                  ),
+                ),
               Text.rich(
                 TextSpan(
                   children: [
@@ -380,12 +760,68 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                   context.tr('Showing the first 300 matches.'),
                   style: theme.textTheme.bodySmall,
                 ),
-              Text(
-                context.tr(
-                  'Match locations are shown here; the Office preview itself is not repositioned.',
+              if (_canNavigate)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        context.tr(_navigationMessage),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _navStatus == 1
+                          ? null
+                          : () => unawaited(_locate()),
+                      child: Text(context.tr('Locate')),
+                    ),
+                  ],
+                )
+              else if (hit.cellContext != null) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        context.tr(
+                          'Locate this match in the read-only cell context.',
+                        ),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _cellContextExpanded = !_cellContextExpanded;
+                        _cellContextSelection = null;
+                      }),
+                      child: Text(
+                        context.tr(
+                          _cellContextExpanded ? 'Hide cells' : 'View cells',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                style: theme.textTheme.bodySmall,
-              ),
+                if (_cellContextExpanded)
+                  _CellContextGrid(
+                    data: hit.cellContext!,
+                    selection: _cellContextSelection,
+                    onSelect: (offset) {
+                      if (_hits.isEmpty ||
+                          !identical(_hits[_index], hit) ||
+                          !_cellContextExpanded ||
+                          offset < 0 ||
+                          offset >= 9)
+                        return;
+                      setState(() => _cellContextSelection = offset);
+                    },
+                  ),
+              ] else
+                Text(
+                  context.tr(
+                    'Match locations are shown here; the Office preview itself is not repositioned.',
+                  ),
+                  style: theme.textTheme.bodySmall,
+                ),
             ],
           ],
         ),

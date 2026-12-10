@@ -999,6 +999,22 @@ mod tests {
     }
 
     #[test]
+    fn reveal_nested_directory_expands_ancestors_without_opening_files() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src/nested")).unwrap();
+        fs::create_dir_all(dir.path().join("other/deep")).unwrap();
+        fs::write(dir.path().join("src/nested/code.rs"), "unchanged").unwrap();
+        let mut tree = WorkspaceTree::new(dir.path()).unwrap();
+        tree.reveal_directory(Path::new("src/nested")).unwrap();
+        assert!(tree.rows().iter().any(|row| row.relative_path == Path::new("src/nested") && row.expanded));
+        assert!(tree.rows().iter().any(|row| row.relative_path == Path::new("src/nested/code.rs")));
+        assert!(!tree.rows().iter().any(|row| row.relative_path == Path::new("other/deep")));
+        assert!(tree.reveal_directory(Path::new("src/nested/code.rs")).is_err());
+        assert!(tree.reveal_directory(Path::new("../outside")).is_err());
+        assert_eq!(fs::read_to_string(dir.path().join("src/nested/code.rs")).unwrap(), "unchanged");
+    }
+
+    #[test]
     fn explorer_expansion_survives_restart_switch_and_collapse_all() {
         let root_a = tempfile::tempdir().unwrap();
         let root_b = tempfile::tempdir().unwrap();

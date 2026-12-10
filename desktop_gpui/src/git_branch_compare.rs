@@ -481,7 +481,37 @@ pub fn compare_branch_range(root: &Path, base_ref: &str, head_ref: &str) -> Resu
     };
     let base = resolve(base_ref)?;
     let head = resolve(head_ref)?;
-    compare_range_trees(&repo,&base,&head,base_ref,head_ref,ComparisonBasis::MergeBase,&||false)
+    compare_range_trees(&repo,&base,&head,base_ref,head_ref,ComparisonBasis::MergeBase,None,&||false)
+}
+
+/// MCP accepts the same bounded ref syntax as the previous sidebar compare,
+/// but returns an immutable file inventory for the actual comparison tab.
+pub fn compare_mcp_ref_range(workspace: &Path, base_ref: &str, head_ref: &str, scope: Option<&str>) -> Result<(PathBuf, BranchFileComparison), String> {
+    fn valid_ref(name: &str) -> bool {
+        !name.is_empty() && name.len() <= 128 && !name.starts_with('-')
+            && !name.contains("..") && !name.contains("@{") && !name.ends_with(['.', '/'])
+            && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c))
+    }
+    if !valid_ref(base_ref) || !valid_ref(head_ref) || base_ref == head_ref {
+        return Err("Invalid Git comparison refs".into());
+    }
+    let root = range_comparison_root(workspace, scope)?;
+    let scoped_path = match scope {
+        Some(scope) => {
+            let target = dunce::canonicalize(workspace.join(scope)).map_err(|e| e.to_string())?;
+            if !target.is_dir() { return Err("Comparison scope must be a directory".into()); }
+            let relative = target.strip_prefix(&root).map_err(|_| "Invalid Git scope")?;
+            (!relative.as_os_str().is_empty()).then(|| relative.to_path_buf())
+        }
+        None => None,
+    };
+    let repo = repo_at(&root)?;
+    let base = repo.revparse_single(base_ref).and_then(|value| value.peel_to_commit())
+        .map_err(|_| format!("Git base ref unavailable: {base_ref}"))?;
+    let head = repo.revparse_single(head_ref).and_then(|value| value.peel_to_commit())
+        .map_err(|_| format!("Git head ref unavailable: {head_ref}"))?;
+    let snapshot = compare_range_trees(&repo,&base,&head,base_ref,head_ref,ComparisonBasis::MergeBase,scoped_path.as_deref(),&||false)?;
+    Ok((root, snapshot))
 }
 
 /// Classic commit range: the first picked immutable commit is the base
@@ -501,10 +531,10 @@ pub(crate) fn compare_commit_range_discovery(root:&Path,base:&str,head:&str,canc
     if base.id()==head.id(){return Err("Select two different commits".into());}
     let base_label=format!("commit {}",&base.id().to_string()[..8]);
     let head_label=format!("commit {}",&head.id().to_string()[..8]);
-    compare_range_trees(&repo,&base,&head,&base_label,&head_label,ComparisonBasis::CommitRange,&cancelled)
+    compare_range_trees(&repo,&base,&head,&base_label,&head_label,ComparisonBasis::CommitRange,None,&cancelled)
 }
 
-fn compare_range_trees(repo:&Repository,base:&git2::Commit<'_>,head:&git2::Commit<'_>,base_ref:&str,head_ref:&str,basis:ComparisonBasis,cancelled:&impl Fn()->bool)->Result<BranchFileComparison,String>{
+fn compare_range_trees(repo:&Repository,base:&git2::Commit<'_>,head:&git2::Commit<'_>,base_ref:&str,head_ref:&str,basis:ComparisonBasis,scope:Option<&Path>,cancelled:&impl Fn()->bool)->Result<BranchFileComparison,String>{
     check_discovery_cancelled(cancelled)?;
     let common = repo.merge_base(base.id(), head.id()).map_err(|_| "Selected revisions have no common Git ancestor".to_owned())?;
     check_discovery_cancelled(cancelled)?;
@@ -512,7 +542,11 @@ fn compare_range_trees(repo:&Repository,base:&git2::Commit<'_>,head:&git2::Commi
     let target = head.tree().map_err(|e| e.to_string())?;
     let (ahead, behind) = repo.graph_ahead_behind(head.id(), base.id()).map_err(|e| e.to_string())?;
     check_discovery_cancelled(cancelled)?;
-    let mut diff = repo.diff_tree_to_tree(Some(&source), Some(&target), None).map_err(|e| e.to_string())?;
+    let mut options = DiffOptions::new();
+    if let Some(scope) = scope {
+        options.pathspec(scope).disable_pathspec_match(true);
+    }
+    let mut diff = repo.diff_tree_to_tree(Some(&source), Some(&target), Some(&mut options)).map_err(|e| e.to_string())?;
     check_discovery_cancelled(cancelled)?;
     if diff.deltas().len() <= 512 {
         let mut options = DiffFindOptions::new();
@@ -523,6 +557,11 @@ fn compare_range_trees(repo:&Repository,base:&git2::Commit<'_>,head:&git2::Commi
     if diff.deltas().len() > 8192 { return Err("Comparison exceeds 8192 changed files; narrow the comparison".into()); }
     let files = diff.deltas().map(|item| {
         check_discovery_cancelled(cancelled)?;
+        if let Some(scope) = scope {
+            if [item.old_file().path(), item.new_file().path()].into_iter().flatten().any(|path| !path.starts_with(scope)) {
+                return Err("Comparison path escaped requested scope".into());
+            }
+        }
         Ok(ComparedFile {
             old_path: item.old_file().path().map(Path::to_path_buf),
             new_path: item.new_file().path().map(Path::to_path_buf),

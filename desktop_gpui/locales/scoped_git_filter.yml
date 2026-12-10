@@ -1,0 +1,21 @@
+_version: 2
+"Clear Filter":
+  en: "Clear Filter"
+  zh-TW: "清除篩選"
+  zh-CN: "清除筛选"
+  ja: "フィルターを解除"
+"Stage Matching":
+  en: "Stage Matching"
+  zh-TW: "暫存符合項目"
+  zh-CN: "暂存匹配项"
+  ja: "一致する項目をステージ"
+"Unstage Matching":
+  en: "Unstage Matching"
+  zh-TW: "取消符合項目的暫存"
+  zh-CN: "取消匹配项的暂存"
+  ja: "一致する項目のステージを解除"
+"No matching changes":
+  en: "No matching changes"
+  zh-TW: "沒有符合的變更"
+  zh-CN: "没有匹配的变更"
+  ja: "一致する変更がありません"

@@ -161,8 +161,9 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
         remaining.removeAt(0);
         _drafts.remove(target.id);
         _visits.forgetTab(scope, target.id);
-        if (_rememberedSelection?.tabId == target.id)
+        if (_rememberedSelection?.tabId == target.id) {
           _rememberedSelection = null;
+        }
         _replayCache.invalidateTabs([_cacheKey(target.id)]);
         if (active == target.id && _canOpenTab(plan.anchor)) {
           _selectedTabId = plan.anchor.id;

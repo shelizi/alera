@@ -26,6 +26,7 @@ class const CloudAccountSession({
   required final String accessToken,
   required final String refreshToken,
   required final DateTime accessTokenExpiresAt,
+  // Null denotes a legacy session without a trusted issuing origin.
   final String? cloudOrigin,
   final Map<String, RuntimePushPreferences> subscriptions =
       const <String, RuntimePushPreferences>{},
@@ -79,7 +80,7 @@ class const CloudAccountSession({
         'refreshToken',
       ),
       accessTokenExpiresAt: _expiresAt(tokenJson.isEmpty ? json : tokenJson),
-      cloudOrigin: _optionalString(json, 'cloudOrigin'),
+      cloudOrigin: _savedCloudOrigin(json),
       subscriptions: <String, RuntimePushPreferences>{
         for (final entry in subscriptionsJson.entries)
           if (entry.value is Map)
@@ -101,6 +102,18 @@ class const CloudAccountSession({
       },
     };
   }
+}
+
+String? _savedCloudOrigin(Map<String, Object?> json) {
+  final current = _optionalString(json, 'cloudOrigin');
+  final legacy = _optionalString(json, 'cloudBaseUrl');
+  if (current != null &&
+      legacy != null &&
+      current.replaceFirst(RegExp(r'/+$'), '') !=
+          legacy.replaceFirst(RegExp(r'/+$'), '')) {
+    return null;
+  }
+  return current ?? legacy;
 }
 
 class const CloudRuntimeProfile({

@@ -23,6 +23,10 @@ struct DetachedTerminalView {
     last_title: String,
     cursor_blink: native_terminal_grid_ui::CursorBlinkClock,
     word_selection: Option<TerminalLineSelection>,
+    pointer_capture: Option<TerminalPointerCapture>,
+    drag_edge_clock: native_terminal_grid_ui::DragEdgeScrollClock,
+    key_release_gate: TerminalKeyReleaseGate,
+    focus_epoch: Option<u64>,
     last_proposed_viewport: std::rc::Rc<std::cell::Cell<Option<(u16, u16)>>>,
 }
 
@@ -549,6 +553,9 @@ impl DetachedTerminalView {
             }
         })
         .detach();
+        let input_focus=input.read(cx).focus_handle(cx);
+        cx.on_focus_in(&input_focus,window,|view,window,cx|{if window.is_window_active(){view.focus_changed(true,cx);}}).detach();
+        cx.on_blur(&input_focus,window,|view,_,cx|view.focus_changed(false,cx)).detach();
         // Release callback also handles platform/window creation failures.
         // The ticket check makes normal return+release idempotent.
         let release_owner = owner.clone();
@@ -572,6 +579,10 @@ impl DetachedTerminalView {
             last_title: String::new(),
             cursor_blink: Default::default(),
             word_selection: None,
+            pointer_capture: None,
+            drag_edge_clock: Default::default(),
+            key_release_gate: Default::default(),
+            focus_epoch: None,
             last_proposed_viewport: Default::default(),
         }
     }
@@ -613,6 +624,143 @@ impl DetachedTerminalView {
         }
     }
 
+    fn pointer_down(&mut self,sample:TerminalPointerSample,clicks:usize,modifiers:gpui::Modifiers,cx:&mut Context<Self>){
+        self.pointer_press(sample,clicks,modifiers,TerminalPointerButton::Left,cx);
+    }
+
+    fn pointer_press(&mut self,sample:TerminalPointerSample,clicks:usize,modifiers:gpui::Modifiers,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
+        if let Some(selection)=self.word_selection.as_mut(){selection.clear_drag_edge();}
+        let Some(owner)=self.owner.upgrade()else{return false;};
+        let view=owner.read(cx);
+        let Some(index)=view.detached_live_index(&self.placement)else{return false;};
+        let Some(tab)=view.terminals.tabs.get(index)else{return false;};
+        if self.pointer_capture.as_ref().is_some_and(|c|!c.matches_screen(&self.placement.target,&tab.screen)){self.pointer_capture=None;}
+        if self.pointer_capture.is_some(){return true;}
+        let route=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonPress(button),modifiers.shift,modifiers.control,modifiers.alt,true);
+        match route{
+            TerminalPointerRoute::Local if button==TerminalPointerButton::Left=>{
+                if clicks==2{self.select_word(usize::from(sample.row),sample.column,cx);}
+                else{
+                    if tab.screen.ghostty_input_epoch().is_some(){
+                        self.word_selection=TerminalLineSelection::begin_pointer(self.placement.target.clone(),tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
+                    }else{self.word_selection=None;}
+                    cx.notify();
+                }
+                true
+            }
+            TerminalPointerRoute::Local=>false,
+            TerminalPointerRoute::Report(payload)=>{
+                self.word_selection=None;
+                if let Some(epoch)=tab.screen.ghostty_input_epoch(){
+                    if self.send(&payload,cx){
+                        self.pointer_capture=Some(TerminalPointerCapture{target:self.placement.target.clone(),epoch,sample,button,control:modifiers.control,alt:modifiers.alt});
+                    }
+                }
+                true
+            }
+            TerminalPointerRoute::Consumed|TerminalPointerRoute::Unsupported=>{
+                self.word_selection=None;
+                if matches!(route,TerminalPointerRoute::Unsupported){self.feedback=Some("Terminal mouse protocol cannot be sent through UTF-8 input".into());}
+                cx.notify();true
+            }
+        }
+    }
+
+    fn pointer_move(&mut self,sample:TerminalPointerSample,button:Option<TerminalPointerButton>,modifiers:gpui::Modifiers,cx:&mut Context<Self>){
+        if let Some(selection)=self.word_selection.as_mut(){selection.clear_drag_edge();}
+        let Some(owner)=self.owner.upgrade()else{return;};
+        let view=owner.read(cx);
+        let Some(index)=view.detached_live_index(&self.placement)else{return;};
+        let Some(tab)=view.terminals.tabs.get(index)else{return;};
+        if let Some(capture)=self.pointer_capture.as_mut(){
+            if !capture.matches_screen(&self.placement.target,&tab.screen)||button!=Some(capture.button){return;}
+            capture.sample=sample;
+            if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonMotion(capture.button),false,capture.control,capture.alt,true){self.send(&payload,cx);}
+        }else if button==Some(TerminalPointerButton::Left){
+            if let Some(selection)=self.word_selection.as_mut(){
+                let changed=selection.extend_pointer(&self.placement.target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column);
+                if selection.update_drag_edge(&self.placement.target,tab.next_cursor,&tab.screen,sample){
+                    self.drag_edge_clock.arm(cx,|view|&mut view.drag_edge_clock,Self::tick_drag_edge);
+                }
+                if changed{cx.notify();}
+            }
+        }else if button.is_none()&&!self.word_selection.as_ref().is_some_and(|s|s.is_dragging()){
+            if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::Motion,modifiers.shift,modifiers.control,modifiers.alt,false){self.send(&payload,cx);}
+        }
+    }
+
+    fn tick_drag_edge(&mut self,cx:&mut Context<Self>)->bool{
+        if self.pointer_capture.is_some(){return false;}
+        let placement=self.placement.clone();
+        let Some(selection)=self.word_selection.as_mut()else{return false;};
+        let result=self.owner.update(cx,|view,cx|{
+            let Some(index)=view.detached_live_index(&placement)else{return false;};
+            let Some(tab)=view.terminals.tabs.get_mut(index)else{return false;};
+            let changed=selection.tick_drag_edge(&placement.target,tab.next_cursor,&mut tab.screen);
+            if changed{cx.notify();}
+            changed
+        }).unwrap_or(false);
+        if result{cx.notify();}
+        result
+    }
+
+    fn pointer_wheel(&mut self,sample:TerminalPointerSample,lines:i32,modifiers:gpui::Modifiers,cx:&mut Context<Self>)->bool{
+        if lines==0{return false;}
+        let route=self.owner.upgrade().and_then(|owner|{
+            let view=owner.read(cx);
+            let index=view.detached_live_index(&self.placement)?;
+            let action=if lines>0{TerminalPointerAction::WheelUp}else{TerminalPointerAction::WheelDown};
+            Some(terminal_pointer_route(&view.terminals.tabs.get(index)?.screen,sample,action,modifiers.shift,modifiers.control,modifiers.alt,self.pointer_capture.is_some()))
+        });
+        match route {
+            Some(TerminalPointerRoute::Report(payload))=>{self.send(&payload,cx);true}
+            Some(TerminalPointerRoute::Consumed|TerminalPointerRoute::Unsupported)=>true,
+            Some(TerminalPointerRoute::Local) if self.pointer_capture.is_none()=>{
+                let placement=self.placement.clone();
+                let selection=&mut self.word_selection;
+                let result=self.owner.update(cx,|view,cx|{
+                    let index=view.detached_live_index(&placement)?;
+                    let tab=view.terminals.tabs.get_mut(index)?;
+                    if tab.screen.alternate_screen(){return None;}
+                    let changed=tab.screen.scroll_ghostty_history_lines(lines)?;
+                    if changed {
+                        let keep=selection.as_mut().is_some_and(|s|s.is_native_pointer()&&s.is_dragging()
+                            &&s.extend_pointer(&placement.target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column));
+                        if !keep{*selection=None;}
+                        cx.notify();
+                    }
+                    Some(changed)
+                }).ok().flatten();
+                if result==Some(true){cx.notify();}
+                result.is_some()
+            }
+            _=>false,
+        }
+    }
+
+    fn pointer_up(&mut self,sample:Option<TerminalPointerSample>,cx:&mut Context<Self>){
+        self.pointer_release(sample,TerminalPointerButton::Left,cx);
+    }
+
+    fn pointer_release(&mut self,sample:Option<TerminalPointerSample>,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
+        if self.pointer_capture.as_ref().is_some_and(|c|c.button==button){
+            let capture=self.pointer_capture.take().unwrap();
+            let route=self.owner.upgrade().and_then(|owner|{
+                let view=owner.read(cx);
+                let index=view.detached_live_index(&self.placement)?;
+                let screen=&view.terminals.tabs.get(index)?.screen;
+                if !capture.matches_screen(&self.placement.target,screen){return None;}
+                Some(terminal_pointer_route(screen,sample.unwrap_or(capture.sample),TerminalPointerAction::ButtonRelease(button),false,capture.control,capture.alt,false))
+            });
+            if let Some(TerminalPointerRoute::Report(payload))=route{self.send(&payload,cx);}
+            return true;
+        }
+        if button!=TerminalPointerButton::Left{return false;}
+        if let Some(sample)=sample{self.pointer_move(sample,Some(button),gpui::Modifiers::default(),cx);}
+        self.finish_word_selection(cx);
+        true
+    }
+
     fn select_word(&mut self,row:usize,column:u16,cx:&mut Context<Self>){
         self.word_selection=self.owner.upgrade().and_then(|owner|{
             let view=owner.read(cx);
@@ -644,14 +792,46 @@ impl DetachedTerminalView {
             if view.detached_host_window.as_ref()?.placement!=self.placement{return None;}
             if let Some(selection)=self.word_selection.as_ref(){
                 let target=view.terminals.context_target_at(index)?;
-                return selection.is_current_on_screen(&target,tab.next_cursor,&tab.screen)
-                    .then(||selection.selected_text());
+                return selection.selected_text_on_screen(&target,tab.next_cursor,&tab.screen);
             }
             Some(tab.screen.contents())
         });
         if let Some(text) = text.filter(|text| !text.is_empty()) {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
         }
+    }
+
+    fn focus_changed(&mut self,focused:bool,cx:&mut Context<Self>){
+        self.key_release_gate.clear();
+        if !focused{if let Some(selection)=self.word_selection.as_mut(){selection.finish();}}
+        if !focused {if let Some(button)=self.pointer_capture.as_ref().map(|c|c.button){self.pointer_release(None,button,cx);}}
+        let old=self.focus_epoch.take();
+        let current=self.owner.upgrade().and_then(|owner|{
+            let view=owner.read(cx);let index=view.detached_live_index(&self.placement)?;
+            let screen=&view.terminals.tabs.get(index)?.screen;
+            let epoch=screen.ghostty_input_epoch()?;
+            if !focused&&old!=Some(epoch){return None;}
+            Some((epoch,terminal_focus_payload(screen,focused)?))
+        });
+        if let Some((epoch,payload))=current{
+            if focused&&old==Some(epoch){self.focus_epoch=old;return;}
+            if self.send(&payload,cx)&&focused{self.focus_epoch=Some(epoch);}
+        }
+    }
+
+    fn send_key_release(&mut self,event:&gpui::KeyUpEvent,window:&Window,cx:&mut Context<Self>)->bool{
+        if !window.is_window_active()||!self.input.read(cx).focus_handle(cx).is_focused(window)||self.input.read(cx).composing(){
+            self.key_release_gate.clear();return false;
+        }
+        let Some(owner)=self.owner.upgrade() else{return false;};
+        let view=owner.read(cx);
+        let Some(index)=view.detached_live_index(&self.placement)else{return false;};
+        let screen=&view.terminals.tabs[index].screen;
+        let Some(epoch)=screen.ghostty_input_epoch()else{self.key_release_gate.clear();return false;};
+        if !self.key_release_gate.take(&self.placement.target,epoch,&event.keystroke.key){return false;}
+        let mods=event.keystroke.modifiers;
+        if let Some(payload)=encode_terminal_key_release_on_screen(screen,&event.keystroke.key,mods.control,mods.shift,mods.alt,mods.platform,epoch){self.send(&payload,cx);}
+        true
     }
 
     fn send_key(
@@ -714,41 +894,39 @@ impl DetachedTerminalView {
             }
             TerminalKeyDispatch::Clipboard(TerminalClipboardShortcut::Paste) => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    let bracketed = self.owner.upgrade().is_some_and(|owner| {
+                    let result = self.owner.upgrade().and_then(|owner| {
                         let view = owner.read(cx);
-                        view.detached_live_index(&self.placement)
-                            .is_some_and(|index| {
-                                view.terminals.tabs[index].screen.bracketed_paste()
-                            })
+                        let index = view.detached_live_index(&self.placement)?;
+                        Some(terminal_clipboard_payload_on_screen(&view.terminals.tabs[index].screen, &text))
                     });
-                    if let Some(payload) = terminal_clipboard_payload(&text, bracketed) {
-                        self.send(&payload, cx);
+                    match result {
+                        Some(Ok(payload)) => { self.send(&payload, cx); }
+                        Some(Err(message)) => { self.feedback = Some(message.into()); cx.notify(); }
+                        None => {}
                     }
                 }
                 return true;
             }
             TerminalKeyDispatch::Pty => {}
         }
-        let Some(encoded) = encode_terminal_key(
-            &key.key,
-            key.key_char.as_deref(),
-            key.modifiers.control,
-            key.modifiers.alt,
-            key.modifiers.platform,
-        ) else {
+        let Some(encoded) = self.owner.upgrade().and_then(|owner| {
+            let view = owner.read(cx);
+            let index = view.detached_live_index(&self.placement)?;
+            encode_terminal_key_event_on_screen(
+                &view.terminals.tabs[index].screen, &key.key, key.key_char.as_deref(),
+                key.modifiers.control, key.modifiers.shift, key.modifiers.alt, key.modifiers.platform,event.is_held,
+            )
+        }) else {
             return false;
         };
-        let ascii = !key.modifiers.control
-            && !key.modifiers.alt
-            && !key.modifiers.platform
-            && encoded.len() == 1
-            && (encoded.as_bytes()[0].is_ascii_graphic() || encoded == " ");
-        self.send(&encoded, cx);
-        // Consume the matching TextInput callback even after an explicit
-        // refusal. Never retry a failed raw key into a different Host view.
-        if ascii {
-            self.input
-                .update(cx, |input, _| input.note_terminal_ascii_key(&encoded));
+        let sent=self.send(&encoded.payload,cx);
+        if sent {
+            if let Some(epoch)=encoded.release_epoch{
+                self.key_release_gate.record(&self.placement.target,epoch,&key.key);
+            }
+        }
+        if let Some(ascii)=encoded.ascii_commit {
+            self.input.update(cx,|input,_|input.note_terminal_ascii_key(&ascii));
         }
         true
     }
@@ -936,22 +1114,27 @@ impl Render for DetachedTerminalView {
                     .on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(|view, event:&gpui::MouseDownEvent, window, cx| {
-                            if event.click_count!=2 {view.word_selection=None;cx.notify();}
+                            if event.click_count!=2 && !view.word_selection.as_ref().is_some_and(|s|s.is_dragging()){view.word_selection=None;cx.notify();}
                             window.focus(&view.input.read(cx).focus_handle(cx), cx)
                         }),
                     )
                     .on_mouse_up(
                         gpui::MouseButton::Left,
                         cx.listener(|view, _, window, cx| {
-                            view.finish_word_selection(cx);
+                            view.pointer_up(None,cx);
                             window.focus(&view.input.read(cx).focus_handle(cx), cx)
                         }),
                     )
-                    .on_mouse_up_out(gpui::MouseButton::Left,cx.listener(|view,_,_,cx|view.finish_word_selection(cx)))
+                    .on_mouse_up_out(gpui::MouseButton::Left,cx.listener(|view,_,_,cx|view.pointer_up(None,cx)))
+                    .on_mouse_up_out(gpui::MouseButton::Right,cx.listener(|view,_,_,cx|{view.pointer_release(None,TerminalPointerButton::Right,cx);}))
+                    .on_mouse_up_out(gpui::MouseButton::Middle,cx.listener(|view,_,_,cx|{view.pointer_release(None,TerminalPointerButton::Middle,cx);}))
                     .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
                         if view.send_key(event, window, cx) {
                             cx.stop_propagation();
                         }
+                    }))
+                    .on_key_up(cx.listener(|view,event:&gpui::KeyUpEvent,window,cx|{
+                        if view.send_key_release(event,window,cx){cx.stop_propagation();}
                     }))
                     .child(
                         div()
@@ -966,6 +1149,11 @@ impl Render for DetachedTerminalView {
                         let word=word_columns.get(index).cloned().flatten();
                         let hit=native_terminal_grid_ui::RowHit::default();
                         let mouse_hit=hit.clone();
+                        let move_hit=hit.clone();
+                        let up_hit=hit.clone();
+                        let wheel_hit=hit.clone();
+                        let right_hit=hit.clone();let middle_hit=hit.clone();
+                        let right_up=hit.clone();let middle_up=hit.clone();
                         let columns=row.columns;
                         div()
                             .id(("detached-terminal-row", index))
@@ -974,12 +1162,45 @@ impl Render for DetachedTerminalView {
                             .h(px(line_px))
                             .line_height(px(line_px))
                             .on_mouse_down(gpui::MouseButton::Left,cx.listener(move|view,event:&gpui::MouseDownEvent,window,cx|{
-                                if event.click_count==2{
-                                    if let Some(column)=mouse_hit.column(event.position,cell_width,columns){
-                                        view.select_word(index,column,cx);
-                                        window.focus(&view.input.read(cx).focus_handle(cx),cx);
-                                    }
+                                window.focus(&view.input.read(cx).focus_handle(cx),cx);
+                                if let Some(sample)=mouse_hit.pointer_sample(event.position,index,cell_width,line_px,columns,window.scale_factor()){
+                                    view.pointer_down(sample,event.click_count,event.modifiers,cx);
+                                    cx.stop_propagation();
                                 }
+                            }))
+                            .on_mouse_down(gpui::MouseButton::Right,cx.listener(move|view,event:&gpui::MouseDownEvent,window,cx|{
+                                if window.is_window_active(){if let Some(sample)=right_hit.pointer_sample(event.position,index,cell_width,line_px,columns,window.scale_factor()){
+                                    if view.pointer_press(sample,event.click_count,event.modifiers,TerminalPointerButton::Right,cx){cx.stop_propagation();}
+                                }}
+                            }))
+                            .on_mouse_up(gpui::MouseButton::Right,cx.listener(move|view,event:&gpui::MouseUpEvent,window,cx|{
+                                let sample=right_up.pointer_sample(event.position,index,cell_width,line_px,columns,window.scale_factor());
+                                if view.pointer_release(sample,TerminalPointerButton::Right,cx){cx.stop_propagation();}
+                            }))
+                            .on_mouse_down(gpui::MouseButton::Middle,cx.listener(move|view,event:&gpui::MouseDownEvent,window,cx|{
+                                if window.is_window_active(){if let Some(sample)=middle_hit.pointer_sample(event.position,index,cell_width,line_px,columns,window.scale_factor()){
+                                    if view.pointer_press(sample,event.click_count,event.modifiers,TerminalPointerButton::Middle,cx){cx.stop_propagation();}
+                                }}
+                            }))
+                            .on_mouse_up(gpui::MouseButton::Middle,cx.listener(move|view,event:&gpui::MouseUpEvent,window,cx|{
+                                let sample=middle_up.pointer_sample(event.position,index,cell_width,line_px,columns,window.scale_factor());
+                                if view.pointer_release(sample,TerminalPointerButton::Middle,cx){cx.stop_propagation();}
+                            }))
+                            .on_mouse_move(cx.listener(move|view,event:&gpui::MouseMoveEvent,window,cx|{
+                                if window.is_window_active(){if let Some(sample)=move_hit.pointer_sample(event.position,index,cell_width,line_px,columns,window.scale_factor()){
+                                    let button=match event.pressed_button{Some(gpui::MouseButton::Left)=>Some(TerminalPointerButton::Left),Some(gpui::MouseButton::Right)=>Some(TerminalPointerButton::Right),Some(gpui::MouseButton::Middle)=>Some(TerminalPointerButton::Middle),None=>None,_=>return};
+                                    view.pointer_move(sample,button,event.modifiers,cx);
+                                }}
+                            }))
+                            .on_scroll_wheel(cx.listener(move|view,event:&gpui::ScrollWheelEvent,window,cx|{
+                                if let Some(sample)=wheel_hit.pointer_sample(event.position,index,cell_width,line_px,columns,window.scale_factor()){
+                                    let lines=native_terminal_grid_ui::wheel_lines(event,line_px);
+                                    if view.pointer_wheel(sample,lines,event.modifiers,cx){cx.stop_propagation();}
+                                }
+                            }))
+                            .on_mouse_up(gpui::MouseButton::Left,cx.listener(move|view,event:&gpui::MouseUpEvent,window,cx|{
+                                let sample=up_hit.pointer_sample(event.position,index,cell_width,line_px,columns,window.scale_factor());
+                                view.pointer_up(sample,cx);
                             }))
                             .child(native_terminal_grid_ui::row_with_hit(
                                 row, cell_width, line_px, font_size, theme.background, false, appearance,Some(hit),word.map(|range|(range,theme.selection)),

@@ -7,6 +7,8 @@ import 'package:alera/src/design_system/forms/alera_text_field.dart';
 import 'package:alera/src/design_system/icons/alera_file_icon.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.dart';
+import 'package:alera/src/features/workbench/application/mcp_pdf_text_cache.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_editor_surface.dart';
@@ -32,6 +34,9 @@ class _WorkspacePdfViewerSurfaceState
   late final FocusNode _focusNode;
   late final TextEditingController _searchController;
   late final PdfViewerController _pdfController;
+  late final McpPreviewRegistry _mcpPreviewRegistry;
+  final _mcpText = McpPdfTextCache();
+  PdfDocument? _mcpDocument;
   ResolvedWorkspaceFile? _resolvedFile;
   Object? _loadError;
   bool _loading = true;
@@ -49,6 +54,15 @@ class _WorkspacePdfViewerSurfaceState
   void initState() {
     super.initState();
     _workspaceFiles = ref.read(workspaceFileServiceProvider);
+    _mcpPreviewRegistry = ref.read(mcpPreviewRegistryProvider);
+    _mcpPreviewRegistry.register(
+      widget.workspace,
+      widget.tab,
+      this,
+      _mcpSnapshot,
+      prepare: _prepareMcpText,
+      searchPdf: _searchMcpPdf,
+    );
     _focusNode = FocusNode();
     _searchController = TextEditingController();
     _pdfController = PdfViewerController()..addListener(_handleViewerChanged);
@@ -61,8 +75,21 @@ class _WorkspacePdfViewerSurfaceState
   @override
   void didUpdateWidget(covariant WorkspacePdfViewerSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.workspace.path != widget.workspace.path ||
+    if (oldWidget.workspace.id != widget.workspace.id ||
+        oldWidget.workspace.path != widget.workspace.path ||
+        oldWidget.tab.id != widget.tab.id ||
+        oldWidget.tab.workspaceId != widget.tab.workspaceId ||
+        oldWidget.tab.kind != widget.tab.kind ||
         oldWidget.tab.filePath != widget.tab.filePath) {
+      _mcpPreviewRegistry.unregister(oldWidget.workspace, oldWidget.tab, this);
+      _mcpPreviewRegistry.register(
+        widget.workspace,
+        widget.tab,
+        this,
+        _mcpSnapshot,
+        prepare: _prepareMcpText,
+        searchPdf: _searchMcpPdf,
+      );
       unawaited(_load());
     }
     if (!oldWidget.autofocus && widget.autofocus) {
@@ -72,6 +99,11 @@ class _WorkspacePdfViewerSurfaceState
 
   @override
   void dispose() {
+    _mcpPreviewRegistry.unregister(widget.workspace, widget.tab, this);
+    _loadGeneration++;
+    _outlineGeneration++;
+    _mcpDocument = null;
+    _mcpText.reset();
     _textSearcher?.dispose();
     _pdfController.removeListener(_handleViewerChanged);
     _searchController.dispose();
@@ -148,6 +180,7 @@ class _WorkspacePdfViewerSurfaceState
 
   PdfViewerParams _viewerParams() {
     final searcher = _textSearcher;
+    final generation = _loadGeneration;
     return PdfViewerParams(
       backgroundColor: AleraTokens.bg,
       margin: AleraTokens.space16,
@@ -160,7 +193,8 @@ class _WorkspacePdfViewerSurfaceState
           const Center(child: CircularProgressIndicator()),
       errorBannerBuilder: (context, _, _, _) =>
           const _PdfViewerMessage(message: 'PDF cannot be opened'),
-      onViewerReady: _handleViewerReady,
+      onViewerReady: (document, controller) =>
+          _handleViewerReady(document, controller, generation),
     );
   }
 
@@ -174,6 +208,8 @@ class _WorkspacePdfViewerSurfaceState
 
   Future<void> _load() async {
     final generation = ++_loadGeneration;
+    _mcpDocument = null;
+    _mcpText.reset();
     _outlineGeneration += 1;
     final requestedWorkspacePath = widget.workspace.path;
     final filePath = widget.tab.filePath;
@@ -244,12 +280,72 @@ class _WorkspacePdfViewerSurfaceState
         widget.tab.filePath == filePath;
   }
 
+  bool _mcpDocumentIsCurrent(PdfDocument document) =>
+      mounted &&
+      !_loading &&
+      _loadError == null &&
+      _resolvedFile != null &&
+      widget.tab.kind == WorkspaceTabKind.pdf &&
+      widget.tab.filePath != null &&
+      _pdfController.isReady &&
+      identical(_pdfController.document, document) &&
+      identical(_mcpDocument, document);
+
+  McpPreviewSnapshot? _mcpSnapshot() {
+    final document = _mcpDocument;
+    if (document == null || !_mcpDocumentIsCurrent(document)) return null;
+    final text = _mcpText.textFor(document);
+    return text == null ? null : (text: text, dirty: false);
+  }
+
+  Future<void> _prepareMcpText() async {
+    final document = _mcpDocument;
+    if (document == null || !_mcpDocumentIsCurrent(document)) return;
+    final generation = _loadGeneration;
+    await _mcpText.prepare(
+      document: document,
+      pageCount: document.pages.length,
+      loadPage: (index) async =>
+          (await document.pages[index].loadText())?.fullText,
+      isCurrent: () =>
+          generation == _loadGeneration && _mcpDocumentIsCurrent(document),
+    );
+  }
+
+  Future<McpPreviewInspection?> _searchMcpPdf(Map arguments) async {
+    final document = _mcpDocument;
+    final query = arguments['query'];
+    final cursor = arguments['pdfCursor'];
+    if (document == null || query is! String || cursor is! String ||
+        !_mcpDocumentIsCurrent(document)) return null;
+    final generation = _loadGeneration;
+    bool live() => generation == _loadGeneration && _mcpDocumentIsCurrent(document);
+    final result = await _mcpText.searchBatch(
+      document: document, pageCount: document.pages.length,
+      loadPage: (index) async => (await document.pages[index].loadText())?.fullText,
+      isCurrent: live, query: query, cursor: cursor,
+    );
+    if (result == null || !live()) return null;
+    return (result: result, isCurrent: live);
+  }
+
   void _handleViewerReady(
     PdfDocument document,
     PdfViewerController controller,
+    int generation,
   ) {
-    if (!mounted || !identical(controller, _pdfController)) {
+    if (!mounted ||
+        generation != _loadGeneration ||
+        _loading ||
+        _resolvedFile == null ||
+        !identical(controller, _pdfController) ||
+        !controller.isReady ||
+        !identical(controller.document, document)) {
       return;
+    }
+    if (!identical(_mcpDocument, document)) {
+      _mcpText.reset();
+      _mcpDocument = document;
     }
     if (_textSearcher == null && controller.isReady) {
       final searcher = PdfTextSearcher(controller)

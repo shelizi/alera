@@ -40,6 +40,24 @@ impl CursorBlinkClock {
     }
 }
 
+/// One bounded timer per window, armed only by an active edge drag.
+#[derive(Default)]
+pub(super) struct DragEdgeScrollClock { running:bool }
+impl DragEdgeScrollClock {
+    pub(super) fn arm<T:'static>(&mut self,cx:&mut Context<T>,clock_for:fn(&mut T)->&mut Self,tick:fn(&mut T,&mut Context<T>)->bool){
+        if self.running{return;}
+        self.running=true;
+        cx.spawn(async move|owner,cx|loop{
+            cx.background_executor().timer(Duration::from_millis(80)).await;
+            if !owner.update(cx,|view,cx|{
+                let keep=tick(view,cx);
+                if !keep{clock_for(view).running=false;}
+                keep
+            }).unwrap_or(false){break;}
+        }).detach();
+    }
+}
+
 /// All terminal surfaces, PTY sizing and IME anchoring share this advance.
 pub(super) fn cell_width(window: &mut Window, family: &str, font_size: f32, appearance: TerminalGridAppearance) -> f32 {
     let mut style = window.text_style();
@@ -222,6 +240,22 @@ fn rect(window: &mut Window, bounds: Bounds<Pixels>, color: u32) {
 #[derive(Clone,Default)]
 pub(super) struct RowHit(Rc<RefCell<Option<Bounds<Pixels>>>>);
 impl RowHit{
+    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+    pub(super) fn smoke_bounds(&self)->Option<Bounds<Pixels>>{*self.0.borrow()}
+
+    pub(super) fn pointer_sample(&self,position:gpui::Point<Pixels>,row:usize,cell_width:f32,row_height:f32,columns:u16,scale:f32)->Option<alera_gpui_desktop::terminal::TerminalPointerSample>{
+        let column=self.column(position,cell_width,columns)?;
+        let bounds=self.0.borrow();
+        let bounds=bounds.as_ref()?;
+        if !(0.1..=16.0).contains(&scale) || !row_height.is_finite() || row_height<=0.0 {return None;}
+        let x=(f32::from(position.x-bounds.left())/cell_width-f32::from(column)).clamp(0.0,0.9999);
+        let y=(f32::from(position.y-bounds.top())/row_height).clamp(0.0,0.9999);
+        Some(alera_gpui_desktop::terminal::TerminalPointerSample{
+            row:u16::try_from(row).ok()?,column,x_fraction:x,y_fraction:y,
+            cell_width:(cell_width*scale).round().max(1.0) as u32,
+            cell_height:(row_height*scale).round().max(1.0) as u32,
+        })
+    }
     pub(super) fn column(&self,position:gpui::Point<Pixels>,cell_width:f32,columns:u16)->Option<u16>{
         let bounds=self.0.borrow();
         let bounds=bounds.as_ref()?;
@@ -230,6 +264,18 @@ impl RowHit{
         let col=(f32::from(position.x-bounds.left())/cell_width).floor() as u16;
         (col<columns).then_some(col)
     }
+}
+
+/// GPUI scroll delta is positive towards earlier content. Bound one event
+/// so a high-resolution wheel cannot scan the whole history at once.
+pub(super) fn wheel_lines(event:&gpui::ScrollWheelEvent,row_height:f32)->i32{
+    if !row_height.is_finite()||row_height<=0.0{return 0;}
+    let lines=match event.delta{
+        gpui::ScrollDelta::Lines(p)=>p.y,
+        gpui::ScrollDelta::Pixels(p)=>f32::from(p.y)/row_height,
+    };
+    if !lines.is_finite()||lines==0.0{return 0;}
+    lines.signum() as i32*(lines.abs().ceil() as i32).clamp(1,12)
 }
 
 pub(super) fn row(
@@ -256,8 +302,48 @@ pub(super) fn row_with_hit(
     word_highlight: Option<(std::ops::Range<u16>,u32)>,
 ) -> impl IntoElement {
     let width = row.columns as f32 * cell_width;
+    // A native pointer may hit the trailing half of a double-width cell.
+    // Paint both halves just as native copy includes the complete grapheme.
+    let word_highlight=word_highlight.map(|(mut range,color)|{
+        for cell in &row.cells {
+            let end=cell.column+cell.width;
+            if cell.column<range.end && end>range.start {
+                range.start=range.start.min(cell.column);
+                range.end=range.end.max(end);
+            }
+        }
+        (range,color)
+    });
     let code_copy=row.code_copy.take();
     let cursor_marker=row.cursor_marker;
+    // Opt-in test marker, also available in the local default-preview
+    // Release candidate. Report only the physical-cell paint position,
+    // never terminal contents, and only for an owned test string.
+    // Normal Release builds do not include this diagnostic.
+    #[cfg(all(feature="ghostty-vt-experiment",any(debug_assertions,feature="ghostty-vt-default-preview")))]
+    let input_probe_column=std::env::var("ALERA_GPUI_ISOLATED_INPUT_MARKER").ok()
+        .filter(|_|std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some())
+        .filter(|s|s.starts_with("GHOSTTY_INPUT_READY_")&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'))
+        .and_then(|marker|{
+            let byte=row.text.find(&marker)?;
+            row.cells.iter().find(|cell|cell.range.contains(&byte)).map(|cell|cell.column)
+        });
+    // Debug-only, explicitly isolated fixture: inspect the row model and
+    // the clipped paint operation without logging any PTY text.
+    #[cfg(all(feature="ghostty-vt-experiment",debug_assertions))]
+    let dual_input_probe=if std::env::var_os("ALERA_GPUI_ISOLATED_DUAL_INPUT_PAINT").as_deref()==Some(std::ffi::OsStr::new("1"))
+        && std::env::var_os("ALERA_GPUI_ISOLATED_DUAL_GHOSTTY").is_some()
+        && std::env::var_os("ALERA_GPUI_ISOLATED_STREAM_DIAGNOSTICS").is_some()
+    {
+        row.text.find("MMMMMMMMMMMMMMMM").and_then(|byte|{
+            let cell=row.cells.iter().find(|cell|cell.range.contains(&byte))?;
+            let span=row.spans.iter().find(|span|span.range.contains(&byte))?;
+            let color=span.style.bg;
+            let expected=[0x11e789,0xe54fad,0x2fa6ef].contains(&color);
+            eprintln!("GPUI_GHOSTTY_DUAL_INPUT_ROW column={} bg={color:06x} expected={} selected={}",cell.column,u8::from(expected),u8::from(selected));
+            Some((cell.column,color,selected))
+        })
+    }else{None};
     let grid=canvas(
         move |bounds, window, _| {
             if let Some(hit)=&hit { *hit.0.borrow_mut()=Some(bounds); }
@@ -272,6 +358,23 @@ pub(super) fn row_with_hit(
             let y = bounds.top();
             let h = px(row_height);
             let x = |column: u16| bounds.left() + px(column as f32 * cell_width);
+            #[cfg(all(feature="ghostty-vt-experiment",any(debug_assertions,feature="ghostty-vt-default-preview")))]
+            if let Some(column)=input_probe_column.filter(|_|!draws.is_empty()){
+                let probe=point(x(column)+px(cell_width/2.0),y+h/2.0);
+                let clip=window.content_mask().bounds;
+                if probe.x>=clip.left()&&probe.x<clip.right()&&probe.y>=clip.top()&&probe.y<clip.bottom(){
+                    let scale=window.scale_factor();
+                    eprintln!("GPUI_GHOSTTY_INPUT_HIT x={} y={} scale={}",f32::from(probe.x),f32::from(probe.y),scale);
+                }
+            }
+            #[cfg(all(feature="ghostty-vt-experiment",debug_assertions))]
+            if let Some((column,color,selected))=dual_input_probe{
+                let probe=point(x(column)+px(cell_width/2.0),y+h/2.0);
+                let clip=window.content_mask().bounds;
+                let visible=probe.x>=clip.left()&&probe.x<clip.right()&&probe.y>=clip.top()&&probe.y<clip.bottom();
+                let covered=draws.iter().any(|draw|matches!(draw,Draw::Background{start,end,color:bg} if *start<=column&&column<*end&&*bg==color));
+                eprintln!("GPUI_GHOSTTY_DUAL_INPUT_PAINT bg={color:06x} selected={} visible={} background_draw={} x={} y={} scale={}",u8::from(selected),u8::from(visible),u8::from(covered),f32::from(probe.x),f32::from(probe.y),window.scale_factor());
+            }
             for draw in &draws {
                 if let Draw::Background { start, end, color } = *draw {
                     rect(window, Bounds::new(point(x(start), y), size(x(end)-x(start), h)), color);

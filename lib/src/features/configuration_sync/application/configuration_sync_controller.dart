@@ -20,6 +20,12 @@ Future<ConfigurationSyncService> configurationSyncService(Ref ref) async {
       'Enable your private server in Settings > Alera Account before synchronizing preferences.',
     );
   }
+  if (status['selfHostedCloudConfigured'] != true ||
+      status['selfHostedAccountBound'] != true) {
+    throw StateError(
+      'Sign in to the configured private server before synchronizing preferences.',
+    );
+  }
   await ref.watch(settingsRepositoryProvider).load();
   final accountId = jsonMap(status['account'])['accountId'] as String?;
   final origin = status['activeOrigin'] as String?;

@@ -1,6 +1,8 @@
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portable_checkpoint.dart';
 
 class const WorkspaceTabSummary({
   required final String id,
@@ -127,6 +129,8 @@ class const MobileTerminalAttachment({
   required final List<int> snapshot,
   this.snapshotCols,
   final int? snapshotRows,
+  final MobileTerminalLineHistory? lineHistory,
+  final MobileTerminalPortableHistory? portableHistory,
 }) {
   /// The size [snapshot] was written at, absent on a host that predates the
   /// field. Replaying the bytes at any other width lands every absolute cursor

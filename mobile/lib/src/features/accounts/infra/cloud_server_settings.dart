@@ -14,13 +14,26 @@ class CloudServerSettings {
 
   Future<AleraCloudConfiguration> load() async {
     final value = await _store.read(_key);
-    return value == null
-        ? AleraCloudConfiguration.fromEnvironment()
-        : AleraCloudConfiguration(baseUri: normalizeCloudOrigin(value));
+    if (value == null) return AleraCloudConfiguration.fromEnvironment();
+    if (value.isEmpty) return AleraCloudConfiguration(baseUri: Uri());
+    try {
+      final candidate = AleraCloudConfiguration(baseUri: normalizeCloudOrigin(value));
+      if (candidate.isPrivateOrigin) return candidate;
+    } on FormatException {
+      // Old malformed settings must not prevent local pairing or startup.
+    }
+    return AleraCloudConfiguration(baseUri: Uri());
   }
 
   Future<void> save(String origin) async {
+    if (origin.trim().isEmpty) {
+      await _store.write(_key, '');
+      return;
+    }
     final normalized = normalizeCloudOrigin(origin);
+    if (!AleraCloudConfiguration(baseUri: normalized).isPrivateOrigin) {
+      throw const FormatException('Enter your own private cloud server.');
+    }
     await _store.write(_key, normalized.toString());
   }
 
@@ -33,7 +46,7 @@ class CloudServerSettings {
 class OriginSecureValueStore implements SecureValueStore {
   OriginSecureValueStore(Uri origin, {SecureValueStore? store})
     : _prefix =
-          'alera.mobile.cloudOrigin.v1.${base64UrlEncode(utf8.encode(normalizeCloudOrigin(origin.toString()).toString()))}.',
+          'alera.mobile.cloudOrigin.v1.${base64UrlEncode(utf8.encode(AleraCloudConfiguration(baseUri: origin).isPrivateOrigin ? normalizeCloudOrigin(origin.toString()).toString() : 'disabled'))}.',
       _store = store ?? FlutterSecureValueStore();
 
   final String _prefix;

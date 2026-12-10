@@ -724,9 +724,14 @@ impl EntityInputHandler for QuickOpenInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let focused = self.focus.is_focused(window);
+        let focused = window.is_window_active() && self.focus.is_focused(window);
         if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some() {
             // Never print user input, only focus/length metadata.
+            if self.terminal_mode && focused {
+                crate::win_ime::trace_focused_profile("commit");
+                eprintln!("Alera GPUI TSF: terminal shape event=commit class={}",
+                    crate::win_ime::terminal_ime_text_shape(text));
+            }
             eprintln!(
                 "Alera GPUI TSF: input event=commit terminal={} focused={} chars={}",
                 self.terminal_mode,
@@ -761,12 +766,17 @@ impl EntityInputHandler for QuickOpenInput {
         &mut self,
         range: Option<Range<usize>>,
         text: &str,
-        _: Option<Range<usize>>,
+        selected_range: Option<Range<usize>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let focused = self.focus.is_focused(window);
+        let focused = window.is_window_active() && self.focus.is_focused(window);
         if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some() {
+            if self.terminal_mode && focused {
+                crate::win_ime::trace_focused_profile("preedit");
+                eprintln!("Alera GPUI TSF: terminal shape event=preedit class={}",
+                    crate::win_ime::terminal_ime_text_shape(text));
+            }
             eprintln!(
                 "Alera GPUI TSF: input event=preedit terminal={} focused={} chars={}",
                 self.terminal_mode,
@@ -781,6 +791,14 @@ impl EntityInputHandler for QuickOpenInput {
             return;
         }
         self.replace(range, text, true, cx);
+        // Windows IMM supplies the candidate caret in UTF-16 units
+        // relative to the new marked span. Preserve it for the native sink.
+        if let (Some(marked),Some(selection))=(self.marked.clone(),selected_range){
+            let composition=&self.text[marked.clone()];
+            let start=utf16_to_byte(composition,selection.start);
+            let end=utf16_to_byte(composition,selection.end).max(start);
+            self.selection=marked.start+start..marked.start+end;
+        }
         if focused {
             window.notify_text_input_changed(&self.focus);
         }
@@ -862,6 +880,9 @@ impl Element for QuickOpenCapture {
         cx: &mut App,
     ) {
         let focus = self.input.read(cx).focus.clone();
+        if !self.cover_field && focus.is_focused(window) && window.is_window_active() {
+            crate::win_ime::install_isolated_message_trace();
+        }
         window.handle_input(
             &focus,
             ElementInputHandler::new(bounds, self.input.clone()),

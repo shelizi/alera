@@ -11,6 +11,9 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use alera_core::mcp_editor::{
+    is_native_content_id, parse_native_content_id, validate_native_editor_catalog, PdfSearchCursor, GitHistorySearchCursor, GitDiffSearchCursor,
+};
 use alera_core::runtime::WorkspaceStatus;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -28,6 +31,8 @@ const MAX_PENDING_REQUESTS: usize = 32;
 
 #[derive(Default)]
 pub(super) struct McpUiControlState {
+    pub(super) terminal_search_cache: super::mcp_terminal_search::TerminalTabSearchCache,
+    pub(super) history_search_cache: super::mcp_history_search::NativeHistorySearchCache,
     windows: HashMap<u64, String>,
     /// Ephemeral capabilities are bound to live PTYs, never database rows.
     tokens: HashMap<String, String>,
@@ -38,7 +43,231 @@ pub(super) struct McpUiControlState {
     requests: HashMap<String, McpUiReceipt>,
 }
 
+struct MobileNavigationBinding {
+    owner: u64,
+    action: String,
+    relative_path: String,
+}
+
+#[derive(Clone, Copy)]
+enum EditorInspect {
+    Catalog,
+    Read { offset: u64, max_chars: u64 },
+    Search,
+    PdfSearch(PdfSearchCursor),
+    GitHistorySearch(GitHistorySearchCursor),
+    GitDiffSearch(GitDiffSearchCursor),
+}
+
+impl EditorInspect {
+    fn from_args(action: &str, args: &Value) -> HostResult<Option<Self>> {
+        match action {
+            "list_native_editor_tabs" => Ok(Some(Self::Catalog)),
+            "read_editor_tab" => {
+                let offset = args
+                    .get("offset")
+                    .and_then(Value::as_u64)
+                    .filter(|n| *n <= 16_777_216)
+                    .ok_or_else(|| HostError::format("Invalid Editor offset."))?;
+                let max_chars = args
+                    .get("maxChars")
+                    .and_then(Value::as_u64)
+                    .filter(|n| (1..=1024).contains(n))
+                    .ok_or_else(|| HostError::format("Invalid Editor page size."))?;
+                Ok(Some(Self::Read { offset, max_chars }))
+            }
+            "search_editor_tab" => {
+                let query = required_short(args, "query", 512)?;
+                if query.trim().is_empty() {
+                    return Err(HostError::format("Empty Editor search query."));
+                }
+                if let Some(raw) = args.get("gitDiffCursor") {
+                    if args.get("pdfCursor").is_some() || args.get("gitCursor").is_some() { return Err(HostError::format("Conflicting search cursors.")); }
+                    let cursor = raw.as_str().and_then(GitDiffSearchCursor::parse)
+                        .ok_or_else(|| HostError::format("Invalid Git Diff cursor."))?;
+                    return Ok(Some(Self::GitDiffSearch(cursor)));
+                }
+                if let Some(raw) = args.get("gitCursor") {
+                    if args.get("pdfCursor").is_some() { return Err(HostError::format("Conflicting search cursors.")); }
+                    let cursor = raw.as_str().and_then(GitHistorySearchCursor::parse)
+                        .ok_or_else(|| HostError::format("Invalid Git history cursor."))?;
+                    return Ok(Some(Self::GitHistorySearch(cursor)));
+                }
+                if let Some(raw) = args.get("pdfCursor") {
+                    let cursor = raw.as_str().and_then(PdfSearchCursor::parse)
+                        .ok_or_else(|| HostError::format("Invalid PDF search cursor."))?;
+                    return Ok(Some(Self::PdfSearch(cursor)));
+                }
+                Ok(Some(Self::Search))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn validate_result(self, value: &Value) -> HostResult<Value> {
+        let fail = || HostError::format("Invalid Editor inspection reply.");
+        let object = value.as_object().ok_or_else(fail)?;
+        if matches!(self, Self::Catalog) {
+            if !validate_native_editor_catalog(value)
+                || serde_json::to_vec(value).map_err(|_| fail())?.len() > 16 * 1024
+            {
+                return Err(fail());
+            }
+            return Ok(value.clone());
+        }
+        if value["dirty"].as_bool().is_none() {
+            return Err(fail());
+        }
+        match self {
+            Self::Catalog => unreachable!(),
+            Self::Read { offset, max_chars } => {
+                if object.keys().any(|key| {
+                    !matches!(
+                        key.as_str(),
+                        "text" | "offset" | "nextOffset" | "totalChars" | "dirty"
+                    )
+                }) {
+                    return Err(fail());
+                }
+                let text = value["text"].as_str().ok_or_else(fail)?;
+                let len = text.chars().count() as u64;
+                let total = value["totalChars"]
+                    .as_u64()
+                    .filter(|n| *n <= 16_777_216)
+                    .ok_or_else(fail)?;
+                let end = offset.checked_add(len).ok_or_else(fail)?;
+                if value["offset"].as_u64() != Some(offset)
+                    || len > max_chars
+                    || end > total
+                    || (end < total && (len == 0 || value["nextOffset"].as_u64() != Some(end)))
+                    || (end == total && !value["nextOffset"].is_null())
+                {
+                    return Err(fail());
+                }
+            }
+            Self::Search => {
+                if object.keys().any(|key| {
+                    !matches!(
+                        key.as_str(),
+                        "found" | "snippet" | "line" | "column" | "dirty"
+                    )
+                }) {
+                    return Err(fail());
+                }
+                match value["found"].as_bool() {
+                    Some(true)
+                        if value["snippet"]
+                            .as_str()
+                            .is_some_and(|s| !s.is_empty() && s.chars().count() <= 512)
+                            && value["line"]
+                                .as_u64()
+                                .is_some_and(|n| n > 0 && n <= 16_777_216)
+                            && value["column"]
+                                .as_u64()
+                                .is_some_and(|n| n > 0 && n <= 16_777_216) => {}
+                    Some(false) if object.len() == 2 => {}
+                    _ => return Err(fail()),
+                }
+            }
+            Self::PdfSearch(cursor) => {
+                if !cursor.validate_result(value) { return Err(fail()); }
+            }
+            Self::GitHistorySearch(cursor) => {
+                if !cursor.validate_result(value) { return Err(fail()); }
+            }
+            Self::GitDiffSearch(cursor) => {
+                if !cursor.validate_result(value) { return Err(fail()); }
+            }
+        }
+        if serde_json::to_vec(value).map_err(|_| fail())?.len() > 16 * 1024 {
+            return Err(fail());
+        }
+        Ok(value.clone())
+    }
+}
+
+#[cfg(test)]
+mod editor_inspection_tests {
+    use super::*;
+    #[test]
+    fn editor_receipts_require_bounded_typed_results() {
+        assert!(EditorInspect::Catalog
+            .validate_result(
+                &json!({"workspaceId":"w","items":[{"instance":7,"title":"buffer","dirty":true}]})
+            )
+            .is_ok());
+        assert!(EditorInspect::Catalog.validate_result(&json!({"workspaceId":"w","items":[{"instance":7,"title":"buffer","dirty":true,"text":"extra"}]})).is_err());
+        let read = EditorInspect::Read {
+            offset: 1,
+            max_chars: 2,
+        };
+        assert!(read
+            .validate_result(
+                &json!({"text":"甲😀","offset":1,"nextOffset":3,"totalChars":5,"dirty":true})
+            )
+            .is_ok());
+        assert!(read
+            .validate_result(
+                &json!({"text":"甲😀","offset":0,"nextOffset":3,"totalChars":5,"dirty":true})
+            )
+            .is_err());
+        assert!(read
+            .validate_result(
+                &json!({"text":"abc","offset":1,"nextOffset":4,"totalChars":5,"dirty":true})
+            )
+            .is_err());
+        assert!(read
+            .validate_result(
+                &json!({"text":"","offset":1,"nextOffset":1,"totalChars":5,"dirty":false})
+            )
+            .is_err());
+        assert!(EditorInspect::Search
+            .validate_result(
+                &json!({"found":true,"snippet":"Rust","line":1,"column":1,"dirty":true})
+            )
+            .is_ok());
+        assert!(EditorInspect::Search
+            .validate_result(&json!({"found":false,"dirty":false}))
+            .is_ok());
+        assert!(EditorInspect::Search
+            .validate_result(&json!({"found":false,"dirty":false,"text":"private"}))
+            .is_err());
+    }
+    #[test]
+    fn markdown_fallback_has_explicit_read_only_arguments() {
+        let mut args = json!({"workspaceId":"ws","projectId":"p","tabId":"t","query":"needle","previewFallback":true});
+        assert!(validate_ui_arguments("search_editor_tab", Some(&args)).is_ok());
+        args["previewFallback"] = json!(false);
+        assert!(validate_ui_arguments("search_editor_tab", Some(&args)).is_err());
+        args["previewFallback"] = json!(true);
+        args["pdfCursor"] = json!("start");
+        assert!(validate_ui_arguments("search_editor_tab", Some(&args)).is_ok());
+        args["pdfCursor"] = json!("invalid");
+        assert!(validate_ui_arguments("search_editor_tab", Some(&args)).is_err());
+        assert_eq!(public_ui_error_code(Some("preview_unmounted")), "preview_unmounted");
+    }
+
+    #[test]
+    fn editor_arguments_reject_mutations_and_unbounded_pages() {
+        let args =
+            json!({"workspaceId":"ws","projectId":"p","tabId":"t","offset":0,"maxChars":1024});
+        assert!(validate_ui_arguments("read_editor_tab", Some(&args)).is_ok());
+        let mut invalid = args.clone();
+        invalid["maxChars"] = json!(1025);
+        assert!(validate_ui_arguments("read_editor_tab", Some(&invalid)).is_err());
+        invalid = args;
+        invalid["write"] = json!("new text");
+        assert!(validate_ui_arguments("read_editor_tab", Some(&invalid)).is_err());
+        assert!(validate_ui_arguments(
+            "search_editor_tab",
+            Some(&json!({"workspaceId":"ws","tabId":"t","query":"needle"}))
+        )
+        .is_err());
+    }
+}
+
 struct McpUiReceipt {
+    mobile_navigation: Option<MobileNavigationBinding>,
     session_handle: String,
     target_workspace_id: String,
     expected_project_id: Option<String>,
@@ -52,6 +281,8 @@ struct McpUiReceipt {
     tab_id: Option<String>,
     setting_path: Option<String>,
     setting_value: Option<Value>,
+    editor_request: Option<EditorInspect>,
+    editor_result: Option<Value>,
     error_code: Option<&'static str>,
 }
 
@@ -77,6 +308,7 @@ impl McpUiReceipt {
             "tabId": self.tab_id,
             "settingPath": self.setting_path,
             "settingValue": self.setting_value,
+            "editorResult": self.editor_result,
             "errorCode": self.error_code,
         })
     }
@@ -124,13 +356,18 @@ impl McpUiControlState {
     }
 
     pub(super) fn revoke(&mut self, handle: &str) {
+        self.terminal_search_cache.remove_handle(handle);
+        self.history_search_cache.remove_handle(handle);
         self.tokens.remove(handle);
         self.launch_status.remove(handle);
         self.discovered.remove(handle);
         self.discovery_clients
             .retain(|_, source| source.as_str() != handle);
         for request in self.requests.values_mut() {
-            if request.session_handle == handle && request.status == "accepted" {
+            if request.mobile_navigation.is_none()
+                && request.session_handle == handle
+                && request.status == "accepted"
+            {
                 request.status = "failed";
                 request.error_code = Some("session_ended");
             }
@@ -144,6 +381,12 @@ impl McpUiControlState {
     pub(super) fn disconnect(&mut self, client_id: u64) {
         self.windows.remove(&client_id);
         self.discovery_clients.remove(&client_id);
+        self.requests.retain(|_, receipt| {
+            receipt
+                .mobile_navigation
+                .as_ref()
+                .is_none_or(|binding| binding.owner != client_id)
+        });
         for receipt in self.requests.values_mut() {
             if receipt.target_client_id == client_id && receipt.status == "accepted" {
                 receipt.status = "failed";
@@ -291,7 +534,28 @@ impl ServerActor {
                 } else {
                     Vec::new()
                 };
-                let expected_tab_id = if action == "select_tab" {
+                let editor_request = EditorInspect::from_args(&action, &arguments)?;
+                if editor_request.is_some()
+                    && self
+                        .mcp_ui
+                        .requests
+                        .values()
+                        .filter(|r| {
+                            r.editor_request.is_some()
+                                && (r.status == "accepted" || r.editor_result.is_some())
+                        })
+                        .count()
+                        >= 128
+                {
+                    return Err(HostError::state(
+                        "Workbench Editor inspection queue is full.",
+                    ));
+                }
+                let expected_tab_id = if action == "select_tab"
+                    || matches!(
+                        editor_request,
+                        Some(EditorInspect::Read { .. } | EditorInspect::Search | EditorInspect::PdfSearch(_) | EditorInspect::GitHistorySearch(_) | EditorInspect::GitDiffSearch(_))
+                    ) {
                     Some(required_short(&arguments, "tabId", 128)?)
                 } else {
                     None
@@ -322,6 +586,27 @@ impl ServerActor {
                     arguments["tabId"] = json!(target.tab_id);
                 }
                 let requested_window = optional_short(payload, "windowId", 128)?;
+                let native_target = arguments["tabId"]
+                    .as_str()
+                    .filter(|id| is_native_content_id(id));
+                if let Some(id) = native_target {
+                    let (owner, _, _) = parse_native_content_id(id)
+                        .ok_or_else(|| HostError::format("Invalid native Editor Tab identity."))?;
+                    if requested_window.as_deref() != Some(owner) {
+                        return Err(HostError::unauthorized(
+                            "Native Editor requires its exact registered window.",
+                        ));
+                    }
+                }
+                if action == "list_native_editor_tabs"
+                    && !requested_window
+                        .as_deref()
+                        .is_some_and(|window| window.starts_with("native-"))
+                {
+                    return Err(HostError::format(
+                        "Native Editor inventory requires a native windowId.",
+                    ));
+                }
                 let (target_client_id, window_id) = match requested_window {
                     Some(target) => self
                         .mcp_ui
@@ -342,6 +627,9 @@ impl ServerActor {
                         ));
                     }
                 };
+                if native_target.is_some() || action == "list_native_editor_tabs" {
+                    self.require_mcp_ui_app(target_client_id)?;
+                }
                 let request_id = Uuid::new_v4().to_string();
                 let command = event(
                     "mcpUiCommand",
@@ -361,6 +649,7 @@ impl ServerActor {
                 self.mcp_ui.requests.insert(
                     request_id.clone(),
                     McpUiReceipt {
+                        mobile_navigation: None,
                         session_handle,
                         target_workspace_id,
                         expected_project_id,
@@ -375,6 +664,8 @@ impl ServerActor {
                         tab_id: None,
                         setting_path,
                         setting_value: None,
+                        editor_request,
+                        editor_result: None,
                         error_code: None,
                     },
                 );
@@ -388,11 +679,18 @@ impl ServerActor {
                     .mcp_ui
                     .requests
                     .get_mut(&request_id)
-                    .filter(|receipt| receipt.session_handle == handle)
+                    .filter(|receipt| {
+                        receipt.mobile_navigation.is_none() && receipt.session_handle == handle
+                    })
                     .ok_or_else(|| {
                         HostError::state("UI control request does not exist in this session.")
                     })?;
-                Ok(receipt.report())
+                let result = receipt.report();
+                // Editor content is ephemeral: once delivered, retain only the receipt.
+                if receipt.status == "applied" {
+                    receipt.editor_result = None;
+                }
+                Ok(result)
             }
             "uiControl.complete" => {
                 self.require_mcp_ui_app(client_id)?;
@@ -412,6 +710,31 @@ impl ServerActor {
                         .ok_or_else(|| {
                             HostError::unauthorized("UI command is not assigned to this window.")
                         })?;
+                    if matches!(record.editor_request, Some(EditorInspect::Catalog)) {
+                        let catalog = payload
+                            .get("editorResult")
+                            .filter(|value| validate_native_editor_catalog(value))
+                            .ok_or_else(|| HostError::format("Invalid native Editor catalog."))?;
+                        if tab_id.is_some() {
+                            return Err(HostError::format(
+                                "Unexpected Tab ID for native inventory.",
+                            ));
+                        }
+                        let workspace_id = catalog["workspaceId"].as_str().unwrap_or_default();
+                        let workspace = self
+                            .runtime_store
+                            .find_workspace(workspace_id)
+                            .await
+                            .map_err(|error| HostError::state(error.to_string()))?;
+                        if !workspace.is_some_and(|workspace| {
+                            workspace.status == WorkspaceStatus::Active
+                                && workspace.archived_at.is_none()
+                        }) {
+                            return Err(HostError::unauthorized(
+                                "Native Editor workspace is unavailable.",
+                            ));
+                        }
+                    }
                     if record.is_creation {
                         let created_id = required_short(payload, "createdWorkspaceId", 128)?;
                         if created_id == record.target_workspace_id {
@@ -459,6 +782,17 @@ impl ServerActor {
                 if receipt.status != "accepted" || receipt.created.elapsed() >= receipt.timeout() {
                     return Err(HostError::state("UI command is no longer pending."));
                 }
+                let editor_result =
+                    match (receipt.editor_request, applied, payload.get("editorResult")) {
+                        (Some(request), true, Some(value)) => Some(request.validate_result(value)?),
+                        (Some(_), true, None) => {
+                            return Err(HostError::format("Editor reply is missing."))
+                        }
+                        (_, _, Some(_)) => {
+                            return Err(HostError::format("Unexpected Editor reply."))
+                        }
+                        _ => None,
+                    };
                 let setting_value = match receipt.setting_path.as_deref() {
                     Some(path) if applied => {
                         let value = payload.get("settingValue").ok_or_else(|| {
@@ -485,6 +819,7 @@ impl ServerActor {
                 receipt.status = if applied { "applied" } else { "failed" };
                 receipt.tab_id = if applied { tab_id } else { None };
                 receipt.setting_value = setting_value;
+                receipt.editor_result = editor_result;
                 receipt.error_code = if applied {
                     None
                 } else {
@@ -493,6 +828,218 @@ impl ServerActor {
                 Ok(json!({"acknowledged": true, "status": receipt.status}))
             }
             _ => Err(HostError::state("Unknown Workbench UI operation.")),
+        }
+    }
+
+    /// Paired phones get two fixed navigation actions, never the PTY/MCP
+    /// control capability. Only a live registered local App can acknowledge.
+    pub(super) async fn handle_mobile_desktop_navigation(
+        &mut self,
+        client_id: u64,
+        request_type: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        self.require_auth(client_id)?;
+        if !self.clients.get(&client_id).is_some_and(|client| {
+            client.kind == ClientKind::Mobile && client.mobile_device_id.is_some()
+        }) {
+            return Err(HostError::unauthorized(
+                "Desktop navigation requires an authenticated paired phone.",
+            ));
+        }
+        self.mcp_ui.compact();
+        let object = payload
+            .as_object()
+            .ok_or_else(|| HostError::format("Invalid desktop navigation payload."))?;
+        match request_type {
+            "mobile.desktopNavigation.windows" => {
+                if !object.is_empty() {
+                    return Err(HostError::format("Unexpected navigation arguments."));
+                }
+                let mut windows = self
+                    .mcp_ui
+                    .windows
+                    .iter()
+                    .filter(|(id, _)| self.require_mcp_ui_app(**id).is_ok())
+                    .map(|(_, window)| window.clone())
+                    .collect::<Vec<_>>();
+                windows.sort();
+                if windows.len() > 32 {
+                    return Err(HostError::state("Too many desktop windows."));
+                }
+                Ok(json!({"windows":windows}))
+            }
+            "mobile.desktopNavigation.request" => {
+                const KEYS: &[&str] = &[
+                    "workspaceId",
+                    "relativePath",
+                    "action",
+                    "windowId",
+                    "confirmed",
+                    "includeHidden",
+                ];
+                if object.len() != KEYS.len()
+                    || object.keys().any(|key| !KEYS.contains(&key.as_str()))
+                    || payload.get("confirmed") != Some(&Value::Bool(true))
+                {
+                    return Err(HostError::format(
+                        "Desktop navigation requires exact arguments and explicit confirmation.",
+                    ));
+                }
+                let action = required_short(payload, "action", 40)?;
+                if !matches!(action.as_str(), "open_file" | "reveal_file") {
+                    return Err(HostError::format(
+                        "Only built-in file navigation is allowed.",
+                    ));
+                }
+                let workspace_id = required_short(payload, "workspaceId", 128)?;
+                let relative_path =
+                    validate_relative_path(&required_short(payload, "relativePath", 1024)?)?;
+                let include_hidden = payload
+                    .get("includeHidden")
+                    .and_then(Value::as_bool)
+                    .ok_or_else(|| HostError::format("Missing hidden-file policy."))?;
+                let window_id = required_short(payload, "windowId", 128)?;
+                let target_client_id = self
+                    .mcp_ui
+                    .windows
+                    .iter()
+                    .find(|(_, id)| *id == &window_id)
+                    .map(|(id, _)| *id)
+                    .ok_or_else(|| {
+                        HostError::state("Selected desktop window is no longer connected.")
+                    })?;
+                self.require_mcp_ui_app(target_client_id)?;
+                let pending = self
+                    .mcp_ui
+                    .requests
+                    .values()
+                    .filter(|r| r.status == "accepted")
+                    .count();
+                let mut own = 0usize;
+                let mut total = 0usize;
+                for receipt in self.mcp_ui.requests.values() {
+                    if let Some(binding) = receipt.mobile_navigation.as_ref() {
+                        total += 1;
+                        if binding.owner == client_id {
+                            own += 1;
+                            if receipt.status == "accepted" {
+                                return Err(HostError::state(
+                                    "Another desktop navigation request is still pending.",
+                                ));
+                            }
+                        }
+                    }
+                }
+                if pending >= MAX_PENDING_REQUESTS || own >= 16 || total >= 128 {
+                    return Err(HostError::state(
+                        "Desktop navigation queue is full; try later.",
+                    ));
+                }
+                let workspace =
+                    super::mobile_workspace_file_requests::validate_mobile_desktop_file(
+                        &self.runtime_store,
+                        &workspace_id,
+                        &relative_path,
+                        include_hidden,
+                    )
+                    .await?;
+                // Recheck the durable workspace and window identities before sending.
+                let current = self
+                    .runtime_store
+                    .find_workspace(&workspace_id)
+                    .await
+                    .map_err(|e| HostError::state(e.to_string()))?
+                    .filter(|current| {
+                        current.instance_id == workspace.instance_id
+                            && current.path == workspace.path
+                            && current.project_id == workspace.project_id
+                            && current.status == WorkspaceStatus::Active
+                            && current.archived_at.is_none()
+                    })
+                    .ok_or_else(|| HostError::state("Workspace changed; reopen the file."))?;
+                if self.mcp_ui.windows.get(&target_client_id) != Some(&window_id) {
+                    return Err(HostError::state("Selected desktop window changed."));
+                }
+                self.require_mcp_ui_app(target_client_id)?;
+                let mut arguments = json!({"relativePath":relative_path,"workspaceId":workspace_id,"projectId":current.project_id});
+                if action == "open_file" {
+                    arguments["editor"] = json!("alera");
+                    arguments["openMode"] = json!("reuse");
+                }
+                let request_id = Uuid::new_v4().to_string();
+                let command = event(
+                    "mcpUiCommand",
+                    json!({
+                        "requestId":request_id,"windowId":window_id,"workspaceId":workspace_id,
+                        "action":action,"arguments":arguments,
+                    }),
+                );
+                if !self.try_client_write(target_client_id, command) {
+                    return Err(HostError::state(
+                        "Desktop navigation could not be delivered.",
+                    ));
+                }
+                self.mcp_ui.requests.insert(
+                    request_id.clone(),
+                    McpUiReceipt {
+                        mobile_navigation: Some(MobileNavigationBinding {
+                            owner: client_id,
+                            action: action.clone(),
+                            relative_path: relative_path.clone(),
+                        }),
+                        session_handle: String::new(),
+                        target_workspace_id: workspace_id.clone(),
+                        expected_project_id: None,
+                        existing_workspace_ids: Vec::new(),
+                        is_creation: false,
+                        expected_tab_id: None,
+                        target_client_id,
+                        window_id: window_id.clone(),
+                        created: Instant::now(),
+                        status: "accepted",
+                        tab_id: None,
+                        setting_path: None,
+                        setting_value: None,
+                        editor_request: None,
+                        editor_result: None,
+                        error_code: None,
+                    },
+                );
+                Ok(
+                    json!({"requestId":request_id,"workspaceId":workspace_id,"windowId":window_id,
+                    "relativePath":relative_path,"action":action,"status":"accepted","applied":false,"errorCode":null}),
+                )
+            }
+            "mobile.desktopNavigation.status" => {
+                if object.len() != 1 || !object.contains_key("requestId") {
+                    return Err(HostError::format("Only requestId is accepted."));
+                }
+                let request_id = required_short(payload, "requestId", 128)?;
+                let receipt = self
+                    .mcp_ui
+                    .requests
+                    .get_mut(&request_id)
+                    .filter(|r| {
+                        r.mobile_navigation
+                            .as_ref()
+                            .is_some_and(|b| b.owner == client_id)
+                    })
+                    .ok_or_else(|| {
+                        HostError::state(
+                            "Desktop navigation request does not belong to this connection.",
+                        )
+                    })?;
+                let report = receipt.report();
+                let binding = receipt.mobile_navigation.as_ref().unwrap();
+                Ok(
+                    json!({"requestId":request_id,"workspaceId":receipt.target_workspace_id,
+                    "windowId":receipt.window_id,"relativePath":binding.relative_path,
+                    "action":binding.action,"status":report["status"],"applied":report["applied"],
+                    "errorCode":report["errorCode"]}),
+                )
+            }
+            _ => Err(HostError::format("Unknown desktop navigation operation.")),
         }
     }
 
@@ -508,7 +1055,12 @@ impl ServerActor {
     ) -> HostResult<String> {
         let navigation = matches!(
             action,
-            "open_file" | "reveal_file" | "focus_workspace" | "select_tab"
+            "open_file"
+                | "reveal_file"
+                | "focus_workspace"
+                | "select_tab"
+                | "read_editor_tab"
+                | "search_editor_tab"
         );
         let target_workspace_id = if navigation {
             args.get("workspaceId")
@@ -550,17 +1102,40 @@ impl ServerActor {
                 ));
             }
         }
-        if action == "select_tab" {
+        if matches!(
+            action,
+            "select_tab" | "read_editor_tab" | "search_editor_tab"
+        ) {
             let tab_id = required_short(args, "tabId", 128)?;
+            if is_native_content_id(&tab_id) {
+                if args.get("previewFallback").is_some() {
+                    return Err(HostError::format("Preview fallback requires a registered Classic preview Tab."));
+                }
+                if args.get("pdfCursor").is_some() || args.get("gitCursor").is_some() || args.get("gitDiffCursor").is_some() {
+                    return Err(HostError::format("PDF search requires a Classic PDF Tab."));
+                }
+                if parse_native_content_id(&tab_id).is_none() || project_id.is_none() {
+                    return Err(HostError::format(
+                        "Native Editor requires an exact Tab and Project identity.",
+                    ));
+                }
+                // Native instance ownership is validated by the bound live UI
+                // window, not by the durable Classic Tab registry.
+                return Ok(target_workspace_id.to_owned());
+            }
             let tab = self
                 .runtime_store
                 .find_workspace_tab(&tab_id)
                 .await
                 .map_err(|error| HostError::state(error.to_string()))?;
-            if !tab
-                .as_ref()
-                .is_some_and(|tab| tab.workspace_id == target_workspace_id)
-            {
+            if !tab.as_ref().is_some_and(|tab| {
+                tab.workspace_id == target_workspace_id
+                    && (args.get("pdfCursor").is_none() || tab.kind == "pdf")
+                    && (args.get("gitCursor").is_none() || tab.kind == "gitHistory")
+                    && (args.get("gitDiffCursor").is_none() || tab.kind == "gitDiff")
+                    && (args.get("previewFallback").is_none() || matches!(tab.kind.as_str(), "editor" | "markdownViewer" | "pdf" | "gitHistory" | "gitDiff"))
+                    && (action == "select_tab" || matches!(tab.kind.as_str(), "editor" | "gitDiff" | "markdownViewer" | "pdf" | "gitHistory"))
+            }) {
                 return Err(HostError::unauthorized(
                     "The selected Tab is not in the authorized target Workspace.",
                 ));
@@ -616,6 +1191,7 @@ fn public_ui_error_code(code: Option<&str>) -> &'static str {
         Some("workspace_missing") => "workspace_missing",
         Some("git_compare_failed") => "git_compare_failed",
         Some("ui_not_ready") => "ui_not_ready",
+        Some("preview_unmounted") => "preview_unmounted",
         Some("not_visible") => "not_visible",
         _ => "ui_operation_failed",
     }
@@ -691,6 +1267,9 @@ fn validate_ui_arguments(action: &str, raw: Option<&Value>) -> HostResult<Value>
             "parentWorkspaceId",
         ],
         "select_tab" => &["workspaceId", "projectId", "tabId"],
+        "list_native_editor_tabs" => &[],
+        "read_editor_tab" => &["workspaceId", "projectId", "tabId", "offset", "maxChars", "previewFallback"],
+        "search_editor_tab" => &["workspaceId", "projectId", "tabId", "query", "pdfCursor", "gitCursor", "gitDiffCursor", "previewFallback"],
         "focus_agent" => &["handle"],
         "get_setting" => &["path"],
         "update_setting" => &["path", "expectedValue", "value"],
@@ -711,15 +1290,22 @@ fn validate_ui_arguments(action: &str, raw: Option<&Value>) -> HostResult<Value>
     let mut validated = serde_json::Map::new();
     if matches!(
         action,
-        "open_file" | "reveal_file" | "focus_workspace" | "select_tab"
+        "open_file"
+            | "reveal_file"
+            | "focus_workspace"
+            | "select_tab"
+            | "read_editor_tab"
+            | "search_editor_tab"
     ) {
         for key in ["workspaceId", "projectId"] {
             if let Some(value) = optional_short(raw.unwrap(), key, 128)? {
                 validated.insert(key.to_string(), json!(value));
             }
         }
-        if matches!(action, "focus_workspace" | "select_tab")
-            && !validated.contains_key("workspaceId")
+        if matches!(
+            action,
+            "focus_workspace" | "select_tab" | "read_editor_tab" | "search_editor_tab"
+        ) && !validated.contains_key("workspaceId")
         {
             return Err(HostError::format("Navigation workspaceId is required."));
         }
@@ -744,11 +1330,29 @@ fn validate_ui_arguments(action: &str, raw: Option<&Value>) -> HostResult<Value>
             validated.insert("reuseExistingBranch".into(), reuse.clone());
         }
     }
-    if action == "select_tab" {
+    if matches!(
+        action,
+        "select_tab" | "read_editor_tab" | "search_editor_tab"
+    ) {
         validated.insert(
             "tabId".into(),
             json!(required_short(raw.unwrap(), "tabId", 128)?),
         );
+    }
+    if matches!(action, "read_editor_tab" | "search_editor_tab") {
+        required_short(raw.unwrap(), "projectId", 128)?;
+        EditorInspect::from_args(action, raw.unwrap())?;
+        if let Some(fallback) = args.get("previewFallback") {
+            if fallback != true {
+                return Err(HostError::format("Invalid preview fallback request."));
+            }
+            validated.insert("previewFallback".into(), json!(true));
+        }
+        for key in ["offset", "maxChars", "query", "pdfCursor", "gitCursor", "gitDiffCursor"] {
+            if let Some(value) = args.get(key) {
+                validated.insert(key.into(), value.clone());
+            }
+        }
     }
     if action == "open_file" {
         let editor =
@@ -1126,6 +1730,7 @@ mod tests {
     #[test]
     fn receipts_require_real_ui_ack_and_expire() {
         let mut receipt = McpUiReceipt {
+            mobile_navigation: None,
             session_handle: "session".into(),
             target_workspace_id: "workspace".into(),
             expected_project_id: None,
@@ -1140,6 +1745,8 @@ mod tests {
             tab_id: None,
             setting_path: None,
             setting_value: None,
+            editor_request: None,
+            editor_result: None,
             error_code: None,
         };
         assert_eq!(receipt.report()["applied"], false);
@@ -1158,6 +1765,7 @@ mod tests {
         state.requests.insert(
             "request".into(),
             McpUiReceipt {
+                mobile_navigation: None,
                 session_handle: "handle".into(),
                 target_workspace_id: "workspace".into(),
                 expected_project_id: None,
@@ -1172,6 +1780,8 @@ mod tests {
                 tab_id: None,
                 setting_path: None,
                 setting_value: None,
+                editor_request: None,
+                editor_result: None,
                 error_code: None,
             },
         );

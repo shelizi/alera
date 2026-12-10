@@ -4,7 +4,7 @@ use super::request_payloads::parse_payload;
 use super::{ClientKind, ServerActor};
 use crate::terminal_host::alera_account::cloud_base_url::{
     configured_cloud_origin, is_private_cloud_origin, normalize_cloud_origin,
-    PRIVATE_CLOUD_CONSENT_KEY, SERVER_ORIGIN_KEY,
+    DEFAULT_ORIGIN, PRIVATE_CLOUD_CONSENT_KEY, SERVER_ORIGIN_KEY,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
@@ -38,7 +38,7 @@ impl ServerActor {
             .filter(|s| !s.is_empty());
         let environment = std::env::var("ALERA_CLOUD_URL").ok();
         let effective = configured_cloud_origin(saved.as_deref(), environment.as_deref())
-            .map_err(state_error)?;
+            .unwrap_or_else(|_| DEFAULT_ORIGIN.to_owned());
         let active = self.account_push.service.base_url();
         Ok(json!({
             "configuredOrigin": saved,

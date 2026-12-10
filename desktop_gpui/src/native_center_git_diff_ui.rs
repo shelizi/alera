@@ -139,8 +139,36 @@ fn center_hunk_target(
 }
 
 impl Workbench {
+    pub(super) fn git_file_diff_route_is_current(&self, paging: &GitFileDiffPaging) -> bool {
+        match &paging.scoped {
+            Some(route) => self.scoped_git.diff_route_is_current(route) && !self.git_action_busy,
+            None => !self.scoped_git.active(),
+        }
+    }
+
+    pub(super) fn invalidate_scoped_file_diff(&mut self) {
+        if self.git_file_diff_paging.as_ref().is_some_and(|page| page.scoped.is_some()) {
+            self.invalidate_git_file_diff_projection();
+        }
+    }
+
+    pub(super) fn invalidate_git_file_diff_projection(&mut self) {
+        if self.git_file_diff_paging.is_some() {
+            self.advance_git_diff_request();
+            self.git_file_diff_paging = None;
+            self.center_git_diff_source = None;
+            self.center_git_diff_hunk = None;
+            self.center_git_diff_rows = Arc::new(Vec::new());
+            self.git_diff = None;
+            self.git_diff_loading = false;
+        }
+    }
+
     pub(super) fn center_git_diff_is_current(&self) -> bool {
         self.center_git_diff_source.as_ref().is_some_and(|source| {
+            if !self.git_file_diff_paging.as_ref().is_some_and(|page| self.git_file_diff_route_is_current(page)) {
+                return false;
+            }
             git_dialog_file_source_matches(
                 self.workspace_generation,
                 self.git_file_diff_paging.as_ref(),
@@ -158,9 +186,9 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let Some(paging) = self.git_file_diff_paging.as_ref() else {
+        let Some(paging) = self.git_file_diff_paging.as_ref().filter(|page| self.git_file_diff_route_is_current(page)) else {
             self.model
-                .set_status("Center Diff is for a selected Git file, not History/Compare");
+                .set_status("Center Diff is for a current selected Git file, not History/Compare");
             cx.notify();
             return;
         };
@@ -233,12 +261,16 @@ impl Workbench {
             source.area.is_none()
                 && source.relative == std::path::Path::new(ALL_CHANGES_PREVIEW_PATH)
         });
+        let scoped = paging.and_then(|page| page.scoped.as_ref());
+        let scoped_path = scoped.and_then(|route| route.scope.to_workspace_relative(&route.row.relative));
         let status = if !valid {
             "Git file or Workspace changed; close this preview and select a file again".to_owned()
         } else if self.git_diff_loading {
             "Reading next read-only Git page…".to_owned()
         } else if all_changes {
             "All Changes · current Git index/worktree · bounded 24 KiB read-only preview · no Stage/Commit writes".to_owned()
+        } else if let Some(route) = scoped {
+            format!("Page {page_index} · {} · 32 KiB/page · read-only", route.scope.repository_root().display())
         } else {
             format!("Page {page_index} · live Git · 32 KiB/page · no Stage/Commit writes")
         };
@@ -288,9 +320,9 @@ impl Workbench {
                                         .as_ref()
                                         .map(|source| source.area.map_or("AUTO", GitChangeArea::title))
                                         .unwrap_or("UNKNOWN"),
-                                    self.center_git_diff_source
-                                        .as_ref()
-                                        .map(|source| source.relative.display().to_string())
+                                    scoped_path.as_ref().map(|path| path.display().to_string()).or_else(||
+                                        self.center_git_diff_source.as_ref()
+                                            .map(|source| source.relative.display().to_string()))
                                         .unwrap_or_default(),
                                 )
                             }),

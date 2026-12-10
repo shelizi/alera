@@ -6,6 +6,7 @@ mod native_agent_quota_ui;
 mod native_center_git_diff_ui;
 mod native_components;
 mod native_file_icons;
+mod native_explorer_tooltip;
 mod native_git_conflict_ui;
 mod native_git_favorites_ui;
 mod native_git_file_compare_ui;
@@ -22,6 +23,8 @@ mod native_git_graph_rows_ui;
 mod native_git_graph_sidebar_ui;
 mod native_git_ref_menu_ui;
 mod native_git_commit_ops_ui;
+mod native_git_stash_ui;
+mod native_git_scoped_ui;
 mod native_git_working_boundary_ui;
 use native_git_commit_ops_ui::GraphCommitTarget;
 use native_git_ref_menu_ui::GraphRefTarget;
@@ -35,6 +38,7 @@ mod native_external_terminal_ui;
 mod native_detached_terminal_ui;
 mod native_terminal_grid_ui;
 mod native_detached_editor_ui;
+mod native_mcp_editor_ui;
 mod native_popup_ui;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
@@ -47,6 +51,7 @@ mod native_semantic_navigation_ui;
 mod native_external_editor_ui;
 mod native_powershell_ui;
 mod native_settings_ui;
+mod native_terminal_engine_ui;
 mod native_workspace_directory_ui;
 #[path = "../../rust/src/api/keep_alive.rs"]
 mod keep_alive_backend;
@@ -139,7 +144,7 @@ use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected
 use alera_gpui_desktop::git_graph_render::{GraphViewportProjection, GraphViewportEntry, PreparedGitGraph, PreparedGitGraphRow};
 use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch, GitRefLookup, GitRefProjection};
 use alera_gpui_desktop::git_history::{
-    compare_git_refs, GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
+    GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
     GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP,
     MAX_HISTORY_PAGE,
 };
@@ -193,11 +198,13 @@ use alera_gpui_desktop::session::{
 };
 use alera_gpui_desktop::sidebar_manual_order::{order_project_groups, SidebarOrderPrefs, SidebarSortContext};
 use alera_gpui_desktop::terminal::{
-    encode_terminal_key, raw_key_reply_may_drain,
+    encode_terminal_key, encode_terminal_key_event_on_screen, encode_terminal_key_release_on_screen, raw_key_reply_may_drain,
+    terminal_focus_payload, TerminalKeyReleaseGate,
     resolve_registered_host_workspace_path, select_registered_host_workspace,
-    terminal_clipboard_payload, terminal_key_dispatch,
+    terminal_clipboard_payload_on_screen, terminal_key_dispatch,
     TerminalAutoResizeGate, TerminalClipboardShortcut, TerminalCreateFlow, TerminalCreateTick,
     TerminalDock, TerminalKeyDispatch, TerminalLineSelection, TerminalPollCadence,
+    terminal_pointer_route, terminal_preview_pointer_route, TerminalPointerAction, TerminalPointerButton, TerminalPointerCapture, TerminalPointerRoute, TerminalPointerSample,
     TerminalPollGate, TerminalResizeOutcome, TerminalSession, TerminalTabContextTarget, TerminalViewMode,
 };
 use alera_gpui_desktop::terminal_panes::{TerminalPaneLayout, TerminalSplitDirection};
@@ -413,8 +420,7 @@ enum GitUiAction {
     PullSelected(String),
     PushSelected(String),
     StashSave,
-    StashApply,
-    StashPop,
+    StashReviewed(alera_gpui_desktop::git_stash_review::StashTarget, alera_gpui_desktop::git_stash_review::StashRestoreMode),
     PullFfOnly,
     PushUpstream,
     Sync,
@@ -718,8 +724,6 @@ mod g03_commit_input_tests {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ConfirmGitAction {
     StashSave,
-    StashApply,
-    StashPop,
     PullFfOnly,
     PushUpstream,
     Sync,
@@ -730,8 +734,6 @@ impl ConfirmGitAction {
     fn action(self) -> GitUiAction {
         match self {
             Self::StashSave => GitUiAction::StashSave,
-            Self::StashApply => GitUiAction::StashApply,
-            Self::StashPop => GitUiAction::StashPop,
             Self::PullFfOnly => GitUiAction::PullFfOnly,
             Self::PushUpstream => GitUiAction::PushUpstream,
             Self::Sync => GitUiAction::Sync,
@@ -743,10 +745,6 @@ impl ConfirmGitAction {
         match self {
             Self::StashSave =>
                 "Confirm Stash: move tracked index/worktree changes into a new stash; untracked files stay",
-            Self::StashApply =>
-                "Confirm Apply: restore the newest stash only into a clean worktree; the stash entry will remain",
-            Self::StashPop =>
-                "Confirm Stash Pop: restore the newest stash into a clean worktree and remove that stash only after success",
             Self::PullFfOnly =>
                 "Confirm Pull: fetch configured upstream and fast-forward only; never rebase or create a merge commit",
             Self::PushUpstream =>
@@ -971,6 +969,7 @@ struct SidebarResizeDrag {
 /// inherit a file's paging cursor, and pages are replaced, not concatenated.
 #[derive(Clone)]
 struct GitFileDiffPaging {
+    scoped: Option<native_git_scoped_ui::ScopedGitDiffRoute>,
     relative: PathBuf,
     area: Option<GitChangeArea>,
     /// Stable for this exact file AND status area, even as each request increments
@@ -1147,6 +1146,7 @@ struct Workbench {
     review_browser_url: Option<String>,
     review_browser_error: Option<String>,
     git_snapshot: Option<GitSnapshot>,
+    scoped_git: native_git_scoped_ui::ScopedGitUi,
     git_local_branches: Vec<String>,
     git_graph_selected_commit: Option<String>,
     git_graph_range_anchor: Option<native_git_graph_rows_ui::GraphRangeAnchor>,
@@ -1184,6 +1184,7 @@ struct Workbench {
     /// Temporary full-height Graph projection; mixed Terminal/Editor tabs stay untouched.
     /// Whether the real, workspace-local mixed-pane Git History tab exists.
     git_history_tab_open: bool,
+    mcp_git_history_instance: alera_core::mcp_editor::NativeOpenInstance,
     /// Whether the Git History tab currently has foreground focus.
     git_graph_center_open: bool,
     git_graph_ref_tab: GitGraphRefTab,
@@ -1362,6 +1363,7 @@ struct Workbench {
     mcp_workspace_create_request: u64,
     native_settings_store: Option<NativeSettingsStore>,
     native_settings: NativeSettings,
+    terminal_engine_ui: native_terminal_engine_ui::TerminalEngineUi,
     native_settings_error: Option<String>,
     keep_alive_busy: bool,
     keep_alive_active: bool,
@@ -1381,6 +1383,8 @@ struct Workbench {
     native_scrollback_status: String,
     native_code_copy_busy: bool,
     native_code_copy_status: String,
+    native_osc52_busy: bool,
+    native_osc52_status: String,
     native_close_confirmation_busy: bool,
     native_close_confirmation_status: String,
     shell_environment_reload_busy: bool,
@@ -1583,12 +1587,17 @@ struct Workbench {
     terminal_key_queue: VecDeque<String>,
     terminal_key_queue_target: Option<TerminalTabContextTarget>,
     terminal_key_sending: bool,
+    terminal_key_release_gate: TerminalKeyReleaseGate,
+    terminal_focus_lease: Option<(PaneSlot, TerminalTabContextTarget, u64)>,
     terminal_auto_resize: TerminalAutoResizeGate,
     terminal_viewport_observations: native_terminal_grid_ui::ViewportObservations,
     // Outstanding legacy main-window resize calls must finish before the
     // same Host handle can move to the independent observed viewport.
     main_terminal_resize_inflight: Vec<String>,
     terminal_line_selection: Option<TerminalLineSelection>,
+    terminal_pointer_capture: Option<(PaneSlot, TerminalPointerCapture)>,
+    terminal_drag_edge_pane: Option<PaneSlot>,
+    terminal_drag_edge_clock: native_terminal_grid_ui::DragEdgeScrollClock,
     terminal_create_flow: TerminalCreateFlow,
     // One-shot intent for Workspace selection, not a keep-alive PTY policy.
     initial_terminal_pending: bool,
@@ -1633,6 +1642,19 @@ impl Workbench {
         self.terminal_input.update(cx, |input, cx| input.clear(cx));
         self.secondary_terminal_input
             .update(cx, |input, cx| input.clear(cx));
+    }
+
+    /// Keep the old Host owner until provisional text and pending input finish.
+    fn terminal_handoff_busy(&self,cx:&App)->bool {
+        self.terminal_input.read(cx).composing()||self.secondary_terminal_input.read(cx).composing()
+            ||self.terminal_key_sending||!self.terminal_key_queue.is_empty()||self.terminal_pointer_capture.is_some()
+    }
+
+    fn allow_terminal_handoff(&mut self,cx:&mut Context<Self>)->bool {
+        if !self.terminal_handoff_busy(cx){return true;}
+        self.terminals.status="Finish Terminal input before switching tabs or panes".into();
+        cx.notify();
+        false
     }
 
     /// Returns true when this was a multi-selection gesture, which must not
@@ -3261,6 +3283,7 @@ impl Workbench {
         action: GitFolderMenuAction,
         cx: &mut Context<Self>,
     ) {
+        if self.scoped_git.active() { return; }
         // The menu can outlive a filter/section transition; never operate
         // on an invisible Git folder or infer a different target.
         let mut options = self.git_sidebar_options.clone();
@@ -3312,6 +3335,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.scoped_git.active() { return; }
         // Recompute the current visible set at click time. A menu opened
         // before collapsing a folder or changing the filter cannot operate
         // on a now-hidden or stale row, even when it remains in selection.
@@ -3706,7 +3730,9 @@ impl Workbench {
                         view.git_graph_render_cache = Some(cache);
                         view.git_history_error = None;
                         view.start_next_sidebar_commit_files(cx);
-                        applied = view.git_history_open;
+                        applied = view.git_history_open && (mcp_command.is_none()
+                            || (view.git_history_tab_open && view.mcp_git_history_instance.current().is_some()
+                                && view.mixed_panes.active_in(view.mixed_panes.focused_pane()) == Some(&WorkbenchTabIdentity::GitHistory)));
                     }
                     Err(error) => {
                         view.git_graph_range_anchor=None;
@@ -4496,6 +4522,7 @@ impl Workbench {
     fn run_git_source_control_menu_action(
         &mut self,
         action: GitSourceControlMenuAction,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // Cancelling an in-flight AI request must work even during a Git refresh.
@@ -4509,6 +4536,11 @@ impl Workbench {
                 self.prepare_staged_ai_prompt(cx);
                 return;
             }
+        }
+        if self.scoped_git.active() {
+            self.model.set_status("Clear the nested Source Control root before running workspace-root Git actions");
+            cx.notify();
+            return;
         }
         if self.git_loading || self.git_action_busy {
             self.git_action_status = "Finish refreshing or running Git before another action".into();
@@ -4644,7 +4676,7 @@ impl Workbench {
                 self.confirm_sensitive_git_action(ConfirmGitAction::StashSave, cx);
             }
             GitSourceControlMenuAction::StashApply => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::StashPop, cx);
+                self.open_git_stash_review(window, cx);
             }
         }
     }
@@ -4716,6 +4748,7 @@ impl Workbench {
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
         self.center_git_conflict = None;
         self.git_file_diff_paging = Some(GitFileDiffPaging {
+            scoped: None,
             relative: relative.clone(),
             area: None,
             source_ticket: ticket,
@@ -4765,6 +4798,11 @@ impl Workbench {
     }
 
     fn run_git_action(&mut self, action: GitUiAction, cx: &mut Context<Self>) {
+        if self.scoped_git.active() {
+            self.model.set_status("Clear the nested Source Control root before running workspace-root Git actions");
+            cx.notify();
+            return;
+        }
         if self.git_action_busy {
             self.git_action_status = "Finish the current Git operation first".into();
             cx.notify();
@@ -4915,8 +4953,7 @@ impl Workbench {
                             git.push_branch_without_switch(&branch)
                         }
                         GitUiAction::StashSave => git.stash_tracked_changes(),
-                        GitUiAction::StashApply => git.apply_latest_stash(),
-                        GitUiAction::StashPop => git.pop_latest_stash(),
+                        GitUiAction::StashReviewed(target, mode) => alera_gpui_desktop::git_stash_review::restore_reviewed_stash(&root, &target, mode),
                         GitUiAction::PullFfOnly => git.pull_ff_only(),
                         GitUiAction::PushUpstream => git.push_current_upstream(),
                         GitUiAction::Sync => {
@@ -5551,7 +5588,7 @@ impl Workbench {
         self.center_git_diff_hunk = None;
         self.center_git_diff_rows = Arc::new(Vec::new());
         self.git_file_diff_paging = None;
-        self.load_git_file_diff_page(relative, area, 0, Vec::new(), cx);
+        self.load_git_file_diff_page(relative, area, 0, Vec::new(), None, cx);
     }
 
     /// Classic opens a selected Source Control file's diff in the workbench,
@@ -5610,9 +5647,11 @@ impl Workbench {
             };
             previous_start
         };
+        if !self.git_file_diff_route_is_current(state) { return; }
         let relative = state.relative.clone();
         let area = state.area;
-        self.load_git_file_diff_page(relative, area, next_start, previous, cx);
+        let scoped = state.scoped.clone();
+        self.load_git_file_diff_page(relative, area, next_start, previous, scoped, cx);
     }
 
     fn load_git_file_diff_page(
@@ -5621,8 +5660,13 @@ impl Workbench {
         area: Option<GitChangeArea>,
         start_line: usize,
         previous_starts: Vec<usize>,
+        scoped: Option<native_git_scoped_ui::ScopedGitDiffRoute>,
         cx: &mut Context<Self>,
     ) {
+        if let Some(route) = &scoped {
+            if !self.scoped_git.diff_route_is_current(route) || self.git_action_busy
+                || route.row.relative != relative || Some(route.row.area) != area { return; }
+        } else if self.scoped_git.active() { return; }
         self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         let generation = self.workspace_generation;
@@ -5635,10 +5679,11 @@ impl Workbench {
         let source_ticket = self
             .git_file_diff_paging
             .as_ref()
-            .filter(|current| current.relative == relative && current.area == area)
+            .filter(|current| current.relative == relative && current.area == area && current.scoped == scoped)
             .map(|current| current.source_ticket)
             .unwrap_or(ticket);
         self.git_file_diff_paging = Some(GitFileDiffPaging {
+            scoped: scoped.clone(),
             relative: relative.clone(),
             area,
             source_ticket,
@@ -5651,11 +5696,15 @@ impl Workbench {
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
-                    match area {
-                        Some(area) => {
-                            read_file_diff_page_for_area(&root, &relative, area, start_line)
+                    if let Some(route) = scoped {
+                        alera_gpui_desktop::git_inspect::read_scoped_file_diff_page(
+                            &route.scope, &route.row.relative, route.row.area, start_line,
+                        )
+                    } else {
+                        match area {
+                            Some(area) => read_file_diff_page_for_area(&root, &relative, area, start_line),
+                            None => read_file_diff_page(&root, &relative, start_line),
                         }
-                        None => read_file_diff_page(&root, &relative, start_line),
                     }
                 })
                 .await;
@@ -5664,6 +5713,14 @@ impl Workbench {
                     return;
                 }
                 view.git_diff_loading = false;
+                if !view.git_file_diff_paging.as_ref().is_some_and(|page| view.git_file_diff_route_is_current(page)) {
+                    view.git_file_diff_paging = None;
+                    view.center_git_diff_source = None;
+                    view.center_git_diff_rows = Arc::new(Vec::new());
+                    view.git_diff = None;
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(page) => {
                         view.center_git_diff_rows =
@@ -5674,9 +5731,17 @@ impl Workbench {
                         view.git_diff = Some(page.text);
                     }
                     Err(error) => {
-                        view.center_git_diff_rows = Arc::new(Vec::new());
-                        view.git_file_diff_paging = None;
-                        view.git_diff = Some(format!("Diff unavailable: {error}"));
+                        let message = format!("Diff unavailable: {error}");
+                        if view.git_file_diff_paging.as_ref().is_some_and(|page| page.scoped.is_some()) {
+                            // Keep the scoped overlay visible with the explicit error,
+                            // never fall through to an unrelated parent patch.
+                            view.center_git_diff_rows = Arc::new(native_center_git_diff_ui::center_git_diff_rows(&message));
+                            view.model.set_status(message.clone());
+                        } else {
+                            view.center_git_diff_rows = Arc::new(Vec::new());
+                            view.git_file_diff_paging = None;
+                        }
+                        view.git_diff = Some(message);
                     }
                 }
                 cx.notify();
@@ -5705,6 +5770,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
+            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.set_git_file_clipboard(None, ExplorerClipboardMode::Copy, cx);
@@ -5718,6 +5784,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
+            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.set_git_file_clipboard(None, ExplorerClipboardMode::Cut, cx);
@@ -5731,6 +5798,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
+            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.paste_git_at_selection(cx);
@@ -7565,7 +7633,7 @@ impl Workbench {
         self.model = next;
         self.refresh_review_browser_url();
         self.center_view = CenterView::Terminal;
-        self.git_history_tab_open = false;
+        self.set_mcp_git_history_tab_open(false);
         self.git_history_sidebar_open = false;
         self.git_history_open = false;
         self.git_graph_center_open = false;
@@ -7649,6 +7717,7 @@ impl Workbench {
         self.references_error = None;
         self.references_truncated = false;
         self.git_snapshot = None;
+        self.scoped_git.reset();
         self.git_local_branches.clear();
         self.git_graph_selected_commit = None;
         self.git_graph_range_anchor = None;
@@ -7804,7 +7873,10 @@ impl Workbench {
         self.cancel_local_dictation(cx);
         self.terminal_tool = None;
         self.composer_drafts.clear();
-        self.terminals = TerminalDock::for_workspace(self.workspace_generation);
+        self.terminals = TerminalDock::for_workspace_with_backend(
+            self.workspace_generation,
+            self.terminal_engine_ui.startup_policy(),
+        );
         self.initial_terminal_pending = true;
         self.terminals
             .set_scrollback_lines(self.native_settings.terminal_scrollback_lines as usize);
@@ -7846,6 +7918,7 @@ impl Workbench {
         self.refresh_mcp_host_workspaces(cx);
         self.refresh_project_tree(cx);
         self.refresh_worktrees(cx);
+        self.restore_scoped_git_root(cx);
         self.start_git_watch(cx);
         self.refresh_git(cx);
         self.refresh_shared_git_favorites(cx);
@@ -8367,7 +8440,14 @@ impl Workbench {
             }
             return;
         }
-        let args = args.expect("validated graph arguments");
+        if self.mixed_panes.active_in(self.mixed_panes.focused_pane()) != Some(&WorkbenchTabIdentity::GitHistory)
+            && !self.allow_terminal_handoff(cx) {
+            if let Some(bridge) = self.mcp_ui_bridge.as_mut() {
+                let _ = bridge.complete(&command.request_id, false, None, Some("not_visible"));
+            }
+            return;
+        }
+        let args = command.arguments.as_object().expect("validated graph arguments");
         self.git_history_options.all_branches = args
             .get("allBranches")
             .and_then(serde_json::Value::as_bool)
@@ -8391,8 +8471,7 @@ impl Workbench {
             .get("gitDiffRoot")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
-        self.git_history_open = true;
-        self.git_history_sidebar_open = true;
+        self.activate_center_git_graph_tab(cx);
         self.load_git_history(Some(command), cx);
     }
 
@@ -8521,64 +8600,11 @@ impl Workbench {
             return;
         }
         let (base, head, scope) = refs.expect("refs checked");
-        self.mcp_compare_busy = true;
-        self.mcp_compare_request = self.mcp_compare_request.wrapping_add(1);
-        let ticket = self.mcp_compare_request;
-        self.advance_git_diff_request();
-        let diff_ticket = self.git_diff_request;
-        let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
-        self.git_history_open = true;
-        self.git_history_sidebar_open = true;
-        self.git_file_diff_paging = None;
-        self.git_diff_loading = true;
-        self.git_diff = None;
-        self.model
-            .set_status(format!("Comparing {base}..{head} for MCP Agent…"));
-        cx.notify();
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(
-                    async move { compare_git_refs(&root, &base, &head, scope.as_deref()) },
-                )
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.mcp_compare_request != ticket {
-                    return;
-                }
-                view.mcp_compare_busy = false;
-                let visible = view.git_diff_request == diff_ticket && view.git_history_open;
-                let mut applied = false;
-                if visible {
-                    view.git_diff_loading = false;
-                    match result {
-                        Ok(comparison) => {
-                            view.git_diff = Some(comparison);
-                            applied = true;
-                            view.model.set_status("MCP Git branch comparison displayed");
-                        }
-                        Err(error) => {
-                            view.git_diff = Some(format!("MCP Git comparison refused: {error}"));
-                        }
-                    }
-                }
-                if let Some(bridge) = view.mcp_ui_bridge.as_mut() {
-                    let _ = bridge.complete(
-                        &command.request_id,
-                        applied,
-                        None,
-                        if applied {
-                            None
-                        } else {
-                            Some("git_compare_failed")
-                        },
-                    );
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        if !self.start_branch_range_tab(base, head, scope, Some(command.clone()), cx) {
+            if let Some(bridge) = self.mcp_ui_bridge.as_mut() {
+                let _ = bridge.complete(&command.request_id, false, None, Some("not_visible"));
+            }
+        }
     }
 
     fn poll_native_mcp_commands(&mut self, cx: &mut Context<Self>) {
@@ -8598,6 +8624,7 @@ impl Workbench {
                     self.refresh_mcp_host_workspaces(cx);
                 }
                 NativeMcpUiEvent::Command(command) => {
+                    if self.handle_native_mcp_editor_command(&command, cx) { continue; }
                     if matches!(command.action.as_str(), "get_setting" | "update_setting") {
                         self.apply_native_mcp_setting(&command, cx);
                         continue;
@@ -9898,6 +9925,13 @@ impl Workbench {
     }
 
     fn select_terminal(&mut self, handle: String, cx: &mut Context<Self>) {
+        if self.terminal_handoff_busy(cx) {
+            // A repeat click on the same live tab must not erase preedit.
+            let same_live=self.terminals.active_tab.and_then(|i|self.terminals.context_target_at(i))
+                .is_some_and(|t|t.handle==handle&&self.terminals.context_target_is_live(&t));
+            if !same_live {self.allow_terminal_handoff(cx);}
+            return;
+        }
         if let Some(target) = self.detached_host_window.as_ref()
             .filter(|entry| entry.placement.target.handle == handle)
             .map(|entry| entry.placement.target.clone()) {
@@ -10086,8 +10120,193 @@ impl Workbench {
         } else if pane == PaneSlot::Primary {
             self.terminals.active_tab
         } else {
-            None
+            self.terminal_panes.interactive_secondary_index(&self.terminals, None)
         }
+    }
+
+    fn is_legacy_terminal_preview(&self,pane:PaneSlot)->bool{
+        pane==PaneSlot::Secondary&&!self.mixed_panes.has_secondary()&&self.detached_host_window.is_none()
+    }
+
+    /// Every rendered preview callback captures its exact Host identity.
+    /// The legacy focus swap or a recycled tab invalidates old hit regions.
+    fn legacy_preview_target_is_current(&self,target:&TerminalTabContextTarget)->bool{
+        self.center_view==CenterView::Terminal
+            &&!self.mixed_panes.has_secondary()&&self.detached_host_window.is_none()
+            &&self.terminal_panes.interactive_secondary_index(&self.terminals,Some(target)).is_some()
+    }
+
+    fn legacy_preview_frame_is_current(&self,target:&TerminalTabContextTarget,stamp:(u64,usize,(u16,u16)))->bool{
+        self.legacy_preview_target_is_current(target)
+            && self.terminals.index_for_context(target).and_then(|i|self.terminals.tabs.get(i))
+                .is_some_and(|tab|tab.screen.search_revision()==stamp.0
+                    &&tab.screen.scrollback_offset()==stamp.1&&tab.screen.dimensions()==stamp.2)
+    }
+
+    fn finish_legacy_preview_gesture(&mut self,target:&TerminalTabContextTarget,cx:&mut Context<Self>){
+        if self.legacy_preview_target_is_current(target)&&self.terminal_line_selection.as_ref().is_some_and(|s|s.belongs_to_target(target)){
+            self.finish_terminal_line_selection(cx);
+        }
+    }
+
+    fn terminal_pointer_down(&mut self,pane:PaneSlot,sample:TerminalPointerSample,clicks:usize,modifiers:gpui::Modifiers,cx:&mut Context<Self>){
+        self.terminal_pointer_press(pane,sample,clicks,modifiers,TerminalPointerButton::Left,cx);
+    }
+
+    fn terminal_pointer_press(&mut self,pane:PaneSlot,sample:TerminalPointerSample,clicks:usize,modifiers:gpui::Modifiers,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
+        self.terminal_drag_edge_pane=None;
+        if let Some(selection)=self.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
+        // GPUI supplies one pressed button per motion; don't replace a live
+        // capture with a second button and leave the TUI's first one stuck.
+        let stale=self.terminal_pointer_capture.as_ref().is_some_and(|(_,capture)|{
+            self.terminals.index_for_context(&capture.target).and_then(|i|self.terminals.tabs.get(i))
+                .is_none_or(|tab|!capture.matches_screen(&capture.target,&tab.screen))
+                ||!self.terminals.observed_screen_ready(&capture.target)
+        });
+        if stale{self.terminal_pointer_capture=None;}
+        if self.terminal_pointer_capture.is_some(){return true;}
+        let Some(index)=self.terminal_index_in_pane(pane)else{return false;};
+        let Some(target)=self.terminals.context_target_at(index)else{return false;};
+        let Some(tab)=self.terminals.tabs.get(index)else{return false;};
+        let route=if self.is_legacy_terminal_preview(pane){
+            terminal_preview_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonPress(button),modifiers.control,modifiers.alt,true)
+        }else{
+            terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonPress(button),modifiers.shift,modifiers.control,modifiers.alt,true)
+        };
+        match route {
+            TerminalPointerRoute::Local if button==TerminalPointerButton::Left=>{
+                if clicks==2{self.begin_terminal_word_selection_for_pane(pane,usize::from(sample.row),sample.column,cx);}
+                else{
+                    self.terminal_line_selection=TerminalLineSelection::begin_pointer(target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
+                    cx.notify();
+                }
+                true
+            }
+            TerminalPointerRoute::Local=>false,
+            TerminalPointerRoute::Report(payload)=>{
+                self.terminal_line_selection=None;
+                let epoch=tab.screen.ghostty_input_epoch();
+                if let Some(epoch)=epoch.filter(|_|self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target)
+                    &&self.terminal_key_queue.len()<512&&self.terminal_key_queue.iter().map(String::len).sum::<usize>()+payload.len()<=4096){
+                    if self.enqueue_terminal_text_for_pane(pane,payload,cx){
+                        self.terminal_pointer_capture=Some((pane,TerminalPointerCapture{target,epoch,sample,button,control:modifiers.control,alt:modifiers.alt}));
+                    }
+                }
+                cx.notify();true
+            }
+            TerminalPointerRoute::Consumed|TerminalPointerRoute::Unsupported=>{
+                self.terminal_line_selection=None;
+                if matches!(route,TerminalPointerRoute::Unsupported){self.terminals.status="Terminal mouse protocol cannot be sent through UTF-8 input".into();}
+                cx.notify();true
+            }
+        }
+    }
+
+    fn terminal_pointer_move(&mut self,pane:PaneSlot,sample:TerminalPointerSample,button:Option<TerminalPointerButton>,modifiers:gpui::Modifiers,cx:&mut Context<Self>){
+        self.terminal_drag_edge_pane=None;
+        if let Some(selection)=self.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
+        let Some(index)=self.terminal_index_in_pane(pane)else{return;};
+        let Some(target)=self.terminals.context_target_at(index)else{return;};
+        let Some(tab)=self.terminals.tabs.get(index)else{return;};
+        if let Some((origin,capture))=self.terminal_pointer_capture.as_mut(){
+            if *origin!=pane||!capture.matches_screen(&target,&tab.screen)||button!=Some(capture.button){return;}
+            capture.sample=sample;
+            let route=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonMotion(capture.button),false,capture.control,capture.alt,true);
+            if let TerminalPointerRoute::Report(payload)=route{
+                if self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
+            }
+        }else if button==Some(TerminalPointerButton::Left){
+            if let Some(selection)=self.terminal_line_selection.as_mut(){
+                let changed=selection.extend_pointer(&target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column);
+                if selection.update_drag_edge(&target,tab.next_cursor,&tab.screen,sample){
+                    self.terminal_drag_edge_pane=Some(pane);
+                    self.terminal_drag_edge_clock.arm(cx,|view|&mut view.terminal_drag_edge_clock,Self::tick_terminal_drag_edge);
+                }
+                if changed{cx.notify();}
+            }
+        }else if button.is_none()&&!self.terminal_line_selection.as_ref().is_some_and(|s|s.is_dragging())
+            &&self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target){
+            if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::Motion,modifiers.shift,modifiers.control,modifiers.alt,false){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
+        }
+    }
+
+    fn tick_terminal_drag_edge(&mut self,cx:&mut Context<Self>)->bool{
+        let Some(pane)=self.terminal_drag_edge_pane else{return false;};
+        let result=(||{
+            if self.center_view!=CenterView::Terminal||self.terminal_pointer_capture.is_some(){return None;}
+            let index=self.terminal_index_in_pane(pane)?;
+            let target=self.terminals.context_target_at(index)?;
+            let tab=self.terminals.tabs.get_mut(index)?;
+            let selection=self.terminal_line_selection.as_mut()?;
+            Some(selection.tick_drag_edge(&target,tab.next_cursor,&mut tab.screen))
+        })().unwrap_or(false);
+        if result{cx.notify();}else{self.terminal_drag_edge_pane=None;}
+        result
+    }
+
+    fn terminal_pointer_wheel(&mut self,pane:PaneSlot,sample:TerminalPointerSample,lines:i32,modifiers:gpui::Modifiers,cx:&mut Context<Self>)->bool{
+        if lines==0{return false;}
+        let Some(index)=self.terminal_index_in_pane(pane) else{return false;};
+        let Some(target)=self.terminals.context_target_at(index) else{return false;};
+        let Some(tab)=self.terminals.tabs.get(index) else{return false;};
+        let action=if lines>0{TerminalPointerAction::WheelUp}else{TerminalPointerAction::WheelDown};
+        let route=if self.is_legacy_terminal_preview(pane){
+            terminal_preview_pointer_route(&tab.screen,sample,action,modifiers.control,modifiers.alt,false)
+        }else{
+            terminal_pointer_route(&tab.screen,sample,action,modifiers.shift,modifiers.control,modifiers.alt,self.terminal_pointer_capture.is_some())
+        };
+        match route {
+            TerminalPointerRoute::Report(payload)=>{
+                if self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&target){
+                    self.enqueue_terminal_text_for_pane(pane,payload,cx);
+                }
+                true
+            }
+            TerminalPointerRoute::Consumed|TerminalPointerRoute::Unsupported=>true,
+            TerminalPointerRoute::Local=>{
+                if tab.screen.alternate_screen()||self.terminal_pointer_capture.is_some(){return false;}
+                let tab=&mut self.terminals.tabs[index];
+                let Some(changed)=tab.screen.scroll_ghostty_history_lines(lines) else{return false;};
+                if changed {
+                    let keep=self.terminal_line_selection.as_mut().is_some_and(|selection|{
+                        selection.is_native_pointer()&&selection.is_dragging()
+                            && selection.extend_pointer(&target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column)
+                    });
+                    if !keep&&self.terminal_line_selection.as_ref().is_some_and(|selection|selection.belongs_to_target(&target)){
+                        self.terminal_line_selection=None;
+                    }
+                    cx.notify();
+                }
+                true
+            }
+        }
+    }
+
+    fn terminal_pointer_up(&mut self,pane:PaneSlot,sample:Option<TerminalPointerSample>,cx:&mut Context<Self>){
+        self.terminal_pointer_release(pane,sample,TerminalPointerButton::Left,cx);
+    }
+
+    fn terminal_pointer_release(&mut self,pane:PaneSlot,sample:Option<TerminalPointerSample>,button:TerminalPointerButton,cx:&mut Context<Self>)->bool{
+        if self.terminal_pointer_capture.as_ref().is_some_and(|(origin,capture)|*origin==pane&&capture.button==button){
+            let (_,capture)=self.terminal_pointer_capture.take().unwrap();
+            if let Some(index)=self.terminal_index_in_pane(pane).filter(|i|self.terminals.context_target_at(*i).as_ref()==Some(&capture.target)){
+                let tab=&self.terminals.tabs[index];
+                if self.terminals.active_tab==Some(index)&&self.terminals.observed_screen_ready(&capture.target)&&capture.matches_screen(&capture.target,&tab.screen){
+                    if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample.unwrap_or(capture.sample),TerminalPointerAction::ButtonRelease(button),false,capture.control,capture.alt,false){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
+                }
+            }
+            return true;
+        }
+        if button!=TerminalPointerButton::Left{return false;}
+        // A mouse-up outside the original pane must not finish or copy a
+        // different pane's selection. Its own mouse-up/out handler owns it.
+        if let Some(selection)=self.terminal_line_selection.as_ref(){
+            let matches=self.terminal_index_in_pane(pane).and_then(|i|self.terminals.context_target_at(i)).is_some_and(|target|selection.belongs_to_target(&target));
+            if !matches{return false;}
+        }
+        if let Some(sample)=sample{self.terminal_pointer_move(pane,sample,Some(button),gpui::Modifiers::default(),cx);}
+        self.finish_terminal_line_selection(cx);
+        true
     }
 
     fn begin_terminal_line_selection(&mut self, row: usize, cx: &mut Context<Self>) {
@@ -10109,15 +10328,8 @@ impl Workbench {
             self.terminal_line_selection = None;
             return;
         };
-        self.terminal_line_selection = TerminalLineSelection::begin(
-            target,
-            tab.next_cursor,
-            tab.screen
-                .styled_rows()
-                .into_iter()
-                .map(|row| row.text)
-                .collect(),
-            row,
+        self.terminal_line_selection = TerminalLineSelection::begin_on_screen(
+            target, tab.next_cursor, &tab.screen, row,
         );
         cx.notify();
     }
@@ -10144,6 +10356,7 @@ impl Workbench {
     }
 
     fn finish_terminal_line_selection(&mut self, cx: &mut Context<Self>) {
+        self.terminal_drag_edge_pane=None;
         let mut completed = false;
         if let Some(selection) = self.terminal_line_selection.as_mut() {
             if selection.is_dragging() {
@@ -10250,7 +10463,7 @@ impl Workbench {
             self.terminals.view_mode == TerminalViewMode::Screen
                 && s.is_current_on_screen(&target, tab.next_cursor,&tab.screen)
         }) {
-            selection.selected_text()
+            selection.selected_text_on_screen(&target,tab.next_cursor,&tab.screen).unwrap_or_default()
         } else if selected_only {
             self.terminals.status =
                 "Select VT rows first; old selection cannot copy after Host output changes".into();
@@ -10394,32 +10607,74 @@ impl Workbench {
         event: &gpui::KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(encoded) = encode_terminal_key(
-            &event.keystroke.key,
-            event.keystroke.key_char.as_deref(),
-            event.keystroke.modifiers.control,
-            event.keystroke.modifiers.alt,
-            event.keystroke.modifiers.platform,
-        ) else {
-            return false;
-        };
-        let raw_ascii = !event.keystroke.modifiers.control
-            && !event.keystroke.modifiers.alt
-            && !event.keystroke.modifiers.platform
-            && encoded.len() == 1
-            && (encoded.as_bytes()[0].is_ascii_graphic() || encoded == " ");
-        let sent = self.enqueue_terminal_text_for_pane(pane, encoded.clone(), cx);
-        if sent && raw_ascii {
-            // A subsequent Windows TextInput callback may duplicate this
-            // exact KeyDown. Do not suppress TextInput unless KeyDown really
-            // reached the selected Host input queue.
-            let input = match pane {
-                PaneSlot::Primary => &self.terminal_input,
-                PaneSlot::Secondary => &self.secondary_terminal_input,
-            };
-            input.update(cx, |input, _| input.note_terminal_ascii_key(&encoded));
+        let Some((target,encoded)) = self.terminal_index_in_pane(pane).and_then(|index| {
+            let target=self.terminals.context_target_at(index)?;
+            let encoded=encode_terminal_key_event_on_screen(
+                &self.terminals.tabs.get(index)?.screen,
+                &event.keystroke.key,event.keystroke.key_char.as_deref(),
+                event.keystroke.modifiers.control,event.keystroke.modifiers.shift,
+                event.keystroke.modifiers.alt,event.keystroke.modifiers.platform,event.is_held,
+            )?;
+            Some((target,encoded))
+        }) else{return false;};
+        let can_record=self.terminals.observed_screen_ready(&target)
+            && self.terminal_key_queue.len()<512
+            && self.terminal_key_queue.iter().map(String::len).sum::<usize>()+encoded.payload.len()<=4096;
+        let sent=self.enqueue_terminal_text_for_pane(pane,encoded.payload,cx);
+        if sent {
+            if let Some(epoch)=encoded.release_epoch.filter(|_|can_record){
+                self.terminal_key_release_gate.record(&target,epoch,&event.keystroke.key);
+            }
+            if let Some(ascii)=encoded.ascii_commit{
+                let input=match pane{PaneSlot::Primary=>&self.terminal_input,PaneSlot::Secondary=>&self.secondary_terminal_input};
+                input.update(cx,|input,_|input.note_terminal_ascii_key(&ascii));
+            }
         }
         sent
+    }
+
+    fn send_terminal_key_release(&mut self,pane:PaneSlot,event:&gpui::KeyUpEvent,window:&Window,cx:&mut Context<Self>)->bool{
+        let input=match pane{PaneSlot::Primary=>&self.terminal_input,PaneSlot::Secondary=>&self.secondary_terminal_input};
+        if !window.is_window_active()||!input.read(cx).focus_handle(cx).is_focused(window)||input.read(cx).composing(){
+            self.terminal_key_release_gate.clear();return false;
+        }
+        let Some(index)=self.terminal_index_in_pane(pane) else{return false;};
+        let Some(target)=self.terminals.context_target_at(index) else{return false;};
+        let Some(tab)=self.terminals.tabs.get(index) else{return false;};
+        let Some(epoch)=tab.screen.ghostty_input_epoch() else{self.terminal_key_release_gate.clear();return false;};
+        if !self.terminal_key_release_gate.take(&target,epoch,&event.keystroke.key){return false;}
+        if self.terminals.active_tab!=Some(index)||!self.terminals.observed_screen_ready(&target){return true;}
+        let mods=event.keystroke.modifiers;
+        if let Some(payload)=encode_terminal_key_release_on_screen(&tab.screen,&event.keystroke.key,mods.control,mods.shift,mods.alt,mods.platform,epoch){
+            self.enqueue_terminal_text_for_pane(pane,payload,cx);
+        }
+        true
+    }
+
+    fn terminal_focus_changed(&mut self,pane:PaneSlot,focused:bool,cx:&mut Context<Self>){
+        self.terminal_key_release_gate.clear();
+        if !focused&&self.terminal_drag_edge_pane==Some(pane){
+            self.terminal_drag_edge_pane=None;
+            if let Some(selection)=self.terminal_line_selection.as_mut(){selection.finish();}
+        }
+        if !focused {if let Some(button)=self.terminal_pointer_capture.as_ref().filter(|(p,_)|*p==pane).map(|(_,c)|c.button){self.terminal_pointer_release(pane,None,button,cx);}}
+        if focused {
+            let Some(index)=self.terminal_index_in_pane(pane) else{return;};
+            let Some(target)=self.terminals.context_target_at(index) else{return;};
+            let Some(tab)=self.terminals.tabs.get(index) else{return;};
+            let Some(epoch)=tab.screen.ghostty_input_epoch() else{return;};
+            if self.terminals.active_tab!=Some(index)||!self.terminals.observed_screen_ready(&target){return;}
+            if self.terminal_focus_lease.as_ref().is_some_and(|(p,t,e)|*p==pane&&t==&target&&*e==epoch){return;}
+            if let Some(payload)=terminal_focus_payload(&tab.screen,true){
+                if self.enqueue_terminal_text_for_pane(pane,payload,cx){self.terminal_focus_lease=Some((pane,target,epoch));}
+            }
+        }else if self.terminal_focus_lease.as_ref().is_some_and(|(p,_,_)|*p==pane){
+            let (_,target,epoch)=self.terminal_focus_lease.take().unwrap();
+            let Some(index)=self.terminals.index_for_context(&target) else{return;};
+            let Some(tab)=self.terminals.tabs.get(index) else{return;};
+            if self.terminals.active_tab!=Some(index)||!self.terminals.observed_screen_ready(&target)||tab.screen.ghostty_input_epoch()!=Some(epoch){return;}
+            if let Some(payload)=terminal_focus_payload(&tab.screen,false){self.enqueue_terminal_text_for_pane(pane,payload,cx);}
+        }
     }
 
     /// Do not let both native pane surfaces forward keys via the shared
@@ -10513,18 +10768,13 @@ impl Workbench {
             }
             TerminalKeyDispatch::Clipboard(TerminalClipboardShortcut::Paste) => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    // Respect the active Alacritty TUI's bracketed paste mode.
-                    let bracketed = self
-                        .terminals
-                        .active()
-                        .is_some_and(|tab| tab.screen.bracketed_paste());
-                    if let Some(payload) = terminal_clipboard_payload(&text, bracketed) {
-                        self.enqueue_terminal_text_for_pane(pane, payload, cx);
-                    } else {
-                        self.terminals.status =
-                            "Clipboard text empty, NUL-containing or exceeds 4 KiB Host limit"
-                                .into();
-                        cx.notify();
+                    let result = self.terminal_index_in_pane(pane).and_then(|index| {
+                        Some(terminal_clipboard_payload_on_screen(&self.terminals.tabs.get(index)?.screen, &text))
+                    });
+                    match result {
+                        Some(Ok(payload)) => { self.enqueue_terminal_text_for_pane(pane, payload, cx); }
+                        Some(Err(message)) => { self.terminals.status = message.into(); cx.notify(); }
+                        None => {}
                     }
                 }
                 return true;
@@ -10781,7 +11031,7 @@ impl Workbench {
                 {
                     self.mixed_panes.toggle_axis();
                 }
-                self.git_history_tab_open = saved.git_history_tab_open;
+                self.set_mcp_git_history_tab_open(saved.git_history_tab_open);
                 self.git_graph_center_open = saved.git_history_tab_active;
                 if saved.git_history_tab_open {
                     self.git_history_options.all_branches =
@@ -11842,6 +12092,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.mixed_panes.active_in(self.mixed_panes.focused_pane())!=Some(id)
+            && !self.allow_terminal_handoff(cx) {
+            window.prevent_default();
+            return;
+        }
         if let WorkbenchTabIdentity::Host(target) = id {
             if self.host_tab_is_detached(target) {
                 self.focus_detached_host_triple(&target.handle, target.workspace_id(), target.tab_id(), cx);
@@ -11943,35 +12198,29 @@ impl Workbench {
 
     /// Pointer focus on the primary terminal must select that pane's
     /// authenticated Host target before raw keys enter TerminalDock.
-    fn focus_primary_mixed_terminal(&mut self, cx: &mut Context<Self>) {
-        if !self.mixed_panes.has_secondary() {
-            return;
-        }
-        let Some(WorkbenchTabIdentity::Host(target)) =
-            self.mixed_panes.active_in(PaneSlot::Primary).cloned()
-        else {
-            return;
-        };
-        if !self.terminals.context_target_is_live(&target) {
-            return;
-        }
-        let Some(index) = self.terminals.index_for_context(&target) else {
-            return;
-        };
-        self.mixed_panes.focus_pane(PaneSlot::Primary);
-        if self.terminals.active_tab != Some(index) {
-            self.terminal_key_queue.clear();
-            self.terminal_key_queue_target = None;
+    fn focus_mixed_terminal_pane(&mut self,pane:PaneSlot,cx:&mut Context<Self>)->bool {
+        if !self.mixed_panes.has_secondary(){return pane==PaneSlot::Primary;}
+        let Some(WorkbenchTabIdentity::Host(target))=self.mixed_panes.active_in(pane).cloned()else{return false;};
+        if !self.terminals.context_target_is_live(&target){return false;}
+        let Some(index)=self.terminals.index_for_context(&target)else{return false;};
+        let changed=self.terminals.active_tab!=Some(index)||self.mixed_panes.focused_pane()!=pane;
+        if changed&&!self.allow_terminal_handoff(cx){return false;}
+        self.mixed_panes.focus_pane(pane);
+        if changed {
+            self.terminal_key_release_gate.clear();
+            self.terminal_focus_lease=None;
+            self.terminal_key_queue_target=None;
             self.clear_terminal_text_inputs(cx);
         }
         self.terminals.activate(index);
-        self.explorer_preview_active = false;
-        self.active_git_compare_tab = None;
-        self.active_branch_range_tab = None;
-        self.center_view = CenterView::Terminal;
+        self.explorer_preview_active=false;
+        self.active_git_compare_tab=None;
+        self.active_branch_range_tab=None;
+        self.center_view=CenterView::Terminal;
         self.refresh_terminal_output(cx);
         self.save_mixed_pane_layout(cx);
         cx.notify();
+        true
     }
 
     /// One review covers the exact requested tabs, including Close Others
@@ -12157,7 +12406,7 @@ impl Workbench {
                     self.git_graph_preview_queue.cancel();
                     self.git_graph_preview_cache.clear();
                 }
-                self.git_history_tab_open = false;
+                self.set_mcp_git_history_tab_open(false);
                 self.git_graph_center_open = false;
                 self.git_history_open = self.git_history_sidebar_open;
                 if !self.git_history_open {
@@ -12448,6 +12697,11 @@ impl Workbench {
     }
 
     fn toggle_terminal_split(&mut self, cx: &mut Context<Self>) {
+        if self.mixed_panes.has_secondary() {
+            self.terminals.status="Close the Workbench split before opening a legacy Terminal preview".into();
+            cx.notify();
+            return;
+        }
         if self.detached_host_window.is_some() {
             // The legacy Terminal-only split chooses arbitrary Dock entries.
             // Mixed Workbench splits already exclude detached identities.
@@ -12456,6 +12710,10 @@ impl Workbench {
             return;
         }
         if self.terminal_panes.secondary.is_some() {
+            if let Some(target)=self.terminal_panes.secondary_index(&self.terminals).and_then(|i|self.terminals.context_target_at(i)){
+                if self.terminal_line_selection.as_ref().is_some_and(|s|s.belongs_to_target(&target)){self.terminal_line_selection=None;}
+            }
+            if self.terminal_drag_edge_pane==Some(PaneSlot::Secondary){self.terminal_drag_edge_pane=None;}
             self.terminal_panes.close_secondary();
             self.terminals.status =
                 "Second terminal preview pane closed; Host sessions remain alive".into();
@@ -12470,18 +12728,27 @@ impl Workbench {
         cx.notify();
     }
 
-    fn switch_terminal_split_focus(&mut self, cx: &mut Context<Self>) {
-        if self.detached_host_window.is_some() {
-            return;
+    fn switch_terminal_split_focus(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.detached_host_window.is_some()||self.mixed_panes.has_secondary(){
+            return false;
         }
-        if self.terminal_panes.switch_focus(&mut self.terminals) {
-            self.terminal_key_queue.clear();
-            self.terminal_key_queue_target = None;
+        // Preserve the existing focus-swap semantics. Never move a queued
+        // key, an IME composition or an unreleased TUI button to another PTY.
+        if !self.allow_terminal_handoff(cx){return false;}
+        let switched=self.terminal_panes.switch_focus(&mut self.terminals);
+        if switched {
+            self.terminal_drag_edge_pane=None;
+            if let Some(selection)=self.terminal_line_selection.as_mut(){selection.finish();}
+            self.terminal_key_release_gate.clear();
+            self.terminal_focus_lease=None;
+            self.clear_terminal_text_inputs(cx);
+            self.terminal_key_queue_target=None;
             self.save_terminal_layout();
             self.refresh_terminal_output(cx);
             self.refresh_terminal_split_output(cx);
         }
         cx.notify();
+        switched
     }
 
     fn refresh_terminal_split_output(&mut self, cx: &mut Context<Self>) {
@@ -12968,7 +13235,23 @@ impl Workbench {
             cx.notify();
         }
     }
-    fn pump_native_terminal_stream(&mut self, cx: &mut Context<Self>) {
+    fn pump_native_terminal_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let osc52_target = if self.native_settings.terminal_allow_osc52_clipboard
+            && !self.native_osc52_busy && self.native_settings_error.is_none()
+            && window.is_window_active() && self.workbench_shortcut_ready(window, cx)
+            && self.terminals.view_mode == TerminalViewMode::Screen
+        {
+            let pane = self.mixed_panes.focused_pane();
+            let focused = match pane {
+                PaneSlot::Primary => self.terminal_input.read(cx).focus_handle(cx).is_focused(window)
+                    || self.terminal_keyboard_focus.is_focused(window),
+                PaneSlot::Secondary => self.secondary_terminal_input.read(cx).focus_handle(cx).is_focused(window)
+                    || self.secondary_terminal_keyboard_focus.is_focused(window),
+            };
+            if focused { self.terminal_tool_target(pane) } else { None }
+        } else { None };
+        let osc52_index = osc52_target.as_ref().and_then(|target| self.terminals.index_for_context(target));
+        self.terminals.invalidate_osc52_except(osc52_index);
         let live_views: Vec<_> = self
             .terminals
             .tabs
@@ -13025,6 +13308,34 @@ impl Workbench {
                     visible.push((tab.handle.clone(), tab.workspace_id.clone(), tab.tab_id.clone()));
                 }
             }
+        }
+        // Protect every displayed view, even if its worker stopped while
+        // hidden. The shared stream is recycled as one batch only after
+        // pending interactive receipts have drained.
+        let mut protected=visible.iter().map(|(handle,_,_)|handle.clone()).collect::<Vec<_>>();
+        for index in [self.terminals.active_tab,split_index,self.detached_index()].into_iter().flatten(){
+            if let Some(tab)=self.terminals.tabs.get(index){
+                if !protected.contains(&tab.handle){protected.push(tab.handle.clone());}
+            }
+        }
+        if self.terminals.prepare_visible_buffers(&protected,Instant::now()){cx.notify();}
+        let memory_mb=self.settings_extra_values.get("terminal.bufferBudgetMegabytes")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(alera_core::desktop_settings_contract::DEFAULT_TERMINAL_MEMORY_BUDGET_MB).min(4096);
+        let budget_bytes=memory_mb.saturating_mul(1024*1024).min(usize::MAX as u64) as usize;
+        if !self.terminal_key_sending && self.terminal_key_queue.is_empty()
+            && self.main_terminal_resize_inflight.is_empty()
+            && self.terminal_stream.as_ref().is_none_or(|stream|stream.can_recycle_for_buffer_budget())
+            && self.terminals.enforce_buffer_budget(budget_bytes,&protected)>0 {
+            // The CLI sidecar has no per-lease unobserve command. Drop the
+            // old observer connection, never terminate its Host PTYs.
+            // Intact visible grids keep their validated resume cursors.
+            self.terminal_stream=None;
+            self.terminals.prepare_stream_reconnect();
+            self.terminal_stream_retry.recovered(Instant::now());
+            self.detached_resize_stream_lost();
+            self.composer_stream_lost(cx);
+            cx.notify();
         }
         // Even when a newly restarted Host temporarily reports zero live
         // sessions, display-only Native tabs may still have valid persistent
@@ -13131,13 +13442,19 @@ impl Workbench {
                     self.terminal_stream_retry.recovered(Instant::now());
                     repaint = true;
                 }
-                StreamViewUpdate::Output { identity, bytes } => {
-                    if self.terminals.apply_stream_output(
-                        &identity.session_id,
-                        &identity.workspace_id,
-                        &identity.tab_id,
-                        &bytes,
-                    ) {
+                StreamViewUpdate::Output { identity, bytes, clipboard_live } => {
+                    let allow = clipboard_live && osc52_target.as_ref().is_some_and(|target|
+                        target.handle == identity.session_id
+                            && target.workspace_id() == identity.workspace_id
+                            && target.tab_id() == identity.tab_id
+                            && self.terminals.context_target_is_live(target));
+                    let (applied, clipboard) = self.terminals.apply_stream_output_with_clipboard(
+                        &identity.session_id, &identity.workspace_id, &identity.tab_id, &bytes, allow,
+                    );
+                    if applied {
+                        if let Some(text) = clipboard {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                        }
                         parsed_bytes += bytes.len();
                         self.terminal_poll_cadence.record_activity(Instant::now());
                         repaint = true;
@@ -13247,6 +13564,60 @@ impl Workbench {
                     self.terminal_stream.is_some(), isolated_update_count,
                     parsed_bytes, queued, active, pending,
                 );
+
+            }
+        }
+        // The local optimized candidate can prove that a real themed
+        // native frame reached the grid, not merely that the DLL loaded.
+        // Release acceptance requires an explicit bounded fixture marker
+        // and emits only numeric counters and a Boolean marker match.
+        #[cfg(all(feature="ghostty-vt-experiment",any(debug_assertions,feature="ghostty-vt-default-preview")))]
+        if std::env::var_os("ALERA_GPUI_ISOLATED_STREAM_DIAGNOSTICS").is_some() {
+            use std::sync::atomic::{AtomicU64,Ordering};
+            static LAST_GHOSTTY_REPORT:AtomicU64=AtomicU64::new(0);
+            let marker=std::env::var("ALERA_GPUI_ISOLATED_GHOSTTY_MARKER").ok().filter(|s|s.starts_with("GHOSTTY_PROBE_")&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'));
+            if cfg!(debug_assertions)||marker.is_some(){
+                let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+                if LAST_GHOSTTY_REPORT.fetch_max(now,Ordering::Relaxed)<now{
+                    if let Some(index)=self.terminal_index_in_pane(PaneSlot::Primary){
+                        if let Some(tab)=self.terminals.tabs.get(index){
+                            let ready=self.terminals.context_target_at(index).is_some_and(|target|self.terminals.observed_screen_ready(&target));
+                            let frames=tab.screen.ghostty_projected_frames();
+                            let visible_marker=marker.as_ref().is_some_and(|s|tab.screen.contents().contains(s));
+                            let native=tab.screen.ghostty_input_epoch().is_some();
+                            eprintln!("GPUI_GHOSTTY_DIAG cursor={} native={} ready={} frames={} marker={} alternate={}",tab.next_cursor.unwrap_or(0),u8::from(native),u8::from(ready),frames,u8::from(visible_marker),u8::from(tab.screen.alternate_screen()));
+                        }
+                    }
+                    // Explicit debug-only split fixture. Both counters come
+                    // from distinct pane-owned, themed grid projections.
+                    // Never report a hidden Tab as a second viewport or log
+                    // the actual PTY content or Host identity.
+                    #[cfg(debug_assertions)]
+                    if std::env::var_os("ALERA_GPUI_ISOLATED_DUAL_GHOSTTY").is_some()
+                        && self.center_view == CenterView::Terminal && self.mixed_panes.has_secondary()
+                    {
+                        if let (Some(a), Some(b), Some(marker)) = (
+                            self.terminal_index_in_pane(PaneSlot::Primary),
+                            self.terminal_index_in_pane(PaneSlot::Secondary),
+                            marker.as_ref(),
+                        ) {
+                            if a != b {
+                                let pane = |index: usize, own: &str, other: &str| {
+                                    let tab = &self.terminals.tabs[index];
+                                    let ready = self.terminals.context_target_at(index)
+                                        .is_some_and(|target| self.terminals.observed_screen_ready(&target));
+                                    let contents = tab.screen.contents();
+                                    (tab.next_cursor.unwrap_or(0), tab.screen.ghostty_input_epoch().is_some(),
+                                        ready, tab.screen.ghostty_projected_frames(), contents.contains(own),
+                                        contents.contains(other), tab.screen.alternate_screen())
+                                };
+                                let first = format!("{marker}_P0");
+                                let second = format!("{marker}_P1");
+                                eprintln!("GPUI_GHOSTTY_DUAL primary={:?} secondary={:?}", pane(a, first.as_str(), second.as_str()), pane(b, second.as_str(), first.as_str()));
+                            }
+                        }
+                    }
+                }
             }
         }
         if repaint {
@@ -13257,7 +13628,7 @@ impl Workbench {
         }
     }
 
-    fn start_terminal_polling(&mut self, cx: &mut Context<Self>) {
+    fn start_terminal_polling(&mut self, terminal_window: gpui::AnyWindowHandle, cx: &mut Context<Self>) {
         // One bounded Git invalidation timer for the entire Workbench,
         // independent of Terminal sessions and invisible when idle.
         cx.spawn(async move |view, cx| loop {
@@ -13277,7 +13648,7 @@ impl Workbench {
                 break;
             }
         }).detach();
-        // Native Host push is consumed on a 16ms visible-screen frame.
+        // Native Host push uses the reviewed local Output Refresh FPS.
         // Legacy CLI reads retain their adaptive 100/350/1500ms rate and
         // hidden/stream-disconnected views retain the 50ms housekeeping wake.
         // One lifecycle-bound timer, never one timer per Terminal tab.
@@ -13285,15 +13656,14 @@ impl Workbench {
             let mut wake = TerminalPollCadence::WAKE_INTERVAL;
             loop {
                 cx.background_executor().timer(wake).await;
-                let next = view.update(cx, |view, cx| {
-                    view.pump_native_terminal_stream(cx);
+                let next = terminal_window.update(cx, |_, window, cx| view.update(cx, |view, cx| {
+                    view.pump_native_terminal_stream(window, cx);
                     let foreground = view.center_view == CenterView::Terminal
                         || view.mixed_panes.background_host_target().is_some()
                         || view.detached_index().is_some();
-                    let next_wake = TerminalPollCadence::wake_interval(
-                        view.terminal_stream.is_some(),
-                        foreground,
-                    );
+                    let fps=view.settings_extra_values.get("terminal.outputRefreshFps")
+                        .and_then(serde_json::Value::as_u64).unwrap_or(alera_core::desktop_settings_contract::DEFAULT_OUTPUT_REFRESH_FPS);
+                    let next_wake = TerminalPollCadence::wake_interval_with_fps(view.terminal_stream.is_some(),foreground,fps);
                     if (view.terminals.active_ticket().is_none()
                         && view.mixed_panes.background_host_target().is_none())
                         || !view
@@ -13306,10 +13676,10 @@ impl Workbench {
                     view.refresh_terminal_output(cx);
                     view.refresh_terminal_split_output(cx);
                     next_wake
-                });
+                }));
                 match next {
-                    Ok(next) => wake = next,
-                    Err(_) => break,
+                    Ok(Ok(next)) => wake = next,
+                    _ => break,
                 }
             }
         })
@@ -13991,12 +14361,16 @@ impl Render for Workbench {
         let terminal_secondary_output = self
             .terminal_panes
             .secondary_index(&self.terminals)
-            .filter(|index| self.detached_index() != Some(*index))
+            .filter(|_| !mixed_has_secondary && self.detached_host_window.is_none())
             .and_then(|index| self.terminals.tabs.get(index).zip(self.terminals.context_target_at(index)))
             .map(|(tab, target)| {
                 (
                     tab.title.clone(),
-                    target,
+                    target.clone(),
+                    (tab.screen.search_revision(),tab.screen.scrollback_offset(),tab.screen.dimensions()),
+                    self.terminal_line_selection.as_ref().filter(|selection|selection.is_current_on_screen(&target,tab.next_cursor,&tab.screen))
+                        .map(|selection|(0..usize::from(tab.screen.dimensions().0)).map(|row|(selection.includes_row(row),selection.word_columns(row))).collect::<Vec<_>>())
+                        .unwrap_or_default(),
                     match self.terminals.view_mode {
                         TerminalViewMode::Screen => {
                             Some(tab.screen.styled_rows_with_cursor(&terminal_theme, secondary_cursor, self.native_settings.terminal_show_code_block_copy_button))
@@ -14024,8 +14398,8 @@ impl Render for Workbench {
         };
         let current_primary_host =
             primary_terminal_index.and_then(|index| self.terminals.context_target_at(index));
-        let terminal_search_primary_row = self.terminal_search_highlight_row(PaneSlot::Primary);
-        let terminal_search_secondary_row = self.terminal_search_highlight_row(PaneSlot::Secondary);
+        let terminal_search_primary_row = self.terminal_search_highlight_row(PaneSlot::Primary, cx);
+        let terminal_search_secondary_row = self.terminal_search_highlight_row(PaneSlot::Secondary, cx);
         let terminal_selected_rows = current_primary_host
             .as_ref()
             .zip(primary_terminal)
@@ -14156,7 +14530,7 @@ impl Render for Workbench {
             .filter(|(target, tab)| primary_fit_visible && tab.running && self.terminals.context_target_is_live(target))
             .map(|(target, _)| target.clone());
         let inner_fit_target = self.terminal_panes.secondary_index(&self.terminals)
-            .filter(|index| self.detached_index() != Some(*index))
+            .filter(|_| !mixed_has_secondary && self.detached_host_window.is_none())
             .and_then(|index| self.terminals.tabs.get(index).filter(|tab| tab.running)
                 .and_then(|_| self.terminals.context_target_at(index)))
             .filter(|target| primary_fit_visible && self.terminals.context_target_is_live(target));
@@ -14395,7 +14769,7 @@ impl Render for Workbench {
             self.git_history_error.clone().unwrap_or_else(|| "No commits yet".into())
         };
         let (sidebar_history_view, _) =
-            if self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && git_graph_open {
+            if self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active() && git_graph_open {
                 self.render_sidebar_git_history(&git_graph_current_query, git_graph_full_search_active, (context_width - 16.).max(0.), cx)
             } else {
                 (None, None)
@@ -14912,6 +15286,7 @@ impl Render for Workbench {
                                             let row_icon = explorer_file_icon_element(&label, hit.is_directory, false, 15.0, if selected { TEXT } else { MUTED });
                                             let status_badge = explorer_git_badges.get(&path);
                                             let full_relative = relative.display().to_string();
+                                            let tooltip_path = path.clone();
                                             let parent_label = relative
                                                 .parent()
                                                 .filter(|p| !p.as_os_str().is_empty())
@@ -14921,7 +15296,11 @@ impl Render for Workbench {
                                                 .w_full().min_w_0().px_2().py_0().h(px(28.0)).selected(selected)
                                                 .accessibility_label(full_relative.clone())
                                                 .tooltip(move |window, cx| {
-                                                    gpui_kit::component::tooltip::Tooltip::new(full_relative.clone())
+                                                    let message = native_explorer_tooltip::file_tooltip(
+                                                        &full_relative, &tooltip_path, hit.is_directory,
+                                                        &tr(explorer_locale, "Last Modified"),
+                                                    );
+                                                    gpui_kit::component::tooltip::Tooltip::new(message)
                                                         .build(window, cx)
                                                 })
                                                 .child(div().w_full().min_w_0().flex().items_center().gap_2().child(row_icon)
@@ -15007,11 +15386,18 @@ impl Render for Workbench {
                                             let status_badge = explorer_git_badges.get(&row_path);
                                             let row_icon = explorer_file_icon_element(&item.name, is_directory, item.expanded, 15.0, if selected { TEXT } else { MUTED });
                                             let row_label = item.name;
+                                            let tooltip_path = row_path.clone();
+                                            let tooltip_label = relative.display().to_string();
                                             gpui_kit::component::list::ListItem::new(("explorer-tree-row", i))
                                                 .w_full().min_w_0()
                                                 .pl(px(8.0 + item.depth as f32 * 16.0)).pr_2().py_0().h(px(28.0))
                                                 .selected(selected)
                                                 .accessibility_label(relative.display().to_string())
+                                                .when(!is_directory, |row| row.tooltip(move |window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(native_explorer_tooltip::file_tooltip(
+                                                        &tooltip_label, &tooltip_path, false, &tr(explorer_locale, "Last Modified"),
+                                                    )).build(window, cx)
+                                                }))
                                                 .child(div().w_full().min_w_0().flex().items_center().gap_1()
                                                 .child(if is_directory {
                                                     let arrow_path = relative.clone();
@@ -15109,10 +15495,17 @@ impl Render for Workbench {
                                             let selected = explorer_multi_selection.contains(&file_path);
                                             let status_badge = explorer_git_badges.get(&file_path);
                                             let row_icon = explorer_file_icon_element(&item.name, is_directory, false, 15.0, if selected { TEXT } else { MUTED });
+                                            let tooltip_path = file_path.clone();
+                                            let tooltip_label = file_path.strip_prefix(&workspace_root).unwrap_or(&file_path).display().to_string();
                                             gpui_kit::component::list::ListItem::new(("explorer-flat-row", i))
                                                 .w_full().min_w_0().px_2().py_0().h(px(28.0))
                                                 .selected(selected)
                                                 .accessibility_label(file_path.display().to_string())
+                                                .when(!is_directory, |row| row.tooltip(move |window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(native_explorer_tooltip::file_tooltip(
+                                                        &tooltip_label, &tooltip_path, false, &tr(explorer_locale, "Last Modified"),
+                                                    )).build(window, cx)
+                                                }))
                                                 .child(div().w_full().min_w_0().flex().items_center().gap_2()
                                                     .child(row_icon)
                                                     .child(div().flex_1().min_w_0().truncate().text_sm().child(item.name))
@@ -15521,7 +15914,8 @@ impl Render for Workbench {
                                     .child(div().px_3().py_3().text_xs().text_color(rgb(MUTED))
                                         .child("In-app PR listing, review, comments and creation require the Native forge provider controller and are not connected yet.")),
                             ))
-                            .when(self.right_sidebar_view == RightSidebarView::Git, |sidebar| sidebar.child(
+                            .when(self.right_sidebar_view == RightSidebarView::Git && self.scoped_git.active(), |sidebar| sidebar.child(self.render_scoped_git_sidebar(cx)))
+                            .when(self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active(), |sidebar| sidebar.child(
                                 div()
                                     .id("right-git-panel")
                                     .flex_1()
@@ -15667,9 +16061,9 @@ impl Render for Workbench {
                                                      .accessibility_label(git_ai_tooltip.clone())
                                                      .tooltip(git_ai_tooltip.clone())
                                                      .disabled(!git_ai_active && !git_ai_can_start)
-                                                     .on_click(cx.listener(|this, _, _, cx| {
+                                                     .on_click(cx.listener(|this, _, window, cx| {
                                                          this.run_git_source_control_menu_action(
-                                                             GitSourceControlMenuAction::AiCommitMessage, cx,
+                                                             GitSourceControlMenuAction::AiCommitMessage, window, cx,
                                                          );
                                                      }))))
                                              .child(div()
@@ -15764,9 +16158,9 @@ impl Render for Workbench {
                                                             let action_owner = owner.clone();
                                                             menu = menu.item(PopupMenuItem::new(tr(locale, label))
                                                                 .disabled(!available)
-                                                                .on_click(move |_, _, cx| {
+                                                                .on_click(move |_, window, cx| {
                                                                     let _ = action_owner.update(cx, |view, cx| {
-                                                                        view.run_git_source_control_menu_action(action, cx);
+                                                                        view.run_git_source_control_menu_action(action, window, cx);
                                                                     });
                                                                 }));
                                                         }
@@ -15883,16 +16277,10 @@ impl Render for Workbench {
                                                     }),
                                                 )
                                                 .item(
-                                                    PopupMenuItem::new(
-                                                        if armed == Some(ConfirmGitAction::StashApply) {
-                                                            "Confirm apply latest stash"
-                                                        } else {
-                                                            "Apply latest stash"
-                                                        }
-                                                    )
-                                                    .on_click(move |_, _, cx| {
+                                                    PopupMenuItem::new("Restore stash…")
+                                                    .on_click(move |_, window, cx| {
                                                         let _ = apply_owner.update(cx, |view, cx| {
-                                                            view.confirm_sensitive_git_action(ConfirmGitAction::StashApply, cx);
+                                                            view.open_git_stash_review(window, cx);
                                                         });
                                                     }),
                                                 )
@@ -17055,6 +17443,8 @@ impl Render for Workbench {
                             .child(
                                 if show_center_git_conflict {
                                     self.render_center_git_conflict(window, cx)
+                                } else if show_center_git_diff && self.scoped_git.active() {
+                                    self.render_center_git_diff(cx)
                                 } else if let Some(instance) = conflict_in_primary {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
@@ -17158,28 +17548,34 @@ impl Render for Workbench {
                                                 this.drop_sidebar_path(drag, PaneSlot::Primary, false, window, cx);
                                             }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
-                                                if !this.terminal_input.read(cx).focus_handle(cx).is_focused(window) {
-                                                    this.clear_terminal_text_inputs(cx);
+                                                if !this.focus_mixed_terminal_pane(PaneSlot::Primary,cx){
+                                                    window.prevent_default();cx.stop_propagation();return;
                                                 }
-                                                this.focus_primary_mixed_terminal(cx);
                                                 let focus = this.terminal_input.read(cx).focus_handle(cx);
                                                 window.focus(&focus, cx);
                                             }))
                                             .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
-                                                this.finish_terminal_line_selection(cx);
+                                                this.terminal_pointer_up(PaneSlot::Primary,None,cx);
                                                 // On Windows GPUI the pointer's default focus
                                                 // may win after MouseDown. Reassert the hidden
                                                 // IME sink once the click/selection completes.
-                                                let focus = this.terminal_input.read(cx).focus_handle(cx);
-                                                window.focus(&focus, cx);
+                                                if !this.mixed_panes.has_secondary()||this.mixed_panes.focused_pane()==PaneSlot::Primary{
+                                                    let focus=this.terminal_input.read(cx).focus_handle(cx);
+                                                    window.focus(&focus,cx);
+                                                }
                                             }))
                                             .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                this.finish_terminal_line_selection(cx);
+                                                this.terminal_pointer_up(PaneSlot::Primary,None,cx);
                                             }))
+                                            .on_mouse_up_out(gpui::MouseButton::Middle,cx.listener(|this,_,_,cx|{this.terminal_pointer_release(PaneSlot::Primary,None,TerminalPointerButton::Middle,cx);}))
+                                            .on_mouse_up_out(gpui::MouseButton::Right,cx.listener(|this,_,_,cx|{this.terminal_pointer_release(PaneSlot::Primary,None,TerminalPointerButton::Right,cx);}))
                                             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                                                 if this.send_terminal_key_for_pane(PaneSlot::Primary, event, cx) {
                                                     cx.stop_propagation();
                                                 }
+                                            }))
+                                            .on_key_up(cx.listener(|this,event:&gpui::KeyUpEvent,window,cx|{
+                                                if this.send_terminal_key_release(PaneSlot::Primary,event,window,cx){cx.stop_propagation();}
                                             }))
                                             .flex_1()
                                             .min_h_0()
@@ -17204,6 +17600,13 @@ impl Render for Workbench {
                                                     let selected=line_selected || terminal_search_primary_row==Some(row_index);
                                                     let hit=native_terminal_grid_ui::RowHit::default();
                                                     let mouse_hit=hit.clone();
+                                                    let move_hit=hit.clone();
+                                                    let up_hit=hit.clone();
+                                                    let wheel_hit=hit.clone();
+                                                    let right_hit=hit.clone();
+                                                    let middle_hit=hit.clone();
+                                                    let right_up=hit.clone();
+                                                    let middle_up=hit.clone();
                                                     let columns=row.columns;
                                                     div()
                                                         .id(("terminal-colored-row", row_index))
@@ -17215,17 +17618,48 @@ impl Render for Workbench {
                                                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, event:&gpui::MouseDownEvent, window, cx| {
                                                             // Text rows consume the pointer event; explicitly
                                                             // restore the Terminal IME sink, not the old Explorer.
-                                                            this.focus_primary_mixed_terminal(cx);
+                                                            if !this.focus_mixed_terminal_pane(PaneSlot::Primary,cx){
+                                                                window.prevent_default();cx.stop_propagation();return;
+                                                            }
                                                             let focus = this.terminal_input.read(cx).focus_handle(cx);
                                                             window.focus(&focus, cx);
-                                                            if event.click_count==2 {
-                                                                if let Some(column)=mouse_hit.column(event.position,terminal_cell_width_px,columns){
-                                                                    this.begin_terminal_word_selection_for_pane(PaneSlot::Primary,row_index,column,cx);
-                                                                }
-                                                            }else{this.begin_terminal_line_selection(row_index,cx);}
+                                                            if let Some(sample)=mouse_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                this.terminal_pointer_down(PaneSlot::Primary,sample,event.click_count,event.modifiers,cx);
+                                                            }else if event.click_count!=2{this.begin_terminal_line_selection(row_index,cx);}
                                                         }))
-                                                        .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                                                            this.extend_terminal_line_selection(row_index, cx);
+                                                        .on_mouse_down(gpui::MouseButton::Right,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
+                                                            if window.is_window_active(){if let Some(sample)=right_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                if this.terminal_pointer_press(PaneSlot::Primary,sample,event.click_count,event.modifiers,TerminalPointerButton::Right,cx){cx.stop_propagation();}
+                                                            }}
+                                                        }))
+                                                        .on_mouse_up(gpui::MouseButton::Right,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                            let sample=right_up.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                            if this.terminal_pointer_release(PaneSlot::Primary,sample,TerminalPointerButton::Right,cx){cx.stop_propagation();}
+                                                        }))
+                                                        .on_mouse_down(gpui::MouseButton::Middle,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
+                                                            if window.is_window_active(){if let Some(sample)=middle_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                if this.terminal_pointer_press(PaneSlot::Primary,sample,event.click_count,event.modifiers,TerminalPointerButton::Middle,cx){cx.stop_propagation();}
+                                                            }}
+                                                        }))
+                                                        .on_mouse_up(gpui::MouseButton::Middle,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                            let sample=middle_up.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                            if this.terminal_pointer_release(PaneSlot::Primary,sample,TerminalPointerButton::Middle,cx){cx.stop_propagation();}
+                                                        }))
+                                                        .on_mouse_move(cx.listener(move|this,event:&gpui::MouseMoveEvent,window,cx|{
+                                                            if window.is_window_active(){if let Some(sample)=move_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                let button=match event.pressed_button{Some(gpui::MouseButton::Left)=>Some(TerminalPointerButton::Left),Some(gpui::MouseButton::Right)=>Some(TerminalPointerButton::Right),Some(gpui::MouseButton::Middle)=>Some(TerminalPointerButton::Middle),None=>None,_=>return};
+                                                                this.terminal_pointer_move(PaneSlot::Primary,sample,button,event.modifiers,cx);
+                                                            }}
+                                                        }))
+                                                        .on_scroll_wheel(cx.listener(move|this,event:&gpui::ScrollWheelEvent,window,cx|{
+                                                            if let Some(sample)=wheel_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                let lines=native_terminal_grid_ui::wheel_lines(event,terminal_row_height_px);
+                                                                if this.terminal_pointer_wheel(PaneSlot::Primary,sample,lines,event.modifiers,cx){cx.stop_propagation();}
+                                                            }
+                                                        }))
+                                                        .on_mouse_up(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                            let sample=up_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                            this.terminal_pointer_up(PaneSlot::Primary,sample,cx);
                                                         }))
                                                         .child(
                                                             native_terminal_grid_ui::row_with_hit(
@@ -17250,17 +17684,24 @@ impl Render for Workbench {
                                                 this.drop_sidebar_path(drag, PaneSlot::Primary, false, window, cx);
                                             }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
-                                                this.focus_primary_mixed_terminal(cx);
+                                                if !this.focus_mixed_terminal_pane(PaneSlot::Primary,cx){
+                                                    window.prevent_default();cx.stop_propagation();return;
+                                                }
                                                 window.focus(&this.terminal_input.read(cx).focus_handle(cx), cx);
                                             }))
                                             .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
-                                                let focus = this.terminal_input.read(cx).focus_handle(cx);
-                                                window.focus(&focus, cx);
+                                                if !this.mixed_panes.has_secondary()||this.mixed_panes.focused_pane()==PaneSlot::Primary{
+                                                    let focus=this.terminal_input.read(cx).focus_handle(cx);
+                                                    window.focus(&focus,cx);
+                                                }
                                             }))
                                             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                                                 if this.send_terminal_key_for_pane(PaneSlot::Primary, event, cx) {
                                                     cx.stop_propagation();
                                                 }
+                                            }))
+                                            .on_key_up(cx.listener(|this,event:&gpui::KeyUpEvent,window,cx|{
+                                                if this.send_terminal_key_release(PaneSlot::Primary,event,window,cx){cx.stop_propagation();}
                                             }))
                                             .flex_1()
                                             .min_h_0()
@@ -17275,7 +17716,13 @@ impl Render for Workbench {
                                             .child(terminal_input)
                                             .child(self.render_terminal_transcript(primary_transcript_target, "primary-transcript", cx))
                                             })
-                                            .child(if let Some((title, transcript_target, styled_rows)) = terminal_secondary_output {
+                                            .child(if let Some((title, transcript_target, preview_stamp, preview_selected_rows, styled_rows)) = terminal_secondary_output {
+                                                let focus_target=transcript_target.clone();
+                                                let copy_target=transcript_target.clone();
+                                                let drop_target=transcript_target.clone();
+                                                let release_target=transcript_target.clone();
+                                                let padding_release_target=transcript_target.clone();
+                                                let padding_move_target=transcript_target.clone();
                                                 div()
                                                     .id("terminal-secondary-preview")
                                                     .flex_1()
@@ -17287,7 +17734,7 @@ impl Render for Workbench {
                                                     .when(terminal_split_horizontal, |pane| pane.border_l_1())
                                                     .when(!terminal_split_horizontal, |pane| pane.border_t_1())
                                                     .border_color(rgb(BORDER))
-                                                    .child(div()
+                                                    .child(native_git_compare_viewport::compare_toolbar_row("legacy-preview", &["focus","copy"])
                                                         .id("terminal-secondary-focus")
                                                         .h(px(TERMINAL_INNER_SPLIT_HEADER_HEIGHT))
                                                         // PTY rows reserve this exact 28px: prevent
@@ -17299,17 +17746,31 @@ impl Render for Workbench {
                                                         .px_2()
                                                         .bg(rgb(PANEL))
                                                         .text_sm()
-                                                        .cursor_pointer()
-                                                        .child(div().min_w_0().truncate().child(format!(
+                                                        .child(div().id("terminal-secondary-focus-label").flex_1().min_w_0().truncate().cursor_pointer().child(format!(
                                                             "{}: {title} · {}",
                                                             tr(self.settings_menu_locale, "Second pane"),
                                                             tr(self.settings_menu_locale, "Click to focus"),
-                                                        )))
-                                                        .on_click(cx.listener(|this, _, _, cx| {
-                                                            this.switch_terminal_split_focus(cx);
-                                                        }))
-                                                        .on_drop(cx.listener(|this, drag: &TerminalTabDrag, _, cx| {
-                                                            if drag.workspace_generation != this.workspace_generation {
+                                                        )).on_click(cx.listener(move|this,_,window,cx|{
+                                                            if this.legacy_preview_target_is_current(&focus_target)&&this.switch_terminal_split_focus(cx){
+                                                                window.focus(&this.terminal_input.read(cx).focus_handle(cx),cx);
+                                                            }
+                                                        })))
+                                                        .when(styled_rows.is_some(),|header|header.child(
+                                                            div().id("terminal-secondary-copy").flex_shrink_0().px_1().cursor_pointer()
+                                                                .text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,"Copy selected rows"))
+                                                                .on_click(cx.listener(move|this,_,_,cx|{
+                                                                    if this.legacy_preview_target_is_current(&copy_target){
+                                                                        this.copy_terminal_text_for_pane(PaneSlot::Secondary,true,cx);
+                                                                    }
+                                                                    cx.stop_propagation();
+                                                                }))
+                                                        ))
+                                                        .on_drop(cx.listener(move|this, drag: &TerminalTabDrag, _, cx| {
+                                                            if !this.legacy_preview_target_is_current(&drop_target)
+                                                                ||this.terminal_pointer_capture.is_some()
+                                                                ||this.terminal_key_sending||!this.terminal_key_queue.is_empty()
+                                                                ||this.terminal_input.read(cx).composing()||this.secondary_terminal_input.read(cx).composing()
+                                                                ||drag.workspace_generation != this.workspace_generation {
                                                                 return;
                                                             }
                                                             if !drag.target.as_ref().is_some_and(|target| {
@@ -17319,6 +17780,11 @@ impl Render for Workbench {
                                                                 return;
                                                             }
                                                             if this.terminal_panes.drop_tab_on_secondary(&mut this.terminals, &drag.handle) {
+                                                                this.terminal_drag_edge_pane=None;
+                                                                this.terminal_line_selection=None;
+                                                                this.terminal_key_release_gate.clear();
+                                                                this.terminal_focus_lease=None;
+                                                                this.clear_terminal_text_inputs(cx);
                                                                 this.terminal_key_queue.clear();
                                                                 this.terminal_key_queue_target = None;
                                                                 this.save_terminal_layout();
@@ -17329,6 +17795,21 @@ impl Render for Workbench {
                                                         })))
                                                     .child(div()
                                                         .id("terminal-secondary-scroll")
+                                                        // The mouse may be released in padding rather
+                                                        // than on a text row. Complete only this gesture.
+                                                        .on_mouse_up(gpui::MouseButton::Left,cx.listener(move|this,_,_,cx|{
+                                                            this.finish_legacy_preview_gesture(&padding_release_target,cx);
+                                                        }))
+                                                        .on_mouse_move(cx.listener(move|this,_,_,_cx|{
+                                                            if this.legacy_preview_target_is_current(&padding_move_target)
+                                                                &&this.terminal_drag_edge_pane==Some(PaneSlot::Secondary){
+                                                                this.terminal_drag_edge_pane=None;
+                                                                if let Some(selection)=this.terminal_line_selection.as_mut(){selection.clear_drag_edge();}
+                                                            }
+                                                        }))
+                                                        .on_mouse_up_out(gpui::MouseButton::Left,cx.listener(move|this,_,_,cx|{
+                                                            this.finish_legacy_preview_gesture(&release_target,cx);
+                                                        }))
                                                         .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
                                                             this.drop_sidebar_path(drag, PaneSlot::Primary, true, window, cx);
                                                         }))
@@ -17353,17 +17834,65 @@ impl Render for Workbench {
                                                                 .flex_col()
                                                                 .whitespace_nowrap()
                                                                 .children(rows.into_iter().enumerate().map(|(row_index, row)| {
+                                                                    let (line_selected,word)=preview_selected_rows.get(row_index).cloned().unwrap_or_default();
+                                                                    let selected=line_selected;
+                                                                    let hit=native_terminal_grid_ui::RowHit::default();
+                                                                    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+                                                                    native_git_graph_workbench_smoke::record_legacy_preview_row(row_index,hit.clone(),terminal_cell_width_px,terminal_row_height_px);
+                                                                    let down_hit=hit.clone();
+                                                                    let move_hit=hit.clone();
+                                                                    let up_hit=hit.clone();
+                                                                    let wheel_hit=hit.clone();
+                                                                    let down_target=transcript_target.clone();
+                                                                    let move_target=transcript_target.clone();
+                                                                    let up_target=transcript_target.clone();
+                                                                    let wheel_target=transcript_target.clone();
+                                                                    let columns=row.columns;
                                                                     div()
                                                                         .id(("terminal-secondary-colored-row", row_index))
                                                                         .whitespace_nowrap()
                                                                         .flex_shrink_0()
                                                                         .h(px(terminal_font_size * terminal_line_height))
                                                                         .line_height(px(terminal_font_size * terminal_line_height))
-                                                                        .bg(rgb(terminal_theme_bg))
+                                                                        .bg(rgb(if selected{terminal_theme_selection}else{terminal_theme_bg}))
+                                                                        .on_mouse_down(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
+                                                                            if window.is_window_active()&&this.legacy_preview_frame_is_current(&down_target,preview_stamp){
+                                                                                if let Some(sample)=down_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                                    this.terminal_pointer_down(PaneSlot::Secondary,sample,event.click_count,event.modifiers,cx);
+                                                                                    cx.stop_propagation();
+                                                                                }
+                                                                            }
+                                                                        }))
+                                                                        .on_mouse_move(cx.listener(move|this,event:&gpui::MouseMoveEvent,window,cx|{
+                                                                            if window.is_window_active()&&event.pressed_button==Some(gpui::MouseButton::Left)
+                                                                                &&this.legacy_preview_frame_is_current(&move_target,preview_stamp){
+                                                                                if let Some(sample)=move_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                                    this.terminal_pointer_move(PaneSlot::Secondary,sample,Some(TerminalPointerButton::Left),event.modifiers,cx);
+                                                                                    cx.stop_propagation();
+                                                                                }
+                                                                            }
+                                                                        }))
+                                                                        .on_mouse_up(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                                            if this.legacy_preview_target_is_current(&up_target){
+                                                                                if this.legacy_preview_frame_is_current(&up_target,preview_stamp){
+                                                                                    let sample=up_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                                                    this.terminal_pointer_up(PaneSlot::Secondary,sample,cx);
+                                                                                }else{this.finish_legacy_preview_gesture(&up_target,cx);}
+                                                                                cx.stop_propagation();
+                                                                            }
+                                                                        }))
+                                                                        .on_scroll_wheel(cx.listener(move|this,event:&gpui::ScrollWheelEvent,window,cx|{
+                                                                            if this.legacy_preview_frame_is_current(&wheel_target,preview_stamp){
+                                                                                if let Some(sample)=wheel_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                                    let lines=native_terminal_grid_ui::wheel_lines(event,terminal_row_height_px);
+                                                                                    if this.terminal_pointer_wheel(PaneSlot::Secondary,sample,lines,event.modifiers,cx){cx.stop_propagation();}
+                                                                                }
+                                                                            }
+                                                                        }))
                                                                         .child(
-                                                                            native_terminal_grid_ui::row(
+                                                                            native_terminal_grid_ui::row_with_hit(
                                                                                 row, terminal_cell_width_px, terminal_row_height_px,
-                                                                                terminal_font_size, terminal_theme_bg, false, terminal_appearance,
+                                                                                terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),word.map(|range|(range,terminal_theme_selection)),
                                                                             ),
                                                                         )
                                                                 }))
@@ -17602,33 +18131,21 @@ impl Render for Workbench {
                                                         this.drop_sidebar_path(drag, PaneSlot::Secondary, false, window, cx);
                                                     }))
                                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                                                        if !this.secondary_terminal_input.read(cx).focus_handle(cx).is_focused(window) {
-                                                            this.clear_terminal_text_inputs(cx);
+                                                        if !mixed_secondary_host.as_ref().is_some_and(|t|this.mixed_panes.active_in(PaneSlot::Secondary)==Some(&WorkbenchTabIdentity::Host(t.clone()))&&this.terminals.context_target_is_live(t))
+                                                            ||!this.focus_mixed_terminal_pane(PaneSlot::Secondary,cx){
+                                                            window.prevent_default();cx.stop_propagation();return;
                                                         }
-                                                        if let Some(target) = mixed_secondary_host.as_ref() {
-                                                            if this.terminals.context_target_is_live(target) {
-                                                                if let Some(index) = this.terminals.index_for_context(target) {
-                                                                if this.terminals.active_tab != Some(index) {
-                                                                    this.terminal_key_queue.clear();
-                                                                    this.terminal_key_queue_target = None;
-                                                                    this.clear_terminal_text_inputs(cx);
-                                                                }
-                                                                this.mixed_panes.focus_pane(PaneSlot::Secondary);
-                                                                this.terminals.activate(index);
-                                                                this.center_view = CenterView::Terminal;
-                                                                this.refresh_terminal_output(cx);
-                                                                this.save_mixed_pane_layout(cx);
-                                                                window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx), cx);
-                                                                cx.notify();
-                                                                }
-                                                            }
-                                                        }
+                                                        window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx),cx);
                                                     }))
                                                     .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                                        this.terminal_pointer_up(PaneSlot::Secondary,None,cx);
                                                         if this.mixed_panes.focused_pane() == PaneSlot::Secondary {
                                                             window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx), cx);
                                                         }
                                                     }))
+                                                    .on_mouse_up_out(gpui::MouseButton::Left,cx.listener(|this,_,_,cx|this.terminal_pointer_up(PaneSlot::Secondary,None,cx)))
+                                                    .on_mouse_up_out(gpui::MouseButton::Middle,cx.listener(|this,_,_,cx|{this.terminal_pointer_release(PaneSlot::Secondary,None,TerminalPointerButton::Middle,cx);}))
+                                                    .on_mouse_up_out(gpui::MouseButton::Right,cx.listener(|this,_,_,cx|{this.terminal_pointer_release(PaneSlot::Secondary,None,TerminalPointerButton::Right,cx);}))
                                                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
                                                         let authorized = mixed_secondary_key_target.as_ref().is_some_and(|target| {
                                                             this.terminals.context_target_is_live(target)
@@ -17637,6 +18154,9 @@ impl Render for Workbench {
                                                         if authorized && this.send_terminal_key_for_pane(PaneSlot::Secondary, event, cx) {
                                                             cx.stop_propagation();
                                                         }
+                                                    }))
+                                                    .on_key_up(cx.listener(|this,event:&gpui::KeyUpEvent,window,cx|{
+                                                        if this.send_terminal_key_release(PaneSlot::Secondary,event,window,cx){cx.stop_propagation();}
                                                     }))
                                                     .when(mixed_secondary_transcript_target.is_none(), |pane| pane.overflow_x_scroll().overflow_y_scroll())
                                                     .when(mixed_secondary_transcript_target.is_some(), |pane| pane.flex().flex_col().overflow_hidden())
@@ -17663,6 +18183,13 @@ impl Render for Workbench {
                                                                 let selected=line_selected || terminal_search_secondary_row==Some(index);
                                                                 let hit=native_terminal_grid_ui::RowHit::default();
                                                                 let mouse_hit=hit.clone();
+                                                                let move_hit=hit.clone();
+                                                                let up_hit=hit.clone();
+                                                                let wheel_hit=hit.clone();
+                                                                let right_hit=hit.clone();
+                                                                let middle_hit=hit.clone();
+                                                                let right_up=hit.clone();
+                                                                let middle_up=hit.clone();
                                                                 let columns=row.columns;
                                                                 div()
                                                                     .id(("mixed-secondary-colored-row", index))
@@ -17672,29 +18199,47 @@ impl Render for Workbench {
                                                                     .line_height(px(terminal_font_size * terminal_line_height))
                                                                     .bg(rgb(if selected { terminal_theme_selection } else { terminal_theme_bg }))
                                                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, event:&gpui::MouseDownEvent, window, cx| {
-                                                                        if let Some(WorkbenchTabIdentity::Host(target)) =
-                                                                            this.mixed_panes.active_in(PaneSlot::Secondary).cloned()
-                                                                        {
-                                                                            if this.terminals.context_target_is_live(&target) {
-                                                                                if let Some(tab_index) = this.terminals.index_for_context(&target) {
-                                                                                    this.mixed_panes.focus_pane(PaneSlot::Secondary);
-                                                                                    this.terminals.activate(tab_index);
-                                                                                    this.center_view = CenterView::Terminal;
-                                                                                    window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx), cx);
-                                                                                    if event.click_count==2 {
-                                                                                        if let Some(column)=mouse_hit.column(event.position,terminal_cell_width_px,columns){
-                                                                                            this.begin_terminal_word_selection_for_pane(PaneSlot::Secondary,index,column,cx);
-                                                                                        }
-                                                                                    }else{this.begin_terminal_line_selection_for_pane(PaneSlot::Secondary,index,cx);}
-                                                                                }
-                                                                            }
+                                                                        if !this.focus_mixed_terminal_pane(PaneSlot::Secondary,cx){
+                                                                            window.prevent_default();cx.stop_propagation();return;
+                                                                        }
+                                                                        window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx),cx);
+                                                                        if let Some(sample)=mouse_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                            this.terminal_pointer_down(PaneSlot::Secondary,sample,event.click_count,event.modifiers,cx);
+                                                                        }else if event.click_count!=2{this.begin_terminal_line_selection_for_pane(PaneSlot::Secondary,index,cx);}
+                                                                    }))
+                                                                    .on_mouse_down(gpui::MouseButton::Right,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
+                                                                        if window.is_window_active(){if let Some(sample)=right_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                            if this.terminal_pointer_press(PaneSlot::Secondary,sample,event.click_count,event.modifiers,TerminalPointerButton::Right,cx){cx.stop_propagation();}
+                                                                        }}
+                                                                    }))
+                                                                    .on_mouse_up(gpui::MouseButton::Right,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                                        let sample=right_up.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                                        if this.terminal_pointer_release(PaneSlot::Secondary,sample,TerminalPointerButton::Right,cx){cx.stop_propagation();}
+                                                                    }))
+                                                                    .on_mouse_down(gpui::MouseButton::Middle,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
+                                                                        if window.is_window_active(){if let Some(sample)=middle_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                            if this.terminal_pointer_press(PaneSlot::Secondary,sample,event.click_count,event.modifiers,TerminalPointerButton::Middle,cx){cx.stop_propagation();}
+                                                                        }}
+                                                                    }))
+                                                                    .on_mouse_up(gpui::MouseButton::Middle,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
+                                                                        let sample=middle_up.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                                        if this.terminal_pointer_release(PaneSlot::Secondary,sample,TerminalPointerButton::Middle,cx){cx.stop_propagation();}
+                                                                    }))
+                                                                    .on_mouse_move(cx.listener(move|this,event:&gpui::MouseMoveEvent,window,cx|{
+                                                                        if window.is_window_active(){if let Some(sample)=move_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                            let button=match event.pressed_button{Some(gpui::MouseButton::Left)=>Some(TerminalPointerButton::Left),Some(gpui::MouseButton::Right)=>Some(TerminalPointerButton::Right),Some(gpui::MouseButton::Middle)=>Some(TerminalPointerButton::Middle),None=>None,_=>return};
+                                                                            this.terminal_pointer_move(PaneSlot::Secondary,sample,button,event.modifiers,cx);
+                                                                        }}
+                                                                    }))
+                                                                    .on_scroll_wheel(cx.listener(move|this,event:&gpui::ScrollWheelEvent,window,cx|{
+                                                                        if let Some(sample)=wheel_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
+                                                                            let lines=native_terminal_grid_ui::wheel_lines(event,terminal_row_height_px);
+                                                                            if this.terminal_pointer_wheel(PaneSlot::Secondary,sample,lines,event.modifiers,cx){cx.stop_propagation();}
                                                                         }
                                                                     }))
-                                                                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                                                                        this.extend_terminal_line_selection(index, cx);
-                                                                    }))
-                                                                    .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                                        this.finish_terminal_line_selection(cx);
+                                                                    .on_mouse_up(gpui::MouseButton::Left, cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx| {
+                                                                        let sample=up_hit.pointer_sample(event.position,index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
+                                                                        this.terminal_pointer_up(PaneSlot::Secondary,sample,cx);
                                                                     }))
                                                                     .child(
                                                                         native_terminal_grid_ui::row_with_hit(
@@ -18915,6 +19460,11 @@ fn main() {
     };
 
     let initial_native_scrollback_lines = native_settings.terminal_scrollback_lines as usize;
+    let terminal_engine_ui = native_terminal_engine_ui::TerminalEngineUi::new(
+        session_store.as_ref().map(|store|
+            alera_gpui_desktop::terminal_engine_preference::TerminalEngineStore::new(store.state_dir())),
+    );
+    let initial_terminal_backend = terminal_engine_ui.startup_policy();
     trace_native_startup(startup_started, "settings_and_cli_discovered");
 
     gpui_kit::application()
@@ -18995,8 +19545,11 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             };
-            if graph_smoke {
-                options.show = false;
+            if graph_smoke && !matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) {
+                // UI Automation requires a visible ancestor hierarchy. Only
+                // the explicit navigation smoke shows its isolated fixture.
+                options.show = native_preview_smoke
+                    && std::env::var("ALERA_GPUI_NATIVE_NAVIGATION_SMOKE").as_deref() == Ok("1");
                 options.focus = false;
             }
             let (_handle, _view) = gpui_kit::open_window(
@@ -19033,7 +19586,7 @@ fn main() {
                                 // Host until its native input has committed while
                                 // still owning the actual window keyboard focus.
                                 let has_os_focus =
-                                    input.read(cx).focus_handle(cx).is_focused(window);
+                                    window.is_window_active()&&input.read(cx).focus_handle(cx).is_focused(window);
                                 let committed =
                                     input.update(cx, |input, _| input.take_terminal_committed());
                                 for text in committed {
@@ -19052,7 +19605,7 @@ fn main() {
                             window,
                             |view: &mut Workbench, input, window, cx| {
                                 let has_os_focus =
-                                    input.read(cx).focus_handle(cx).is_focused(window);
+                                    window.is_window_active()&&input.read(cx).focus_handle(cx).is_focused(window);
                                 let committed =
                                     input.update(cx, |input, _| input.take_terminal_committed());
                                 for text in committed {
@@ -19377,6 +19930,7 @@ fn main() {
                             review_browser_url: initial_review_url,
                             review_browser_error: None,
                             git_snapshot: None,
+                            scoped_git: native_git_scoped_ui::ScopedGitUi::default(),
                             git_local_branches: Vec::new(),
                             git_graph_selected_commit: None,
                             git_graph_range_anchor: None,
@@ -19408,6 +19962,7 @@ fn main() {
                             git_history_open: false,
                             git_history_sidebar_open: false,
                             git_history_tab_open: false,
+                            mcp_git_history_instance: Default::default(),
                             git_graph_center_open: false,
                             git_graph_ref_tab: GitGraphRefTab::Local,
                             git_history_options: GitHistoryOptions {
@@ -19583,6 +20138,7 @@ fn main() {
                             mcp_workspace_create_request: 0,
                             native_settings_store,
                             native_settings,
+                            terminal_engine_ui,
                             native_settings_error,
                             keep_alive_busy: false,
                             keep_alive_active: false,
@@ -19602,6 +20158,8 @@ fn main() {
                             native_scrollback_status: String::new(),
                             native_code_copy_busy: false,
                             native_code_copy_status: String::new(),
+                            native_osc52_busy: false,
+                            native_osc52_status: String::new(),
                             native_close_confirmation_busy: false,
                             native_close_confirmation_status: String::new(),
                             shell_environment_reload_busy: false,
@@ -19808,7 +20366,7 @@ fn main() {
                             global_agent_create_ack_armed: false,
                             global_agent_create_status: String::new(),
                             terminals: {
-                                let mut dock = TerminalDock::for_workspace(0);
+                                let mut dock = TerminalDock::for_workspace_with_backend(0, initial_terminal_backend);
                                 dock.set_scrollback_lines(initial_native_scrollback_lines);
                                 dock
                             },
@@ -19825,10 +20383,15 @@ fn main() {
                             terminal_key_queue: VecDeque::new(),
                             terminal_key_queue_target: None,
                             terminal_key_sending: false,
+                            terminal_key_release_gate: Default::default(),
+                            terminal_focus_lease: None,
                             terminal_auto_resize: TerminalAutoResizeGate::default(),
                             terminal_viewport_observations: Default::default(),
                             main_terminal_resize_inflight: Vec::new(),
                             terminal_line_selection: None,
+                            terminal_pointer_capture: None,
+                            terminal_drag_edge_pane: None,
+                            terminal_drag_edge_clock: Default::default(),
                             terminal_create_flow: TerminalCreateFlow::default(),
                             initial_terminal_pending: open_initial_terminal,
                             terminal_create_journal: None,
@@ -19902,25 +20465,34 @@ fn main() {
                     view.update(cx, |view, cx| {
                         // Each GPUI input surface shares one Windows HWND; a
                         // logical focus switch does not emit WM_KILLFOCUS.
-                        for input in [
-                            view.terminal_input.clone(),
-                            view.secondary_terminal_input.clone(),
+                        for (pane,input) in [
+                            (PaneSlot::Primary,view.terminal_input.clone()),
+                            (PaneSlot::Secondary,view.secondary_terminal_input.clone()),
                         ] {
                             let focus = input.read(cx).focus_handle(cx);
-                            cx.on_blur(&focus, window, |view, _, cx| {
-                                let result = win_ime::cancel_focused_composition();
-                                if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some() {
-                                    eprintln!("Alera GPUI TSF: blur cancel={result:?}");
+                            cx.on_focus_in(&focus,window,move|view,window,cx|{
+                                if window.is_window_active(){view.terminal_focus_changed(pane,true,cx);}
+                            }).detach();
+                            cx.on_blur(&focus, window, move|view, _, cx| {
+                                view.terminal_focus_changed(pane,false,cx);
+                                let input=match pane{PaneSlot::Primary=>&view.terminal_input,PaneSlot::Secondary=>&view.secondary_terminal_input};
+                                if input.read(cx).composing(){
+                                    let result=win_ime::cancel_focused_composition();
+                                    if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some(){
+                                        eprintln!("Alera GPUI TSF: blur cancel={result:?}");
+                                    }
                                 }
-                                view.clear_terminal_text_inputs(cx);
+                                // A late blur for A must not clear B's new preedit.
+                                input.update(cx,|input,cx|input.clear(cx));
                             })
                             .detach();
                         }
                         // All visible form controls now own their composition
                         // cancellation through the standard Input / Textarea adapter.
                         if graph_smoke { return; }
+                        view.restore_scoped_git_root(cx);
                         view.restore_keep_alive(cx);
-                        view.start_terminal_polling(cx);
+                        view.start_terminal_polling(window.window_handle(), cx);
                         view.start_pull_request_monitor(cx);
                         view.start_archive_sweep(cx);
                         view.start_remote_hosts_polling(cx);
@@ -20012,6 +20584,7 @@ fn main() {
                         match _handle.update(cx, |_, window, cx| {
                             native_components::clear_review_probes();
                             native_git_graph_workbench_smoke::clear_sidebar_badges();
+                            native_git_graph_workbench_smoke::clear_legacy_preview_rows();
                             window.draw(cx).clear(cx);
                             #[cfg(windows)]
                             if native_preview_smoke {
@@ -20032,7 +20605,7 @@ fn main() {
                     let _ = cx.update(|cx| cx.quit());
                 }).detach();
             }
-            if !graph_smoke { cx.activate(true); }
+            if !graph_smoke || matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) { cx.activate(true); }
         });
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     if graph_smoke {

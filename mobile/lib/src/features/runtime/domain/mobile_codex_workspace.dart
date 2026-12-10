@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 
 const int maxMobileWorkspaceFileRangeBytes = 256 * 1024;
@@ -281,6 +284,88 @@ class const MobileWorkspaceContentCursorPage({
   }
 }
 
+const int maxMobileWorkspaceRegularRenameBytes = 64 * 1024 * 1024;
+
+const int maxMobileWorkspaceDirectoryRelocateEntries = 4096;
+const int maxMobileWorkspaceDirectoryCopyBytes = 256 * 1024 * 1024;
+
+class const MobileWorkspaceDirectoryRelocationReview({
+  required final String workspaceId,
+  required final String relativePath,
+  required final String destination,
+  required final int entryCount,
+  required final String token,
+  final int? totalBytes,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final count = json['entryCount'];
+    final token = json.requiredString('token');
+    final destination = json['destination'];
+    final bytes = json['totalBytes'];
+    if (count is! int || count < 0 || count > maxMobileWorkspaceDirectoryRelocateEntries ||
+        destination is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(token) ||
+        (bytes != null && (bytes is! int || bytes < 0 || bytes > maxMobileWorkspaceDirectoryCopyBytes))) {
+      throw const FormatException('Invalid directory operation review.');
+    }
+    return MobileWorkspaceDirectoryRelocationReview(
+      workspaceId: json.requiredString('workspaceId'),
+      relativePath: json.requiredString('relativePath'),
+      destination: destination,
+      entryCount: count,
+      token: token,
+      totalBytes: bytes as int?,
+    );
+  }
+}
+
+class const MobileWorkspaceRegularMoveSource({
+  required final String workspaceId,
+  required final String relativePath,
+  required final int sizeBytes,
+  required final String token,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final size = json['sizeBytes'];
+    final token = json.requiredString('token');
+    if (size is! int || size < 0 ||
+        size > maxMobileWorkspaceRegularRenameBytes ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
+      throw const FormatException('Invalid regular file move selection.');
+    }
+    return MobileWorkspaceRegularMoveSource(
+      workspaceId: json.requiredString('workspaceId'),
+      relativePath: json.requiredString('relativePath'),
+      sizeBytes: size,
+      token: token,
+    );
+  }
+}
+
+class const MobileWorkspaceRegularRenameReview({
+  required final String workspaceId,
+  required final String relativePath,
+  required final String destination,
+  required final int sizeBytes,
+  required final String token,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final size = json['sizeBytes'];
+    final token = json.requiredString('token');
+    if (size is! int || size < 0 ||
+        size > maxMobileWorkspaceRegularRenameBytes ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
+      throw const FormatException('Invalid regular file rename review.');
+    }
+    return MobileWorkspaceRegularRenameReview(
+      workspaceId: json.requiredString('workspaceId'),
+      relativePath: json.requiredString('relativePath'),
+      destination: json.requiredString('destination'),
+      sizeBytes: size,
+      token: token,
+    );
+  }
+}
+
 class const MobileWorkspaceTextSaveResult({
   required final String relativePath,
   required final String sha256,
@@ -293,19 +378,66 @@ class const MobileWorkspaceTextSaveResult({
   );
 }
 
+class const MobileWorkspaceNativeTrashReview({
+  required final String workspaceId,
+  required final String relativePath,
+  required final bool isDirectory,
+  required final int entryCount,
+  required final int sizeBytes,
+  required final String sha256,
+  required final String token,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final count = json['entryCount'];
+    final bytes = json['sizeBytes'];
+    final directory = json['isDirectory'];
+    final sha = json.requiredString('sha256');
+    final token = json.requiredString('token');
+    final digest = RegExp(r'^[a-f0-9]{64}$');
+    if (directory is! bool || count is! int || count < 0 ||
+        count > maxMobileWorkspaceDirectoryRelocateEntries ||
+        bytes is! int || bytes < 0 || bytes > maxMobileWorkspaceDirectoryCopyBytes ||
+        (!directory && (count != 1 || bytes > maxMobileWorkspaceRegularRenameBytes)) ||
+        !digest.hasMatch(sha) || !digest.hasMatch(token)) {
+      throw const FormatException('Invalid native recovery review.');
+    }
+    return MobileWorkspaceNativeTrashReview(
+      workspaceId: json.requiredString('workspaceId'),
+      relativePath: json.requiredString('relativePath'),
+      isDirectory: directory, entryCount: count, sizeBytes: bytes,
+      sha256: sha, token: token,
+    );
+  }
+}
+
 class const MobileWorkspaceTrashEntry({
   required final String id,
   required final String relativePath,
   required final String sha256,
   required final int sizeBytes,
   required final int deletedAtMs,
+  final bool isDirectory = false,
+  final int entryCount = 1,
+  final String storage = 'text',
+  final bool copyBased = false,
+  final bool sourceCleanupPending = false,
+  final String? quarantineRelativePath,
 }) {
+  bool get isNative => storage == 'native';
+
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceTrashEntry(
     id: json.requiredString('id'),
     relativePath: json.requiredString('relativePath'),
     sha256: json.requiredString('sha256'),
     sizeBytes: json['sizeBytes'] is int ? json['sizeBytes']! as int : 0,
     deletedAtMs: json['deletedAtMs'] is int ? json['deletedAtMs']! as int : 0,
+    isDirectory: json['isDirectory'] == true,
+    entryCount: json['entryCount'] is int ? json['entryCount']! as int : 1,
+    storage: json['storage'] == 'native' ? 'native' : 'text',
+    copyBased: json['copyBased'] == true,
+    sourceCleanupPending: json['sourceCleanupPending'] == true,
+    quarantineRelativePath: json['quarantineRelativePath'] is String
+        ? json['quarantineRelativePath']! as String : null,
   );
 }
 
@@ -326,17 +458,80 @@ class const MobileWorkspaceTrashList({
   );
 }
 
+enum MobileWorkspaceDirectorySort { name, size, extension, modified }
+
+enum MobileWorkspaceDirectoryKind { all, folders, files }
+
+/// A server-side view of a single directory, applied before pagination.
+class MobileWorkspaceDirectoryView {
+  const MobileWorkspaceDirectoryView({
+    this.sort = MobileWorkspaceDirectorySort.name,
+    this.descending = false,
+    this.foldersFirst = true,
+    this.kind = MobileWorkspaceDirectoryKind.all,
+    this.nameContains = '',
+    this.extension = '',
+  });
+
+  final MobileWorkspaceDirectorySort sort;
+  final bool descending;
+  final bool foldersFirst;
+  final MobileWorkspaceDirectoryKind kind;
+  final String nameContains;
+  final String extension;
+
+  bool get valid =>
+      utf8.encode(nameContains).length <= 256 &&
+      !RegExp(r'[\x00-\x1f\x7f-\x9f/\\]').hasMatch(nameContains) &&
+      utf8.encode(extension).length <= 64 &&
+      !extension.startsWith('.') && !extension.endsWith('.') &&
+      !extension.contains('..') &&
+      RegExp(r'^[\p{L}\p{N}_.-]*$', unicode: true).hasMatch(extension) &&
+      (extension.isEmpty || kind != MobileWorkspaceDirectoryKind.folders);
+
+  bool get hasFilter => kind != MobileWorkspaceDirectoryKind.all ||
+      nameContains.isNotEmpty || extension.isNotEmpty;
+
+  bool get isDefault => sort == MobileWorkspaceDirectorySort.name &&
+      !descending && foldersFirst && !hasFilter;
+
+  Map<String, Object> toJson() => {
+    'sort': sort.name, 'descending': descending, 'foldersFirst': foldersFirst,
+    'kind': kind.name, 'nameContains': nameContains, 'extension': extension,
+  };
+
+  bool matchesEcho(Object? raw) {
+    final expected = toJson();
+    return raw is Map && raw.length == expected.length &&
+        expected.entries.every((entry) => raw[entry.key] == entry.value);
+  }
+
+  bool matchesEntry(MobileWorkspaceDirectoryEntry entry) {
+    final name = entry.name.toLowerCase();
+    final suffix = '.${extension.toLowerCase()}';
+    return (kind != MobileWorkspaceDirectoryKind.folders || entry.isDirectory) &&
+        (kind != MobileWorkspaceDirectoryKind.files || !entry.isDirectory) &&
+        name.contains(nameContains.toLowerCase()) &&
+        (extension.isEmpty || (!entry.isDirectory && name.endsWith(suffix) && name.length > suffix.length));
+  }
+}
+
 class const MobileWorkspaceDirectoryEntry({
   required final String name,
   required final String relativePath,
   required final bool isDirectory,
   required final int sizeBytes,
+  final int? modifiedAtMs,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceDirectoryEntry(
     name: json.requiredString('name'),
     relativePath: json.requiredString('relativePath'),
     isDirectory: json['isDirectory'] == true,
     sizeBytes: json['sizeBytes'] is int ? json['sizeBytes']! as int : 0,
+    modifiedAtMs: json['modifiedAtMs'] is int &&
+            (json['modifiedAtMs']! as int) >= 0 &&
+            (json['modifiedAtMs']! as int) <= 8640000000000000
+        ? json['modifiedAtMs']! as int : null,
   );
 }
 
@@ -400,6 +595,205 @@ class const MobileCodexSavedPrompt({
     scope: json.requiredString('scope'),
     argumentHint: json.optionalString('argumentHint'),
   );
+}
+
+const int maxHostImagePreviewSourceBytes = 32 * 1024 * 1024;
+const int maxHostImageThumbnailBytes = 160 * 1024;
+const int maxHostImagePreviewBytes = 384 * 1024;
+
+class const MobileWorkspaceImageReceipt({
+  required final Uint8List bytes,
+  required final int width,
+  required final int height,
+  required final int previewWidth,
+  required final int previewHeight,
+  required final String mimeType,
+}) {
+  static MobileWorkspaceImageReceipt checked(
+    Map<String, Object?> json, String workspaceId,
+    MobileWorkspaceDirectoryEntry entry, int maxEdge,
+  ) {
+    int positive(String key, int max) {
+      final value = json[key];
+      if (value is! int || value <= 0 || value > max) {
+        throw const FormatException('Invalid image preview dimensions.');
+      }
+      return value;
+    }
+    final width = positive('width', 16384);
+    final height = positive('height', 16384);
+    final previewWidth = positive('previewWidth', maxEdge);
+    final previewHeight = positive('previewHeight', maxEdge);
+    final mime = switch (entry.relativePath.split('.').last.toLowerCase()) {
+      'png' => 'image/png',
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'gif' => 'image/gif',
+      'webp' => 'image/webp',
+      _ => '',
+    };
+    final stamp = json['modifiedAtMs'];
+    if (json['workspaceId'] != workspaceId ||
+        json['relativePath'] != entry.relativePath ||
+        json['sizeBytes'] != entry.sizeBytes ||
+        (stamp != null && (stamp is! int || stamp < 0 || stamp > 8640000000000000)) ||
+        (entry.modifiedAtMs != null && stamp != entry.modifiedAtMs) ||
+        mime.isEmpty || json['mimeType'] != mime ||
+        json['previewMimeType'] != 'image/png' ||
+        width * height > 40000000 ||
+        previewWidth > width || previewHeight > height) {
+      throw const FormatException('Image preview response identity mismatch.');
+    }
+    final maxBytes = maxEdge == 192 ? maxHostImageThumbnailBytes : maxHostImagePreviewBytes;
+    final encoded = json['bytesBase64'];
+    if (encoded is! String || encoded.isEmpty || encoded.length > ((maxBytes + 2) ~/ 3) * 4) {
+      throw const FormatException('Image preview exceeds transfer limit.');
+    }
+    final bytes = base64Decode(encoded);
+    const header = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82];
+    if (bytes.length < 33 || bytes.length > maxBytes ||
+        List.generate(header.length, (i) => bytes[i] == header[i]).contains(false)) {
+      throw const FormatException('Invalid image preview PNG.');
+    }
+    final data = ByteData.sublistView(bytes);
+    if (data.getUint32(16) != previewWidth || data.getUint32(20) != previewHeight ||
+        bytes[24] != 8 || bytes[25] != 6) {
+      throw const FormatException('Image preview PNG dimensions or color type mismatch.');
+    }
+    return MobileWorkspaceImageReceipt(bytes: bytes, width: width, height: height,
+      previewWidth: previewWidth, previewHeight: previewHeight, mimeType: mime);
+  }
+}
+
+const int maxHostMediaPreviewSourceBytes = 1024 * 1024 * 1024;
+const int maxHostMediaDurationMs = 365 * 24 * 60 * 60 * 1000;
+
+String formatWorkspaceMediaDuration(int milliseconds) {
+  final seconds = milliseconds ~/ 1000;
+  final minutes = seconds ~/ 60;
+  final tail = (seconds % 60).toString().padLeft(2, '0');
+  return minutes >= 60
+      ? '${minutes ~/ 60}:${(minutes % 60).toString().padLeft(2, '0')}:$tail'
+      : '$minutes:$tail';
+}
+
+String? workspaceMediaPreviewMime(String path) => switch (path.split('.').last.toLowerCase()) {
+  'mp4' => 'video/mp4',
+  'webm' => 'video/webm',
+  'mp3' => 'audio/mpeg',
+  'm4a' => 'audio/mp4',
+  'wav' => 'audio/wav',
+  'ogg' => 'audio/ogg',
+  'flac' => 'audio/flac',
+  _ => null,
+};
+
+bool canRequestWorkspaceMediaPreview(
+  MobileWorkspaceDirectoryEntry entry, int edge,
+) {
+  final path = entry.relativePath;
+  final mime = workspaceMediaPreviewMime(path);
+  return !entry.isDirectory && entry.sizeBytes > 0 &&
+      entry.sizeBytes <= maxHostMediaPreviewSourceBytes &&
+      path.length <= 4096 && !path.contains(r'\') && !path.contains(':') &&
+      !path.codeUnits.any((unit) => unit < 32 || unit == 127) &&
+      !path.split('/').any((part) => part.isEmpty || part == '.' || part == '..' ||
+        const {'.git', '.hg', '.svn'}.contains(part.toLowerCase())) &&
+      path.split('/').last.contains('.') && mime != null &&
+      (edge == 0 || (mime.startsWith('video/') && (edge == 192 || edge == 384)));
+}
+
+class const MobileWorkspaceMediaFrame({
+  required final Uint8List bytes,
+  required final int width,
+  required final int height,
+});
+
+class const MobileWorkspaceMediaReceipt({
+  required final String mimeType,
+  final int? durationMs,
+  final int? width,
+  final int? height,
+  final String? videoCodec,
+  final String? audioCodec,
+  final int? sampleRate,
+  final int? channels,
+  final MobileWorkspaceMediaFrame? thumbnail,
+}) {
+  bool get isVideo => mimeType.startsWith('video/');
+
+  static MobileWorkspaceMediaReceipt checked(
+    Map<String, Object?> json, String workspaceId,
+    MobileWorkspaceDirectoryEntry entry, int maxEdge,
+  ) {
+    Never invalid() => throw const FormatException('Invalid media preview receipt.');
+    if (!canRequestWorkspaceMediaPreview(entry, maxEdge)) invalid();
+    int? bounded(String key, int min, int max) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is! int || value < min || value > max) invalid();
+      return value;
+    }
+    String? codec(String key) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is! String || !RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(value)) invalid();
+      return value;
+    }
+    final mime = workspaceMediaPreviewMime(entry.relativePath)!;
+    final video = mime.startsWith('video/');
+    final stamp = json['modifiedAtMs'];
+    if (json['workspaceId'] != workspaceId ||
+        json['relativePath'] != entry.relativePath ||
+        json['sizeBytes'] != entry.sizeBytes ||
+        json['mimeType'] != mime ||
+        (stamp != null && (stamp is! int || stamp < 0 || stamp > 8640000000000000)) ||
+        (entry.modifiedAtMs != null && stamp != entry.modifiedAtMs)) {
+      invalid();
+    }
+    final width = bounded('width', 1, 16384);
+    final height = bounded('height', 1, 16384);
+    final videoCodec = codec('videoCodec');
+    if (video) {
+      if (width == null || height == null || width * height > 40000000) invalid();
+    } else if (width != null || height != null || videoCodec != null) {
+      invalid();
+    }
+    MobileWorkspaceMediaFrame? thumbnail;
+    final frame = json['thumbnail'];
+    if (frame != null) {
+      if (!video || maxEdge == 0 || frame is! Map) invalid();
+      final w = frame['previewWidth'];
+      final h = frame['previewHeight'];
+      final encoded = frame['bytesBase64'];
+      final budget = maxEdge == 192 ? maxHostImageThumbnailBytes : maxHostImagePreviewBytes;
+      if (w is! int || h is! int || w <= 0 || h <= 0 ||
+          w > maxEdge || h > maxEdge || w > width! || h > height! ||
+          frame['previewMimeType'] != 'image/png' ||
+          encoded is! String || encoded.isEmpty ||
+          encoded.length > ((budget + 2) ~/ 3) * 4) {
+        invalid();
+      }
+      final bytes = base64Decode(encoded);
+      const header = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82];
+      if (bytes.length < 33 || bytes.length > budget ||
+          List.generate(header.length, (i) => bytes[i] == header[i]).contains(false)) {
+        invalid();
+      }
+      final data = ByteData.sublistView(bytes);
+      if (data.getUint32(16) != w || data.getUint32(20) != h ||
+          bytes[24] != 8 || bytes[25] != 6) {
+        invalid();
+      }
+      thumbnail = MobileWorkspaceMediaFrame(bytes: bytes, width: w, height: h);
+    }
+    return MobileWorkspaceMediaReceipt(
+      mimeType: mime, width: width, height: height, videoCodec: videoCodec,
+      audioCodec: codec('audioCodec'),
+      durationMs: bounded('durationMs', 0, maxHostMediaDurationMs),
+      sampleRate: bounded('sampleRate', 1, 768000),
+      channels: bounded('channels', 1, 64), thumbnail: thumbnail,
+    );
+  }
 }
 
 class const MobileWorkspaceFileRange({

@@ -2,6 +2,7 @@
 import ctypes as c
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -11,8 +12,9 @@ from zipfile import ZipFile, ZIP_DEFLATED
 target = Path(__file__).resolve().parents[1] / "target"
 root = (target / "native-preview-smoke").resolve()
 root.mkdir(parents=True, exist_ok=True)
-exe = (target / "debug" / "alera-native-preview-worker.exe").resolve()
-dll = c.CDLL(str(target / "debug" / "alera_native_preview.dll"))
+binary = Path(os.environ.get("ALERA_NATIVE_PREVIEW_BINARY_DIR", str(target / "debug"))).resolve()
+exe = (binary / "alera-native-preview-worker.exe").resolve()
+dll = c.CDLL(str(binary / "alera_native_preview.dll"))
 WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 SHEET = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -147,7 +149,18 @@ for call in [worker,bridge]:
     verify(call,"search.docx","alera",1,case=True)
     verify(call,"search.docx","DeletedToken",0)
     verify(call,"search.docx","repeat",350)
-    verify(call,"search.xlsx","搜尋測試",3,["營收!A1","營收!B1","Summary!B8"])
+    excel=verify(call,"search.xlsx","搜尋測試",3,["營收!A1","營收!B1","Summary!B8"])
+    first,second,third=[hit["cell_context"] for hit in excel["hits"]]
+    assert first["sheet"]=="營收" and first["first_row"]==first["first_column"]==1
+    assert (first["selected_row"],first["selected_column"])==(0,0)
+    assert first["values"]==["搜尋測試","搜尋測試","3","","","","","",""]
+    assert (second["selected_row"],second["selected_column"])==(0,1)
+    assert second["values"]==first["values"]
+    assert third["sheet"]=="Summary" and third["first_row"]==7 and third["first_column"]==1
+    assert (third["selected_row"],third["selected_column"])==(1,1)
+    assert third["values"]==["","","","","搜尋測試","","","",""]
+    assert not any("cell_context" in hit for hit in word["hits"])
+    print(f"{call.__name__}: CELL_CONTEXT_PASS multiple worksheets, cached formula, blanks and selected coordinates",flush=True)
     verify(call,"search.xlsx","UnusedToken",0)
     verify(call,"search.xlsx","PhoneticToken",0)
     verify(call,"search.xlsx","3",1,["營收!C1"])

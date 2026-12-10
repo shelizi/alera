@@ -6,10 +6,14 @@ param(
     [Parameter(Mandatory=$true)][string]$Version,
     [Parameter(Mandatory=$true)][string]$SourceCommit,
     [string]$CliExe,
-    [string]$ShortcutScript
+    [string]$CheckpointWorkerExe,
+    [string]$ShortcutScript,
+    [string]$GhosttySdkArchive,
+    [ValidateSet('opt-in','default-preview')][string]$GhosttySelection='opt-in'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'ghostty_vt_windows_sdk.ps1')
 if($SourceCommit -notmatch '^[0-9a-f]{40}$' -or $Version -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$'){throw 'Invalid release identity'}
 $origin=(Resolve-Path -LiteralPath $OriginalDirectory).Path
 $kit=[IO.Path]::GetFullPath($KitDirectory)
@@ -22,6 +26,12 @@ if(($tokens.Value -join ' ') -ne $line[0].Trim()){throw 'Unsupported Rust link a
 $argv=[string[]](ConvertFrom-Json ('['+($tokens.Value -join ',')+']'))
 if($argv.Count -lt 3 -or [IO.Path]::GetFileName($argv[0]) -ne 'link.exe'){throw 'Expected an MSVC link command'}
 $linker=$argv[0]
+$requiresGhostty=@($argv | Where-Object {$_ -match '(?i)(^|[\\/])ghostty-vt\.lib$'}).Count -gt 0
+if($requiresGhostty -and -not $GhosttySdkArchive){throw 'Ghostty link inputs require pinned -GhosttySdkArchive'}
+if($GhosttySdkArchive -and -not $requiresGhostty){throw 'Ghostty SDK provided but linker does not import Ghostty'}
+$defaultVersion='gpui-'+$SourceCommit.Substring(0,12)+'-ghostty-1.0.2-default'
+if(($GhosttySelection -eq 'default-preview') -ne ($Version -eq $defaultVersion)){throw 'Ghostty default-preview version/selection mismatch'}
+if($GhosttySelection -eq 'default-preview' -and -not $requiresGhostty){throw 'Default preview requires native Ghostty linker input'}
 New-Item -ItemType Directory -Path (Join-Path $kit 'inputs') -Force | Out-Null
 $script:seq=0
 $script:copied=@{}
@@ -59,6 +69,8 @@ function Copy-LibDirectory([string]$Path){
     $rel=New-InputDir 'd'
     foreach($file in @(Get-ChildItem -LiteralPath $src -File | Where-Object {$_.Extension -in @('.lib','.a')})){
         if($file.Name -notmatch '^[a-zA-Z0-9_.+-]+$'){throw "Unsupported library filename: $($file.Name)"}
+        # MSVC links the small DLL import library, not the static archive.
+        if ($requiresGhostty -and $file.Name -ieq 'ghostty-vt-static.lib') {continue}
         Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $kit ($rel+'\'+$file.Name))
     }
     $script:dirMap[$src]=$rel
@@ -89,11 +101,24 @@ foreach($arg in $argv[1..($argv.Count-1)]){
 if($outCount -ne 1 -or $script:copied.Count -lt 1){throw 'No unique executable output or compiled inputs'}
 [IO.File]::WriteAllLines((Join-Path $kit 'link.rsp'),[string[]]@($rsp | ForEach-Object {'"'+$_+'"'}),[Text.Encoding]::ASCII)
 if($CliExe){Copy-Item -LiteralPath $CliExe -Destination (Join-Path $kit 'alera.exe')}
+if($CheckpointWorkerExe){
+    $worker=Get-Item -LiteralPath $CheckpointWorkerExe -ErrorAction Stop
+    if($worker.PSIsContainer -or $worker.Length -le 0){throw 'Invalid checkpoint worker executable'}
+    Copy-Item -LiteralPath $worker.FullName -Destination (Join-Path $kit 'alera-terminal-checkpoint.exe')
+}
 if($ShortcutScript){Copy-Item -LiteralPath $ShortcutScript -Destination $kit}
 $linkInfo=(Get-Item -LiteralPath $linker).VersionInfo
 $linkVersion=[version]::new($linkInfo.FileMajorPart,$linkInfo.FileMinorPart,$linkInfo.FileBuildPart,$linkInfo.FilePrivatePart)
 $m=@{schemaVersion=1;product='Alera Native';appId='dev.leynier.alera.native';architecture='x64';version=$Version;sourceCommit=$SourceCommit;channel='native-final-link-preview';executable='AleraNative.exe';requiresFinalLink=$true;rustToolchain='1.98.0';msvcLinkerVersion=$linkVersion.ToString();updateMode='manual-preview-only';sharedRuntimeHost=$true}
-[IO.File]::WriteAllText((Join-Path $kit 'kit-manifest.json'),($m|ConvertTo-Json),$utf8)
+if($CheckpointWorkerExe){$m.terminalCheckpointWorker='alera-terminal-checkpoint.exe'}
+if ($requiresGhostty) {
+    $importMember=$script:GhosttyVtMembers | Where-Object {$_.name -eq 'ghostty-vt.lib'}
+    $imports=@(Get-ChildItem -LiteralPath (Join-Path $kit 'inputs') -Recurse -File -Filter 'ghostty-vt.lib')
+    if(-not $imports.Count){throw 'Ghostty import library missing from exported kit'}
+    foreach($import in $imports){Assert-GhosttyVtMember $import.FullName $importMember}
+    $m.ghosttyVt=Copy-GhosttyVtRuntime $GhosttySdkArchive $kit $GhosttySelection
+}
+[IO.File]::WriteAllText((Join-Path $kit 'kit-manifest.json'),($m|ConvertTo-Json -Depth 6),$utf8)
 & (Join-Path $PSScriptRoot 'complete_native_link_kit.ps1') -KitDirectory $kit
 Write-Host "LINK_INPUTS_OK copied=$($script:copied.Count) version=$Version"
 Write-Host "LINKER=$linker"

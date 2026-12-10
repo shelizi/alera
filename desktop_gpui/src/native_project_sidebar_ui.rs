@@ -154,22 +154,18 @@ impl Workbench {
         {
             return;
         }
+        // A path drop cannot replace a native composition or drain another
+        // Host's pending keys. Use the same exact pane handoff as a click.
+        if !self.allow_terminal_handoff(cx) {
+            return;
+        }
         if inner_split {
-            self.switch_terminal_split_focus(cx);
+            if !self.switch_terminal_split_focus(cx) {
+                return;
+            }
         } else if self.mixed_panes.has_secondary() {
-            if pane == PaneSlot::Primary {
-                self.focus_primary_mixed_terminal(cx);
-            } else {
-                if self.terminals.active_tab != Some(index) {
-                    self.terminal_key_queue.clear();
-                    self.terminal_key_queue_target = None;
-                    self.clear_terminal_text_inputs(cx);
-                }
-                self.mixed_panes.focus_pane(PaneSlot::Secondary);
-                self.terminals.activate(index);
-                self.center_view = CenterView::Terminal;
-                self.refresh_terminal_output(cx);
-                self.save_mixed_pane_layout(cx);
+            if !self.focus_mixed_terminal_pane(pane,cx) {
+                return;
             }
         }
         if self.terminals.active_tab != Some(index)
@@ -177,11 +173,13 @@ impl Workbench {
         {
             return;
         }
-        let bracketed = self
-            .terminals
-            .active()
-            .is_some_and(|tab| tab.screen.bracketed_paste());
-        if let Some(payload) = terminal_clipboard_payload(&text, bracketed) {
+        let result = self.terminals.active().map(|tab| terminal_clipboard_payload_on_screen(&tab.screen, &text));
+        if let Some(Err(message)) = result.as_ref() {
+            self.terminals.status = (*message).into();
+            cx.notify();
+            return;
+        }
+        if let Some(Ok(payload)) = result {
             let input_pane = if inner_split { PaneSlot::Primary } else { pane };
             if self.enqueue_terminal_text_for_pane(input_pane, payload, cx) {
                 let focus = match input_pane {
@@ -357,7 +355,9 @@ impl Workbench {
         }
         let key = match &action {
             SidebarWorkspaceAction::Sleep { id } => Some(format!("sleep:{id}")),
-            SidebarWorkspaceAction::Remove { id, target, .. } => Some(remove_confirmation_key(id, target)),
+            SidebarWorkspaceAction::Remove { id, target, .. } => {
+                Some(remove_confirmation_key(id, target))
+            }
             SidebarWorkspaceAction::DeleteTag { id } => Some(format!("tag:{id}")),
             SidebarWorkspaceAction::DeleteSection { id } => Some(format!("section:{id}")),
             _ => None,
@@ -415,7 +415,9 @@ impl Workbench {
                         SidebarWorkspaceAction::Sleep { id } => {
                             bridge.sleep_registered_workspace(&id)
                         }
-                        SidebarWorkspaceAction::Remove { .. } => Err(std::io::Error::other("Worktree removal must use its checkout-specific operation")),
+                        SidebarWorkspaceAction::Remove { .. } => Err(std::io::Error::other(
+                            "Worktree removal must use its checkout-specific operation",
+                        )),
                     }
                 })
                 .await;
@@ -442,7 +444,12 @@ impl Workbench {
         .detach();
     }
 
-    pub(super) fn begin_sidebar_create(&mut self, kind: &str, workspace_id: String, cx: &mut Context<Self>) {
+    pub(super) fn begin_sidebar_create(
+        &mut self,
+        kind: &str,
+        workspace_id: String,
+        cx: &mut Context<Self>,
+    ) {
         if !matches!(kind, "tag" | "section") {
             return;
         }
@@ -518,21 +525,30 @@ impl Workbench {
         if !matches!(kind, "project" | "workspace") {
             return;
         }
-        let current_name = self.runtime_catalog.as_ref().and_then(|catalog| {
-            match kind {
-                "project" => catalog.projects.iter()
+        let current_name = self
+            .runtime_catalog
+            .as_ref()
+            .and_then(|catalog| match kind {
+                "project" => catalog
+                    .projects
+                    .iter()
                     .find(|project| project.id == id)
                     .map(|project| project.name.as_str()),
-                "workspace" => catalog.workspaces.iter()
+                "workspace" => catalog
+                    .workspaces
+                    .iter()
                     .find(|workspace| workspace.id == id)
                     .map(|workspace| workspace.name.as_str()),
                 _ => None,
-            }
-        }).unwrap_or_default().to_owned();
+            })
+            .unwrap_or_default()
+            .to_owned();
         self.sidebar_rename_target = Some((kind.to_owned(), id));
         let input = cx.new(|cx| QuickOpenInput::with_placeholder("New display name", cx));
         if !current_name.is_empty() {
-            input.update(cx, |input, cx| { input.set_query(&current_name, cx); });
+            input.update(cx, |input, cx| {
+                input.set_query(&current_name, cx);
+            });
         }
         self.sidebar_rename_input = Some(input);
         if !self.sidebar_options_modal_open {
@@ -885,46 +901,74 @@ impl Workbench {
                 let rename_id = id.clone();
                 let rename_root = root.clone();
                 menu = menu
-                    .item(sidebar_menu_item("Open Project Settings", &owner, move |view, _, cx| {
-                        if view.show_native_settings_section("projects", cx).is_ok() {
-                            view.select_host_project_settings_project(&settings_id, cx);
-                        }
-                    }))
-                    .item(sidebar_menu_item("Rename", &owner, move |view, window, cx| {
-                        view.open_sidebar_options_dialog(SidebarOptionsTarget::Project(rename_root.clone()), window, cx);
-                        if view.sidebar_options_modal_open {
-                            view.begin_sidebar_rename("project", rename_id.clone(), cx);
-                        }
-                    }));
+                    .item(sidebar_menu_item(
+                        "Open Project Settings",
+                        &owner,
+                        move |view, _, cx| {
+                            if view.show_native_settings_section("projects", cx).is_ok() {
+                                view.select_host_project_settings_project(&settings_id, cx);
+                            }
+                        },
+                    ))
+                    .item(sidebar_menu_item(
+                        "Rename",
+                        &owner,
+                        move |view, window, cx| {
+                            view.open_sidebar_options_dialog(
+                                SidebarOptionsTarget::Project(rename_root.clone()),
+                                window,
+                                cx,
+                            );
+                            if view.sidebar_options_modal_open {
+                                view.begin_sidebar_rename("project", rename_id.clone(), cx);
+                            }
+                        },
+                    ));
             }
             if project_id.is_none() {
                 let path = root.clone();
-                menu = menu.item(sidebar_menu_item("Open Project", &owner, move |view, _, cx| {
-                    view.switch_workspace(path.clone(), cx);
-                }));
+                menu = menu.item(sidebar_menu_item(
+                    "Open Project",
+                    &owner,
+                    move |view, _, cx| {
+                        view.switch_workspace(path.clone(), cx);
+                    },
+                ));
             }
             let project = root.clone();
-            menu = menu.item(sidebar_menu_item("New Workspace", &owner, move |view, window, cx| {
-                view.open_new_sidebar_workspace(Some(project.clone()), window, cx);
-            }).disabled(!git_project));
+            menu = menu.item(
+                sidebar_menu_item("New Workspace", &owner, move |view, window, cx| {
+                    view.open_new_sidebar_workspace(Some(project.clone()), window, cx);
+                })
+                .disabled(!git_project),
+            );
             if git_project {
-                menu = menu.item(sidebar_menu_item("Refresh Worktrees", &owner, |view, _, cx| {
-                    view.refresh_project_tree(cx);
-                    view.refresh_worktrees(cx);
-                }));
+                menu = menu.item(sidebar_menu_item(
+                    "Refresh Worktrees",
+                    &owner,
+                    |view, _, cx| {
+                        view.refresh_project_tree(cx);
+                        view.refresh_worktrees(cx);
+                    },
+                ));
             }
             if let Some(id) = &project_id {
                 let sleep_id = id.clone();
-                menu = menu.item(sidebar_menu_item("Sleep Project…", &owner, move |view, window, cx| {
-                    view.open_sidebar_project_sleep(sleep_id.clone(), window, cx);
-                }));
+                menu = menu.item(sidebar_menu_item(
+                    "Sleep Project…",
+                    &owner,
+                    move |view, window, cx| {
+                        view.open_sidebar_project_sleep(sleep_id.clone(), window, cx);
+                    },
+                ));
                 let id = id.clone();
                 let root = root.clone();
-                menu = menu.separator().item(sidebar_menu_item(
-                    "Remove Project…",
-                    &owner,
-                    move |view, window, cx| view.open_sidebar_project_removal(id.clone(), root.clone(), window, cx),
-                ).disabled(!can_remove));
+                menu = menu.separator().item(
+                    sidebar_menu_item("Remove Project…", &owner, move |view, window, cx| {
+                        view.open_sidebar_project_removal(id.clone(), root.clone(), window, cx)
+                    })
+                    .disabled(!can_remove),
+                );
             }
             menu
         }
@@ -1116,16 +1160,17 @@ impl Workbench {
                     menu = menu.submenu("Set Section", window, cx, move |menu, _, _| {
                         let id = section_id.clone();
                         let target = section_target.clone();
-                        let menu = section_items.iter().cloned().fold(
-                            menu,
-                            |menu, (label, action)| {
-                                menu.item(sidebar_workspace_action_item(
-                                    label,
-                                    &section_owner,
-                                    action,
-                                ))
-                            },
-                        );
+                        let menu =
+                            section_items
+                                .iter()
+                                .cloned()
+                                .fold(menu, |menu, (label, action)| {
+                                    menu.item(sidebar_workspace_action_item(
+                                        label,
+                                        &section_owner,
+                                        action,
+                                    ))
+                                });
                         menu.item(sidebar_menu_item(
                             "New Section…",
                             &section_owner,
@@ -1220,7 +1265,8 @@ impl Workbench {
                         },
                     ));
                 }
-                let armed = confirmation.as_deref() == Some(remove_confirmation_key(id, &target).as_str());
+                let armed =
+                    confirmation.as_deref() == Some(remove_confirmation_key(id, &target).as_str());
                 menu = menu.item(
                     action_item(
                         if armed {

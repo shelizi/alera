@@ -17,11 +17,13 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
+  var nativeCalls = 0;
   setUp(() {
+    nativeCalls = 0;
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     messenger.setMockDecodedMessageHandler<Object?>(
       initializeChannel,
-      (_) async => <Object?>[<Object?>[]],
+      (_) async { nativeCalls++; return <Object?>[<Object?>[]]; },
     );
     messenger.setMockDecodedMessageHandler<Object?>(
       optionsChannel,
@@ -47,6 +49,7 @@ void main() {
 
       expect(await MobileFirebaseBootstrap.initialize(), isFalse);
       expect(MobileFirebaseBootstrap.ready, isFalse);
+      expect(nativeCalls, 0);
     },
   );
 
@@ -57,6 +60,7 @@ void main() {
         aleraFirebaseMessagingBackgroundHandler(const RemoteMessage()),
         completes,
       );
+      expect(nativeCalls, 0);
     },
   );
 }

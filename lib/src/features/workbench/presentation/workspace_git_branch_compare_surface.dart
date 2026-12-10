@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
+import 'package:alera/src/features/workbench/application/mcp_git_diff_snapshot.dart';
 import 'package:alera/src/features/workbench/application/workspace_git_branch_compare_cache.dart';
 import 'package:alera/src/features/workbench/application/workspace_git_branch_compare_cache_provider.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
@@ -41,6 +42,7 @@ class _WorkspaceGitBranchCompareSurfaceState
   bool _loading = true;
   bool _updating = false;
   String? _error;
+  late final McpGitDiffRegistry _mcpDiffRegistry;
 
   WorkspaceGitBranchCompareCache get _cache => ref.read(
     workspaceGitBranchCompareCacheProvider(widget.workspace.id, widget.tab.id),
@@ -58,12 +60,18 @@ class _WorkspaceGitBranchCompareSurfaceState
   @override
   void initState() {
     super.initState();
+    _mcpDiffRegistry = ref.read(mcpGitDiffRegistryProvider);
+    _mcpDiffRegistry.markSurface(widget.workspace.id, widget.tab.id, this);
     unawaited(_loadPinnedSnapshot());
   }
 
   @override
   void didUpdateWidget(covariant WorkspaceGitBranchCompareSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.workspace.id != widget.workspace.id || oldWidget.tab.id != widget.tab.id) {
+      _mcpDiffRegistry.unmarkSurface(oldWidget.workspace.id, oldWidget.tab.id, this);
+      _mcpDiffRegistry.markSurface(widget.workspace.id, widget.tab.id, this);
+    }
     if (oldWidget.workspace.path != widget.workspace.path ||
         oldWidget.tab.gitDiffRoot != widget.tab.gitDiffRoot ||
         oldWidget.tab.gitDiffCommitOid != widget.tab.gitDiffCommitOid ||
@@ -74,6 +82,7 @@ class _WorkspaceGitBranchCompareSurfaceState
 
   @override
   void dispose() {
+    _mcpDiffRegistry.unmarkSurface(widget.workspace.id, widget.tab.id, this);
     _generation += 1;
     super.dispose();
   }
@@ -319,6 +328,7 @@ class _WorkspaceGitBranchCompareSurfaceState
                         workspace: widget.workspace,
                         tab: _fileTab(selected),
                         branchCompareCache: _cache,
+                        branchComparison: snapshot,
                       );
                 if (constraints.maxWidth < 620) {
                   return Column(

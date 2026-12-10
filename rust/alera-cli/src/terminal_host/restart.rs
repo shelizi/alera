@@ -44,9 +44,6 @@ pub(crate) fn spawn_replacement_runtime_host(
     if config.persistent {
         command.arg("--persistent");
     }
-    if super::diagnostics::sentry_reporting::is_enabled() {
-        command.arg("--crash-reporting");
-    }
     let child = command.spawn()?;
     super::diagnostics::startup_event(
         std::path::Path::new(&args.runtime_dir),

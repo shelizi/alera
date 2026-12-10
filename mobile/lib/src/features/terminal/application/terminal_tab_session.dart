@@ -16,6 +16,8 @@ class TerminalTabSession({
   this.created = false,
   this.snapshotCols,
   final int? snapshotRows,
+  final MobileTerminalLineHistory? lineHistory,
+  final MobileTerminalPortableHistory? portableHistory,
 }) {
   this : _snapshot = _TerminalSnapshotPayload(snapshot);
 

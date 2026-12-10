@@ -37,6 +37,7 @@ pub use branch_operations::{
 };
 pub use commit_message_prompt::{
     commit_reviewed_staged, staged_commit_snapshot, GitStagedCommitSnapshot,
+    commit_reviewed_staged_in_repository, staged_commit_snapshot_in_repository,
     prepare_staged_commit_prompt, verify_staged_commit_prompt, GitStagedCommitPrompt,
 };
 pub use commit_operations::{checkout_commit, reset_to_commit, revert_commit, GitResetMode};

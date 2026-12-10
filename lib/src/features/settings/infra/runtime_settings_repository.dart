@@ -96,6 +96,30 @@ class RuntimeSettingsRepository({
             sharedDesktop.remove('terminal.loginShell');
           }
         }
+        final terminalLocal = <String,Object?>{
+          if (sharedDesktop.containsKey('terminal.hostScrollbackBytes'))
+            'terminal.hostScrollbackBytes': legacy.terminal.hostScrollbackBytes.clamp(1000000,256000000),
+          if (sharedDesktop.containsKey('terminal.outputRefreshFps'))
+            'terminal.outputRefreshFps': legacy.terminal.outputRefreshFps.clamp(5,120),
+          if (sharedDesktop.containsKey('terminal.bufferBudgetMegabytes'))
+            'terminal.bufferBudgetMegabytes': legacy.terminal.bufferBudgetMegabytes.clamp(0,4096),
+          if (sharedDesktop.containsKey('terminal.hostEmptyShutdownDelaySeconds'))
+            'terminal.hostEmptyShutdownDelaySeconds': legacy.terminal.hostEmptyShutdownDelaySeconds.clamp(5,3600),
+          if (sharedDesktop.containsKey('terminal.hostDetachedSessionShutdownDelaySeconds'))
+            'terminal.hostDetachedSessionShutdownDelaySeconds': legacy.terminal.hostDetachedSessionShutdownDelaySeconds.clamp(5,86400),
+        };
+        if (terminalLocal.isNotEmpty) {
+          try {
+            final migrated = _asMap(await client.runtimeRequest(
+              'desktopSettings.seedLocal', {'values':terminalLocal},
+            ));
+            sharedDesktop = _asMap(migrated['values']);
+          } catch (_) {
+            for (final key in terminalLocal.keys) {
+              sharedDesktop.remove(key);
+            }
+          }
+        }
         // The external editor choice is local-only and never contains an
         // executable path. Seed it separately so older Hosts that lack this
         // reviewed enum continue to synchronize existing shared fields.
@@ -479,6 +503,11 @@ const _terminalAppearanceSharedPaths = <String>[
   'terminal.wordSeparators',
   'terminal.colorOverrides',
   'terminal.loginShell',
+  'terminal.hostScrollbackBytes',
+  'terminal.outputRefreshFps',
+  'terminal.bufferBudgetMegabytes',
+  'terminal.hostEmptyShutdownDelaySeconds',
+  'terminal.hostDetachedSessionShutdownDelaySeconds',
 ];
 
 const _sharedDesktopPaths = <String>[
@@ -553,6 +582,11 @@ Object? _sharedDesktopValue(
     'selection': normalizeTerminalHexColor(settings.terminal.colorOverrides.selection),
   },
   'terminal.loginShell' => settings.terminal.loginShell,
+  'terminal.hostScrollbackBytes' => settings.terminal.hostScrollbackBytes,
+  'terminal.outputRefreshFps' => settings.terminal.outputRefreshFps,
+  'terminal.bufferBudgetMegabytes' => settings.terminal.bufferBudgetMegabytes,
+  'terminal.hostEmptyShutdownDelaySeconds' => settings.terminal.hostEmptyShutdownDelaySeconds,
+  'terminal.hostDetachedSessionShutdownDelaySeconds' => settings.terminal.hostDetachedSessionShutdownDelaySeconds,
   'terminal.lineHeight' => settings.terminal.lineHeight,
   'terminal.cursorShape' => settings.terminal.cursorShape.name,
   'terminal.cursorBlink' => settings.terminal.cursorBlink,
@@ -768,6 +802,21 @@ AleraSettings _applySharedDesktopValues(
                values['terminal.loginShell'] is bool)
           ? values['terminal.loginShell'] as bool?
           : current.terminal.loginShell,
+      hostScrollbackBytes: values['terminal.hostScrollbackBytes'] is int
+          ? (values['terminal.hostScrollbackBytes'] as int).clamp(1000000,256000000).toInt()
+          : current.terminal.hostScrollbackBytes,
+      outputRefreshFps: values['terminal.outputRefreshFps'] is int
+          ? (values['terminal.outputRefreshFps'] as int).clamp(5,120).toInt()
+          : current.terminal.outputRefreshFps,
+      bufferBudgetMegabytes: values['terminal.bufferBudgetMegabytes'] is int
+          ? (values['terminal.bufferBudgetMegabytes'] as int).clamp(0,4096).toInt()
+          : current.terminal.bufferBudgetMegabytes,
+      hostEmptyShutdownDelaySeconds: values['terminal.hostEmptyShutdownDelaySeconds'] is int
+          ? (values['terminal.hostEmptyShutdownDelaySeconds'] as int).clamp(5,3600).toInt()
+          : current.terminal.hostEmptyShutdownDelaySeconds,
+      hostDetachedSessionShutdownDelaySeconds: values['terminal.hostDetachedSessionShutdownDelaySeconds'] is int
+          ? (values['terminal.hostDetachedSessionShutdownDelaySeconds'] as int).clamp(5,86400).toInt()
+          : current.terminal.hostDetachedSessionShutdownDelaySeconds,
       lineHeight: lineHeight is num && lineHeight >= 0.8 && lineHeight <= 2.4
           ? lineHeight.toDouble()
           : current.terminal.lineHeight,

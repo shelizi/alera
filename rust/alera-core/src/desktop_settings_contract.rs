@@ -2,7 +2,7 @@
 //! This contract is intentionally free of the runtime/sqlite feature so the
 //! Native frontend, CLI and Host can all depend on one Rust Core vocabulary.
 //! Adding a path requires a Rust owner/validator and Classic migration test.
-pub const SHARED_DESKTOP_PATHS: [&str; 51] = [
+pub const SHARED_DESKTOP_PATHS: [&str; 56] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -36,6 +36,11 @@ pub const SHARED_DESKTOP_PATHS: [&str; 51] = [
     "terminal.wordSeparators",
     "terminal.colorOverrides",
     "terminal.loginShell",
+    "terminal.hostScrollbackBytes",
+    "terminal.outputRefreshFps",
+    "terminal.bufferBudgetMegabytes",
+    "terminal.hostEmptyShutdownDelaySeconds",
+    "terminal.hostDetachedSessionShutdownDelaySeconds",
     "terminal.tuiScrollSensitivity",
     "terminal.clipboardOnSelect",
     "editor.themeName",
@@ -58,7 +63,7 @@ pub const SHARED_DESKTOP_PATHS: [&str; 51] = [
 
 /// CLI/Agent-facing writes stay narrower than owner-backed Classic Settings.
 /// An Agent cannot silently disable destructive confirmation switches.
-pub const CLI_WRITABLE_PATHS: [&str; 48] = [
+pub const CLI_WRITABLE_PATHS: [&str; 53] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -89,6 +94,11 @@ pub const CLI_WRITABLE_PATHS: [&str; 48] = [
     "terminal.wordSeparators",
     "terminal.colorOverrides",
     "terminal.loginShell",
+    "terminal.hostScrollbackBytes",
+    "terminal.outputRefreshFps",
+    "terminal.bufferBudgetMegabytes",
+    "terminal.hostEmptyShutdownDelaySeconds",
+    "terminal.hostDetachedSessionShutdownDelaySeconds",
     "terminal.tuiScrollSensitivity",
     "terminal.clipboardOnSelect",
     "editor.themeName",
@@ -108,6 +118,32 @@ pub const CLI_WRITABLE_PATHS: [&str; 48] = [
     "aiDictation.timeoutSeconds",
     crate::whisper_models::LOCAL_MODEL_PATH,
 ];
+
+pub const HOST_SCROLLBACK_PATH: &str = "terminal.hostScrollbackBytes";
+pub const OUTPUT_REFRESH_FPS_PATH: &str = "terminal.outputRefreshFps";
+pub const DEFAULT_HOST_SCROLLBACK_BYTES: u64 = 10_000_000;
+pub const DEFAULT_OUTPUT_REFRESH_FPS: u64 = 20;
+pub const TERMINAL_MEMORY_BUDGET_PATH: &str = "terminal.bufferBudgetMegabytes";
+pub const DEFAULT_TERMINAL_MEMORY_BUDGET_MB: u64 = 256;
+pub const HOST_EMPTY_SHUTDOWN_PATH: &str = "terminal.hostEmptyShutdownDelaySeconds";
+pub const HOST_DETACHED_SHUTDOWN_PATH: &str = "terminal.hostDetachedSessionShutdownDelaySeconds";
+pub const DEFAULT_HOST_EMPTY_SHUTDOWN_SECONDS: u64 = 30;
+pub const DEFAULT_HOST_DETACHED_SHUTDOWN_SECONDS: u64 = 3600;
+
+pub fn terminal_runtime_preference(path: &str) -> bool {
+    matches!(path, HOST_SCROLLBACK_PATH | OUTPUT_REFRESH_FPS_PATH | TERMINAL_MEMORY_BUDGET_PATH | HOST_EMPTY_SHUTDOWN_PATH | HOST_DETACHED_SHUTDOWN_PATH)
+}
+
+pub fn valid_terminal_runtime_preference(path: &str, value: &serde_json::Value) -> bool {
+    match path {
+        HOST_SCROLLBACK_PATH => value.as_u64().is_some_and(|n| (1_000_000..=256_000_000).contains(&n)),
+        OUTPUT_REFRESH_FPS_PATH => value.as_u64().is_some_and(|n| (5..=120).contains(&n)),
+        TERMINAL_MEMORY_BUDGET_PATH => value.as_u64().is_some_and(|n| n <= 4096),
+        HOST_EMPTY_SHUTDOWN_PATH => value.as_u64().is_some_and(|n| (5..=3600).contains(&n)),
+        HOST_DETACHED_SHUTDOWN_PATH => value.as_u64().is_some_and(|n| (5..=86400).contains(&n)),
+        _ => false,
+    }
+}
 
 /// Already-Classic-portable, reviewed non-secret UI fields.
 /// Classic's quota pin key format. Account identifiers are opaque and are
@@ -343,6 +379,8 @@ pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
             .is_some_and(|editor| matches!(editor, "zed" | "vscode"))
     } else if path == "terminal.colorOverrides" {
         normalize_terminal_color_overrides(value).is_some()
+    } else if terminal_runtime_preference(path) {
+        valid_terminal_runtime_preference(path, value)
     } else if path == "terminal.loginShell" {
         value.is_null() || value.is_boolean()
     } else if path == "agents.builtinMcpEnabled" {
@@ -366,6 +404,23 @@ pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn terminal_runtime_setting_bounds_and_ownership() {
+        use serde_json::json;
+        assert!(cli_set_value_allowed(TERMINAL_MEMORY_BUDGET_PATH,&json!(0)));
+        assert!(cli_set_value_allowed(TERMINAL_MEMORY_BUDGET_PATH,&json!(4096)));
+        assert!(!cli_set_value_allowed(TERMINAL_MEMORY_BUDGET_PATH,&json!(4097)));
+        assert!(!cli_set_value_allowed(TERMINAL_MEMORY_BUDGET_PATH,&json!(-1)));
+        assert!(!extended_portable(TERMINAL_MEMORY_BUDGET_PATH));
+        for (path,min,max) in [(HOST_SCROLLBACK_PATH,1_000_000u64,256_000_000u64),(OUTPUT_REFRESH_FPS_PATH,5,120),(HOST_EMPTY_SHUTDOWN_PATH,5,3600),(HOST_DETACHED_SHUTDOWN_PATH,5,86400)] {
+            assert!(terminal_runtime_preference(path));
+            assert!(!extended_portable(path));
+            for n in [min,max] { assert!(cli_set_value_allowed(path,&json!(n))); }
+            for n in [min-1,max+1] { assert!(!cli_set_value_allowed(path,&json!(n))); }
+            assert!(!cli_set_value_allowed(path,&json!("20")));
+        }
+    }
 
     #[test]
     fn classic_terminal_appearance_bounds() {

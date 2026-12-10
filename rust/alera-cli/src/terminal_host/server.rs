@@ -98,6 +98,7 @@ mod checkpoint_timer;
 mod client_accept_loop;
 mod client_delivery;
 mod client_dispose;
+mod portable_attach;
 mod codex_app_server;
 mod codex_app_server_session_state;
 mod codex_dictation;
@@ -153,6 +154,8 @@ mod mcp_cross_project_navigation_tests;
 #[cfg(test)]
 mod mcp_settings_ack_tests;
 mod mcp_ui_requests;
+mod mcp_terminal_search;
+mod mcp_history_search;
 mod mobile_device_pairing_requests;
 mod mobile_gateway_replacement;
 mod mobile_gateway_surface;
@@ -451,6 +454,9 @@ impl ServerActor {
             } => {
                 self.finish_deferred_request(client_id, request_id, result);
             }
+            ServerCommand::PortableAttachPrepared {job,window} => {
+                self.finish_portable_attach(job,window).await;
+            }
             ServerCommand::DispatchContextInstalled {
                 dispatch_id,
                 generation,
@@ -461,10 +467,11 @@ impl ServerActor {
             }
             ServerCommand::Pty {
                 session_id,
+                instance_id,
                 event,
                 handled,
             } => {
-                self.handle_pty_event(session_id, event).await;
+                self.handle_pty_instance_event(session_id, instance_id, event).await;
                 let _ = handled.send(());
             }
             ServerCommand::OutputBatchTick {

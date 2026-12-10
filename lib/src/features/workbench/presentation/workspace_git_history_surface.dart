@@ -10,6 +10,8 @@ import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/typography/alera_search_highlighted_text.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
+import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.dart';
+import 'package:alera/src/features/workbench/application/mcp_git_history_snapshot.dart';
 import 'package:alera/src/features/workbench/application/branch_compare_current_service.dart';
 import 'package:alera/src/features/workbench/application/workbench_branch_favorites.dart';
 import 'package:alera/src/features/workbench/application/workspace_source_control_controller.dart';
@@ -98,18 +100,55 @@ class _WorkspaceGitHistorySurfaceState
   bool _headAutofocusPending = true;
   String? _error;
   int _generation = 0;
+  late final McpPreviewRegistry _mcpPreviewRegistry;
+  late final Workspace _mcpWorkspace;
+  late final WorkspaceTabRecord _mcpTab;
+  bool _mcpLoaded = false;
+
+  McpPreviewSnapshot? _mcpSnapshot() {
+    if (!mounted ||
+        !_mcpLoaded ||
+        _loading ||
+        _error != null ||
+        widget.workspace.id != _mcpWorkspace.id ||
+        widget.workspace.path != _mcpWorkspace.path ||
+        widget.tab.id != _mcpTab.id ||
+        widget.tab.workspaceId != _mcpTab.workspaceId ||
+        widget.tab.kind != WorkspaceTabKind.gitHistory ||
+        widget.tab.gitDiffRoot != _mcpTab.gitDiffRoot ||
+        widget.tab.gitHistoryFilePath != _mcpTab.gitHistoryFilePath) {
+      return null;
+    }
+    final text = projectMcpGitHistory(
+      _viewModels
+          .where(
+            (row) =>
+                row.kind == GitHistoryItemViewModelKind.node ||
+                row.kind == GitHistoryItemViewModelKind.head,
+          )
+          .map((row) => row.historyItem),
+      hasMore: _hasMore,
+      pageFailed: _pageFailed,
+    );
+    return (text: text, dirty: false);
+  }
 
   void _setSurfaceState(VoidCallback fn) => setState(fn);
 
   @override
   void initState() {
     super.initState();
+    _mcpWorkspace = widget.workspace;
+    _mcpTab = widget.tab;
+    _mcpPreviewRegistry = ref.read(mcpPreviewRegistryProvider);
+    _mcpPreviewRegistry.register(_mcpWorkspace, _mcpTab, this, _mcpSnapshot);
     _verticalController.addListener(_onScroll);
     unawaited(_initializeHistory());
   }
 
   @override
   void dispose() {
+    _mcpPreviewRegistry.unregister(_mcpWorkspace, _mcpTab, this);
     _generation += 1;
     _verticalController.dispose();
     _horizontalController.dispose();
@@ -198,6 +237,7 @@ class _WorkspaceGitHistorySurfaceState
 
   Future<void> _reload() async {
     final generation = ++_generation;
+    _mcpLoaded = false;
     setState(() {
       _items = const <GitHistoryItem>[];
       _viewModels = const <GitHistoryItemViewModel>[];
@@ -227,6 +267,7 @@ class _WorkspaceGitHistorySurfaceState
       }
       setState(() {
         _items = result.items;
+        _mcpLoaded = true;
         _hasMore = result.hasMore;
         _loading = false;
         _currentRef = result.currentRef;

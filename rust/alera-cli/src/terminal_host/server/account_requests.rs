@@ -254,6 +254,14 @@ impl ServerActor {
         status["connected"] = json!(!status["account"].is_null());
         status["cloudBaseUrl"] = status["activeOrigin"].clone();
         status["privateCloudEnabled"] = status["cloudEnabled"].clone();
+        status["selfHostedCloudConfigured"] = json!(
+            crate::terminal_host::alera_account::cloud_base_url::is_private_cloud_origin(
+                self.account_push.service.base_url(),
+            )
+        );
+        status["selfHostedAccountBound"] = json!(
+            status["selfHostedCloudConfigured"] == true && status["connected"] == true
+        );
         Ok(status)
     }
 

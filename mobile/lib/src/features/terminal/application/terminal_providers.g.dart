@@ -33,7 +33,7 @@ final class TerminalClientProvider
     required TerminalClientFamily super.from,
     required String super.argument,
   }) : super(
-         retry: null,
+         retry: disableHostProjectionRetry,
          name: r'terminalClientProvider',
          isAutoDispose: true,
          dependencies: null,
@@ -73,7 +73,7 @@ final class TerminalClientProvider
   }
 }
 
-String _$terminalClientHash() => r'eaaa496030db951d841ec9e73bb1f8ece56e617d';
+String _$terminalClientHash() => r'cbd35c3feadaea6994131cf961ccaa8d55b28a34';
 
 /// The terminal surface of the host connection. Tests override this with a
 /// fake so tab and session controllers can run without a live gateway.
@@ -82,7 +82,7 @@ final class TerminalClientFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<MobileTerminalClient>, String> {
   TerminalClientFamily._()
     : super(
-        retry: null,
+        retry: disableHostProjectionRetry,
         name: r'terminalClientProvider',
         dependencies: null,
         $allTransitiveDependencies: null,

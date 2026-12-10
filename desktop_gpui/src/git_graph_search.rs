@@ -376,6 +376,7 @@ mod tests {
             oid: "abcdef1234567890".into(),
             short: "abcdef12".into(),
             subject: "Fix staged diff rendering".into(),
+            full_message: Some(Arc::from("Fix staged diff rendering")),
             author: "Alice Chen".into(),
             timestamp: 0,
             parents: 1,

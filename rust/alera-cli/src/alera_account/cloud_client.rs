@@ -5,9 +5,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::terminal_host::alera_account::cloud_base_url::{normalize_cloud_origin, DEFAULT_ORIGIN};
-
-pub(crate) const DEFAULT_CLOUD_BASE_URL: &str = DEFAULT_ORIGIN;
+use super::cloud_base_url::{canonical_cloud_base_url, relay_matches_cloud_origin};
 
 #[derive(Debug, Error)]
 #[error("{path}: {message}")]
@@ -158,7 +156,11 @@ pub(crate) struct CloudAccountClient {
 
 impl CloudAccountClient {
     pub(crate) fn new(base_url: String) -> Result<Self> {
-        let base_url = normalize_cloud_origin(&base_url)?;
+        let base_url = if base_url.is_empty() {
+            String::new()
+        } else {
+            canonical_cloud_base_url(&base_url)?
+        };
         Ok(Self {
             base_url,
             http: Client::builder()
@@ -168,8 +170,13 @@ impl CloudAccountClient {
         })
     }
 
-    pub(crate) fn base_url(&self) -> &str {
-        &self.base_url
+    pub(crate) fn base_url(&self) -> Option<&str> {
+        (!self.base_url.is_empty()).then_some(self.base_url.as_str())
+    }
+
+    pub(crate) fn matches_account_url(&self, saved: &str) -> bool {
+        self.base_url().is_some_and(|base|
+            canonical_cloud_base_url(saved).is_ok_and(|saved| saved == base))
     }
 
     /// Local password auth is only available on an explicitly selected private origin.
@@ -181,7 +188,7 @@ impl CloudAccountClient {
         device_name: &str,
     ) -> Result<AuthEnvelope> {
         anyhow::ensure!(
-            super::cloud_base_url::is_private_cloud_origin(self.base_url()),
+            self.base_url().is_some(),
             "Local sign-in requires a private cloud server"
         );
         self.json(
@@ -391,7 +398,8 @@ impl CloudAccountClient {
                 Some(serde_json::json!({ "runtimeId": runtime_id })),
             )
             .await?;
-        if self.base_url != DEFAULT_ORIGIN {
+        relay_matches_cloud_origin(&self.base_url, &grant.relay_url)?;
+        {
             let mut expected = url::Url::parse(&self.base_url)?;
             let scheme = if expected.scheme() == "https" {
                 "wss"
@@ -446,9 +454,9 @@ impl CloudAccountClient {
         bearer: Option<&str>,
         body: Option<Value>,
     ) -> Result<reqwest::Response> {
-        let mut request = self
-            .http
-            .request(method, format!("{}{path}", self.base_url));
+        anyhow::ensure!(self.base_url().is_some(), "Cloud disabled: configure an explicit self-hosted ALERA_CLOUD_URL");
+        anyhow::ensure!(path.starts_with("/v1/"), "Invalid Cloud API path");
+        let mut request = self.http.request(method, format!("{}{path}", self.base_url));
         if let Some(token) = bearer {
             request = request.bearer_auth(token);
         }
@@ -511,6 +519,38 @@ mod tests {
     use reqwest::StatusCode;
 
     use super::{cloud_error, CloudRequestError};
+
+    #[tokio::test]
+    async fn self_hosted_cloud_client_has_no_default_destination() {
+        use super::CloudAccountClient;
+        let client = CloudAccountClient::new(String::new()).unwrap();
+        assert!(client.base_url().is_none());
+        assert!(client.request(reqwest::Method::GET, "/v1/account", Some("secret"), None).await
+            .unwrap_err().to_string().contains("Cloud disabled"));
+        assert!(CloudAccountClient::new("https://api.alera.build".into()).is_err());
+        let configured = CloudAccountClient::new("https://self.example:443/".into()).unwrap();
+        assert!(configured.matches_account_url("https://SELF.example"));
+        assert!(!configured.matches_account_url("https://api.alera.build"));
+        assert!(!configured.matches_account_url("https://self.example:8443"));
+    }
+
+    #[tokio::test]
+    async fn self_hosted_cloud_client_does_not_follow_redirects() {
+        use super::CloudAccountClient;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = vec![0; 4096];
+            let _ = socket.read(&mut request).await.unwrap();
+            socket.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: https://api.alera.build/v1/account\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+        });
+        let client = CloudAccountClient::new(base).unwrap();
+        let error = client.request(reqwest::Method::GET, "/v1/account", Some("test-token"), None).await.unwrap_err();
+        assert_eq!(error.downcast_ref::<super::CloudRequestError>().unwrap().status, reqwest::StatusCode::TEMPORARY_REDIRECT);
+        task.await.unwrap();
+    }
 
     #[test]
     fn relay_key_conflicts_remain_machine_readable() {

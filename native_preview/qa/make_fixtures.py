@@ -35,11 +35,13 @@ write_zip("sample.xlsx", {
     "[Content_Types].xml": content_types([
         ("xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"),
         ("xl/worksheets/sheet1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"),
+        ("xl/worksheets/sheet2.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"),
     ]),
     "_rels/.rels": relation("xl/workbook.xml", "officeDocument"),
-    "xl/workbook.xml": '<workbook xmlns="' + sheet + '" xmlns:r="' + office + '"><sheets><sheet name="Preview" sheetId="1" r:id="rId1"/></sheets></workbook>',
-    "xl/_rels/workbook.xml.rels": relation("worksheets/sheet1.xml", "worksheet"),
+    "xl/workbook.xml": '<workbook xmlns="' + sheet + '" xmlns:r="' + office + '"><sheets><sheet name="Preview" sheetId="1" r:id="rId1"/><sheet name="O&apos;Brien 2026" sheetId="2" state="hidden" r:id="rId2"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships xmlns="' + rels + '"><Relationship Id="rId1" Type="' + office + '/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="' + office + '/worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
     "xl/worksheets/sheet1.xml": '<worksheet xmlns="' + sheet + '"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Alera</t></is></c><c r="B1"><v>123</v></c></row></sheetData></worksheet>',
+    "xl/worksheets/sheet2.xml": '<worksheet xmlns="' + sheet + '"><sheetData><row r="8"><c r="C8" t="inlineStr"><is><t>Neighbor</t></is></c><c r="D8"><v>123</v></c></row></sheetData></worksheet>',
 })
 (root / "sample.alera-no-preview-20261206").write_text("Unknown file type", encoding="utf-8")
 if os.name == "nt":

@@ -419,6 +419,32 @@ impl Workbench {
             |cache|cache.history_request)
     }
 
+    /// Only the exact completed graph already prepared for this workspace,
+    /// perspective and visible filter. Do not schedule filter or Git work.
+    pub(super) fn mcp_loaded_git_graph(&self, cx:&App)->Option<String>{
+        if !self.git_history_tab_open || self.git_history_loading || self.git_history_error.is_some() {
+            return None;
+        }
+        let cache=self.git_graph_render_cache.as_ref()?;
+        let history=self.git_history.as_ref()?;
+        if !cache.retains_perspective(self.workspace_generation,&self.git_history_options)
+            || !cache.matches(self.workspace_generation,self.git_history_request,
+                self.git_history_options.merged_visibility,self.git_history_options.search_query.is_some())
+            || cache.pending_filter.is_some()
+            || cache.display_filter.trim()!=self.git_graph_search_input.read(cx).query().trim()
+            || cache.prepared.topology_error.is_some() {
+            return None;
+        }
+        let rows=cache.projection.viewport(0..cache.projection.len()).filter_map(|entry|match entry{
+            GraphViewportEntry::Commit(index)=>cache.prepared.rows.get(index),
+            GraphViewportEntry::Boundary{..}=>None,
+        });
+        alera_gpui_desktop::git_graph_render::loaded_git_graph_text(
+            rows,history.truncated || history.scan_limit_reached || self.git_graph_more_available(),
+            2*1024*1024,
+        )
+    }
+
     pub(super) fn git_graph_local_filter_pending(&self)->bool{
         self.git_graph_render_cache.as_ref().is_some_and(|cache|cache.pending_filter.is_some())
     }
@@ -908,7 +934,7 @@ mod tests {
     #[test]
     fn tooltip_keeps_full_commit_identity_author_and_exact_local_time(){
         let row=GitCommitRow{oid:"1234567890abcdef1234567890abcdef12345678".into(),short:"1234567".into(),
-            subject:"Full commit subject".into(),author:"Fixture author".into(),timestamp:1700000000,parents:0,parent_ids:vec![],labels:vec![]};
+            subject:"Full commit subject".into(),full_message:None,author:"Fixture author".into(),timestamp:1700000000,parents:0,parent_ids:vec![],labels:vec![]};
         let expected=chrono::DateTime::<chrono::Utc>::from_timestamp(row.timestamp,0).unwrap()
             .with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S %:z").to_string();
         assert_eq!(commit_metadata_tooltip(&row),format!("{}\n{}\n{}\n{}",row.subject,row.author,expected,row.oid));

@@ -2,6 +2,7 @@
 //! Only target validation and binding to Alera actions live here.
 
 use super::native_agent_quota_ui::{classic_agent_svg_bytes, quota_provider_icon};
+use super::native_external_editor_ui::SelectedExternalEditorTarget;
 use super::*;
 use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::visual_tokens::new_tab_menu_max_height;
@@ -395,6 +396,108 @@ impl Workbench {
         }
     }
 
+    /// Share explicit choices between Explorer and Source Control. Retain
+    /// the exact target and settings snapshot until the user activates one.
+    fn append_selected_external_editor_items(
+        menu: gpui_kit::component::menu::PopupMenu,
+        owner: &gpui::WeakEntity<Self>,
+        target: SelectedExternalEditorTarget,
+        generation: u64,
+        locale: UiLocale,
+        window: &mut Window,
+        cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) -> gpui_kit::component::menu::PopupMenu {
+        let Some(entity) = owner.upgrade() else { return menu; };
+        let view = entity.read(cx);
+        if view.workspace_generation != generation
+            || view.settings_section.is_some()
+            || view.settings_shared_busy
+            || view.settings_shared_error.is_some()
+            || !target.current(view, cx)
+        {
+            return menu;
+        }
+        let Some(preferred) = view.settings_extra_values.get("editor.externalEditor")
+            .and_then(serde_json::Value::as_str) else { return menu; };
+        if !matches!(preferred, "zed" | "vscode") {
+            return menu;
+        }
+        let relative = target.relative();
+        if !relative.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
+            return menu;
+        }
+        let path = view.model.root().join(relative);
+        if if target.is_directory() { !path.is_dir() } else { !path.is_file() } {
+            return menu;
+        }
+        let prefs = view.native_settings.external_editor_local.clone();
+        let preferred = preferred.to_owned();
+        let installed = view.installed_external_editor_menu_order(&preferred);
+        let refresh_owner = owner.clone();
+        window.defer(cx, move |_, cx| {
+            let _ = refresh_owner.update(cx, |view, cx| view.refresh_external_editor_discovery(cx));
+        });
+        let Some(order) = installed else {
+            return menu.item(PopupMenuItem::new(tr(locale, "Checking installed editors…")).disabled(true));
+        };
+        let Some(&resolved) = order.first() else { return menu; };
+        let label = tr(locale, if resolved == "zed" { "Open in Zed" } else { "Open in VS Code" });
+        let owner = owner.clone();
+        let make_item = move |editor: &'static str, label: String, checked: bool| {
+            let selected_owner = owner.clone();
+            let target = target.clone();
+            let preference = preferred.clone();
+            let prefs = prefs.clone();
+            PopupMenuItem::new(label).checked(checked)
+                .on_click(move |_, _, cx| {
+                    let _ = selected_owner.update(cx, |view, cx| {
+                        if view.workspace_generation != generation
+                            || view.settings_section.is_some()
+                            || view.settings_shared_busy
+                            || view.settings_shared_error.is_some()
+                            || view.settings_extra_values.get("editor.externalEditor")
+                                .and_then(serde_json::Value::as_str) != Some(preference.as_str())
+                            || view.native_settings.external_editor_local != prefs
+                        {
+                            view.model.set_status("External editor context changed; retry");
+                            cx.notify();
+                            return;
+                        }
+                        view.open_selected_local_external_target(target.clone(), editor, cx);
+                    });
+                })
+        };
+        if order.len() == 1 {
+            menu.item(make_item(resolved, label.to_string(), false))
+        } else {
+            // Kit's submenu parent navigates; it does not run a command.
+            // The first, checked child launches the resolved editor.
+            menu.submenu(label, window, cx, move |mut menu, _, _| {
+                for &editor in &order {
+                    let name = if editor == "zed" { "Zed" } else { "VS Code" };
+                    menu = menu.item(make_item(editor, name.into(), editor == resolved));
+                }
+                menu
+            })
+        }
+    }
+
+    pub(super) fn kit_selected_external_editor_menu(
+        owner: gpui::WeakEntity<Self>,
+        target: SelectedExternalEditorTarget,
+        generation: u64,
+    ) -> impl Fn(
+        gpui_kit::component::menu::PopupMenu,
+        &mut Window,
+        &mut Context<gpui_kit::component::menu::PopupMenu>,
+    ) -> gpui_kit::component::menu::PopupMenu + 'static {
+        move |menu, window, cx| {
+            let locale = owner.upgrade().map(|entity| entity.read(cx).settings_menu_locale)
+                .unwrap_or_else(|| UiLocale::from_preference("system"));
+            Self::append_selected_external_editor_items(menu, &owner, target.clone(), generation, locale, window, cx)
+        }
+    }
+
     /// GPUI Kit positions, focuses, and dismisses this menu. The callback
     /// revalidates the exact Explorer target at action time to avoid sending
     /// a stale or off-workspace path into file-system operations.
@@ -407,21 +510,66 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
-        move |mut menu, _, cx| {
+        move |mut menu, window, cx| {
             let locale = owner
                 .upgrade()
                 .map(|entity| entity.read(cx).settings_menu_locale)
                 .unwrap_or_else(|| UiLocale::from_preference("system"));
+            if let Some(entity) = owner.upgrade() {
+                let view = entity.read(cx);
+                let generation = view.workspace_generation;
+                if let Some(folder) = path.as_ref().filter(|p| p.is_dir() && p.as_path() != view.model.root()) {
+                    let clear = view.scoped_git.scope.as_ref().is_some_and(|scope| scope.repository_root() == folder.as_path());
+                    let folder = folder.clone();
+                    let scope_owner = owner.clone();
+                    menu = menu.item(PopupMenuItem::new(tr(locale, if clear { "Clear Source Control Root" } else { "Use As Source Control Root" }))
+                        .on_click(move |_, _, cx| {
+                            let _ = scope_owner.update(cx, |view, cx| {
+                                if view.workspace_generation != generation { return; }
+                                if clear {
+                                    if view.scoped_git.scope.as_ref().is_some_and(|scope| scope.repository_root() == folder.as_path()) {
+                                        view.clear_scoped_git_root(cx);
+                                    }
+                                } else { view.choose_scoped_git_root(folder.clone(), generation, cx); }
+                            });
+                        })).separator();
+                }
+            }
+            let external_context = owner.upgrade().and_then(|entity| {
+                let view = entity.read(cx);
+                let path = path.as_ref()?;
+                let relative = path.strip_prefix(view.model.root()).ok()?.to_path_buf();
+                let target = if path.is_dir() {
+                    SelectedExternalEditorTarget::Directory(relative)
+                } else if path.is_file() {
+                    SelectedExternalEditorTarget::File(relative)
+                } else {
+                    return None;
+                };
+                Some((view.workspace_generation, target))
+            });
             for action in Self::explorer_actions_for_path(path.as_deref()) {
-                let owner = owner.clone();
-                let path = path.clone();
+                let action_owner = owner.clone();
+                let action_path = path.clone();
                 menu = menu.item(PopupMenuItem::new(tr(locale, action.label())).on_click(
                     move |_, window, cx| {
-                        let _ = owner.update(cx, |view, cx| {
-                            view.run_kit_explorer_menu_action(path.clone(), action, window, cx);
+                        let _ = action_owner.update(cx, |view, cx| {
+                            view.run_kit_explorer_menu_action(action_path.clone(), action, window, cx);
                         });
                     },
                 ));
+                if let Some((generation, target)) = &external_context {
+                    let anchor = if target.is_directory() {
+                        ExplorerMenuAction::RevealInFileManager
+                    } else {
+                        ExplorerMenuAction::OpenDefaultApplication
+                    };
+                    if action == anchor {
+                        menu = Self::append_selected_external_editor_items(
+                            menu, &owner, target.clone(), *generation, locale, window, cx,
+                        );
+                    }
+                }
             }
             menu
         }
@@ -468,7 +616,7 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
-        move |mut menu, _, cx| {
+        move |mut menu, window, cx| {
             let Some(entity) = owner.upgrade() else {
                 return menu;
             };
@@ -484,6 +632,12 @@ impl Workbench {
             }
             let pinned = view.mixed_tabs.is_pinned(&identity);
             let file = view.mixed_editor_file(&identity, cx);
+            let external_tab_target = file.as_ref().and_then(|path| {
+                Some(SelectedExternalEditorTarget::EditorTab {
+                    identity: identity.clone(), pane: expected,
+                    relative: path.strip_prefix(view.model.root()).ok()?.to_path_buf(), generation,
+                })
+            });
             let title_generation = view.agent_title_for_tab(&identity).cloned();
             let can_split = view.can_request_directional_split(&identity, cx);
             let close_others = !view
@@ -583,6 +737,13 @@ impl Workbench {
                     menu = menu.separator();
                 }
                 for (action, label, enabled) in group {
+                    if action == MixedContextAction::OpenDefaultApplication {
+                        if let Some(target) = external_tab_target.clone() {
+                            menu = Self::append_selected_external_editor_items(
+                                menu, &owner, target, generation, locale, window, cx,
+                            );
+                        }
+                    }
                     let owner = owner.clone();
                     let identity = identity.clone();
                     let file = file.clone();
@@ -706,6 +867,65 @@ impl Workbench {
 
     /// File-system operations on Git tree folders use the same guarded
     /// clipboard as regular Git files. Expand/collapse is a separate action.
+    fn reveal_git_item_in_explorer(
+        &mut self,
+        relative: PathBuf,
+        is_directory: bool,
+        generation: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.workspace_generation != generation {
+            return;
+        }
+        let path = self.model.root().join(&relative);
+        // Both tree APIs check every component and refuse symlinks.
+        let result = self.tree.as_mut().ok_or_else(|| "Explorer is not ready".to_owned())
+            .and_then(|tree| {
+                if is_directory {
+                    tree.reveal_directory(&relative).map_err(|e| e.to_string())?;
+                    Ok(tree.rows().iter().any(|row| row.relative_path == relative))
+                } else {
+                    tree.reveal(&relative).map_err(|e| e.to_string())
+                }
+            });
+        match result {
+            Ok(true) => {
+                self.tree_mode = true;
+                self.right_sidebar_visible = true;
+                self.right_sidebar_view = RightSidebarView::Explorer;
+                self.explorer_filter_input.update(cx, |input, cx| input.clear(cx));
+                // The filter observer clears old selections. Reveal after
+                // that observer, without opening an editor or changing tabs.
+                cx.defer_in(window, move |view, _, cx| {
+                    if view.workspace_generation != generation
+                        || view.right_sidebar_view != RightSidebarView::Explorer
+                        || !view.right_sidebar_visible
+                        || !view.tree_mode
+                        || !view.explorer_filter_input.read(cx).query().trim().is_empty()
+                    {
+                        return;
+                    }
+                    let visible = view.visible_explorer_paths(cx);
+                    if view.explorer_multi_selection.click(&path, &visible, false, false) {
+                        view.prepare_explorer_file_open(&path);
+                        if let Some(index) = view.explorer_multi_selection.visible_row_index(&path, &visible) {
+                            view.explorer_scroll.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+                        }
+                        view.model.set_status("Revealed item in Explorer");
+                    } else {
+                        view.model.set_status("Item is no longer visible in Explorer");
+                    }
+                    cx.notify();
+                });
+                self.save_sidebar_layout(cx);
+            }
+            Ok(false) => self.model.set_status("Item is excluded or outside the visible Explorer tree"),
+            Err(error) => self.model.set_status(format!("Cannot reveal item in Explorer: {error}")),
+        }
+        cx.notify();
+    }
+
     pub(super) fn kit_git_folder_menu(
         owner: gpui::WeakEntity<Self>,
         folder: FolderKey,
@@ -727,6 +947,29 @@ impl Workbench {
                 ("Reveal folder in file manager", GitFolderMenuAction::Reveal),
                 ("Copy relative folder path", GitFolderMenuAction::CopyPath),
             ] {
+                if action == GitFolderMenuAction::Reveal {
+                    let reveal_owner = owner.clone();
+                    let reveal_folder = folder.clone();
+                    menu = menu.item(PopupMenuItem::new(tr(locale, "Reveal in Explorer"))
+                        .on_click(move |_, window, cx| {
+                            let _ = reveal_owner.update(cx, |view, cx| {
+                                if view.workspace_generation != generation { return; }
+                                let mut options = view.git_sidebar_options.clone();
+                                options.filter = view.git_filter_input.read(cx).query().to_owned();
+                                let item = GitSidebarSelectionItem::Folder(reveal_folder.clone());
+                                let visible = view.git_snapshot.as_ref().is_some_and(|snapshot| {
+                                    layout_git_sidebar(&snapshot.visible_rows(""), &options)
+                                        .visible_items().contains(&item)
+                                });
+                                if !visible {
+                                    view.model.set_status("Git folder changed; refresh before continuing");
+                                    cx.notify();
+                                    return;
+                                }
+                                view.reveal_git_item_in_explorer(reveal_folder.1.clone(), true, generation, window, cx);
+                            });
+                        }));
+                }
                 let owner = owner.clone();
                 let folder = folder.clone();
                 menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(move |_, _, cx| {
@@ -757,7 +1000,7 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
-        move |mut menu, _, cx| {
+        move |mut menu, window, cx| {
             let locale = owner
                 .upgrade()
                 .map(|entity| entity.read(cx).settings_menu_locale)
@@ -820,6 +1063,56 @@ impl Workbench {
                 ));
             }
             for (label, action) in actions {
+                if matches!(action, GitChangeMenuAction::OpenExternal | GitChangeMenuAction::RevealFile) {
+                    // Classic distinguishes the system file association from
+                    // the configured editor, and its internal Explorer from
+                    // the system file manager. Keep both independent actions.
+                    let default_owner = owner.clone();
+                    let default_row = row.clone();
+                    let reveal = action == GitChangeMenuAction::RevealFile;
+                    let title = if reveal { "Reveal in Explorer" } else { "Open with Default Application" };
+                    menu = menu.item(
+                        PopupMenuItem::new(tr(locale, title))
+                            .on_click(move |_, window, cx| {
+                                let _ = default_owner.update(cx, |view, cx| {
+                                    if view.workspace_generation != generation {
+                                        return;
+                                    }
+                                    let mut options = view.git_sidebar_options.clone();
+                                    options.filter = view.git_filter_input.read(cx).query().to_owned();
+                                    let visible = view.git_snapshot.as_ref().is_some_and(|snapshot| {
+                                        layout_git_sidebar(&snapshot.visible_rows(""), &options)
+                                            .visible_files()
+                                            .contains(&default_row)
+                                    });
+                                    if !visible {
+                                        view.git_action_status = "Git change list changed; refresh before continuing".into();
+                                        cx.notify();
+                                        return;
+                                    }
+                                    let path = view.model.root().join(&default_row.relative);
+                                    if reveal {
+                                        view.reveal_git_item_in_explorer(default_row.relative.clone(), false, generation, window, cx);
+                                    } else {
+                                        view.open_default_workspace_file(&path, cx);
+                                    }
+                                });
+                            }),
+                    );
+                }
+                if action == GitChangeMenuAction::OpenExternal {
+                    menu = Self::append_selected_external_editor_items(
+                        menu, &owner, SelectedExternalEditorTarget::GitChange(row.clone()),
+                        generation, locale, window, cx,
+                    );
+                    // Supported Hosts use the installed-only named action.
+                    // Keep the generic compatibility entry for older Hosts.
+                    if owner.upgrade().is_some_and(|entity| {
+                        entity.read(cx).settings_extra_values.contains_key("editor.externalEditor")
+                    }) {
+                        continue;
+                    }
+                }
                 let owner = owner.clone();
                 let row = row.clone();
                 menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(move |_, window, cx| {

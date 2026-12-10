@@ -6,26 +6,27 @@ import 'dart:typed_data';
 class TerminalInputBatcher {
   TerminalInputBatcher(this._send, {this.maxBatchBytes = 64 * 1024});
 
-  final Future<void> Function(List<int>) _send;
+  final Future<void> Function(List<int>, int) _send;
   final int maxBatchBytes;
   _PendingInput? _pending;
   bool _disposed = false;
 
-  Future<void> write(List<int> bytes) {
+  Future<void> write(List<int> bytes, {required int revision}) {
     if (_disposed || bytes.isEmpty) return Future<void>.value();
-    if ((_pending?.bytes.length ?? 0) + bytes.length > maxBatchBytes) {
+    if ((_pending?.bytes.length ?? 0) + bytes.length > maxBatchBytes ||
+        (_pending != null && _pending!.revision != revision)) {
       flush();
     }
     // Preserve the pre-existing behavior of unusually large individual writes.
     if (bytes.length > maxBatchBytes) {
-      return Future<void>.sync(() => _send(bytes));
+      return Future<void>.sync(() => _send(bytes, revision));
     }
     final pending = _pending;
     if (pending != null) {
       pending.bytes.add(bytes);
       return pending.sent.future;
     }
-    final next = _PendingInput()..bytes.add(bytes);
+    final next = _PendingInput(revision)..bytes.add(bytes);
     _pending = next;
     scheduleMicrotask(() {
       if (identical(_pending, next)) flush();
@@ -40,7 +41,7 @@ class TerminalInputBatcher {
     if (pending == null) return;
     _pending = null;
     final bytes = pending.bytes.takeBytes();
-    pending.sent.complete(Future<void>.sync(() => _send(bytes)));
+    pending.sent.complete(Future<void>.sync(() => _send(bytes, pending.revision)));
   }
 
   /// A closing tab cannot dispatch queued keys to a later attachment.
@@ -53,6 +54,9 @@ class TerminalInputBatcher {
 }
 
 class _PendingInput {
+  _PendingInput(this.revision);
+
+  final int revision;
   final BytesBuilder bytes = BytesBuilder(copy: true);
   final Completer<void> sent = Completer<void>();
 }

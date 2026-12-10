@@ -1,0 +1,11 @@
+_version: 2
+"Unstage All":
+  en: "Unstage All"
+  zh-TW: "全部取消暫存"
+  zh-CN: "全部取消暂存"
+  ja: "すべてのステージを解除"
+"Clear Selection":
+  en: "Clear Selection"
+  zh-TW: "清除選取"
+  zh-CN: "清除选择"
+  ja: "選択を解除"

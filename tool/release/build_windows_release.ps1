@@ -3,7 +3,8 @@ param(
     [string]$FlutterPath,
     [string]$CargoScratchDirectory,
     [switch]$NoSccache,
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [switch]$CheckpointWorkerOnly
 )
 
 Set-StrictMode -Version Latest
@@ -173,6 +174,27 @@ function Assert-FileAvailable([string]$Path) {
     }
 }
 
+# Isolated build/install smoke: validates the very same CMake helper
+# target used in the desktop release, without touching a running Alera.
+if ($CheckpointWorkerOnly) {
+    if ($CheckOnly) { throw 'Choose either CheckOnly or CheckpointWorkerOnly.' }
+    $flutter = Resolve-FlutterExecutable
+    $flutterRoot = Split-Path -Parent (Split-Path -Parent $flutter)
+    $cmake = Resolve-CMakeExecutable
+    $smoke = Join-Path $repoRoot 'build\checkpoint-worker-release-smoke'
+    $source = Join-Path $repoRoot 'tool\release\tests\terminal_checkpoint_worker'
+    $prefix = Join-Path $smoke 'install'
+    $sdk = $flutterRoot.Replace('\','/')
+    Invoke-Checked $cmake @('-S', $source, '-B', $smoke, "-DALERA_FLUTTER_ROOT=$sdk")
+    Invoke-Checked $cmake @('--build', $smoke, '--config', 'Release', '--target', 'alera_terminal_checkpoint_worker')
+    Invoke-Checked $cmake @('--install', $smoke, '--config', 'Release', '--prefix', $prefix)
+    $worker = Join-Path $prefix 'resources\alera\alera-terminal-checkpoint.exe'
+    $dart = Join-Path $flutterRoot 'bin\cache\dart-sdk\bin\dart.exe'
+    Invoke-Checked $dart @("--packages=$(Join-Path $repoRoot '.dart_tool\package_config.json')", (Join-Path $repoRoot 'tool\test_terminal_checkpoint_worker.dart'), $worker)
+    Write-Host "CHECKPOINT_RELEASE_INSTALL_OK $((Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash)"
+    return
+}
+
 if ($env:CI -ne 'true') {
     $prepareStorage = Join-Path $repoRoot 'tool\development\prepare_windows_build_storage.ps1'
     if ([string]::IsNullOrWhiteSpace($CargoScratchDirectory)) {
@@ -297,7 +319,8 @@ try {
     Assert-ReleaseInstallManifest
     $appPath = Join-Path $releaseDir 'Alera.exe'
     $sidecarPath = Join-Path $releaseDir 'resources\alera\alera.exe'
-    foreach ($path in @($appPath, $sidecarPath)) {
+    $checkpointPath = Join-Path $releaseDir 'resources\alera\alera-terminal-checkpoint.exe'
+    foreach ($path in @($appPath, $sidecarPath, $checkpointPath)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
             throw "Expected Release output was not produced: $path"
         }
@@ -308,6 +331,7 @@ try {
     Write-Host 'CMake target: Release/Alera.exe (verified from cmake_install.cmake)'
     Write-Host "App:     $appPath"
     Write-Host "Sidecar: $sidecarPath"
+    Write-Host "Checkpoint worker: $checkpointPath"
 }
 finally {
     foreach ($name in $environmentNames) {

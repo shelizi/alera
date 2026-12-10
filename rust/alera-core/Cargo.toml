@@ -20,6 +20,7 @@ chrono-tz = { version = "0.10.4", optional = true }
 git2 = { version = "0.21.0", default-features = false }
 hex = "0.4.3"
 ignore = "0.4.33"
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 same-file = "1.0.6"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
@@ -35,6 +36,7 @@ thiserror = { version = "2.0.20", optional = true }
 tokio = { version = "1.53.1", features = ["process"], optional = true }
 url = { version = "2.5.8", optional = true }
 uuid = { version = "1.26.0", features = ["v4", "serde"] }
+zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.189"

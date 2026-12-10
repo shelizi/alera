@@ -1,30 +1,23 @@
 import 'dart:async';
 
-import 'package:alera_mobile/src/core/diagnostics/sentry_dsn.dart';
 import 'package:alera_mobile/src/core/logging/log_redaction.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
-/// Opt-in crash reporting.
-///
-/// Reporting is off unless the user turns it on, and the switch is read inside
-/// `beforeSend` rather than by tearing the client down, so flipping it takes
-/// effect immediately without an app restart.
+/// Local-only diagnostics. Legacy preferences cannot enable transmission.
 abstract final class CrashReporting {
   static const String _surface = 'mobile';
   static const String _versionsContextKey = 'alera_versions';
 
-  static bool _enabled = false;
-  static bool _initialized = false;
   static String _appVersion = 'unknown';
   static String _appBuild = 'unknown';
   static final Map<Object, _RuntimeVersionContext> _runtimeByConnection =
       <Object, _RuntimeVersionContext>{};
 
-  static bool get isEnabled => _enabled;
+  static bool get isEnabled => false;
 
-  static void setEnabled(bool enabled) => _enabled = enabled;
+  static void setEnabled(bool enabled) {}
 
   static void configureAppVersion({
     required String version,
@@ -67,10 +60,11 @@ abstract final class CrashReporting {
   /// The log file is already redacted, but a Sentry event is built from the raw
   /// throwable, so skipping this would send a secret to a third party that was
   /// deliberately kept out of the local file.
-  static SentryEvent? filterEvent(SentryEvent event) {
-    if (!_enabled) {
-      return null;
-    }
+  static SentryEvent? filterEvent(SentryEvent event) => null;
+
+  /// Offline test-only preview; no SDK initialization or network transport.
+  @visibleForTesting
+  static SentryEvent? previewEventForTesting(SentryEvent event) {
     // Ordinary host reachability is connection state with retry UI, not a crash.
     if (_isReachabilityNoise(event)) {
       return null;
@@ -158,40 +152,28 @@ abstract final class CrashReporting {
   ) => _applyOptions(options, release);
 
   static void _applyOptions(SentryFlutterOptions options, String release) {
-    options.dsn = kAleraMobileSentryDsn;
+    options.dsn = '';
     // The app handles repository paths, branch names and command lines; there
     // is no reason to attach IPs or request headers on top of that.
     options.sendDefaultPii = false;
-    // Android 12+ retains a native tombstone after SIGABRT/SIGSEGV. Without
-    // this, Sentry can receive only the signal and an unusable address list.
-    options.enableTombstone = true;
+    options.enableTombstone = false;
     options.environment = kDebugMode ? 'dev' : 'release';
     options.release = release;
     options.dist = _appBuild == 'unknown' ? null : _appBuild;
     options.beforeSend = (event, hint) async => filterEvent(event);
   }
 
-  /// Starts Sentry and then runs [appRunner] in the caller's zone.
-  ///
-  /// Initialization happens regardless of the setting so the switch can be
-  /// flipped later without a restart; nothing is transmitted while it is off.
+  /// Runs the app without initializing a third-party crash SDK.
   static Future<void> run({
     required bool enabled,
     required String release,
     required FutureOr<void> Function() appRunner,
   }) async {
-    setEnabled(enabled);
-    if (!_initialized) {
-      _initialized = true;
-      await SentryFlutter.init((options) => _applyOptions(options, release));
-    }
     await appRunner();
   }
 
   /// Test seam so a suite can exercise the filter without a live client.
   static void resetForTesting() {
-    _enabled = false;
-    _initialized = false;
     _appVersion = 'unknown';
     _appBuild = 'unknown';
     _runtimeByConnection.clear();

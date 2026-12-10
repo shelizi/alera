@@ -277,6 +277,15 @@ impl ServerActor {
         {
             attachment_payload["snapshotPrefix"] = proof.clone();
         }
+        // Explicit opt-in only. Do not page when a requested viewport
+        // resize could invalidate the geometry of the initial window.
+        if matches!(payload.get("snapshotMode").and_then(Value::as_str), Some("pagedRawV1" | "linePagedV1" | "portablePagedV1"))
+            && payload.get("snapshotPrefix").is_none()
+            && payload.get("cols").is_none()
+            && payload.get("rows").is_none()
+        {
+            attachment_payload["snapshotMode"] = payload["snapshotMode"].clone();
+        }
         let mut attachment = self
             .create_or_attach(client_id, &attachment_payload)
             .await?;

@@ -1,0 +1,911 @@
+//! Read-only nested source-control scope. No legacy mutation route accepts
+//! this scope; every status and patch request revalidates its exact root.
+use super::*;
+use alera_core::runtime::WorkspaceStatus;
+use alera_core::workspace_files::{WorkspaceNestedGitRoot, open_workspace_nested_git_root};
+
+#[path = "mobile_workspace_git_scope_branches.rs"]
+pub(super) mod branches;
+#[path = "mobile_workspace_git_scope_history.rs"]
+pub(super) mod history;
+#[path = "mobile_workspace_git_scope_write.rs"]
+pub(super) mod write;
+
+static SCOPE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn portable_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 4096
+        && !path.contains('\u{fffd}')
+        && !is_protected_workspace_path(Path::new(path))
+        && path.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part.len() <= 255
+                && !part.chars().any(|c| {
+                    c.is_control() || matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                })
+        })
+}
+
+fn verify_repository(root: &WorkspaceNestedGitRoot) -> HostResult<Repository> {
+    let git_dir = root.canonical_path().join(".git");
+    for name in [
+        "objects",
+        "objects/info",
+        "objects/pack",
+        "refs",
+        "HEAD",
+        "config",
+        "index",
+        "packed-refs",
+    ] {
+        let path = git_dir.join(name);
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata)
+                if metadata.file_type().is_symlink()
+                    || dunce::canonicalize(&path).ok().as_ref() != Some(&path) =>
+            {
+                return Err(HostError::state(
+                    "Nested Git metadata contains a redirected path.",
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(HostError::state("Nested Git metadata cannot be verified.")),
+        }
+    }
+    let repo = open_mobile_git_repository(root.canonical_path())?;
+    if dunce::canonicalize(repo.path()).ok().as_ref() != Some(&git_dir)
+        || repo.is_bare()
+        || repo.is_worktree()
+    {
+        return Err(HostError::state(
+            "Select an independent nested Git repository.",
+        ));
+    }
+    // Reject external Git directory redirection and alternate object stores
+    // instead of following another repository's metadata.
+    for name in [
+        "commondir",
+        "objects/info/alternates",
+        "objects/info/http-alternates",
+    ] {
+        match std::fs::symlink_metadata(git_dir.join(name)) {
+            Ok(_) => {
+                return Err(HostError::state(
+                    "Nested Git metadata uses an unsupported external store.",
+                ));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(HostError::state("Nested Git metadata cannot be verified.")),
+        }
+    }
+    Ok(repo)
+}
+
+fn scope_status(root: &WorkspaceNestedGitRoot) -> HostResult<Value> {
+    let repo = verify_repository(root)?;
+    let mut status = workspace_git_status(root.canonical_path())?;
+    let items = status["items"].as_array_mut().expect("status items");
+    items.retain(|item| item["relativePath"].as_str().is_some_and(portable_path));
+    status["branch"] = json!(
+        repo.head()
+            .ok()
+            .filter(|head| head.is_branch())
+            .and_then(|head| head.shorthand().ok().map(str::to_owned))
+    );
+    status["detachedHead"] = json!(repo.head_detached().unwrap_or(false));
+    status["checkoutSupported"] = json!(false);
+    Ok(status)
+}
+
+// Bounded local refs only: no network requests or linked worktree lookup.
+fn local_branch_catalog(repo: &Repository) -> HostResult<Value> {
+    const LIMIT: usize = 512;
+    let head = repo.head().ok();
+    let current = head
+        .as_ref()
+        .filter(|r| r.is_branch())
+        .and_then(|r| r.shorthand().ok())
+        .map(str::to_owned);
+    let head_oid = head
+        .as_ref()
+        .and_then(|r| r.peel_to_commit().ok())
+        .map(|commit| commit.id().to_string());
+    let mut items = Vec::new();
+    let mut truncated = false;
+    for result in repo
+        .branches(Some(git2::BranchType::Local))
+        .map_err(|_| HostError::state("Local branches unavailable."))?
+    {
+        let (branch, _) = result.map_err(|_| HostError::state("Local branches unavailable."))?;
+        if items.len() == LIMIT {
+            truncated = true;
+            break;
+        }
+        let name = branch
+            .name()
+            .ok()
+            .flatten()
+            .ok_or_else(|| HostError::state("Invalid local branch name."))?;
+        let oid = branch
+            .get()
+            .peel_to_commit()
+            .map_err(|_| HostError::state("Local branch commit unavailable."))?
+            .id();
+        items.push(json!({"name": name, "oid": oid.to_string(),
+            "current": current.as_deref() == Some(name)}));
+    }
+    items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Ok(json!({"branch": current, "headOid": head_oid, "items": items, "truncated": truncated}))
+}
+
+pub(super) async fn handle(
+    store: &RuntimeStore,
+    operation: MobileWorkspaceFileOperation,
+    payload: &Value,
+) -> HostResult<Value> {
+    let patch = operation == MobileWorkspaceFileOperation::WorkspaceGitScopePatch;
+    let keys: &[&str] = if patch {
+        &["workspaceId", "gitRoot", "relativePath", "area"]
+    } else {
+        &["workspaceId", "gitRoot"]
+    };
+    if !payload.as_object().is_some_and(|object| {
+        object.len() == keys.len() && object.keys().all(|key| keys.contains(&key.as_str()))
+    }) {
+        return Err(HostError::format("Invalid scoped Git arguments."));
+    }
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
+        return Err(HostError::state("Select an active workspace."));
+    }
+    let relative_root = require_string_key(payload, "gitRoot")?;
+    if !portable_path(&relative_root) {
+        return Err(HostError::format("Invalid Git root."));
+    }
+    let file = if patch {
+        Some(require_string_key(payload, "relativePath")?)
+    } else {
+        None
+    };
+    if file.as_deref().is_some_and(|path| !portable_path(path)) {
+        return Err(HostError::format("Invalid scoped Git file."));
+    }
+    let area = MobileGitDiffArea::from_payload(payload)?;
+    if patch && area.is_none() {
+        return Err(HostError::format("Select a Git change area."));
+    }
+    let roots = known_workspace_paths(store).await?;
+    spawn_blocking_workspace("Nested Git inspection", move || {
+        let _guard = SCOPE_GATE
+            .try_lock()
+            .map_err(|_| HostError::state("Another nested Git inspection is running."))?;
+        let workspace_root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
+        mobile_workspace_directory_relocate::check_registered_boundaries(
+            &workspace_root,
+            &roots,
+            &relative_root,
+            "",
+        )?;
+        let root = open_workspace_nested_git_root(&workspace_root, &relative_root)
+            .map_err(workspace_file_error)?;
+        let mut status = scope_status(&root)?;
+        if !patch {
+            // Older clients ignore this optional field. Do not block
+            // staging and commit review if branch inspection fails.
+            if let Ok(catalog) =
+                verify_repository(&root).and_then(|repo| local_branch_catalog(&repo))
+            {
+                if catalog["branch"] == status["branch"] {
+                    status["localBranches"] = catalog;
+                }
+            }
+        }
+        let mut response = if let Some(file) = file {
+            let combined = format!("{relative_root}/{file}");
+            mobile_workspace_directory_relocate::check_registered_boundaries(
+                &workspace_root,
+                &roots,
+                &combined,
+                "",
+            )?;
+            // Only a freshly verified changed file in the selected area can
+            // be diffed. Never use a path from the outer repository.
+            let area = area.expect("validated area");
+            let eligible = status["items"].as_array().is_some_and(|items| {
+                items.iter().any(|item| {
+                    item["relativePath"] == file
+                        && match area {
+                            MobileGitDiffArea::Staged => item["staged"] == true,
+                            MobileGitDiffArea::Unstaged => {
+                                item["unstaged"] == true && item["untracked"] == false
+                            }
+                            MobileGitDiffArea::Untracked => item["untracked"] == true,
+                        }
+                })
+            });
+            if !eligible {
+                return Err(HostError::state(
+                    "Git change area changed; refresh the selected root.",
+                ));
+            }
+            workspace_git_patch_scoped(root.canonical_path(), &file, false, Some(area))?
+        } else {
+            std::mem::take(&mut status)
+        };
+        // Refuse a root that was replaced/redirected during Git inspection.
+        let fresh = open_workspace_nested_git_root(&workspace_root, &relative_root)
+            .map_err(workspace_file_error)?;
+        if !root.same_identity(&fresh).map_err(workspace_file_error)? {
+            return Err(HostError::state("Nested Git repository changed; refresh."));
+        }
+        verify_repository(&fresh)?;
+        response["workspaceId"] = json!(workspace.id);
+        response["gitRoot"] = json!(relative_root);
+        Ok(response)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alera_core::runtime::{LOCAL_HOST_ID, Project, ProjectKind, Workspace, WorkspaceKind};
+
+    fn init_repo(path: &Path, original: &str) -> Repository {
+        std::fs::create_dir_all(path).unwrap();
+        let repo = Repository::init(path).unwrap();
+        // Fixture byte assertions must not inherit the Windows user's
+        // global core.autocrlf; production checkout retains Git settings.
+        repo.config()
+            .unwrap()
+            .set_bool("core.autocrlf", false)
+            .unwrap();
+        std::fs::write(path.join("note.txt"), original).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("note.txt")).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "Initial", &tree, &[])
+            .unwrap();
+        drop(tree);
+        repo
+    }
+
+    #[tokio::test]
+    async fn nested_scope_status_and_patch_never_fall_back_to_outer_repository() {
+        use MobileWorkspaceFileOperation::*;
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("workspace");
+        let _outer = init_repo(&workspace, "outer-original\n");
+        let nested = workspace.join("packages/inner");
+        let inner = init_repo(&nested, "inner-original\n");
+        let inner_oid = inner.head().unwrap().target().unwrap();
+        inner
+            .branch("topic/inner", &inner.find_commit(inner_oid).unwrap(), false)
+            .unwrap();
+        let outer_oid = _outer.head().unwrap().target().unwrap();
+        _outer
+            .branch(
+                "topic/outer",
+                &_outer.find_commit(outer_oid).unwrap(),
+                false,
+            )
+            .unwrap();
+        std::fs::write(workspace.join("note.txt"), "outer-changed\n").unwrap();
+        std::fs::write(nested.join("note.txt"), "inner-staged\n").unwrap();
+        let mut index = inner.index().unwrap();
+        index.add_path(Path::new("note.txt")).unwrap();
+        index.write().unwrap();
+        std::fs::write(nested.join("note.txt"), "inner-working\n").unwrap();
+        std::fs::write(nested.join("new.txt"), "new-file\n").unwrap();
+        let original_index = std::fs::read(inner.path().join("index")).unwrap();
+        let store = RuntimeStore::open(&dir.path().join("runtime"))
+            .await
+            .unwrap();
+        let now = chrono::Utc::now();
+        store
+            .upsert_project(Project {
+                id: "p".into(),
+                name: "Project".into(),
+                repo_path: workspace.to_string_lossy().into_owned(),
+                created_at: now,
+                updated_at: now,
+                kind: ProjectKind::GitRepository,
+            })
+            .await
+            .unwrap();
+        store
+            .upsert_workspace(Workspace {
+                id: "ws".into(),
+                instance_id: "instance".into(),
+                host_id: LOCAL_HOST_ID.into(),
+                project_id: "p".into(),
+                name: "Workspace".into(),
+                branch: None,
+                path: workspace.to_string_lossy().into_owned(),
+                created_at: now,
+                updated_at: now,
+                kind: WorkspaceKind::Main,
+                status: WorkspaceStatus::Active,
+                source_branch: None,
+                reuses_existing_branch: false,
+                is_pinned: false,
+                tag_ids: vec![],
+                tag_names: vec![],
+                section_id: None,
+                parent_workspace_id: None,
+                child_count: 0,
+                archived_at: None,
+            })
+            .await
+            .unwrap();
+        let request = json!({"workspaceId":"ws","gitRoot":"packages/inner"});
+        let status = handle(&store, WorkspaceGitScopeStatus, &request)
+            .await
+            .unwrap();
+        assert_eq!(status["gitRoot"], "packages/inner");
+        assert_eq!(status["workspaceId"], "ws");
+        assert_eq!(status["items"].as_array().unwrap().len(), 2);
+        assert_eq!(status["checkoutSupported"], false);
+        let branches = status["localBranches"]["items"].as_array().unwrap();
+        assert_eq!(branches.len(), 2);
+        assert!(branches.iter().any(|item| item["name"] == "topic/inner"
+            && item["oid"] == inner_oid.to_string()
+            && item["current"] == false));
+        assert!(branches.iter().any(|item| item["name"] == status["branch"]
+            && item["oid"] == inner_oid.to_string()
+            && item["current"] == true));
+        assert!(!branches.iter().any(|item| item["name"] == "topic/outer"));
+        for (area, file, expected) in [
+            ("staged", "note.txt", "+inner-staged"),
+            ("unstaged", "note.txt", "+inner-working"),
+            ("untracked", "new.txt", "+new-file"),
+        ] {
+            let patch=handle(&store,WorkspaceGitScopePatch,&json!({"workspaceId":"ws","gitRoot":"packages/inner","relativePath":file,"area":area})).await.unwrap();
+            let text = patch["patch"].as_str().unwrap();
+            assert!(text.contains(expected), "{text}");
+            assert!(!text.contains("outer-changed"));
+            assert_eq!(patch["area"], area);
+        }
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            original_index
+        );
+        for root in ["", "packages", "../workspace", "packages/inner/.git"] {
+            assert!(
+                handle(
+                    &store,
+                    WorkspaceGitScopeStatus,
+                    &json!({"workspaceId":"ws","gitRoot":root})
+                )
+                .await
+                .is_err()
+            );
+        }
+        assert!(handle(&store,WorkspaceGitScopePatch,&json!({"workspaceId":"ws","gitRoot":"packages/inner","relativePath":"../../note.txt","area":"staged"})).await.is_err());
+        assert!(
+            handle(
+                &store,
+                WorkspaceGitScopeStatus,
+                &json!({"workspaceId":"ws","gitRoot":"packages/inner","cwd":workspace})
+            )
+            .await
+            .is_err()
+        );
+        // Reviewed writes must affect only the selected independent repo.
+        let outer_head = _outer.head().unwrap().target().unwrap();
+        let outer_index = std::fs::read(_outer.path().join("index")).unwrap();
+        let mut config = inner.config().unwrap();
+        config.set_str("user.name", "Nested Test").unwrap();
+        config
+            .set_str("user.email", "nested@example.invalid")
+            .unwrap();
+        config.set_bool("commit.gpgsign", false).unwrap();
+        drop(config);
+        let stage_request = json!({"workspaceId":"ws","gitRoot":"packages/inner","relativePaths":["note.txt","new.txt"],"stage":true});
+        let review = write::handle(10, &store, WorkspaceGitScopeStageReview, &stage_request)
+            .await
+            .unwrap();
+        assert_eq!(review["applied"], false);
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            original_index
+        );
+        let mut apply = stage_request.clone();
+        apply["expectedToken"] = review["reviewToken"].clone();
+        apply["confirmed"] = json!(false);
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &apply)
+                .await
+                .is_err()
+        );
+        apply["confirmed"] = json!(true);
+        assert!(
+            write::handle(11, &store, WorkspaceGitScopeStageApply, &apply)
+                .await
+                .is_err()
+        );
+        std::fs::write(nested.join("new.txt"), "changed after review").unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &apply)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            original_index
+        );
+        std::fs::write(nested.join("new.txt"), "new-file\n").unwrap();
+        let review = write::handle(10, &store, WorkspaceGitScopeStageReview, &stage_request)
+            .await
+            .unwrap();
+        apply["expectedToken"] = review["reviewToken"].clone();
+        assert_eq!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &apply)
+                .await
+                .unwrap()["applied"],
+            true
+        );
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &apply)
+                .await
+                .is_err()
+        );
+        let mut observed = inner.index().unwrap();
+        observed.read(true).unwrap();
+        assert_eq!(
+            inner
+                .find_blob(observed.get_path(Path::new("note.txt"), 0).unwrap().id)
+                .unwrap()
+                .content(),
+            b"inner-working\n"
+        );
+        assert!(observed.get_path(Path::new("new.txt"), 0).is_some());
+        drop(observed);
+        let mut unstage = json!({"workspaceId":"ws","gitRoot":"packages/inner","relativePaths":["new.txt"],"stage":false});
+        let review = write::handle(10, &store, WorkspaceGitScopeStageReview, &unstage)
+            .await
+            .unwrap();
+        unstage["expectedToken"] = review["reviewToken"].clone();
+        unstage["confirmed"] = json!(true);
+        assert_eq!(
+            write::handle(10, &store, WorkspaceGitScopeStageApply, &unstage)
+                .await
+                .unwrap()["applied"],
+            true
+        );
+        let preview = write::handle(10, &store, WorkspaceGitScopeCommitPreview, &request)
+            .await
+            .unwrap();
+        assert_eq!(preview["paths"], json!(["note.txt"]));
+        assert_eq!(preview["stagedFiles"], 1);
+        let patch=write::handle(10,&store,WorkspaceGitScopeCommitPatch,&json!({"workspaceId":"ws","gitRoot":"packages/inner","relativePath":"note.txt","expectedToken":preview["reviewToken"]})).await.unwrap();
+        assert!(patch["patch"].as_str().unwrap().contains("+inner-working"));
+        assert!(!patch["patch"].as_str().unwrap().contains("outer"));
+        let commit = json!({"workspaceId":"ws","gitRoot":"packages/inner","expectedToken":preview["reviewToken"],"message":"Nested reviewed commit","confirmed":true});
+        assert!(
+            write::handle(11, &store, WorkspaceGitScopeCommitApply, &commit)
+                .await
+                .is_err()
+        );
+        // An external staged change invalidates the exact preview.
+        let mut index = inner.index().unwrap();
+        index.read(true).unwrap();
+        index.add_path(Path::new("new.txt")).unwrap();
+        index.write().unwrap();
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeCommitApply, &commit)
+                .await
+                .is_err()
+        );
+        index.remove_path(Path::new("new.txt")).unwrap();
+        index.write().unwrap();
+        std::fs::write(nested.join("note.txt"), "later unstaged\n").unwrap();
+        let done = write::handle(10, &store, WorkspaceGitScopeCommitApply, &commit)
+            .await
+            .unwrap();
+        assert_eq!(done["applied"], true);
+        let head = inner.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.id().to_string(), done["commitOid"]);
+        assert_eq!(head.tree_id().to_string(), preview["indexTreeOid"]);
+        let tree = head.tree().unwrap();
+        let blob = tree
+            .get_path(Path::new("note.txt"))
+            .unwrap()
+            .to_object(&inner)
+            .unwrap()
+            .peel_to_blob()
+            .unwrap();
+        assert_eq!(blob.content(), b"inner-working\n");
+        assert!(tree.get_path(Path::new("new.txt")).is_err());
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"later unstaged\n"
+        );
+        assert!(
+            write::handle(10, &store, WorkspaceGitScopeCommitApply, &commit)
+                .await
+                .is_err()
+        );
+        // Local branch review is bound to the nested root, owner and exact
+        // refs. Reference-only operations must preserve dirty working files.
+        let active = inner.head().unwrap().shorthand().unwrap().to_owned();
+        let tip = head.id();
+        // History and tree comparisons must remain read-only even with a
+        // dirty working tree and must never fall back to the outer repo.
+        let before_history_index = std::fs::read(inner.path().join("index")).unwrap();
+        let history_request = json!({"workspaceId":"ws","gitRoot":"packages/inner",
+            "expectedBranch":active,"expectedHeadOid":tip.to_string(),
+            "scopeToken":null,"offset":0});
+        let page = history::handle(10, &store, WorkspaceGitScopeHistory, &history_request)
+            .await
+            .unwrap();
+        assert_eq!(page["items"].as_array().unwrap().len(), 2);
+        assert_eq!(page["items"][0]["oid"], tip.to_string());
+        assert_eq!(page["items"][0]["firstParent"], inner_oid.to_string());
+        assert_eq!(page["items"][1]["oid"], inner_oid.to_string());
+        assert_eq!(page["items"][1]["firstParent"], Value::Null);
+        assert_eq!(page["nextOffset"], Value::Null);
+        assert!(
+            !page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["oid"] == outer_oid.to_string())
+        );
+        let selection = |kind: &str, target: Oid, branch: Option<&str>| {
+            json!({
+                "workspaceId":"ws","gitRoot":"packages/inner","expectedBranch":active,
+                "expectedHeadOid":tip.to_string(),"scopeToken":page["scopeToken"],
+                "kind":kind,"targetCommit":target.to_string(),"targetBranch":branch
+            })
+        };
+        let commit_selection = selection("commit", tip, None);
+        let mut file_request = history_request.clone();
+        file_request["scopeToken"] = page["scopeToken"].clone();
+        file_request["relativePath"] = json!("note.txt");
+        let file_history = history::handle(10, &store, WorkspaceGitScopeFileHistory, &file_request)
+            .await
+            .unwrap();
+        assert_eq!(file_history["items"].as_array().unwrap().len(), 2);
+        assert_eq!(file_history["items"][0]["oid"], tip.to_string());
+        assert_eq!(file_history["items"][0]["status"], "modified");
+        assert_eq!(file_history["items"][1]["oid"], inner_oid.to_string());
+        assert_eq!(file_history["items"][1]["status"], "added");
+        let blame = history::handle(10, &store, WorkspaceGitScopeBlame, &file_request)
+            .await
+            .unwrap();
+        assert_eq!(blame["version"], "head");
+        assert_eq!(blame["totalLines"], 1);
+        assert_eq!(blame["lines"][0]["line"], 1);
+        assert_eq!(blame["lines"][0]["text"], "inner-working");
+        assert_eq!(blame["lines"][0]["commitId"], tip.to_string());
+        assert_eq!(blame["lines"][0]["author"], "Nested Test");
+        assert!(
+            history::handle(11, &store, WorkspaceGitScopeBlame, &file_request)
+                .await
+                .is_err()
+        );
+        let mut invalid_file = file_request.clone();
+        invalid_file["relativePath"] = json!("../../note.txt");
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeFileHistory, &invalid_file)
+                .await
+                .is_err()
+        );
+        invalid_file["relativePath"] = json!("new.txt");
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeBlame, &invalid_file)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            history::handle(10, &store, WorkspaceGitScopeFileHistory, &invalid_file)
+                .await
+                .unwrap()["items"],
+            json!([])
+        );
+        invalid_file = file_request.clone();
+        invalid_file["expectedHeadOid"] = json!(inner_oid.to_string());
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeBlame, &invalid_file)
+                .await
+                .is_err()
+        );
+        let files = history::handle(
+            10,
+            &store,
+            WorkspaceGitScopeRevisionFiles,
+            &commit_selection,
+        )
+        .await
+        .unwrap();
+        assert_eq!(files["baseCommit"], inner_oid.to_string());
+        assert_eq!(
+            files["items"],
+            json!([{"relativePath":"note.txt","status":"modified"}])
+        );
+        let mut patch = commit_selection.clone();
+        patch["revisionToken"] = files["revisionToken"].clone();
+        patch["relativePath"] = json!("note.txt");
+        let result = history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &patch)
+            .await
+            .unwrap();
+        assert!(result["patch"].as_str().unwrap().contains("+inner-working"));
+        assert!(!result["patch"].as_str().unwrap().contains("later unstaged"));
+        assert!(!result["patch"].as_str().unwrap().contains("outer"));
+        assert!(
+            history::handle(11, &store, WorkspaceGitScopeRevisionPatch, &patch)
+                .await
+                .is_err()
+        );
+        patch["relativePath"] = json!("../../note.txt");
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &patch)
+                .await
+                .is_err()
+        );
+        let root_selection = selection("commit", inner_oid, None);
+        let root_files =
+            history::handle(10, &store, WorkspaceGitScopeRevisionFiles, &root_selection)
+                .await
+                .unwrap();
+        assert_eq!(root_files["baseCommit"], Value::Null);
+        assert_eq!(
+            root_files["items"],
+            json!([{"relativePath":"note.txt","status":"added"}])
+        );
+        let mut root_patch = root_selection;
+        root_patch["revisionToken"] = root_files["revisionToken"].clone();
+        root_patch["relativePath"] = json!("note.txt");
+        let result = history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &root_patch)
+            .await
+            .unwrap();
+        assert!(
+            result["patch"]
+                .as_str()
+                .unwrap()
+                .contains("+inner-original")
+        );
+        let branch_selection = selection("branch", inner_oid, Some("topic/inner"));
+        let compared = history::handle(
+            10,
+            &store,
+            WorkspaceGitScopeRevisionFiles,
+            &branch_selection,
+        )
+        .await
+        .unwrap();
+        assert_eq!(compared["baseCommit"], tip.to_string());
+        assert_eq!(compared["targetCommit"], inner_oid.to_string());
+        let mut branch_patch = branch_selection.clone();
+        branch_patch["revisionToken"] = compared["revisionToken"].clone();
+        branch_patch["relativePath"] = json!("note.txt");
+        let result = history::handle(10, &store, WorkspaceGitScopeRevisionPatch, &branch_patch)
+            .await
+            .unwrap();
+        let text = result["patch"].as_str().unwrap();
+        assert!(text.contains("-inner-working") && text.contains("+inner-original"));
+        assert!(
+            history::handle(
+                10,
+                &store,
+                WorkspaceGitScopeRevisionFiles,
+                &selection("commit", outer_oid, None)
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            history::handle(
+                10,
+                &store,
+                WorkspaceGitScopeRevisionFiles,
+                &selection("branch", tip, Some("topic/inner"))
+            )
+            .await
+            .is_err()
+        );
+        let mut stale = history_request.clone();
+        stale["expectedHeadOid"] = json!(inner_oid.to_string());
+        assert!(
+            history::handle(10, &store, WorkspaceGitScopeHistory, &stale)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            before_history_index
+        );
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"later unstaged\n"
+        );
+        let branch_request = |action: &str,
+                              current: &str,
+                              current_oid: Oid,
+                              source: &str,
+                              source_oid: Oid,
+                              new_branch: Option<&str>| {
+            json!({"workspaceId":"ws","gitRoot":"packages/inner","action":action,
+                "expectedBranch":current,"expectedHeadOid":current_oid.to_string(),
+                "sourceBranch":source,"sourceOid":source_oid.to_string(),"newBranch":new_branch})
+        };
+        async fn reviewed_branch(store: &RuntimeStore, mut payload: Value) -> Value {
+            let review = branches::handle(10, store, WorkspaceGitScopeBranchReview, &payload)
+                .await
+                .unwrap();
+            assert_eq!(review["applied"], false);
+            payload["expectedToken"] = review["reviewToken"].clone();
+            payload["confirmed"] = json!(true);
+            branches::handle(10, store, WorkspaceGitScopeBranchApply, &payload)
+                .await
+                .unwrap()
+        }
+        let before_branch_index = std::fs::read(inner.path().join("index")).unwrap();
+        let mut create = branch_request("create", &active, tip, &active, tip, Some("topic/new"));
+        let review = branches::handle(10, &store, WorkspaceGitScopeBranchReview, &create)
+            .await
+            .unwrap();
+        assert!(
+            inner
+                .find_branch("topic/new", git2::BranchType::Local)
+                .is_err()
+        );
+        create["expectedToken"] = review["reviewToken"].clone();
+        create["confirmed"] = json!(false);
+        assert!(
+            branches::handle(10, &store, WorkspaceGitScopeBranchApply, &create)
+                .await
+                .is_err()
+        );
+        create["confirmed"] = json!(true);
+        assert!(
+            branches::handle(11, &store, WorkspaceGitScopeBranchApply, &create)
+                .await
+                .is_err()
+        );
+        assert!(
+            branches::handle(
+                10,
+                &store,
+                WorkspaceGitScopeBranchApply,
+                &json!({"workspaceId":"ws","gitRoot":"packages/inner","action":"create",
+                "expectedBranch":active,"expectedHeadOid":tip.to_string(),
+                "sourceBranch":active,"sourceOid":inner_oid.to_string(),
+                "newBranch":"topic/new","expectedToken":review["reviewToken"],"confirmed":true})
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(
+            branches::handle(10, &store, WorkspaceGitScopeBranchApply, &create)
+                .await
+                .unwrap()["applied"],
+            true
+        );
+        assert_eq!(
+            reviewed_branch(
+                &store,
+                branch_request(
+                    "rename",
+                    &active,
+                    tip,
+                    "topic/new",
+                    tip,
+                    Some("topic/renamed")
+                )
+            )
+            .await["applied"],
+            true
+        );
+        assert!(
+            inner
+                .find_branch("topic/new", git2::BranchType::Local)
+                .is_err()
+        );
+        assert_eq!(
+            reviewed_branch(
+                &store,
+                branch_request("delete", &active, tip, "topic/renamed", tip, None)
+            )
+            .await["applied"],
+            true
+        );
+        assert!(
+            inner
+                .find_branch("topic/renamed", git2::BranchType::Local)
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read(inner.path().join("index")).unwrap(),
+            before_branch_index
+        );
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"later unstaged\n"
+        );
+        assert!(
+            branches::handle(
+                10,
+                &store,
+                WorkspaceGitScopeBranchReview,
+                &branch_request("delete", &active, tip, &active, tip, None)
+            )
+            .await
+            .is_err()
+        );
+        let switch = branch_request("checkout", &active, tip, "topic/inner", inner_oid, None);
+        assert!(
+            branches::handle(10, &store, WorkspaceGitScopeBranchReview, &switch)
+                .await
+                .is_err()
+        );
+        std::fs::write(nested.join("note.txt"), "inner-working\n").unwrap();
+        std::fs::remove_file(nested.join("new.txt")).unwrap();
+        inner
+            .branch("topic/unmerged", &inner.find_commit(tip).unwrap(), false)
+            .unwrap();
+        let switched = reviewed_branch(&store, switch).await;
+        assert_eq!(switched["resultBranch"], "topic/inner");
+        assert_eq!(inner.head().unwrap().target(), Some(inner_oid));
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"inner-original\n"
+        );
+        assert!(
+            branches::handle(
+                10,
+                &store,
+                WorkspaceGitScopeBranchReview,
+                &branch_request(
+                    "delete",
+                    "topic/inner",
+                    inner_oid,
+                    "topic/unmerged",
+                    tip,
+                    None
+                )
+            )
+            .await
+            .is_err()
+        );
+        let switched_back = reviewed_branch(
+            &store,
+            branch_request("checkout", "topic/inner", inner_oid, &active, tip, None),
+        )
+        .await;
+        assert_eq!(switched_back["resultHeadOid"], tip.to_string());
+        assert_eq!(
+            std::fs::read(nested.join("note.txt")).unwrap(),
+            b"inner-working\n"
+        );
+        assert_eq!(_outer.head().unwrap().target().unwrap(), outer_head);
+        assert_eq!(
+            std::fs::read(_outer.path().join("index")).unwrap(),
+            outer_index
+        );
+        assert_eq!(
+            std::fs::read(workspace.join("note.txt")).unwrap(),
+            b"outer-changed\n"
+        );
+        let parent = store.find_workspace("ws").await.unwrap().unwrap();
+        store
+            .upsert_workspace(Workspace {
+                id: "child".into(),
+                instance_id: "child-instance".into(),
+                path: nested.to_string_lossy().into_owned(),
+                ..parent
+            })
+            .await
+            .unwrap();
+        assert!(
+            handle(&store, WorkspaceGitScopeStatus, &request)
+                .await
+                .is_err()
+        );
+    }
+}

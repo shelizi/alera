@@ -43,6 +43,7 @@ class _FolderClient implements MobileRuntimeClient {
     int offset = 0,
     int limit = 100,
     bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
   }) async {
     loadedFolders.add(relativePath);
     final pending = delayed[relativePath];

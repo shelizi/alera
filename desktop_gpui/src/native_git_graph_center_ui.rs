@@ -43,19 +43,7 @@ fn graph_header_action(id:&'static str,kind:UiIcon,tooltip:&'static str)->Button
 
 impl Workbench {
     pub(super) fn open_center_git_graph(&mut self, cx: &mut Context<Self>) {
-        // The large Commit Graph is a central workbench tab, not a sidebar
-        // preview. Opening from Source Control must leave the Dashboard page
-        // before selecting GitHistory, without touching any running Agent.
-        self.clear_dashboard_popup_state();
-        self.global_agent_maximized = false;
-        self.global_agent_history_open = false;
-        self.git_history_tab_open = true;
-        self.git_graph_center_open = true;
-        self.active_git_compare_tab = None;
-        self.active_branch_range_tab = None;
-        self.active_pinned_conflict = None;
         // Classic's main-area Graph starts with all reachable branch tips.
-        // Keep an explicitly selected reference or favorites projection intact.
         let expand_all = self.git_history_options.selected_ref.is_none()
             && !self.git_history_options.favorites_only
             && !self.git_history_options.all_branches;
@@ -63,18 +51,35 @@ impl Workbench {
             self.git_history_options.all_branches = true;
         }
         let first_open = !self.git_history_open;
-        self.git_history_open = true;
+        self.activate_center_git_graph_tab(cx);
         self.refresh_git(cx);
-        self.sync_mixed_tabs(cx);
-        let identity = WorkbenchTabIdentity::GitHistory;
-        self.mixed_panes.activate(&identity);
-        self.mixed_tabs.select(&identity);
-        self.save_mixed_pane_layout(cx);
         if first_open || expand_all || self.git_history.is_none() {
             self.refresh_git_history(cx);
         } else {
             cx.notify();
         }
+    }
+
+    /// Open the same first-class tab without overriding an explicit MCP
+    /// perspective or starting a duplicate history request.
+    pub(super) fn activate_center_git_graph_tab(&mut self, cx: &mut Context<Self>) {
+        // The large Commit Graph is a central workbench tab, not a sidebar
+        // preview. Opening from Source Control must leave the Dashboard page
+        // before selecting GitHistory, without touching any running Agent.
+        self.clear_dashboard_popup_state();
+        self.global_agent_maximized = false;
+        self.global_agent_history_open = false;
+        self.set_mcp_git_history_tab_open(true);
+        self.git_graph_center_open = true;
+        self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
+        self.active_pinned_conflict = None;
+        self.git_history_open = true;
+        self.sync_mixed_tabs(cx);
+        let identity = WorkbenchTabIdentity::GitHistory;
+        self.mixed_panes.activate(&identity);
+        self.mixed_tabs.select(&identity);
+        self.save_mixed_pane_layout(cx);
     }
 
     pub(super) fn close_center_git_graph(&mut self, cx: &mut Context<Self>) {

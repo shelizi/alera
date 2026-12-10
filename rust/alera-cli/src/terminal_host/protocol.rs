@@ -38,6 +38,13 @@ pub const RUNTIME_HOST_MOBILE_TERMINAL_TITLES_CAPABILITY: &str = "mobileTerminal
 pub const RUNTIME_HOST_TERMINAL_NAMED_VIEW_LEASE_CAPABILITY: &str = "terminalNamedViewLeaseV1";
 /// Verified raw snapshot-prefix reuse for mobile terminal.attach.
 pub const RUNTIME_HOST_MOBILE_TERMINAL_SNAPSHOT_PREFIX_CAPABILITY: &str = "mobileTerminalSnapshotPrefixV1";
+/// Opt-in larger byte-exact prefix proof; legacy proofs retain their 4 MiB cap.
+pub const RUNTIME_HOST_MOBILE_TERMINAL_LARGE_SNAPSHOT_PREFIX_CAPABILITY: &str = "mobileTerminalLargeSnapshotPrefixV1";
+/// Exact bounded ranges of retained raw PTY bytes; not standalone VT state.
+pub const RUNTIME_HOST_MOBILE_TERMINAL_HISTORY_PAGE_CAPABILITY: &str = "mobileTerminalHistoryPageV1";
+/// Independently certified line-oriented snapshots. Complex VT falls back.
+pub const RUNTIME_HOST_MOBILE_TERMINAL_LINE_CHECKPOINT_CAPABILITY: &str = "mobileTerminalLineCheckpointV1";
+pub const RUNTIME_HOST_MOBILE_TERMINAL_PORTABLE_CHECKPOINT_CAPABILITY: &str = "mobileTerminalPortableCheckpointV1";
 /// Attach/restart replies are ordered after covered output and before later PTY output.
 /// Phones can use receipt of the response itself as the snapshot/live boundary.
 pub const RUNTIME_HOST_MOBILE_TERMINAL_ORDERED_ATTACH_CAPABILITY: &str = "mobileTerminalOrderedAttachV1";
@@ -67,12 +74,33 @@ pub const RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_OPTIONS_CAPABILITY: &str =
 /// arbitrary commands or sending workspace contents through a cloud server.
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY: &str = "mobileWorkspaceFileDiffV1";
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_GIT_STATUS_CAPABILITY: &str = "mobileWorkspaceGitStatusV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_READ_CAPABILITY: &str = "mobileWorkspaceGitScopeReadV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_WRITE_CAPABILITY: &str = "mobileWorkspaceGitScopeWriteV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_BRANCH_CAPABILITY: &str = "mobileWorkspaceGitScopeBranchV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitScopeHistoryV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_FILE_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitScopeFileHistoryV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY: &str =
     "mobileWorkspaceDirectoryBrowseV1";
+pub const RUNTIME_HOST_MOBILE_DIRECTORY_VIEW_CAPABILITY: &str = "mobileWorkspaceDirectoryViewV1";
+pub const RUNTIME_HOST_MOBILE_ENTRY_DETAILS_CAPABILITY: &str = "mobileWorkspaceEntryDetailsV1";
+pub const RUNTIME_HOST_MOBILE_DESKTOP_NAVIGATION_CAPABILITY: &str = "mobileDesktopNavigationV1";
+pub const RUNTIME_HOST_MOBILE_IMAGE_PREVIEW_CAPABILITY: &str = "mobileWorkspaceImagePreviewV1";
+pub const RUNTIME_HOST_MOBILE_MEDIA_PREVIEW_CAPABILITY: &str = "mobileWorkspaceMediaPreviewV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY: &str = "mobileWorkspaceTextEditV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY: &str = "mobileWorkspaceTextCreateV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_CREATE_CAPABILITY: &str = "mobileWorkspaceDirectoryCreateV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_RENAME_CAPABILITY: &str = "mobileWorkspaceTextRenameV1";
+pub const RUNTIME_HOST_MOBILE_REGULAR_RENAME_CAPABILITY: &str = "mobileWorkspaceRegularRenameV1";
+pub const RUNTIME_HOST_MOBILE_REGULAR_MOVE_CAPABILITY: &str = "mobileWorkspaceRegularMoveV1";
+pub const RUNTIME_HOST_MOBILE_REGULAR_COPY_CAPABILITY: &str = "mobileWorkspaceRegularCopyV1";
+#[cfg(any(windows, target_os = "linux"))]
+pub const RUNTIME_HOST_MOBILE_DIRECTORY_RELOCATE_CAPABILITY: &str = "mobileWorkspaceDirectoryRelocateV1";
+#[cfg(any(windows, target_os = "linux"))]
+pub const RUNTIME_HOST_MOBILE_DIRECTORY_COPY_CAPABILITY: &str = "mobileWorkspaceDirectoryCopyV1";
+#[cfg(any(windows, target_os = "linux"))]
+pub const RUNTIME_HOST_MOBILE_NATIVE_TRASH_CAPABILITY: &str = "mobileWorkspaceNativeTrashV1";
+#[cfg(windows)]
+pub const RUNTIME_HOST_MOBILE_CROSS_VOLUME_TRASH_CAPABILITY: &str = "mobileWorkspaceCrossVolumeTrashV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY: &str = "mobileWorkspaceTextTrashV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY: &str = "mobileWorkspaceTextMoveV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY: &str = "mobileWorkspaceGitStageV1";
@@ -121,6 +149,9 @@ pub const RUNTIME_HOST_MOBILE_CODEX_SESSIONS_CAPABILITY: &str = "mobileCodexSess
 /// A paired phone can upload bounded general files into the runtime-owned
 /// prompt attachment store using the same offset-checked chunking as images.
 pub const RUNTIME_HOST_MOBILE_PROMPT_FILE_UPLOAD_CAPABILITY: &str = "mobilePromptFileUploadV1";
+pub const RUNTIME_HOST_MOBILE_WORKSPACE_UPLOAD_CAPABILITY: &str = "mobileWorkspaceUploadV1";
+pub const RUNTIME_HOST_MOBILE_WORKSPACE_ZIP_CAPABILITY: &str = "mobileWorkspaceZipV1";
+pub const RUNTIME_HOST_MOBILE_WORKSPACE_ZIP_CREATE_CAPABILITY: &str = "mobileWorkspaceZipCreateV1";
 pub const RUNTIME_HOST_MOBILE_PROMPT_ATTACHMENT_READ_CAPABILITY: &str =
     "mobilePromptAttachmentReadV1";
 pub const RUNTIME_HOST_AI_DICTATION_CAPABILITY: &str = "aiDictationV1";

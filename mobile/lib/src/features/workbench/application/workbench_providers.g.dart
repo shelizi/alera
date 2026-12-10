@@ -33,7 +33,7 @@ final class WorkspaceClientProvider
     required WorkspaceClientFamily super.from,
     required String super.argument,
   }) : super(
-         retry: null,
+         retry: disableHostProjectionRetry,
          name: r'workspaceClientProvider',
          isAutoDispose: true,
          dependencies: null,
@@ -73,7 +73,7 @@ final class WorkspaceClientProvider
   }
 }
 
-String _$workspaceClientHash() => r'b5341003821c53a53d92071b38dda218e89bab23';
+String _$workspaceClientHash() => r'1d2ddf922d6b45fb2d740d3ef60cdd5004fcded6';
 
 /// The workspace surface of the host connection. Tests override this with a
 /// fake so workbench controllers can run without a live gateway.
@@ -82,7 +82,7 @@ final class WorkspaceClientFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<MobileWorkspaceClient>, String> {
   WorkspaceClientFamily._()
     : super(
-        retry: null,
+        retry: disableHostProjectionRetry,
         name: r'workspaceClientProvider',
         dependencies: null,
         $allTransitiveDependencies: null,

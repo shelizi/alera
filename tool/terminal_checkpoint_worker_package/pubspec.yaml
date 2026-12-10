@@ -1,0 +1,10 @@
+name: alera_terminal_checkpoint_worker_build
+description: Pure Dart package resolution for the shared terminal checkpoint worker.
+publish_to: none
+environment:
+  sdk: ^3.13.2
+dependencies:
+  xterm2_core:
+    path: ../../third_party/xterm/core
+  # Keep the same Unicode segmentation tables as Classic and mobile.
+  characters: 1.4.1

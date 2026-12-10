@@ -88,9 +88,9 @@ try{
     }else{Write-Host '==> Reuse validated Classic build'}
     $c=Get-Content -LiteralPath $classicReceipt -Raw | ConvertFrom-Json
     if($c.schemaVersion -ne 1 -or $c.commit -ne $ExpectedCommit -or $c.version -ne $ExpectedVersion -or $c.sha256 -notmatch '^[a-f0-9]{64}$' -or $c.size -le 0){throw 'Invalid Classic local artifact receipt.'}
-    $classic=Get-DesktopArchiveInfo $classicZip $ExpectedCommit 'Classic' $ExpectedVersion $c.sha256 -VerifyAll
+    $classic=Get-DesktopArchiveInfo $classicZip $ExpectedCommit 'Classic' $ExpectedVersion $c.sha256 -VerifyAll -RequireCheckpointWorker
     if($classic.size -ne $c.size){throw 'Classic local archive size mismatch.'}
-    $nativeKey=$short+'-dual-'+$classic.cliSha256.Substring(0,16)
+    $nativeKey=Get-DesktopSharedRuntimeKey $short $classic
     $nativeRoot=Join-Path $repo ".worktrees\gpui-final-link-releases\$nativeKey"
     $nativeReceipt=Join-Path $nativeRoot 'validated.json'
     Write-Host '==> GPUI: build its own UI, reuse the exact Classic Runtime CLI'
@@ -98,10 +98,11 @@ try{
     $n=Get-Content -LiteralPath $nativeReceipt -Raw | ConvertFrom-Json
     if($n.schemaVersion -ne 1 -or $n.sourceCommit -ne $ExpectedCommit -or $n.version -ne ('gpui-'+$short) -or $n.attempt -notmatch '^attempt-[a-f0-9]{32}$' -or $n.sha256 -notmatch '^[a-f0-9]{64}$' -or $n.size -le 0 -or $n.relinkedSha256 -notmatch '^[a-fA-F0-9]{64}$' -or $n.relinkedSize -le 0){throw 'Invalid native final-link validation receipt.'}
     $nativeZip=Join-Path (Join-Path $nativeRoot $n.attempt) "AleraNative-Final-Link-Kit-$short.zip"
-    $native=Get-DesktopArchiveInfo $nativeZip $ExpectedCommit 'GPUI' $ExpectedVersion $n.sha256 -VerifyAll
+    $native=Get-DesktopArchiveInfo $nativeZip $ExpectedCommit 'GPUI' $ExpectedVersion $n.sha256 -VerifyAll -RequireCheckpointWorker
     if($native.size -ne $n.size){throw 'GPUI local archive size mismatch.'}
     Assert-DesktopPair $classic $native
     Write-Host "SHARED_RUNTIME_CLI_OK SHA256=$($classic.cliSha256)"
+    Write-Host "SHARED_TERMINAL_CHECKPOINT_OK SHA256=$($classic.workerSha256)"
     $versionName=$ExpectedVersion.Replace('+','-build')
     $name="Alera-Desktop-Final-Link-Kit-v$versionName-$short.zip"
     $bundle=Join-Path $root $name

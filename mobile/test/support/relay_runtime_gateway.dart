@@ -16,11 +16,13 @@ final class RelayRuntimeGateway {
     this.runtimeIdentity,
     this.runtimeId,
     this.supportsRenewal,
+    this.ignoreStatusOnFirstConnection,
   );
 
   static Future<RelayRuntimeGateway> start({
     String runtimeId = 'runtime-1',
     bool supportsRenewal = false,
+    bool ignoreStatusOnFirstConnection = false,
   }) async {
     final identity = await RelayIdentityKeyPair.generate();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -31,7 +33,7 @@ final class RelayRuntimeGateway {
         protocolSelector: (_) => relayControlProtocol,
       );
       gateway._sockets.add(socket);
-      gateway._served.add(gateway._serve(socket));
+      gateway._served.add(gateway._serve(socket, gateway._sockets.length));
     });
     gateway = RelayRuntimeGateway._(
       server,
@@ -39,6 +41,7 @@ final class RelayRuntimeGateway {
       identity,
       runtimeId,
       supportsRenewal,
+      ignoreStatusOnFirstConnection,
     );
     return gateway;
   }
@@ -51,6 +54,8 @@ final class RelayRuntimeGateway {
   final RelayIdentityKeyPair runtimeIdentity;
   final String runtimeId;
   final bool supportsRenewal;
+  final bool ignoreStatusOnFirstConnection;
+  int ignoredStatusRequests = 0;
   final List<Map<String, Object?>> hellos = <Map<String, Object?>>[];
   final List<String> renewalOrder = <String>[];
   final Completer<void> runtimeRenewalStarted = Completer<void>();
@@ -64,8 +69,9 @@ final class RelayRuntimeGateway {
   List<WebSocket> get sockets => List<WebSocket>.unmodifiable(_sockets);
 
   Future<void> closeSocket(int index) => _sockets[index].close();
+  Future<void> waitForSocketClose(int index) => _served[index];
 
-  Future<void> _serve(WebSocket socket) async {
+  Future<void> _serve(WebSocket socket, int connectionNumber) async {
     RelayCryptoSession? session;
     var confirmed = false;
     final fragments = RelayFragmentReassembler();
@@ -138,6 +144,12 @@ final class RelayRuntimeGateway {
         final envelope = fragments.accept(bytes);
         if (envelope == null) continue;
         final request = decodeRelayJson(await session.open(envelope));
+        if (ignoreStatusOnFirstConnection &&
+            connectionNumber == 1 &&
+            request['type'] == 'mobile.status.get') {
+          ignoredStatusRequests++;
+          continue;
+        }
         final payload = request['payload']! as Map<String, Object?>;
         Map<String, Object?> responsePayload = payload;
         if (request['type'] == 'mobile.relayAuthorization.renew') {
@@ -195,11 +207,15 @@ final class RelayCloudFixture
     this.gateway, {
     this.delayRenewal = false,
     this.initialGrantSeconds = 120,
+    this.subsequentGrantSeconds,
+    this.grantFailure,
   });
 
   final RelayRuntimeGateway gateway;
   final bool delayRenewal;
   final int initialGrantSeconds;
+  final int? subsequentGrantSeconds;
+  final Object? Function(int attempt)? grantFailure;
   int discoveryCalls = 0;
   int registrationCalls = 0;
   int grantCalls = 0;
@@ -249,13 +265,21 @@ final class RelayCloudFixture
     required String runtimeId,
   }) {
     grantCalls += 1;
+    final failure = grantFailure?.call(grantCalls);
+    if (failure != null) return Future<CloudRelayGrant>.error(failure);
     if (grantCalls > 1 && delayRenewal) {
       if (!renewalGrantRequested.isCompleted) {
         renewalGrantRequested.complete();
       }
       return _renewalGrant.future;
     }
-    return Future<CloudRelayGrant>.value(_grant(initialGrantSeconds));
+    return Future<CloudRelayGrant>.value(
+      _grant(
+        grantCalls == 1
+            ? initialGrantSeconds
+            : subsequentGrantSeconds ?? initialGrantSeconds,
+      ),
+    );
   }
 
   CloudRelayGrant _grant(int expiresIn) {
