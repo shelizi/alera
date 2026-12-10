@@ -53,6 +53,32 @@ The mobile home screen waits for stored hosts and account initialization before 
 
 Foreground consumers share one `mobile.status.get` probe per connection. The additive `includeNetworkStatus: false` field avoids spawning Tailscale and NetBird detection commands for connection checks; an older runtime can ignore it without a protocol change. The request deadline is four seconds and removes timed-out requests from the pending map. A paired host's direct socket attempt has a three-second connection deadline before transport-only relay fallback. Optional crash-report metadata no longer delays authentication. Probe results from an earlier lifecycle transition cannot reattach a terminal after it has gone into the background.
 
+Local connection diagnostics distinguish recovery after an observed loss from
+initial setup and deliberate healthy-client replacement. The mobile Host
+controller counts recovery attempts, completed unsuccessful attempts and
+successful authenticated reconnections; elapsed recovery time includes retry
+waits and any time spent paused. Its Host card displays the last recovery
+duration and the RTT of the existing encrypted status RPC. Failed/stale
+probes and background transitions clear the latency sample. A failed or
+cancelled setup after loss is an unsuccessful attempt, not necessarily a
+network failure. These counters live only as long as the Host controller.
+
+Runtime Relay status includes local generation-scoped recovery diagnostics.
+Runtime success refers to WebSocket setup, not the mobile's end-to-end
+authentication or confirmation of application delivery. Its RTT measures
+matched native Ping/Pong round trips to the Relay, including local queueing;
+no extra heartbeat is sent. First or stale RTT samples remain unknown.
+Both clients use monotonic elapsed times and count only completed recovery
+attempts in the success-rate denominator. Neither sends these diagnostics
+to an external telemetry provider.
+
+The Runtime's renewal and reconnect lanes honor retryable HTTP Retry-After
+responses, including WebSocket upgrade failures. Renewal retries use the
+existing bounded jittered exponential backoff; the pending monotonic grant
+cooldown survives socket failure and expiry within the same generation.
+Unrepresentable or longer-than-one-year retry deadlines block automatic
+retry instead of overflowing timers or shortening the requested wait.
+
 The desktop exposes authenticated live relay peers in `connectedRelayDevices`, separate from locally paired devices. Their access comes from Cloud authorization, so the desktop does not offer the local pairing rename/revoke/delete actions for them. Disconnects emit `mobileDevicesChanged`, and disabling Remote Access disconnects all relay clients. Presence is live-only, not a durable inventory of every mobile installation on the account.
 
 Desktop status requests that need overlay diagnostics run those commands concurrently outside the server actor, so opening Mobile Devices settings cannot delay terminal traffic or a phone's foreground probe. The actor rechecks live relay presence when the diagnostics complete rather than returning a device that disconnected while they were running.

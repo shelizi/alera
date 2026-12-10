@@ -30,6 +30,9 @@ use tokio_tungstenite::{
 #[path = "relay_failure.rs"]
 mod failure;
 use failure::RelayRejected;
+#[path = "relay_runtime_health.rs"]
+mod health;
+use health::RelayHealth;
 
 #[path = "relay_runtime_peer.rs"]
 mod peer;
@@ -99,6 +102,7 @@ async fn run(
     mut stop: oneshot::Receiver<()>,
     generation: u64,
 ) {
+    let mut health = RelayHealth::default();
     let Ok(verifier) = GrantVerifier::for_origin(service.base_url()) else {
         report(
             &inbox,
@@ -106,34 +110,57 @@ async fn run(
             "blocked",
             Some("configuration_invalid"),
             None,
+            &health,
         );
         return;
     };
     let mut backoff = RelayRetryBackoff::default();
     loop {
-        report(&inbox, generation, "connecting", None, None);
+        health.attempting();
+        report(&inbox, generation, "connecting", None, None, &health);
         let result = tokio::select! {
             _ = &mut stop => return,
-            result = connect_and_serve(service.as_ref(), &runtime_id, &inbox, &next_client_id, &verifier, &mut backoff, generation, None) => result,
+            result = connect_and_serve(service.as_ref(), &runtime_id, &inbox, &next_client_id, &verifier, &mut backoff, generation, None, &mut health) => result,
         };
+        health.ended(tokio::time::Instant::now());
         let Err(error) = result else {
             return;
         };
         let mut delay = backoff.next_delay();
         let (cause, retryable, retry_after) = failure::retry_policy(&error);
         if !retryable {
-            report(&inbox, generation, "blocked", Some(cause), None);
+            report(&inbox, generation, "blocked", Some(cause), None, &health);
             return;
         }
         if let Some(retry) = retry_after {
             delay = delay.max(retry);
+        }
+        delay = delay.max(health.grant_retry_remaining(tokio::time::Instant::now()));
+        // Do not shorten absurd server deadlines or overflow timer arithmetic.
+        if delay > failure::MAX_RETRY_AFTER {
+            report(
+                &inbox,
+                generation,
+                "blocked",
+                Some("retry_after_exceeds_limit"),
+                None,
+                &health,
+            );
+            return;
         }
         tracing::warn!(
             retry_ms = delay.as_millis(),
             cause,
             "remote relay disconnected; retry scheduled"
         );
-        report(&inbox, generation, "retrying", Some(cause), Some(delay));
+        report(
+            &inbox,
+            generation,
+            "retrying",
+            Some(cause),
+            Some(delay),
+            &health,
+        );
         tokio::select! { _ = tokio::time::sleep(delay) => {}, _ = &mut stop => return }
     }
 }
@@ -147,6 +174,7 @@ async fn connect_and_serve(
     backoff: &mut RelayRetryBackoff,
     generation: u64,
     mcp_config: Option<McpRelayConfig>,
+    health: &mut RelayHealth,
 ) -> anyhow::Result<()> {
     let established = tokio::time::timeout(Duration::from_secs(30), async {
         let identity = Arc::new(service.relay_identity().await?);
@@ -166,7 +194,9 @@ async fn connect_and_serve(
     })
     .await??;
     let (identity, mut grant, socket, response) = established;
-    report(inbox, generation, "connected", None, None);
+    let mut expiry = grant_expiry(&grant)?;
+    health.connected(tokio::time::Instant::now());
+    report(inbox, generation, "connected", None, None, health);
     let negotiated = response
         .headers()
         .get("sec-websocket-protocol")
@@ -185,7 +215,7 @@ async fn connect_and_serve(
     let mut peers = HashMap::<String, peer::Peer>::new();
     let budget = Arc::new(Semaphore::new(client_budget::RELAY_RUNTIME_BYTES));
     let mut renewals = futures_util::stream::FuturesUnordered::new();
-    let mut expiry = grant_expiry(&grant)?;
+    let mut renewal_backoff = RelayRetryBackoff::default();
     let mut renew_at = expiry - if negotiated { 30 } else { 5 };
     let mut pending_renewal: Option<(u64, RelayGrant)> = None;
     let mut renewal_id = 0_u64;
@@ -221,10 +251,13 @@ async fn connect_and_serve(
                 if !healthy && connected_at.elapsed() >= Duration::from_secs(30) { backoff.reset(); healthy = true; }
                 if last_received.elapsed() >= Duration::from_secs(40) { anyhow::bail!("relay heartbeat timed out"); }
                 if last_ping.elapsed() >= Duration::from_secs(20) {
-                    control.try_send(Message::Ping(Vec::new().into()))?;
                     last_ping = tokio::time::Instant::now();
+                    let (payload, cleared) = health.begin_ping(last_ping);
+                    control.try_send(Message::Ping(payload.to_vec().into()))?;
+                    if cleared { report(inbox, generation, "connected", None, None, health); }
                 }
-                if now >= renew_at && renewals.is_empty() && pending_renewal.is_none() {
+                if now >= renew_at && renewals.is_empty() && pending_renewal.is_none()
+                    && health.grant_retry_remaining(tokio::time::Instant::now()).is_zero() {
                     if !negotiated { anyhow::bail!("legacy relay renewal requires reconnect"); }
                     renewals.push(tokio::time::timeout(Duration::from_secs(15), service.relay_grant()));
                 }
@@ -242,8 +275,15 @@ async fn connect_and_serve(
                         control.try_send(Message::Binary(bytes.into()))?;
                         pending_renewal = Some((renewal_id, renewed));
                     }
-                    Ok(Err(error)) if !failure::retry_policy(&error).1 => return Err(error),
-                    _ => { renew_at = chrono::Utc::now().timestamp() + 2; }
+                    Ok(Err(error)) => {
+                        let (_, retryable, retry_after) = failure::retry_policy(&error);
+                        if !retryable { return Err(error); }
+                        let delay = renewal_backoff.next_delay().max(retry_after.unwrap_or_default());
+                        health.defer_grant(tokio::time::Instant::now(), delay)?;
+                    }
+                    Err(_) => {
+                        health.defer_grant(tokio::time::Instant::now(), renewal_backoff.next_delay())?;
+                    }
                 }
             }
             _ = presence.tick(), if refreshes.is_empty() => { refreshes.push(service.relay_identity()); }
@@ -260,6 +300,12 @@ async fn connect_and_serve(
                     Some(Ok(Message::Binary(bytes))) => bytes.to_vec(),
                     Some(Ok(Message::Text(text))) => text.as_bytes().to_vec(),
                     Some(Ok(Message::Ping(payload))) => { control.try_send(Message::Pong(payload))?; continue; }
+                    Some(Ok(Message::Pong(payload))) => {
+                        if health.pong(&payload, last_received) {
+                            report(inbox, generation, "connected", None, None, health);
+                        }
+                        continue;
+                    }
                     Some(Ok(Message::Close(Some(frame)))) if u16::from(frame.code) == 4001 => return Err(failure::RelayReplaced.into()),
                     Some(Ok(Message::Close(Some(frame)))) if matches!(u16::from(frame.code), 1007..=1009) => return Err(RelayRejected.into()),
                     Some(Ok(Message::Close(_))) | None => anyhow::bail!("relay websocket closed"),
@@ -271,11 +317,15 @@ async fn connect_and_serve(
                     let value: serde_json::Value = serde_json::from_slice(&bytes[2..])?;
                     if let Some((id, renewed)) = pending_renewal.take() {
                         if value["id"].as_u64() != Some(id) { pending_renewal = Some((id, renewed)); continue; }
-                        if value["type"] == "auth.error" && value["code"] == "relay_authorization_unavailable" { renew_at = chrono::Utc::now().timestamp() + 2; continue; }
+                        if value["type"] == "auth.error" && value["code"] == "relay_authorization_unavailable" {
+                            health.defer_grant(tokio::time::Instant::now(), renewal_backoff.next_delay())?;
+                            continue;
+                        }
                         if value["type"] != "auth.renewed" || value["expiresAt"].as_i64() != Some(grant_expiry(&renewed)?) { return Err(RelayRejected.into()); }
                         expiry = grant_expiry(&renewed)?;
                         renew_at = expiry - 30;
                         grant = renewed;
+                        renewal_backoff.reset();
                     }
                     continue;
                 }
@@ -353,12 +403,14 @@ fn report(
     state: &str,
     error: Option<&str>,
     retry: Option<Duration>,
+    health: &RelayHealth,
 ) {
     let _ = inbox.send(ServerCommand::RelayStatus { generation, payload: serde_json::json!({
         "state": state, "transport": "relay", "lastError": error,
         "nextRetryAt": retry.map(|delay| chrono::Utc::now() + chrono::Duration::milliseconds(delay.as_millis() as i64)),
         "updatedAt": chrono::Utc::now(),
-        "connectedAt": (state == "connected").then(chrono::Utc::now),
+        "connectedAt": health.connected_at(),
+        "diagnostics": health.json(),
     }) });
 }
 

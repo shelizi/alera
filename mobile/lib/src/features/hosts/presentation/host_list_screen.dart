@@ -351,6 +351,15 @@ class const _HostConnectionStatus({
         : health.nextRetryAt != null
         ? 'Retrying at ${TimeOfDay.fromDateTime(health.nextRetryAt!.toLocal()).format(context)}'
         : 'Unavailable';
+    final rtt = health.diagnostics.lastProbeRtt;
+    final recovery = health.diagnostics.lastRecovery;
+    final diagnosticsLabel = [
+      if (ready && rtt != null) '${rtt.inMilliseconds} ms RTT',
+      if (ready && recovery != null)
+        'Recovered in ${(recovery.inMilliseconds / 1000).toStringAsFixed(1)}s',
+      if (!ready && health.diagnostics.recovering)
+        'Recovery attempts: ${health.diagnostics.recoveryAttempts}',
+    ].join(' · ');
     return Row(
       children: <Widget>[
         if (connecting)
@@ -366,7 +375,17 @@ class const _HostConnectionStatus({
           ),
         const SizedBox(width: AleraTokens.spaceSm),
         Flexible(
-          child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+          child: Column(
+            crossAxisAlignment: .start,
+            children: [
+              Text(label, style: Theme.of(context).textTheme.labelSmall),
+              if (diagnosticsLabel.isNotEmpty)
+                Text(
+                  diagnosticsLabel,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+            ],
+          ),
         ),
         if (!connecting && !ready) ...<Widget>[
           const SizedBox(width: AleraTokens.spaceSm),

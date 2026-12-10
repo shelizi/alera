@@ -21,6 +21,28 @@ fn relay_retry_backoff_resets_after_a_successful_connection() {
 }
 
 #[test]
+fn websocket_retry_after_is_respected_only_for_retryable_failures() {
+    use super::failure::retry_policy;
+    use std::time::Duration;
+    for (status, retry, expected) in [
+        (429, "8", Some(Duration::from_secs(8))),
+        (503, "3", Some(Duration::from_secs(3))),
+        (503, "invalid", None),
+        (403, "90", None),
+    ] {
+        let response = tokio_tungstenite::tungstenite::http::Response::builder()
+            .status(status)
+            .header("retry-after", retry)
+            .body(None::<Vec<u8>>)
+            .unwrap();
+        let error: anyhow::Error = Error::Http(Box::new(response)).into();
+        let (_, retryable, delay) = retry_policy(&error);
+        assert_eq!(retryable, status != 403);
+        assert_eq!(delay, expected);
+    }
+}
+
+#[test]
 fn relay_request_preserves_websocket_handshake_headers() {
     let request = relay_request("wss://relay.example/v1/relay/runtime", "relay-grant")
         .expect("relay request");
@@ -120,6 +142,7 @@ async fn relay_mcp_websocket_routes_reserved_calls_and_disconnects_live_reads() 
             &mut backoff,
             1,
             Some(config),
+            &mut RelayHealth::default(),
         )
         .await
     });

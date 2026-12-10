@@ -48,6 +48,7 @@ async fn relay_cross_language_fixture() {
     let (inbox, mut commands) = mpsc::unbounded_channel();
     let ids = Arc::new(AtomicU64::new(1));
     let mut backoff = RelayRetryBackoff::default();
+    let mut health = RelayHealth::default();
     let transport = connect_and_serve(
         &account,
         "fixture-runtime",
@@ -57,6 +58,7 @@ async fn relay_cross_language_fixture() {
         &mut backoff,
         1,
         None,
+        &mut health,
     );
     tokio::pin!(transport);
     let mut handles = HashMap::<u64, ClientHandle>::new();
