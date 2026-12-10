@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/workbench/application/deferred_workspa
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_list_projection.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_archive_screen.dart';
@@ -19,8 +20,6 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_h
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-enum _BranchFilter { all, available, merged }
 
 class WorkspaceGitBranchManagerScreen extends ConsumerStatefulWidget {
   const WorkspaceGitBranchManagerScreen({
@@ -41,7 +40,8 @@ class WorkspaceGitBranchManagerScreen extends ConsumerStatefulWidget {
 class _WorkspaceGitBranchManagerScreenState
     extends ConsumerState<WorkspaceGitBranchManagerScreen> {
   final _query = TextEditingController();
-  _BranchFilter _filter = _BranchFilter.all;
+  final _projectionCache = MobileGitBranchProjectionCache();
+  MobileGitBranchFilter _filter = MobileGitBranchFilter.all;
   bool _remote = false;
   bool _favoritesOnly = false;
   MobileProjectBranchFavorites? _favorites;
@@ -743,7 +743,7 @@ class _WorkspaceGitBranchManagerScreenState
       }
       setState(() {
         _remote = false;
-        _filter = _BranchFilter.all;
+        _filter = MobileGitBranchFilter.all;
         _query.text = review.localBranch;
         _notice =
             'Checked out ${review.localBranch} tracking ${review.sourceBranch}.';
@@ -1192,7 +1192,7 @@ class _WorkspaceGitBranchManagerScreenState
         };
         if (newName != null) {
           _query.text = newName;
-          _filter = _BranchFilter.all;
+          _filter = MobileGitBranchFilter.all;
           _remote = false;
           _favoritesOnly = false;
         }
@@ -1225,36 +1225,18 @@ class _WorkspaceGitBranchManagerScreenState
         ? _catalog
         : null;
     final favorites = catalog == null ? null : _favorites;
-    final pinned = favorites?.branches.toSet() ?? const <String>{};
     final remote = _remote && catalog?.remoteItems != null;
-    final all =
-        (remote ? catalog?.remoteItems : catalog?.items) ??
-        const <MobileLocalBranch>[];
-    final needle = _query.text.trim().toLowerCase();
-    final visible =
-        all
-            .where(
-              (item) =>
-                  (item.name.toLowerCase().contains(needle) ||
-                      item.oid.contains(needle)) &&
-                  (!_favoritesOnly ||
-                      favorites == null ||
-                      pinned.contains(item.name)) &&
-                  (remote ||
-                      switch (_filter) {
-                        _BranchFilter.all => true,
-                        _BranchFilter.available => !item.protected,
-                        _BranchFilter.merged => item.merged && !item.protected,
-                      }),
-            )
-            .toList()
-          ..sort((a, b) {
-            final order =
-                (pinned.contains(b.name) ? 1 : 0) -
-                (pinned.contains(a.name) ? 1 : 0);
-            return order == 0 ? a.name.compareTo(b.name) : order;
-          });
-    final current = catalog?.find(catalog.branch);
+    final projection = _projectionCache.project(
+      catalog: catalog,
+      favorites: favorites,
+      remote: remote,
+      filter: _filter,
+      query: _query.text,
+      favoritesOnly: _favoritesOnly,
+    );
+    final pinned = projection.pinned;
+    final visible = projection.visible;
+    final current = projection.current;
     final canRemote = _remoteClient(connection, catalog) != null;
     return PopScope(
       canPop: !_mutating,
@@ -1359,12 +1341,12 @@ class _WorkspaceGitBranchManagerScreenState
                           spacing: 6,
                           children: [
                             if (!remote)
-                              for (final filter in _BranchFilter.values)
+                              for (final filter in MobileGitBranchFilter.values)
                                 ChoiceChip(
                                   label: Text(switch (filter) {
-                                    _BranchFilter.all => 'All',
-                                    _BranchFilter.available => 'Unused',
-                                    _BranchFilter.merged => 'Merged',
+                                    MobileGitBranchFilter.all => 'All',
+                                    MobileGitBranchFilter.available => 'Unused',
+                                    MobileGitBranchFilter.merged => 'Merged',
                                   }),
                                   selected: _filter == filter,
                                   onSelected: _mutating || _reviewing
@@ -1383,7 +1365,7 @@ class _WorkspaceGitBranchManagerScreenState
                               ),
                           ],
                         ),
-                        Text('${visible.length} of ${all.length} branches'),
+                        Text('${visible.length} of ${projection.allCount} branches'),
                         if (!_fresh)
                           Text(
                             _loading ? 'Showing previous branches · Updating…' : 'Previous branch snapshot · Refresh to enable actions.',

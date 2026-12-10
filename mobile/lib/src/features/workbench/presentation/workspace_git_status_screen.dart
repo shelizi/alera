@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart'
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_change_selection.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_list_projection.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_switch.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
@@ -47,6 +48,7 @@ class _WorkspaceGitStatusScreenState
   bool? _selectionStage;
   final _selected = <String, MobileWorkspaceGitStatusEntry>{};
   final _filter = TextEditingController();
+  final _projectionCache = MobileGitStatusProjectionCache();
 
   bool get _selecting => _selectionStage != null;
   late final _readCache = ref.read(mobileGitReadCacheProvider);
@@ -637,17 +639,14 @@ class _WorkspaceGitStatusScreenState
   }
 
   Widget _selectionContent(
-    List<MobileWorkspaceGitStatusEntry> items, {
+    MobileGitStatusProjection projection, {
     required bool stage,
     required bool canDiffArea,
   }) {
     final query = _filter.text.trim().toLowerCase();
-    final visible = items
-        .where((item) => item.relativePath.toLowerCase().contains(query))
-        .toList();
-    final eligible = visible
-        .where((item) => isSelectableGitChange(item, stage))
-        .toList();
+    final selection = projection.selection(stage, query);
+    final visible = selection.visible;
+    final eligible = selection.eligible;
     final allSelected =
         eligible.isNotEmpty &&
         eligible.every((item) => _selected.containsKey(item.relativePath));
@@ -1123,21 +1122,10 @@ class _WorkspaceGitStatusScreenState
                         ),
                       );
                     }
-                    final staged = status.items
-                        .where((item) => item.staged)
-                        .toList();
-                    final unstaged = status.items
-                        .where((item) => item.unstaged || !item.staged)
-                        .toList();
-                    final batchStage = unstaged
-                        .where((item) => isSelectableGitChange(item, true))
-                        .toList();
-                    final batchUnstage = staged
-                        .where((item) => isSelectableGitChange(item, false))
-                        .toList();
+                    final projection = _projectionCache.project(status);
                     if (_selectionStage case final stage?) {
                       return _selectionContent(
-                        stage ? unstaged : staged,
+                        projection,
                         stage: stage,
                         canDiffArea: canDiffArea,
                       );
@@ -1281,32 +1269,8 @@ class _WorkspaceGitStatusScreenState
                           subtitle: Text('No uncommitted changes.'),
                         ),
                     ];
-                    final groups = [
-                      (
-                        title: 'Staged Changes',
-                        items: staged,
-                        batch: batchUnstage,
-                        stage: false,
-                      ),
-                      (
-                        title: 'Changes',
-                        items: unstaged,
-                        batch: batchStage,
-                        stage: true,
-                      ),
-                    ].where((group) => group.items.isNotEmpty).toList();
-                    final indices = <Key, int>{};
-                    var rowCount = headers.length;
-                    for (final group in groups) {
-                      rowCount++; // group header
-                      for (final item in group.items) {
-                        indices[ValueKey((
-                              group.stage ? 'changes' : 'staged',
-                              item.relativePath,
-                            ))] =
-                            rowCount++;
-                      }
-                    }
+                    final groups = projection.groups;
+                    final rowCount = headers.length + projection.rowCount;
                     return RefreshIndicator(
                       onRefresh: () async {
                         if (!_mutating && !_refreshing) await _refresh();
@@ -1315,7 +1279,10 @@ class _WorkspaceGitStatusScreenState
                         key: PageStorageKey('git-status-${widget.workspaceId}'),
                         physics: const AlwaysScrollableScrollPhysics(),
                         itemCount: rowCount,
-                        findChildIndexCallback: (key) => indices[key],
+                        findChildIndexCallback: (key) {
+                          final offset = projection.indexOf(key);
+                          return offset == null ? null : headers.length + offset;
+                        },
                         itemBuilder: (context, index) {
                           if (index < headers.length) return headers[index];
                           var offset = index - headers.length;
