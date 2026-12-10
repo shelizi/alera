@@ -237,40 +237,44 @@ void main() {
     },
   );
 
-  test('workspace invalidation preserves unrelated sessions and pending reads', () async {
-    final source = Object();
-    final cache = MobileWorkspaceFilenameCache();
-    const other = ('host', 'other-workspace', false);
-    const hidden = ('host', 'workspace', true);
-    final original = cache.session(_scope, source);
-    final hiddenSession = cache.session(hidden, source);
-    final unaffected = cache.session(other, source);
-    original.record('', [_entry('old.txt')]);
-    hiddenSession.record('', [_entry('hidden.txt')]);
-    unaffected.record('', [_entry('retained.txt')]);
-    final gate = Completer<MobileWorkspaceDirectoryPage>();
-    var calls = 0;
-    Future<MobileWorkspaceDirectoryPage> read() {
-      calls++;
-      return gate.future;
-    }
-    final first = unaffected.readPage('', 0, 100, read);
-    cache.invalidateWorkspace('host', 'workspace');
-    final second = cache.session(other, source).readPage('', 0, 100, read);
-    expect(calls, 1);
-    expect(cache.preview(_scope, source, 'old'), isEmpty);
-    expect(cache.preview(hidden, source, 'hidden'), isEmpty);
-    expect(cache.preview(other, source, 'retained'), hasLength(1));
-    gate.complete(_page([_entry('updated.txt')], 0, 100));
-    final result = await first;
-    expect((await second).items.single.name, 'updated.txt');
-    unaffected.record('', result.items);
-    original.record('', [_entry('late.txt')]);
-    hiddenSession.record('', [_entry('late-hidden.txt')]);
-    expect(cache.preview(other, source, 'updated'), hasLength(1));
-    expect(cache.preview(_scope, source, 'late'), isEmpty);
-    expect(cache.preview(hidden, source, 'late'), isEmpty);
-  });
+  test(
+    'workspace invalidation preserves unrelated sessions and pending reads',
+    () async {
+      final source = Object();
+      final cache = MobileWorkspaceFilenameCache();
+      const other = ('host', 'other-workspace', false);
+      const hidden = ('host', 'workspace', true);
+      final original = cache.session(_scope, source);
+      final hiddenSession = cache.session(hidden, source);
+      final unaffected = cache.session(other, source);
+      original.record('', [_entry('old.txt')]);
+      hiddenSession.record('', [_entry('hidden.txt')]);
+      unaffected.record('', [_entry('retained.txt')]);
+      final gate = Completer<MobileWorkspaceDirectoryPage>();
+      var calls = 0;
+      Future<MobileWorkspaceDirectoryPage> read() {
+        calls++;
+        return gate.future;
+      }
+
+      final first = unaffected.readPage('', 0, 100, read);
+      cache.invalidateWorkspace('host', 'workspace');
+      final second = cache.session(other, source).readPage('', 0, 100, read);
+      expect(calls, 1);
+      expect(cache.preview(_scope, source, 'old'), isEmpty);
+      expect(cache.preview(hidden, source, 'hidden'), isEmpty);
+      expect(cache.preview(other, source, 'retained'), hasLength(1));
+      gate.complete(_page([_entry('updated.txt')], 0, 100));
+      final result = await first;
+      expect((await second).items.single.name, 'updated.txt');
+      unaffected.record('', result.items);
+      original.record('', [_entry('late.txt')]);
+      hiddenSession.record('', [_entry('late-hidden.txt')]);
+      expect(cache.preview(other, source, 'updated'), hasLength(1));
+      expect(cache.preview(_scope, source, 'late'), isEmpty);
+      expect(cache.preview(hidden, source, 'late'), isEmpty);
+    },
+  );
 
   test('preview does not reverse the directory LRU order', () {
     final source = Object();
@@ -299,6 +303,126 @@ void main() {
     expect(cache.preview(_scope, source, 'fresh'), hasLength(1));
     expect(cache.preview(_scope, source, 'late'), isEmpty);
   });
+
+  test(
+    'known deep matches jump ahead of cold siblings without losing new hits',
+    () async {
+      final source = Object();
+      final cache = MobileWorkspaceFilenameCache();
+      final tree = {
+        '': [
+          for (var i = 0; i < 60; i++) _entry('cold$i', directory: true),
+          _entry('known', directory: true),
+          for (var i = 60; i < 120; i++) _entry('cold$i', directory: true),
+        ],
+        for (var i = 0; i < 120; i++)
+          'cold$i': [if (i == 119) _entry('cold$i/needle-new.txt')],
+        'known': [_entry('known/deep', directory: true)],
+        'known/deep': [
+          const MobileWorkspaceDirectoryEntry(
+            name: 'needle.txt',
+            relativePath: 'known/deep/needle.txt',
+            isDirectory: false,
+            sizeBytes: 99,
+          ),
+        ],
+      };
+      final reads = <(String, int)>[];
+      Future<MobileWorkspaceDirectoryPage> read(
+        String path,
+        int offset,
+        int limit,
+      ) async {
+        reads.add((path, offset));
+        return _page(tree[path]!, offset, limit);
+      }
+
+      final cold = MobileWorkspaceFilenameSearch('needle', read: read);
+      var first = <MobileWorkspaceDirectoryEntry>[];
+      while (first.isEmpty && cold.hasMore) {
+        first = await cold.next(isCurrent: () => true);
+      }
+      expect(first.single.relativePath, 'cold119/needle-new.txt');
+      expect(reads, hasLength(123));
+      reads.clear();
+      // Only a deep directory is cached; root and siblings must be read.
+      final session = cache.session(_scope, source);
+      session.record('known/deep', [_entry('known/deep/needle.txt')]);
+      final warm = MobileWorkspaceFilenameSearch(
+        'needle',
+        read: read,
+        cache: session,
+      );
+      first = await warm.next(isCurrent: () => true);
+      expect(first.single.relativePath, 'known/deep/needle.txt');
+      expect(
+        first.single.sizeBytes,
+        99,
+      ); // Fresh Host metadata, not cached size.
+      expect(reads, [('', 0), ('', 100), ('known', 0), ('known/deep', 0)]);
+      expect(await _drain(warm), ['cold119/needle-new.txt']);
+      expect(reads.toSet(), hasLength(reads.length));
+    },
+  );
+
+  test(
+    'cached orphan never bypasses traversal of reachable ancestors',
+    () async {
+      final source = Object();
+      final cache = MobileWorkspaceFilenameCache();
+      final session = cache.session(_scope, source);
+      session.record('gone/deep', [_entry('gone/deep/needle.txt')]);
+      final reads = <String>[];
+      final search = MobileWorkspaceFilenameSearch(
+        'needle',
+        cache: session,
+        read: (path, offset, limit) async {
+          reads.add(path);
+          expect(path, '');
+          return _page([_entry('needle-new.txt')], offset, limit);
+        },
+      );
+      expect(await _drain(search), ['needle-new.txt']);
+      expect(reads, ['']);
+    },
+  );
+
+  test(
+    'preferred directory finishes pagination before another branch',
+    () async {
+      final source = Object();
+      final cache = MobileWorkspaceFilenameCache();
+      final session = cache.session(_scope, source);
+      session.record('branch', [_entry('branch/needle0.txt')]);
+      final tree = {
+        '': [
+          _entry('other', directory: true),
+          _entry('branch', directory: true),
+        ],
+        'branch': [
+          _entry('branch/needle0.txt'),
+          for (var i = 0; i < 99; i++) _entry('branch/file$i.txt'),
+          _entry('branch/needle1.txt'),
+        ],
+        'other': [_entry('other/needle2.txt')],
+      };
+      final reads = <(String, int)>[];
+      final search = MobileWorkspaceFilenameSearch(
+        'needle',
+        cache: session,
+        read: (path, offset, limit) async {
+          reads.add((path, offset));
+          return _page(tree[path]!, offset, limit);
+        },
+      );
+      expect(await _drain(search), [
+        'branch/needle0.txt',
+        'branch/needle1.txt',
+        'other/needle2.txt',
+      ]);
+      expect(reads, [('', 0), ('branch', 0), ('branch', 100), ('other', 0)]);
+    },
+  );
 
   test('failed coalesced read does not poison later attempts', () async {
     final source = Object();

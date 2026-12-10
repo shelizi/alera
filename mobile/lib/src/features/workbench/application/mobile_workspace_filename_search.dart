@@ -14,20 +14,39 @@ typedef WorkspaceFilenamePageReader =
 /// request uses the same verified entry metadata as the ordinary Explorer.
 class MobileWorkspaceFilenameSearch {
   MobileWorkspaceFilenameSearch(String query, {required this.read, this.cache})
-    : _query = query.toLowerCase();
+    : _query = query.toLowerCase(),
+      _preferredDirectories = cache?.matchingDirectories(query) ?? const {};
 
   final WorkspaceFilenamePageReader read;
   final MobileFilenameCacheSession? cache;
   final String _query;
+  final Set<String> _preferredDirectories;
   final Queue<(String, int)> _pending = Queue.of([('', 0)]);
+  final Queue<(String, int)> _preferred = Queue();
   final Queue<MobileWorkspaceDirectoryEntry> _matches = Queue();
   final Set<String> _seenInDirectory = {};
   List<MobileWorkspaceDirectoryEntry>? _directorySnapshot;
   int _cachedDirectories = 0;
   bool _busy = false;
 
-  bool get hasMore => _pending.isNotEmpty || _matches.isNotEmpty;
+  bool get _hasDirectories => _pending.isNotEmpty || _preferred.isNotEmpty;
+  bool get hasMore => _hasDirectories || _matches.isNotEmpty;
   int get cachedDirectories => _cachedDirectories;
+
+  void _enqueueDirectory(String path) {
+    final prefix = '$path/';
+    final preferred = _preferredDirectories.any(
+      (directory) => directory == path || directory.startsWith(prefix),
+    );
+    (preferred ? _preferred : _pending).addLast((path, 0));
+  }
+
+  Queue<(String, int)> get _nextQueue {
+    // Finish an already-started paginated listing before switching queues;
+    // the duplicate detection and snapshot accumulator belong to that listing.
+    if (_pending.isNotEmpty && _pending.first.$2 > 0) return _pending;
+    return _preferred.isNotEmpty ? _preferred : _pending;
+  }
 
   Future<List<MobileWorkspaceDirectoryEntry>> next({
     required bool Function() isCurrent,
@@ -46,16 +65,17 @@ class MobileWorkspaceFilenameSearch {
       // Bound local traversal separately from the network page budget.
       while (reads < pageBudget &&
           cached < 64 &&
-          _pending.isNotEmpty &&
+          _hasDirectories &&
           _matches.isEmpty &&
           isCurrent()) {
-        final (directory, offset) = _pending.first;
+        final queue = _nextQueue;
+        final (directory, offset) = queue.first;
         if (offset == 0) {
           final hint = cache?.nonmatchingDirectory(directory, _query);
           if (hint != null) {
-            _pending.removeFirst();
+            queue.removeFirst();
             for (final entry in hint) {
-              if (entry.isDirectory) _pending.addLast((entry.relativePath, 0));
+              if (entry.isDirectory) _enqueueDirectory(entry.relativePath);
             }
             _cachedDirectories++;
             cached++;
@@ -96,7 +116,7 @@ class MobileWorkspaceFilenameSearch {
           );
         }
 
-        _pending.removeFirst();
+        queue.removeFirst();
         final snapshot = _directorySnapshot;
         if (snapshot != null) {
           if (snapshot.length + page.items.length >
@@ -110,14 +130,14 @@ class MobileWorkspaceFilenameSearch {
         // Finish paging this directory before descending, to avoid revisiting
         // a page or losing matches when the result limit falls inside a page.
         if (page.hasMore) {
-          _pending.addFirst((directory, page.nextOffset));
+          queue.addFirst((directory, page.nextOffset));
           _seenInDirectory.addAll(paths);
         } else {
           _seenInDirectory.clear();
           _directorySnapshot = null;
         }
         for (final entry in page.items) {
-          if (entry.isDirectory) _pending.addLast((entry.relativePath, 0));
+          if (entry.isDirectory) _enqueueDirectory(entry.relativePath);
           if (entry.name.toLowerCase().contains(_query)) {
             _matches.addLast(entry);
           }

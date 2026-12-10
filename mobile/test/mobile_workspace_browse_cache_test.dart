@@ -59,6 +59,8 @@ class _Client implements MobileRuntimeClient {
   Completer<MobileWorkspaceFileRange>? pendingFile;
   bool delayRoot = false;
   bool delayFile = false;
+  Completer<void>? directoryGate;
+  String? gatedDirectory;
   String body = 'original file contents';
   final entries = <MobileWorkspaceDirectoryEntry>[
     for (var i = 0; i < 100; i++)
@@ -137,6 +139,7 @@ class _Client implements MobileRuntimeClient {
     MobileWorkspaceDirectoryView? view,
   }) async {
     folderReads.add((relativePath, offset, showHidden));
+    if (relativePath == gatedDirectory) await directoryGate?.future;
     if (relativePath.isEmpty && offset == 100) {
       if (delayNext) {
         return (pendingNext = Completer<MobileWorkspaceDirectoryPage>()).future;
@@ -837,6 +840,52 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('warm filename hints are immediate and read-only until the Host verifies them', (tester) async {
+    final client = _Client();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
+        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    final filter = find.byKey(const ValueKey('directory-inline-name-filter'));
+    final result = find.byKey(const ValueKey('src/readme.txt'));
+    await tester.enterText(filter, 'readme');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(result, findsOneWidget);
+    expect(tester.widget<ListTile>(result).onLongPress, isNotNull);
+
+    final before = client.folderReads.length;
+    final gate = Completer<void>();
+    client.gatedDirectory = 'src';
+    client.directoryGate = gate;
+    await tester.enterText(filter, 'readm');
+    await tester.pump();
+    expect(result, findsOneWidget);
+    expect(tester.widget<ListTile>(result).onLongPress, isNull);
+    expect(tester.widget<ListTile>(result).onTap, isNull);
+    expect(client.folderReads.length, before);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(client.folderReads.skip(before), [('src', 0, false)]);
+    expect(result, findsOneWidget);
+    expect(tester.widget<ListTile>(result).onLongPress, isNull);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(result).onLongPress, isNotNull);
+    await tester.longPress(result);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy relative path'), findsOneWidget);
+    expect(client.fileReads, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('folder breadcrumbs jump directly to root on a narrow phone', (
     tester,

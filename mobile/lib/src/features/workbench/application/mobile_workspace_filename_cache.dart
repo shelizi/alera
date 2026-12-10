@@ -49,19 +49,14 @@ class MobileWorkspaceFilenameCache {
   int get entryCount => _entries;
   int get codeUnits => _cost;
 
-  MobileFilenameCacheSession session(
-    MobileFilenameScope scope,
-    Object source,
-  ) {
+  MobileFilenameCacheSession session(MobileFilenameScope scope, Object source) {
     final key = (scope.$1, scope.$2);
     final token = _workspaceTokens.remove(key) ?? Object();
     _workspaceTokens[key] = token;
     while (_workspaceTokens.length > maxWorkspaceTokens) {
       final oldest = _workspaceTokens.keys.first;
       _workspaceTokens.remove(oldest);
-      _pending.removeWhere(
-        (key, _) => (key.$1.$1, key.$1.$2) == oldest,
-      );
+      _pending.removeWhere((key, _) => (key.$1.$1, key.$1.$2) == oldest);
     }
     return MobileFilenameCacheSession._(this, scope, source, token);
   }
@@ -252,6 +247,21 @@ class MobileFilenameCacheSession {
   final MobileFilenameScope _scope;
   final Object _source;
   final Object _revision;
+
+  /// Matching directory paths are traversal-order hints, not permission to
+  /// read a directory that has not been reached from the workspace root.
+  Set<String> matchingDirectories(String query) {
+    if (!_cache._current(_scope, _revision)) return const {};
+    return {
+      for (final entry in _cache.preview(_scope, _source, query))
+        entry.relativePath.contains('/')
+            ? entry.relativePath.substring(
+                0,
+                entry.relativePath.lastIndexOf('/'),
+              )
+            : '',
+    };
+  }
 
   List<MobileWorkspaceDirectoryEntry>? nonmatchingDirectory(
     String directory,
