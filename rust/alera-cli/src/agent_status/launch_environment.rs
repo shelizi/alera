@@ -298,6 +298,7 @@ fn is_managed_hook_key(key: &str) -> bool {
         || key == "ALERA_COPILOT_HOME"
         || key == "ALERA_COPILOT_SOURCE_HOME"
         || key == "ALERA_OPENCODE_CONFIG_DIR"
+        || key == "ALERA_OPENCODE_HOOK_AGENT"
         || key == "ALERA_OPENCODE_SOURCE_CONFIG_DIR"
         || key == "ALERA_PI_CODING_AGENT_DIR"
         || key == "ALERA_PI_SOURCE_AGENT_DIR"

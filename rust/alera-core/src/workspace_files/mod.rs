@@ -19,7 +19,7 @@ pub use media_preview::{preview_workspace_media, WorkspaceMediaTools, WorkspaceM
 mod move_file;
 mod relocate_directory;
 mod nested_git;
-pub use nested_git::{WorkspaceNestedGitRoot, open_workspace_nested_git_root};
+pub use nested_git::{WorkspaceNestedGitKind, WorkspaceNestedGitRoot, open_workspace_nested_git_root, open_workspace_nested_git_inspection_root};
 pub use relocate_directory::{WorkspaceEntryDetails, WorkspaceFolderContents, MAX_FOLDER_DETAILS_ENTRIES, MAX_FOLDER_DETAILS_DEPTH, inspect_workspace_entry_details};
 pub use relocate_directory::{WorkspaceZipCreateRoot, WorkspaceZipCreateReview, WorkspaceZipCreateReceipt, MAX_ZIP_CREATE_ROOTS, review_workspace_zip_create, create_workspace_zip};
 pub use relocate_directory::{WorkspaceZipEntry, WorkspaceZipInventory, WorkspaceZipReview, MAX_ZIP_SOURCE_BYTES, MAX_ZIP_EXPANDED_BYTES, MAX_ZIP_ENTRIES, inspect_workspace_zip, review_workspace_zip, extract_workspace_zip};

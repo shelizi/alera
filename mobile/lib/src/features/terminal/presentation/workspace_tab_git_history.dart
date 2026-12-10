@@ -149,6 +149,7 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
           initialScope: perspective.scope,
           initialBranch: perspective.branch,
           scopeNotice: perspective.notice,
+          visitScope: widget.tab.id,
         );
       },
     );

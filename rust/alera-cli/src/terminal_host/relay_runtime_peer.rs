@@ -25,6 +25,7 @@ impl Drop for Peer {
 }
 
 pub(super) struct PeerContext {
+    pub generation: u64,
     pub control_protocol: bool,
     pub client_id: String,
     pub numeric_id: u64,
@@ -177,6 +178,7 @@ impl PeerContext {
             reason: DisconnectReason::PeerClosed,
         };
         self.inbox.send(ServerCommand::RelayClientConnected {
+            generation: self.generation,
             id: self.numeric_id,
             handle: handle.clone(),
             client_id: self.client_id.clone(),
@@ -248,6 +250,7 @@ impl PeerContext {
             } else {
                 let (accepted, processed) = oneshot::channel();
                 self.inbox.send(ServerCommand::RelayClientLine {
+                    generation: self.generation,
                     id: self.numeric_id,
                     line,
                     accepted,

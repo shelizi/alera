@@ -1,14 +1,17 @@
-//! GPUI-only, view-only three-way conflict surface. It does not expose
-//! accept/stage/resolve actions, so selection and navigation never mutate Git.
+//! GPUI three-way comparison. Only a live, reviewed scoped index conflict
+//! exposes explicit two-step resolution. Pinned/planned/root views stay read-only.
 use super::*;
 use alera_gpui_desktop::git_conflict_compare::{
-    preview_index_conflict, ConflictVersion, GitConflictComparison,
+    preview_index_conflict, preview_scoped_index_conflict, ConflictVersion, GitConflictComparison,
 };
 use std::collections::BTreeSet;
+use super::native_git_scoped_ui::ScopedGitDiffRoute;
+use alera_gpui_desktop::git_actions::{ScopedConflictReview, ScopedConflictResolution};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ConflictSource {
     UnresolvedIndex,
+    ScopedIndex,
     PlannedMerge,
 }
 
@@ -17,6 +20,10 @@ pub(super) struct CenterConflictPreview {
     workspace_generation: u64,
     path: PathBuf,
     source: ConflictSource,
+    scoped_route: Option<ScopedGitDiffRoute>,
+    review: Option<Arc<ScopedConflictReview>>,
+    review_error: Option<String>,
+    armed_resolution: Option<ScopedConflictResolution>,
     result: Option<Result<Arc<GitConflictComparison>, String>>,
     change_anchors: Vec<usize>,
     selected_change: Option<usize>,
@@ -223,9 +230,14 @@ impl PinnedConflictTabs {
             self.next_instance = 1;
         }
         let id = self.next_instance;
+        let mut immutable = preview.clone();
+        immutable.scoped_route = None;
+        immutable.review = None;
+        immutable.review_error = None;
+        immutable.armed_resolution = None;
         self.tabs.push(PinnedConflictTab {
             instance: id,
-            preview: preview.clone(),
+            preview: immutable,
             scroll: [
                 UniformListScrollHandle::new(),
                 UniformListScrollHandle::new(),
@@ -363,7 +375,7 @@ impl Workbench {
         let Some(preview) = self.center_git_conflict.as_ref() else {
             return;
         };
-        if preview.workspace_generation != self.workspace_generation {
+        if !self.center_git_conflict_visible() || preview.workspace_generation != self.workspace_generation {
             return;
         }
         match self.pinned_conflict_tabs.open(preview) {
@@ -403,11 +415,80 @@ impl Workbench {
         cx.notify();
     }
 
+    pub(super) fn invalidate_scoped_git_conflict(&mut self) {
+        if self.center_git_conflict.as_ref().is_some_and(|preview| preview.scoped_route.is_some()) {
+            self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
+            self.center_git_conflict = None;
+        }
+    }
+
     pub(super) fn center_git_conflict_visible(&self) -> bool {
-        self.center_git_conflict
-            .as_ref()
-            .is_some_and(|preview| preview.workspace_generation == self.workspace_generation)
-            && !self.git_original_active
+        self.center_git_conflict.as_ref().is_some_and(|preview| {
+            preview.workspace_generation == self.workspace_generation
+                && match &preview.scoped_route {
+                    Some(route) => self.scoped_git.diff_route_is_current(route) && !self.git_action_busy,
+                    None => true,
+                }
+        }) && !self.git_original_active
+    }
+
+    pub(super) fn open_scoped_index_git_conflict(&mut self, route: ScopedGitDiffRoute, cx: &mut Context<Self>) {
+        if !self.scoped_git.diff_route_is_current(&route) || self.git_action_busy { return; }
+        let Some(display) = route.scope.to_workspace_relative(&route.row.relative) else { return; };
+        self.open_center_conflict_common(display, ConflictSource::ScopedIndex, cx);
+        if let Some(preview) = self.center_git_conflict.as_mut() { preview.scoped_route = Some(route.clone()); }
+        let generation = self.workspace_generation;
+        let request = self.center_git_conflict_request;
+        let worker = route.clone();
+        cx.spawn(async move |owner,cx| {
+            let (result, review, error) = cx.background_spawn(async move {
+                match ScopedConflictReview::prepare(&worker.scope, &worker.row.relative) {
+                    Ok(review) => {
+                        let comparison = Arc::new(review.comparison().clone());
+                        (Ok(comparison), Some(Arc::new(review)), None)
+                    }
+                    Err(error) => (
+                        preview_scoped_index_conflict(&worker.scope, &worker.row.relative).map(Arc::new),
+                        None, Some(error),
+                    ),
+                }
+            }).await;
+            owner.update(cx, |view,cx| {
+                if view.workspace_generation != generation || view.center_git_conflict_request != request
+                    || !view.scoped_git.diff_route_is_current(&route) || view.git_action_busy { return; }
+                let Some(preview) = view.center_git_conflict.as_mut() else { return; };
+                if preview.scoped_route.as_ref() != Some(&route) { return; }
+                preview.change_anchors = result.as_ref().ok().map(|snapshot| conflict_change_anchors(snapshot)).unwrap_or_default();
+                preview.display_rows = result.as_ref().ok().map(|snapshot| project_conflict_rows(
+                    snapshot, preview.collapse_unchanged, &preview.expanded_gap_starts))
+                    .unwrap_or_else(|| Arc::new(Vec::new()));
+                preview.result = Some(result);
+                preview.review = review;
+                preview.review_error = error;
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    fn arm_scoped_conflict_resolution(&mut self, request: u64, resolution: ScopedConflictResolution, cx: &mut Context<Self>) {
+        if self.center_git_conflict_request != request || !self.center_git_conflict_visible() || self.git_action_busy { return; }
+        if self.editor_dirty(cx) {
+            self.model.set_status("Save editor buffers and reopen conflict review first");
+            cx.notify(); return;
+        }
+        let Some(preview) = self.center_git_conflict.as_mut() else { return; };
+        if preview.scoped_route.is_some() && preview.review.as_ref().is_some_and(|review| review.can_resolve(resolution)) {
+            preview.armed_resolution = Some(resolution);
+            cx.notify();
+        }
+    }
+
+    fn confirm_scoped_conflict_resolution(&mut self, request: u64, resolution: ScopedConflictResolution, cx: &mut Context<Self>) {
+        if self.center_git_conflict_request != request || !self.center_git_conflict_visible() || self.git_action_busy { return; }
+        let Some(preview) = self.center_git_conflict.as_ref() else { return; };
+        if preview.armed_resolution != Some(resolution) { return; }
+        let (Some(route), Some(review)) = (preview.scoped_route.clone(), preview.review.clone()) else { return; };
+        self.resolve_scoped_conflict(&route, review, resolution, cx);
     }
 
     /// Load unresolved conflict stages from the Git index. No version is read
@@ -513,6 +594,10 @@ impl Workbench {
             workspace_generation: self.workspace_generation,
             path,
             source,
+            scoped_route: None,
+            review: None,
+            review_error: None,
+            armed_resolution: None,
             result: None,
             change_anchors: Vec::new(),
             selected_change: None,
@@ -909,12 +994,22 @@ impl Workbench {
                 ConflictSource::UnresolvedIndex => {
                     "Git index stages 1/2/3 · read-only snapshot · no resolving or staging"
                 }
+                ConflictSource::ScopedIndex => {
+                    "Scoped Git index stages 1/2/3 · explicit reviewed resolution"
+                }
                 ConflictSource::PlannedMerge => {
                     "Simulated merge index · read-only snapshot · no file or index changes"
                 }
             },
         );
         let result = preview.result.clone();
+        let live_scoped = target == ConflictViewTarget::Transient && preview.scoped_route.is_some()
+            && self.center_git_conflict_visible() && !self.git_action_busy;
+        let request = self.center_git_conflict_request;
+        let resolution_review = preview.review.clone();
+        let resolution_error = preview.review_error.clone();
+        let armed = preview.armed_resolution;
+        let selected_route = preview.scoped_route.clone();
         let change_count = preview.change_anchors.len();
         let selected_change = preview.selected_change;
         let visible_rows = preview.display_rows.clone();
@@ -1044,6 +1139,69 @@ impl Workbench {
                     .text_color(rgb(MUTED))
                     .child(origin),
             )
+            .when(live_scoped, |panel| {
+                let mut controls = div().id("scoped-conflict-resolution").px_3().py_2().flex().flex_col().gap_1()
+                    .border_b_1().border_color(rgb(BORDER));
+                if let Some(route) = selected_route {
+                    let refresh_route = route.clone();
+                    controls = controls.child(div().text_xs().text_color(rgb(MUTED))
+                        .child(route.scope.repository_root().display().to_string()))
+                        .child(div().flex().flex_wrap().items_center().gap_2()
+                            .child(native_components::compact_action("scoped-conflict-open-working",tr(locale,"Open Working File"),true)
+                                .on_click(cx.listener(move |view,_,window,cx| {
+                                    if view.center_git_conflict_request != request || !view.scoped_git.diff_route_is_current(&route) { return; }
+                                    if let Some(relative) = route.scope.to_workspace_relative(&route.row.relative) {
+                                        let path = view.model.root().join(relative);
+                                        view.close_center_git_conflict(cx);
+                                        view.open_explorer_file_in_alera(&path,window,cx);
+                                    }
+                                })))
+                            .child(native_components::compact_action("scoped-conflict-refresh-review",tr(locale,"Refresh Conflict Review"),true)
+                                .on_click(cx.listener(move |view,_,_,cx| {
+                                    if view.center_git_conflict_request == request {
+                                        view.open_scoped_index_git_conflict(refresh_route.clone(),cx);
+                                    }
+                                }))));
+                }
+                if let Some(review) = resolution_review {
+                    let mut choices = div().flex().flex_wrap().items_center().gap_2();
+                    for (id, label, choice) in [
+                        ("scoped-conflict-ours", "Accept Current", ScopedConflictResolution::Ours),
+                        ("scoped-conflict-theirs", "Accept Incoming", ScopedConflictResolution::Theirs),
+                        ("scoped-conflict-manual", "Mark as Resolved", ScopedConflictResolution::Manual),
+                    ] {
+                        choices = choices.child(native_components::compact_action(id,tr(locale,label),review.can_resolve(choice))
+                            .on_click(cx.listener(move |view,_,_,cx| view.arm_scoped_conflict_resolution(request,choice,cx))));
+                    }
+                    controls = controls.child(choices);
+                    if !review.can_resolve(ScopedConflictResolution::Manual) {
+                        controls = controls.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,
+                            "For manual resolution, edit and save the working file, remove conflict markers, then refresh the review.")));
+                    }
+                    if let Some(choice) = armed {
+                        let warning = match choice {
+                            ScopedConflictResolution::Ours => "Replace the working file with Current (stage 2) and stage it?",
+                            ScopedConflictResolution::Theirs => "Replace the working file with Incoming (stage 3) and stage it?",
+                            ScopedConflictResolution::Manual => "Stage this reviewed marker-free working file as resolved?",
+                        };
+                        controls = controls.child(div().text_xs().child(tr(locale,warning)))
+                            .child(div().flex().flex_wrap().items_center().gap_2()
+                                .child(native_components::compact_action("scoped-conflict-confirm",tr(locale,"Confirm Resolution"),review.can_resolve(choice))
+                                    .on_click(cx.listener(move |view,_,_,cx| view.confirm_scoped_conflict_resolution(request,choice,cx))))
+                                .child(native_components::compact_action("scoped-conflict-cancel",tr(locale,"Cancel"),true)
+                                    .on_click(cx.listener(move |view,_,_,cx| {
+                                        if view.center_git_conflict_request == request {
+                                            if let Some(preview) = view.center_git_conflict.as_mut() { preview.armed_resolution = None; }
+                                            cx.notify();
+                                        }
+                                    }))));
+                    }
+                } else if let Some(error) = resolution_error {
+                    controls = controls.child(div().text_xs().text_color(rgb(AGENT_BLOCKED))
+                        .child(format!("{}: {error}",tr(locale,"Resolution unavailable"))));
+                }
+                panel.child(controls)
+            })
             .child(
                 div()
                     .id("three-way-conflict-navigation")
@@ -1497,6 +1655,10 @@ mod conflict_navigation_tests {
             workspace_generation: 7,
             path: path.into(),
             source: ConflictSource::UnresolvedIndex,
+            scoped_route: None,
+            review: None,
+            review_error: None,
+            armed_resolution: None,
             change_anchors: conflict_change_anchors(&snapshot),
             selected_change: None,
             compact_version: 1,

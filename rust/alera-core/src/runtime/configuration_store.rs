@@ -151,9 +151,17 @@ impl RuntimeStore {
         if digest(&json!({"document": before, "state": state}))? != expected {
             bail!("Local configuration changed. Review it again.");
         }
-        super::configuration_profiles::apply_profiles(&mut tx, document).await?;
-        persist_settings(&mut tx, document).await?;
+        // Preferences-only synchronization must not rewrite unchanged Agent
+        // Profiles or bump their revisions (which invalidates open edit CAS).
+        // The existing full-import path still validates changed catalogs.
+        if before.pointer("/shared/agentProfiles") != document.pointer("/shared/agentProfiles")
+            || before.pointer("/desktop/settings/agents/defaultAgentProfileId")
+                != document.pointer("/desktop/settings/agents/defaultAgentProfileId")
         {
+            super::configuration_profiles::apply_profiles(&mut tx, document).await?;
+        }
+        persist_settings(&mut tx, document).await?;
+        if before.pointer("/shared/textActions") != document.pointer("/shared/textActions") {
             let empty = json!({"items": {}, "order": []});
             let catalog = document.pointer("/shared/textActions").unwrap_or(&empty);
             let actions = ordered_items(catalog)?;

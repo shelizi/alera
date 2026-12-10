@@ -43,14 +43,14 @@ fn literal_pattern(path: &str) -> HostResult<String> {
     Ok(result)
 }
 
-struct Review {
-    token: String,
-    pattern: String,
+pub(super) struct Review {
+    pub(super) token: String,
+    pub(super) pattern: String,
     original_sha: Option<String>,
     updated: Option<String>,
 }
 
-fn review(root: &WorkspaceFileRoot, path: &str, instance: &str) -> HostResult<Review> {
+pub(super) fn review(root: &WorkspaceFileRoot, path: &str, instance: &str) -> HostResult<Review> {
     let pattern = literal_pattern(path)?;
     let repo = open_mobile_git_repository(root.canonical_path())?;
     if repo.state() != RepositoryState::Clean
@@ -92,7 +92,7 @@ fn review(root: &WorkspaceFileRoot, path: &str, instance: &str) -> HostResult<Re
     Ok(Review { token, pattern, original_sha, updated })
 }
 
-fn apply(root: &WorkspaceFileRoot, path: &str, instance: &str, expected: &str) -> HostResult<Value> {
+pub(super) fn apply(root: &WorkspaceFileRoot, path: &str, instance: &str, expected: &str) -> HostResult<Value> {
     let observed = review(root, path, instance)?;
     if observed.token != expected {
         return Err(HostError::state("Workspace, Git HEAD or .gitignore changed. Review again."));

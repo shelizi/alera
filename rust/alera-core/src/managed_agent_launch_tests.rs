@@ -9,6 +9,25 @@ use crate::agent_descriptor::{
 };
 
 #[test]
+fn existing_v2_snapshot_gains_standalone_once_but_v1_and_wrappers_do_not() {
+    let mut v2 = ManagedAgentLaunch {
+        executable: "opencode2.cmd".into(),
+        arguments: vec!["--auto".into()],
+    };
+    v2.ensure_opencode2_isolation();
+    v2.ensure_opencode2_isolation();
+    assert_eq!(v2.arguments, ["--standalone", "--auto"]);
+    for binary in ["opencode", "custom-wrapper"] {
+        let mut launch = ManagedAgentLaunch {
+            executable: binary.into(),
+            arguments: vec!["--auto".into()],
+        };
+        launch.ensure_opencode2_isolation();
+        assert_eq!(launch.arguments, ["--auto"]);
+    }
+}
+
+#[test]
 fn synthetic_agent_descriptor_uses_shared_launch_and_status_paths() {
     const MODES: &[&str] = &["safe", "fast"];
     const RULES: &[AgentLaunchRule] = &[
@@ -129,7 +148,7 @@ fn every_adapter_builds_its_native_session_flags() {
         (
             "opencode2",
             json!({"agent": "build", "model": "opencode/deepseek", "autoApprove": true}),
-            vec!["--auto"],
+            vec!["--standalone", "--auto"],
         ),
         (
             "pi",

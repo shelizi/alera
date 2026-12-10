@@ -1005,8 +1005,9 @@ class _Host implements MobileRuntimeClient {
 
   @override
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
-    String workspaceId,
-  ) async => MobileWorkspaceGitStatus(
+    String workspaceId, {
+    bool initial = false,
+  }) async => MobileWorkspaceGitStatus(
     items:
         customChanges ??
         const [

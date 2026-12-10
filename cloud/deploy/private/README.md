@@ -1,0 +1,543 @@
+# Private cloud deployment
+
+This is an **opt-in single-instance** private server. SQLite is the default;
+PostgreSQL is optional. Neither private driver requires Cloudflare, Firebase,
+or an external queue. It is not the hosted
+cloud's Compose project. Keep the server behind a trusted VPN or narrow source
+IP allowlist until the remaining public-service admission/rate-limit work and
+physical phone acceptance are complete.
+
+## Database driver selection
+
+Both server modes use the same binary. Security policy is selected by
+`ALERA_DEPLOYMENT_MODE=private|hosted`, independently of `DATABASE_DRIVER`.
+Private mode supports SQLite and PostgreSQL; hosted mode supports PostgreSQL:
+
+- `sqlite`: private single-instance server. Set either
+  `ALERA_SQLITE_PATH=/var/lib/alera-cloud/private.sqlite` or
+  `DATABASE_URL=sqlite:///var/lib/alera-cloud/private.sqlite`, not both.
+  Initialize with `alera-cloud private init` before the first start.
+- `postgres` (alias `postgresql`): in private mode set a dedicated, initially
+  empty PostgreSQL database URL via `DATABASE_URL` or `DATABASE_URL_FILE`.
+  Unset `ALERA_SQLITE_PATH` and run `alera-cloud private init`. All private
+  operator commands are identical. Hosted mode uses its existing configuration.
+
+Without an explicit deployment mode, legacy `private` commands and the
+SQLite driver select private mode; the original no-argument entry point
+defaults to hosted PostgreSQL. Private Compose sets both options explicitly.
+An explicit unsupported mode/driver combination fails before reading
+database credentials or opening storage; it never falls back to the other
+mode. Hosted + SQLite is unsupported.
+The private HTTP router, input parsing, no-store policy, admission and
+WebSocket route declarations now depend on a typed backend interface,
+not a concrete database. Both private adapters enforce the same pre-linked
+OAuth, pending-device approval, key rotation, session revocation, and
+single-use relay policy. PostgreSQL private data resides in a dedicated
+`alera_private` schema. Initialization refuses occupied databases and the
+hosted migrator refuses a private database. All private PostgreSQL writers
+serialize on one guard row, while reads use consistent snapshots. Changing
+the driver does not move, convert, or copy existing records. Back up before
+database changes.
+
+The configuration sync API now shares validation, wire response shapes,
+revision comparison, retry fingerprints and quotas in one service. The
+PostgreSQL and SQLite adapters own their native atomic transactions and
+schema migrations. Access-token parsing, JWT claim and scope validation,
+refresh credential hashing, rotation/revocation dispatch, session expiry
+constants and token responses also share services. Each database adapter
+enforces its live session and native transaction requirements. The hosted
+adapter binds JWT client and authentication time to the persisted family.
+The account read service builds the same account and device response from
+session-checked native snapshots. Device identity registration and runtime
+discovery share key validation, monotonic key-version checks and response
+mapping. The PostgreSQL adapter serializes first registration and key
+updates through the unique identity row. Private key rotation still clears
+relay/MCP approval; private discovery still requires an approved phone and
+an online relay socket, rather than the hosted last-seen window.
+The relay grant service now shares path-safe runtime IDs, scope checks,
+signing, expiry and response construction. Both adapters reload session
+and device key versions after signing. Both private drivers retain a persisted
+single-use grant ledger and WebSocket admission checks. Hosted PostgreSQL
+retains its existing relay admission policy without the private ledger. Runtime IDs in both
+modes are restricted to the private mode's existing path-safe alphabet.
+Mobile pairing now shares canonical code generation, SHA-256 credential
+hashing, device binding, validation and the five-minute lifetime. Both
+adapters atomically consume the code, update the device and persist the
+new session. PostgreSQL signs before taking database locks and checks
+current account/runtime ownership. Hosted re-pairing policy is unchanged;
+both private drivers additionally bind redemption to the live issuing session
+and runtime key version and refuse revoked installations.
+Local password credential creation and verification now share one service
+and SQLite/PostgreSQL repositories. The new PostgreSQL migration stores
+only independently salted password hashes; local login names are not
+verified OAuth identities. The hosted router still exposes no local
+password registration or sign-in endpoint. OAuth account selection is
+also shared, with explicit private pre-linked-subject and hosted
+verified-email policies. Neither database driver changes these policies
+automatically.
+Hosted and private deployment policies remain distinct even when both use
+PostgreSQL. Private PostgreSQL does not enable hosted signup, push or
+runtime transfer. The default Compose project continues to use SQLite.
+For a dedicated PostgreSQL instance, add the optional Compose override:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml \\
+  -f docker-compose.private.postgres.yml run --rm --no-deps cloud private init
+docker compose --env-file .env.private -f docker-compose.private.yml \\
+  -f docker-compose.private.postgres.yml up -d
+```
+
+Before running these commands, put the dedicated PostgreSQL connection URL
+in `private-secrets/postgres-url` with the same restrictive ownership and
+permissions as the signing seed. Configure a reachable database with TLS
+where needed; the override does not start a PostgreSQL server. Provision an
+account before serving. The existing SQLite volume is mounted read-only in
+this mode and is not migrated. Private PostgreSQL is single-instance, not
+horizontal scaling or an automatic SQLite-to-PostgreSQL conversion.
+
+## Offline database migration
+
+The private CLI supports both migration directions. This is an explicit
+maintenance operation, not a live replication or automatic driver switch.
+Stop both servers and all other writers first, back up both databases
+(including SQLite WAL when applicable), and initialize a new, empty
+destination using the same cloud binary. Keep the original backup offline
+after cutover; do not run both databases as the same authority.
+
+SQLite to PostgreSQL, with the destination configured as private PostgreSQL:
+
+```sh
+alera-cloud private migrate-from-sqlite /path/to/source.sqlite dry-run
+alera-cloud private migrate-from-sqlite /path/to/source.sqlite confirm-offline
+```
+
+PostgreSQL to SQLite, with the destination configured as private SQLite
+and the source URL provided through `ALERA_MIGRATION_SOURCE_POSTGRES_URL_FILE`
+(or `ALERA_MIGRATION_SOURCE_POSTGRES_URL`):
+
+```sh
+alera-cloud private migrate-from-postgres dry-run
+alera-cloud private migrate-from-postgres confirm-offline
+```
+
+Dry-run performs the same copies and read-back checks in a destination
+transaction, then rolls back. Both directions require the exact current
+private migration history and reject nonempty destinations. The source
+is read through a consistent read-only snapshot. Each batch is copied
+using typed, bound SQL parameters and compared to the destination rows
+before commit; any failure rolls back the entire copy. The JSON report
+contains counts only, not emails, settings, credential hashes or keys.
+
+Persistent data copied: account IDs and revocations, pre-linked OAuth
+identities, salted password hashes, device keys and approval/revocation
+state, configuration revisions and rate-limit windows. No auth transactions,
+refresh families/tokens, enrollment codes or issued/used relay grant
+records are copied. **Every client must sign in again after cutover.**
+An old bearer token cannot authenticate on the new database because its
+session family is absent. Preserve the configured server origin and signing
+seed separately. A return to the old database requires a fresh, controlled
+migration into an empty database if newer writes must be preserved; do not
+treat the old database as a synchronized fallback.
+
+
+## Layout
+
+- `cloud`: Rust private API, UID/GID 65532, read-only root filesystem, SQLite
+  and WAL in the named `private-db` volume. The API listens only at
+  `127.0.0.1:6769` **inside** its network namespace.
+- `proxy`: Caddy, the same network namespace, UID/GID 65532, no Linux
+  capabilities, admin API disabled. In the default configuration it listens
+  at :8080, published only on host 127.0.0.1:16769. It forwards the private API
+  and upgrades WebSockets; no public MCP or remote admin endpoint is added.
+- The proxy does not mount SQLite or secret files. Certificate/config
+  directories have separate named volumes. Only the Rust container mounts
+  `private-secrets/`, read-only.
+- The four non-secret Caddy files are baked into the proxy image with
+  fixed mode `0444`, not bind-mounted from the host. A source archive
+  extracted under `umask 077` remains usable by UID 65532. Rebuild the
+  proxy image after changing configuration; never add secrets to these files.
+
+Use a current Linux Docker Engine (28+ for localhost port publication
+isolation) and Compose v2.24.4+. Do not use an untrusted shared Docker network;
+Docker administrators can inspect or alter containers, mounted secrets,
+and volumes. Keep this directory on local storage, not a live SQLite file
+on a network or sync drive. The images use upstream Rust/Debian and Caddy
+base tags; pin reviewed image digests when promoting to production.
+
+## Prepare the server (first install)
+
+Run from `cloud/`. Copy the example configuration, replace the domain
+with a DNS hostname you control (no scheme, path, or port), and configure
+either create a local password account (below), or configure at least one
+OAuth client ID and matching secret-file path.
+
+```sh
+cp .env.private.example .env.private
+chmod 600 .env.private
+mkdir -m 700 private-secrets
+```
+
+Generate a 32-byte random signing seed exactly once. Do not replace the seed
+on every restart; it is the private Ed25519 signing key. This command fails
+if the file already exists rather than truncating it.
+
+```sh
+(
+  umask 077
+  set -C
+  openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\r\n' > private-secrets/signing-seed
+)
+```
+
+Use a local protected editor to create `private-secrets/google-client-secret`
+or `private-secrets/github-client-secret` with the provider's secret, on one
+line, and set the corresponding `ALERA_*_CLIENT_SECRET_FILE` in .env.private
+to `/run/secrets/alera/google-client-secret` or
+`/run/secrets/alera/github-client-secret`. Leave both settings empty for an
+unused provider. Do not put signing seeds, OAuth secrets or SQLite backups
+in Git, image build contexts or shell command arguments.
+
+On ordinary Linux Docker (no UID remapping), the files must be readable only
+by the container's UID. For rootless/user-namespace remapping use the mapped
+host UID/GID instead. If a deployment uses a different ownership mapping,
+verify access with the nonroot container rather than opening the files to all
+users.
+
+```sh
+sudo chown -R 65532:65532 private-secrets
+sudo chmod 700 private-secrets
+sudo chmod 600 private-secrets/*
+```
+
+### Local accounts (no OAuth required)
+
+Initialize the SQLite DB first, then create a local account using the
+operator-only CLI. Send a password of at least 12 characters (prefer a
+random password or long passphrase) through stdin; never place it in the
+command arguments, shell history or environment. For Bash:
+
+```sh
+read -r -s -p 'Local account password: ' password; printf '\\n'
+printf '%s\\n' "$password" | docker compose --env-file .env.private -f docker-compose.private.yml run --rm --no-deps -T cloud private local-account-add owner@example.com
+unset password
+```
+
+The email is a case-insensitive local login, not a verified OAuth identity.
+Local accounts use independent random salts and PBKDF2-HMAC-SHA256 (600,000
+iterations); only salt and hash are stored. The server may start with no
+OAuth providers once a local account exists. Local sign-in uses
+`POST /v1/auth/local/login` with `login`, `password`, `clientId`,
+`clientKind` and `deviceName`, returning the existing token envelope.
+Device approval and Relay authorization remain separate. Clients must
+explicitly support local sign-in before use; keep the VPN/source restriction.
+
+### OAuth accounts (optional)
+
+The provider must support the existing exact HTTP loopback callback/PKCE
+flow. Google desktop clients and GitHub OAuth application setup have
+provider-specific callback requirements; confirm the actual desktop and
+phone browser sign-in before exposing the service. The private server does
+not auto-create accounts from any verified email. Pre-link the immutable
+provider subject after verifying ownership.
+
+## Option A — existing HTTPS reverse proxy (recommended)
+
+The base Compose file does not publish port 6769, 80 or 443. It publishes
+only the local Caddy hop. It is suitable when Caddy already runs on the host,
+or when an existing trusted containerized reverse proxy joins this
+dedicated network. Use the explicit file and environment on every command:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml config -q
+docker compose --env-file .env.private -f docker-compose.private.yml build
+# First install only: refuses an existing database.
+docker compose --env-file .env.private -f docker-compose.private.yml run --rm --no-deps cloud private init
+docker compose --env-file .env.private -f docker-compose.private.yml up -d --wait
+curl --fail http://127.0.0.1:16769/health
+```
+
+Expected JSON: `{"status":"ok","storage":"sqlite"}`. The healthcheck checks
+that the initialized API is listening; it is not an ongoing DB write test.
+
+In the existing Caddy configuration, add a site matching the exact configured
+domain. Replace the example CIDRs with your actual trusted client addresses,
+and the upstream port if changed. This example assumes Caddy directly sees
+the client IP, e.g. VPN. If there is another proxy, validate its trusted
+proxy configuration separately; do not trust arbitrary forwarding headers.
+
+```caddyfile
+alera.example.com {
+    @trusted remote_ip 10.8.0.0/24 127.0.0.1/32
+    handle @trusted {
+        reverse_proxy 127.0.0.1:16769
+    }
+    handle {
+        respond 403
+    }
+}
+```
+
+Caddy terminates HTTPS and proxies WebSocket upgrades without manual
+Upgrade headers. If Caddy is in a different container, its 127.0.0.1 is
+not the Docker host. Prefer joining the isolated Compose network as a
+trusted reverse proxy and using `cloud:8080` as upstream; never publish the
+Rust API port or change its loopback bind. Inspect the actual network name
+before connecting an existing proxy. Enforce the same access policy on the
+external HTTPS listener; the internal HTTP hop cannot infer original
+client identity. Do not enable request credential logging.
+
+## Option B — standalone HTTPS gateway
+
+Use only if the server is not already serving those addresses/ports with
+another proxy. Set `ALERA_PRIVATE_LISTEN_IP` to the intended host IPv4 bind
+address and `ALERA_PRIVATE_ALLOWED_CIDRS` to a narrow space-separated list of
+trusted client CIDRs. The example binds loopback and permits only loopback
+peers; this is deliberately not Internet-ready. Public ACME issuance needs
+the configured domain to reach the intended HTTP/HTTPS listener or a
+separately configured certificate strategy. The allowlist restricts API
+requests over HTTPS, not ACME certificate validation. The remote IP seen
+through Docker forwarding can differ on Desktop, userland proxy or
+hairpin paths: test from a permitted and a non-permitted source before use.
+
+Use both Compose files for this mode. The override replaces the base
+publication with port 80 -> 8080 and 443 -> 8443, rather than adding a
+plaintext API port. HTTPS uses Caddy's automatic certificate management.
+No HTTP/3 port is opened.
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private.https.yml config -q
+# Use the same -f flags for build, first-time init, up, ps and stop.
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private.https.yml up -d --wait
+```
+
+When switching modes, stop the previous mode first and recreate both
+containers with `up -d --force-recreate --wait` using the selected files.
+Caddy shares the Cloud network namespace; recreate both after a Cloud
+container replacement, rather than assuming a manually restarted sidecar
+has moved namespaces. A healthy HTTP probe does not prove that the external
+TLS certificate or client source allowlist is correct. Check them separately.
+
+## Account / device approval
+
+The following examples use Option A; include the HTTPS override consistently
+for Option B. All administration is local Docker CLI. Use the actual immutable
+provider subject, not a display name. Never approve an unverified device.
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private account-add owner@example.com github PROVIDER_SUBJECT
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private accounts
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private devices ACCOUNT_UUID
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private device-policy ACCOUNT_UUID runtime RUNTIME_ID relay
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private device-policy ACCOUNT_UUID mobile MOBILE_ID relay
+```
+
+1. Desktop Settings / Account / Private Cloud: enter the HTTPS domain,
+   restart the Runtime Host, explicitly enable, then sign in.
+2. Verify and approve the Runtime's key fingerprint; reconnect it.
+3. Mobile Accounts / Cloud Server: set the same HTTPS origin and restart
+   the app. Sign in or redeem the direct-pairing enrollment. Verify and
+   approve the phone's registered key, then refresh discovery.
+4. Confirm actual encrypted mobile connection, disconnection and renewal.
+   The previous loopback integration runner exercises those paths but not
+   this Docker or real OAuth environment.
+
+Use `device-policy ... off` to disable access without permanent revocation,
+or `device-revoke` to revoke the existing device identity. Do not choose
+staged MCP policy read/full for normal remote access.
+
+## Stop, upgrade, backup
+
+Use the selected Compose files with `stop` or `down` (no `-v`). Never use
+`down -v` on real data. Back up the SQLite volume while the server is stopped,
+including all DB/WAL sidecars, rather than copying only a live database.
+Store the signing seed and OAuth secret files separately in encrypted backup
+storage. Losing or rotating the seed invalidates existing signed sessions
+and grants; do not rotate it without planning a coordinated sign-in.
+
+Example offline database backup (Option A):
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml stop
+mkdir -p -m 700 private-backups
+(
+  umask 077
+  set -C
+  docker compose --env-file .env.private -f docker-compose.private.yml run --rm --no-deps -T --entrypoint tar cloud -C /var/lib/alera-cloud -czf - . > "private-backups/$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+)
+# Inspect the archive and verify its integrity before resuming service.
+docker compose --env-file .env.private -f docker-compose.private.yml up -d --wait
+```
+
+Restore to a new, empty private volume and validate it before switching
+services; never overwrite the only copy. Preserve the UID/GID and protected
+directory permissions. Before upgrades, take a verified backup. Build a
+new image with the locked dependencies, then recreate Cloud and proxy
+together. SQLite migrations are applied during the next private server
+startup. Do not run multiple replicas against the same SQLite file or
+load-balance independent in-memory relay registries.
+
+## Verification
+
+### Private service resource limits
+
+The single-instance Rust API uses fixed, process-local token buckets and
+immediate concurrency admission before JSON extraction, OAuth, signature
+checks or SQLite work. These are shared per operation, not per source IP;
+forwarding headers, runtime IDs and query strings do not create new budgets.
+The fixed defaults are deliberately sized for personal/small-team use:
+
+| Operation | Burst | Refill per minute | In-flight HTTP |
+| --- | ---: | ---: | ---: |
+| Health / JWKS | 64 | 600 | 4 |
+| OAuth transaction | 16 | 120 | 2 |
+| OAuth exchange | 8 | 60 | 2 |
+| Local password login | 6 | 12 | 2 |
+| Enrollment redemption | 16 | 120 | 2 |
+| Refresh | 64 | 240 | 4 |
+| Revoke | 32 | 120 | 2 |
+| Relay grants / renewal grants | 128 | 600 | 8 |
+| WebSocket handshake | 64 | 240 | 4 |
+| Other private API | 64 | 600 | 4 |
+
+Rate exhaustion returns HTTP 429; concurrency or relay capacity exhaustion
+returns 503, with `Retry-After`. HTTP admission does not queue waiting
+requests. There are at most 64 simultaneous relay WebSockets, including
+pending upgrades and sockets being retired. A capacity rejection does not
+consume the signed lease. At full capacity an old socket may have to close
+before a replacement can connect. The existing per-runtime 8-mobile limit,
+1 MiB frame limit and 64 MiB shared mobile relay queue budget still apply.
+Renewal on an existing socket does not take another socket slot.
+
+An indexed SQLite maintenance pass runs at startup and every 60 seconds.
+It deletes at most 256 rows per expired transaction, enrollment, issued
+grant and consumed grant table per pass. Inactive/expired/revoked login
+families are marked permanently retired; after 30 days of retirement the
+refresh-token rows are removed in batches of 256, followed by empty family
+records. Used tokens in live families remain intact so replay continues to
+revoke that family. Accounts, identity mappings, device keys, approval and
+revocation records are not removed. SQLite reuses freed pages; this is not
+an automatic file-shrinking VACUUM. Keep ordinary backups and disk monitoring.
+
+The backend also limits accepted TCP connections to 128, including idle
+keepalive and upgraded connections. Admission occurs before starting the
+HTTP connection task. The operating system's listen backlog can still
+contain pending connections. The Caddy gateway caps request headers at
+32 KiB, header/body reads at 10 seconds each, and request bodies at 64 KiB
+except POST /v1/configuration (544 KiB including request metadata).
+Rust independently buffers POST bodies to the same route-specific limit
+with an 8-second upload deadline, returning 408 or 413 before invoking a
+state-changing handler. Configuration documents are limited to 512 KiB.
+The upload deadline is not a timeout on credential consumption, SQLite
+commit, or an upgraded WebSocket.
+
+### Private configuration synchronization
+
+Both private database drivers retain the latest 100 configuration revisions
+per account and use the same head, history, revision and publish protocol,
+optimistic revision checks, and idempotent operation IDs within retained
+history. Configuration reads and writes have independent per-account limits
+(120 and 20 per minute).
+
+In the desktop account settings, select and explicitly enable your private
+HTTPS server, then sign in. Classic supports a local account created by
+the administrator; GPUI's native local password dialog is Windows-only
+(use Classic on other platforms). Mobile uses the existing device pairing
+and approval flow. Use each client's configuration review to choose changes,
+apply locally, or apply and upload. Synchronization is manual, not automatic.
+The clients only share typed display, editor, interaction, notification and
+supported mobile dictation preferences. Commands, prompts, profile catalogs,
+provider URLs, credentials and device permissions remain local. The cloud
+operator can read stored preferences: storage is not end-to-end encrypted.
+Older broad snapshots must be reviewed separately before private preference
+sync can use them. Pending uploads belong to the reviewed private origin;
+changing account or origin invalidates an existing review. New uploads never
+silently replace unresolved choices or bypass revision checks.
+
+The disposable cross-process integration fixture exercises real SQLite
+storage, the Runtime desktop settings and native review RPCs, and the
+Flutter phone client. It verifies three consecutive desktop/phone/desktop
+revisions without overwriting the other client's preferences. This does not
+by itself validate the native Windows dialog or external TLS/VPN deployment.
+
+Source budgets are half the burst and refill of each corresponding global
+operation. The table contains at most 1024 source keys; IPv4-mapped IPv6
+addresses are normalized to IPv4 and other IPv6 addresses share a /64.
+When the table is full, only entries inactive for at least five minutes may
+be evicted. These are in-memory limits, not identity authentication.
+
+### Source address trust with Caddy
+
+Native private servers default to `ALERA_PRIVATE_PROXY_SOURCE=direct`
+and ignore forwarded headers. The Compose service explicitly uses
+`local` mode. The Rust API is reachable only over the shared namespace's
+loopback. Caddy overwrites `X-Alera-Client-IP` on the upstream request
+using its resolved client IP, not a header supplied by the remote client.
+Rust accepts exactly one parseable IP from a loopback peer in this mode;
+missing, duplicate or malformed source headers fail closed on private
+API routes. Direct local health/JWKS probes may omit the header.
+
+The base and standalone HTTPS gateway trust no incoming forwarding
+headers. When a second Caddy sits in front of the base gateway, all
+clients may share that immediate proxy's source budget. To distinguish
+them, optionally use `docker-compose.private.forwarded.yml` with the
+base Compose file (not with the HTTPS override). Set
+`ALERA_PRIVATE_TRUSTED_PROXY_IP` to the exact observed immediate proxy
+IP address, not a subnet, private_ranges, or a public address range.
+The external HTTPS proxy must overwrite its dedicated forwarding header:
+
+```caddyfile
+reverse_proxy 127.0.0.1:16769 {
+    header_up X-Alera-Forwarded-IP {remote_host}
+}
+```
+
+Keep your existing HTTPS source allowlist around this proxy. The
+forwarded-mode sidecar rejects other immediate peers except its local
+health probe. It uses Caddy's strict trusted-proxy parsing of only the
+dedicated forwarding header. Never use this mode when Docker NAT or
+another forwarding layer collapses trusted and untrusted clients into
+the same source address. If the configured source is the host gateway,
+all processes able to originate requests through that gateway are trusted;
+prefer an isolated proxy network and a stable proxy address. Test the
+source and header trust boundary from both permitted and denied clients.
+
+These limits are not a public Internet DDoS defense or a per-account
+storage quota. Reverse-proxy TCP handshakes/TLS, the OS backlog and
+shared source/global budgets can still be exhausted. Use trusted VPN
+or source firewall/allowlist controls. Do not expose unrestricted
+public access based on these safeguards alone.
+
+### Local Windows validation with WSLC
+
+WSLC 3.0.5 can build and run these Linux images without a separate WSL
+Linux distribution or Docker Compose. From `cloud/` in PowerShell:
+
+```powershell
+wslc build --target private --tag alera-cloud-private:wslc-qa .
+wslc build -f Dockerfile.private-proxy --tag alera-cloud-private-proxy:wslc-qa .
+./deploy/private/smoke-wslc.ps1 -CloudImage alera-cloud-private:wslc-qa -ProxyImage alera-cloud-private-proxy:wslc-qa
+```
+
+The script uses the actual Cloud and Caddy images, unique disposable volumes,
+a random signing seed, a fixture local account without OAuth, and a loopback
+port. It verifies shared container networking, nonroot operation, secret
+separation, all three Caddy configuration variants, a 70 KiB configuration
+roundtrip, oversized-body rejection, and persistence after recreation.
+It removes only the fixture containers and volumes, retaining the built images.
+WSLC lacks Compose and some Compose hardening flags (including read-only
+rootfs and security-opt); this does not replace full Linux Compose validation,
+forwarded-source boundary tests, or external HTTPS/VPN/ARM64 acceptance.
+
+### Linux Docker Compose validation
+
+`cargo test --locked --lib` covers SQLite and file-secret behavior. On a
+Docker-enabled Linux test host, run `bash deploy/private/smoke.sh` from
+`cloud/` before deployment. The script uses a unique Compose project,
+disposable DB and key, unique image tags and a randomly allocated loopback
+port, checks both Compose models and Caddy configurations, and verifies
+nonroot execution, secret mount isolation, route rejection, and persistence
+after recreating both containers. It checks all packaged Caddy files are
+readable but not writable by UID 65532, and no Compose mode bind-mounts
+host Caddy files. It cleans up only its own fixture.
+No real OAuth identity, external TLS certificate
+or physical phone is used by the smoke test.

@@ -174,6 +174,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       SettingsGroupSpec(id: 'support', title: 'Support'),
     ];
     const accountGroups = <SettingsGroupSpec>[
+      SettingsGroupSpec(id: 'privateCloud', title: 'Private Cloud'),
       SettingsGroupSpec(id: 'identity', title: 'Identity'),
       SettingsGroupSpec(id: 'push', title: 'Mobile Push'),
       SettingsGroupSpec(id: 'ownership', title: 'Ownership'),

@@ -19,6 +19,7 @@ pub(super) enum SelectedExternalEditorTarget {
         row: alera_gpui_desktop::git_inspect::GitChangeRow,
         relative: PathBuf,
         ticket: u64,
+        filter_revision: u64,
     },
     EditorTab {
         identity: WorkbenchTabIdentity,
@@ -65,8 +66,8 @@ impl SelectedExternalEditorTarget {
                         .contains(row)
                 })
             }
-            Self::ScopedGitChange { scope, row, relative, ticket } => {
-                view.scoped_git.external_row_is_current(scope, row, relative, *ticket)
+            Self::ScopedGitChange { scope, row, relative, ticket, filter_revision } => {
+                view.scoped_git.external_row_is_current(scope, row, relative, *ticket, *filter_revision)
             }
             Self::EditorTab { identity, pane, relative, generation } => {
                 view.mixed_tab_menu_target_is_current(identity, *pane, *generation, cx)

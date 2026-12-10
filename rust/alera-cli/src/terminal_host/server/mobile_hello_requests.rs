@@ -138,6 +138,22 @@ impl ServerActor {
             ));
         }
         let request: MobileHelloRequest = parse_payload(payload)?;
+        if let Some(relay_id) = self
+            .clients
+            .get(&client_id)
+            .and_then(|c| c.relay_client_id.as_deref())
+        {
+            if request.relay_client_id.as_deref() != Some(relay_id)
+                || request
+                    .cloud_device_id
+                    .as_deref()
+                    .is_some_and(|id| id != relay_id)
+            {
+                return Err(HostError::unauthorized(
+                    "The relay mobile identity is invalid.",
+                ));
+            }
+        }
         let has_range = payload.get("minProtocolVersion").is_some()
             || payload.get("maxProtocolVersion").is_some();
         let client_range = match (request.min_protocol_version, request.max_protocol_version) {

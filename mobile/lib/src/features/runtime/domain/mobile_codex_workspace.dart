@@ -937,11 +937,11 @@ class const MobileWorkspaceGitCommit({
     message: json['message'] as String? ?? '',
     author: json['author'] as String? ?? '',
     timestamp: json['timestamp'] is int ? json['timestamp']! as int : 0,
-    parents: <String>[
+    parents: List<String>.unmodifiable([
       for (final parent
           in json['parents'] as List<Object?>? ?? const <Object?>[])
         if (parent is String) parent,
-    ],
+    ]),
   );
 }
 
@@ -1051,6 +1051,53 @@ bool sameMobileGitBranch(
   MobileGitSelectedBranch? right,
 ) => left == null ? right == null : left.matches(right);
 
+/// Host proof for all previously loaded commit IDs in traversal order.
+/// Unlike a pagination cursor, the proof also covers a completed history.
+class MobileGitHistorySnapshot {
+  const MobileGitHistorySnapshot({
+    required this.count,
+    required this.rootsFingerprint,
+    required this.fingerprint,
+  });
+
+  final int count;
+  final String rootsFingerprint;
+  final String fingerprint;
+
+  factory MobileGitHistorySnapshot.fromJson(Map<String, Object?> json) {
+    final count = json['count'];
+    final roots = json['rootsFingerprint'];
+    final fingerprint = json['fingerprint'];
+    final hex = RegExp(r'^[0-9a-f]{64}$');
+    if (count is! int ||
+        count < 1 ||
+        count > 1000 ||
+        roots is! String ||
+        !hex.hasMatch(roots) ||
+        fingerprint is! String ||
+        !hex.hasMatch(fingerprint)) {
+      throw const FormatException('Invalid Git history snapshot.');
+    }
+    return MobileGitHistorySnapshot(
+      count: count,
+      rootsFingerprint: roots,
+      fingerprint: fingerprint,
+    );
+  }
+
+  bool matches(MobileGitHistorySnapshot? other) =>
+      other != null &&
+      count == other.count &&
+      rootsFingerprint == other.rootsFingerprint &&
+      fingerprint == other.fingerprint;
+
+  Map<String, Object?> toJson() => {
+    'count': count,
+    'rootsFingerprint': rootsFingerprint,
+    'fingerprint': fingerprint,
+  };
+}
+
 class const MobileWorkspaceGitHistory({
   required final String branch,
   required final List<MobileWorkspaceGitCommit> commits,
@@ -1061,6 +1108,8 @@ class const MobileWorkspaceGitHistory({
   final MobileGitSelectedBranch? selectedBranch,
   final MobileGitSelectedTag? selectedTag,
   final MobileGitHistoryCursor? nextCursor,
+  final MobileGitHistorySnapshot? snapshot,
+  final bool unchanged = false,
   final bool detachedHead = false,
   final bool checkoutSupported = false,
 }) {
@@ -1084,10 +1133,14 @@ class const MobileWorkspaceGitHistory({
     nextCursor: json['nextCursor'] == null
         ? null
         : MobileGitHistoryCursor.fromJson(asJsonMap(json['nextCursor'])),
-    commits: <MobileWorkspaceGitCommit>[
+    snapshot: json['snapshot'] == null
+        ? null
+        : MobileGitHistorySnapshot.fromJson(asJsonMap(json['snapshot'])),
+    unchanged: json['unchanged'] == true,
+    commits: List<MobileWorkspaceGitCommit>.unmodifiable([
       for (final item in json['commits'] as List<Object?>? ?? const <Object?>[])
         if (item is Map) MobileWorkspaceGitCommit.fromJson(asJsonMap(item)),
-    ],
+    ]),
   );
 }
 
@@ -1099,6 +1152,8 @@ MobileWorkspaceGitHistory appendMobileGitHistoryPage(
   final cursor = previous.nextCursor;
   if (!previous.paged ||
       !page.paged ||
+      previous.unchanged ||
+      page.unchanged ||
       cursor == null ||
       cursor.offset != previous.commits.length ||
       previous.branchScope != page.branchScope ||
@@ -1110,6 +1165,11 @@ MobileWorkspaceGitHistory appendMobileGitHistoryPage(
   final combined = [...previous.commits, ...page.commits];
   if (combined.length > 1000 ||
       combined.map((commit) => commit.id).toSet().length != combined.length ||
+      (page.snapshot != null && page.snapshot!.count != combined.length) ||
+      (previous.snapshot != null &&
+          page.snapshot != null &&
+          previous.snapshot!.rootsFingerprint !=
+              page.snapshot!.rootsFingerprint) ||
       (page.nextCursor != null && page.nextCursor!.offset != combined.length)) {
     throw StateError(
       'Git history page contains duplicate or inconsistent commits.',
@@ -1127,6 +1187,52 @@ MobileWorkspaceGitHistory appendMobileGitHistoryPage(
     selectedBranch: page.selectedBranch,
     selectedTag: page.selectedTag,
     nextCursor: page.nextCursor,
+    snapshot: page.snapshot,
+  );
+}
+
+/// Reconstruct a full display snapshot only from an exact fresh Host receipt.
+/// Never expose a metadata-only response as an empty commit list or accept
+/// a mismatched count, scope, cursor or traversal fingerprint.
+MobileWorkspaceGitHistory confirmMobileGitHistorySnapshot(
+  MobileWorkspaceGitHistory previous,
+  MobileWorkspaceGitHistory receipt,
+) {
+  final known = previous.snapshot;
+  final oldCursor = previous.nextCursor;
+  final cursor = receipt.nextCursor;
+  if (known == null ||
+      !previous.paged ||
+      previous.unchanged ||
+      !receipt.paged ||
+      !receipt.unchanged ||
+      receipt.commits.isNotEmpty ||
+      known.count != previous.commits.length ||
+      !known.matches(receipt.snapshot) ||
+      previous.branchScope != receipt.branchScope ||
+      !sameMobileGitBranch(previous.selectedBranch, receipt.selectedBranch) ||
+      !sameMobileGitTag(previous.selectedTag, receipt.selectedTag) ||
+      receipt.truncated != previous.truncated ||
+      (oldCursor == null) != (cursor == null) ||
+      (cursor != null &&
+          (cursor.offset != known.count ||
+              cursor.offset != oldCursor!.offset ||
+              cursor.fingerprint != oldCursor.fingerprint))) {
+    throw StateError('Host did not confirm the cached Git history snapshot.');
+  }
+  return MobileWorkspaceGitHistory(
+    branch: receipt.branch,
+    commits: previous.commits,
+    branchScope: receipt.branchScope,
+    refs: receipt.refs,
+    truncated: receipt.truncated,
+    paged: true,
+    selectedBranch: receipt.selectedBranch,
+    selectedTag: receipt.selectedTag,
+    nextCursor: cursor,
+    snapshot: receipt.snapshot,
+    detachedHead: receipt.detachedHead,
+    checkoutSupported: receipt.checkoutSupported,
   );
 }
 
@@ -1518,15 +1624,16 @@ class const MobileWorkspaceGitStatus({
   required final bool truncated,
   final bool detachedHead = false,
   final bool checkoutSupported = false,
+  final bool recentPreview = false,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitStatus(
     detachedHead: json['detachedHead'] == true,
     checkoutSupported: json['checkoutSupported'] == true,
-    items: <MobileWorkspaceGitStatusEntry>[
+    items: List<MobileWorkspaceGitStatusEntry>.unmodifiable([
       for (final item in json['items'] as List<Object?>? ?? const <Object?>[])
         if (item is Map)
           MobileWorkspaceGitStatusEntry.fromJson(asJsonMap(item)),
-    ],
+    ]),
     truncated: json['truncated'] == true,
   );
 }

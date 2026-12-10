@@ -123,8 +123,13 @@ impl ServerActor {
             "logDirectory": crate::terminal_host::diagnostics::log_directory()
                 .map(|path| path.to_string_lossy().to_string()),
             "crashReportingEnabled": false,
-            "configurationCloudSyncEnabled": self.account_push.service.self_hosted_cloud_configured(),
-            "selfHostedCloudConfigured": self.account_push.service.self_hosted_cloud_configured(),
+            "configurationCloudSyncEnabled": self.account_push.private_cloud_enabled
+                && crate::terminal_host::alera_account::cloud_base_url::is_private_cloud_origin(
+                    self.account_push.service.base_url(),
+                ),
+            "selfHostedCloudConfigured": crate::terminal_host::alera_account::cloud_base_url::is_private_cloud_origin(
+                self.account_push.service.base_url(),
+            ),
             "authenticated": true,
             "persistent": self.config.persistent,
             "appQuitInstance": app_quit_instance(),

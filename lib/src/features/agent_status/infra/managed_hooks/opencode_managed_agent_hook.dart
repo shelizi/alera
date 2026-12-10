@@ -129,6 +129,10 @@ function rememberMessageRole(messageID, role) {
 function isStatusEvent(event) {
   return event.type === "permission.asked" ||
     event.type === "question.asked" ||
+    event.type === "permission.replied" ||
+    event.type === "permission.rejected" ||
+    event.type === "question.replied" ||
+    event.type === "question.rejected" ||
     event.type === "message.updated" ||
     event.type === "message.part.updated" ||
     event.type === "session.idle" ||
@@ -186,6 +190,9 @@ export const AleraOpenCodeStatusPlugin = async (_ctx) => {
   readTitleSession = _ctx?.client?.session?.get
     ? (id) => _ctx.client.session.get({ path: { id } }) : null;
   titleSessionContextById.clear();
+  messageRoleById.clear();
+  lastStatus = "idle";
+  lastSessionId = null;
   return {
     event: async ({ event }) => {
       if (!event?.type) return;
@@ -200,12 +207,21 @@ export const AleraOpenCodeStatusPlugin = async (_ctx) => {
       }
 
       if (event.type === "permission.asked") {
+        lastStatus = "waiting";
+        lastSessionId = event.properties?.sessionID ?? lastSessionId;
         await post("PermissionRequest", event.properties || {});
         return;
       }
 
       if (event.type === "question.asked") {
+        lastStatus = "waiting";
+        lastSessionId = event.properties?.sessionID ?? lastSessionId;
         await post("AskUserQuestion", event.properties || {});
+        return;
+      }
+
+      if (["permission.replied", "permission.rejected", "question.replied", "question.rejected"].includes(event.type)) {
+        await setStatus("busy", { sessionId: event.properties?.sessionID ?? lastSessionId });
         return;
       }
 

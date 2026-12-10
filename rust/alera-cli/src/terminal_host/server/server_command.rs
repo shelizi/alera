@@ -13,8 +13,8 @@ use super::{account_requests, push_delivery, runtime_mutations, ClientKind, Disc
 /// Messages processed serially by the single server actor. Every state mutation
 /// happens here, which keeps session/client transitions deterministic.
 pub enum ServerCommand {
-    // The Relay* variants are kept for re-enabling cloud services; the
-    // portable privacy build never constructs them.
+    // Private relay commands are generation-bound to reject stale work
+    // after a local disable or restart.
     #[allow(dead_code)]
     RelayActivity {
         generation: u64,
@@ -32,6 +32,7 @@ pub enum ServerCommand {
     },
     #[allow(dead_code)]
     RelayClientConnected {
+        generation: u64,
         id: u64,
         handle: ClientHandle,
         client_id: String,
@@ -51,6 +52,7 @@ pub enum ServerCommand {
     },
     #[allow(dead_code)]
     RelayClientLine {
+        generation: u64,
         id: u64,
         line: String,
         accepted: tokio::sync::oneshot::Sender<()>,

@@ -1,0 +1,33 @@
+# Only the implemented private API. No public MCP, admin, or hosted routes.
+(alera_private_upstream) {
+	header -Server
+	reverse_proxy 127.0.0.1:6769 {
+		header_up X-Alera-Client-IP {client_ip}
+		transport http {
+			dial_timeout 3s
+			response_header_timeout 30s
+		}
+	}
+}
+(alera_private_api) {
+	@configuration_upload {
+		method POST
+		path /v1/configuration
+	}
+	handle @configuration_upload {
+		request_body {
+			max_size 557056
+		}
+		import alera_private_upstream
+	}
+	@api path /health /.well-known/jwks.json /v1/auth/transactions /v1/auth/exchange /v1/auth/local/login /v1/auth/refresh /v1/auth/revoke /v1/account /v1/configuration /v1/configuration/history /v1/configuration/revisions/* /v1/relay/identity /v1/relay/grants /v1/mobile/runtimes /v1/mobile/enrollments /v1/mobile/enrollments/redeem /v1/relay/*
+	handle @api {
+		request_body {
+			max_size 65536
+		}
+		import alera_private_upstream
+	}
+	handle {
+		respond 404
+	}
+}

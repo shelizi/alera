@@ -52,6 +52,98 @@ fn list(branches: &[&str]) -> Vec<String> {
     branches.iter().map(|name| (*name).to_owned()).collect()
 }
 
+// Reference for the former full-metadata root resolution path. Used only in
+// the benchmark so the comparison includes actual filesystem canonicalization.
+async fn legacy_root_scope(store: &RuntimeStore, root: &str) -> anyhow::Result<String> {
+    let canonical = dunce::canonicalize(root)?;
+    let projects = store.list_projects().await?;
+    let workspaces = store.list_all_workspaces().await?;
+    let matches = |path: &str| {
+        dunce::canonicalize(path).ok().is_some_and(|registered| {
+            #[cfg(windows)]
+            { registered.to_string_lossy().eq_ignore_ascii_case(&canonical.to_string_lossy()) }
+            #[cfg(not(windows))]
+            { registered == canonical }
+        })
+    };
+    let ids: std::collections::HashSet<_> = projects.iter()
+        .filter(|p| p.kind == ProjectKind::GitRepository && matches(&p.repo_path))
+        .map(|p| p.id.as_str())
+        .chain(workspaces.iter().filter(|w| matches(&w.path)).map(|w| w.project_id.as_str()))
+        .collect();
+    anyhow::ensure!(ids.len() == 1, "ambiguous");
+    let id = ids.into_iter().next().unwrap();
+    anyhow::ensure!(projects.iter().any(|p| p.id == id && p.kind == ProjectKind::GitRepository), "missing project");
+    Ok(json!([id, null]).to_string())
+}
+
+#[tokio::test]
+async fn git_favorites_lightweight_registry_preserves_alias_ambiguity_and_fresh_reads() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("main");
+    let other = temp.path().join("other");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    let runtime = temp.path().join("runtime");
+    let store = RuntimeStore::open(&runtime).await.unwrap();
+    let writer = RuntimeStore::open(&runtime).await.unwrap();
+    store.upsert_project(project("main-project", &root)).await.unwrap();
+    store.upsert_project(project("other-project", &other)).await.unwrap();
+    for i in 0..98 {
+        let path = if i < 16 {
+            root.clone()
+        } else {
+            let path = temp.path().join(format!("linked-{i:03}"));
+            fs::create_dir_all(&path).unwrap();
+            path
+        };
+        store.upsert_workspace(linked_workspace(&format!("ws-{i:03}"), "main-project", &path)).await.unwrap();
+    }
+    let root_path = dunce::canonicalize(&root).unwrap().to_string_lossy().into_owned();
+    let expected = json!(["main-project", null]).to_string();
+    store.git_favorites_compare_and_set(&expected, &[], &list(&["main"])).await.unwrap();
+    assert_eq!(store.git_favorites_for_workspace(&root_path).await.unwrap()["branches"], json!(["main"]));
+    assert_eq!(legacy_root_scope(&store, &root_path).await.unwrap(), expected);
+    let mut legacy = std::time::Duration::ZERO;
+    let mut narrow = std::time::Duration::ZERO;
+    for round in 0..5 {
+        for use_narrow in [round % 2 == 0, round % 2 != 0] {
+            let start = std::time::Instant::now();
+            let result = if use_narrow {
+                let result = store.git_favorites_scope_for_workspace(&root_path).await.unwrap();
+                narrow += start.elapsed();
+                result
+            } else {
+                let result = legacy_root_scope(&store, &root_path).await.unwrap();
+                legacy += start.elapsed();
+                result
+            };
+            assert_eq!(result, expected);
+        }
+    }
+    eprintln!("Git favorites scope (2 projects, 98 workspaces, 16 repeated root registrations, 5 rounds): legacy {:?}, narrow {:?}", legacy / 5, narrow / 5);
+
+    // A differently spelled path to the same directory must still cause
+    // ambiguity across projects, including when a previous read succeeded.
+    let mut collision = linked_workspace("collision", "other-project", &root);
+    collision.path = format!("{root_path}/.");
+    writer.upsert_workspace(collision.clone()).await.unwrap();
+    assert!(legacy_root_scope(&store, &root_path).await.is_err());
+    assert!(store.git_favorites_for_workspace(&root_path).await.is_err());
+    assert!(store.git_favorites_cas_for_workspace(&root_path, &list(&["main"]), &list(&["wrong"])).await.is_err());
+    collision.status = WorkspaceStatus::Removed;
+    writer.upsert_workspace(collision).await.unwrap();
+    assert_eq!(store.git_favorites_scope_for_workspace(&root_path).await.unwrap(), expected);
+    writer.git_favorites_compare_and_set(&expected, &list(&["main"]), &list(&["release"])).await.unwrap();
+    assert_eq!(store.git_favorites_for_workspace(&root_path).await.unwrap()["branches"], json!(["release"]));
+
+    // A matching workspace whose project is missing is rejected.
+    let orphan = temp.path().join("orphan");
+    fs::create_dir(&orphan).unwrap();
+    writer.upsert_workspace(linked_workspace("orphan", "missing-project", &orphan)).await.unwrap();
+    assert!(store.git_favorites_scope_for_workspace(&orphan.to_string_lossy()).await.is_err());
+}
+
 #[tokio::test]
 async fn classic_and_native_share_project_identity_across_worktrees_and_restart() {
     let temp = tempfile::tempdir().unwrap();

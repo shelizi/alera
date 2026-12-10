@@ -77,12 +77,36 @@ pub const RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_OPTIONS_CAPABILITY: &str =
 /// Paired phones may read a bounded exact-path Git diff, without executing
 /// arbitrary commands or sending workspace contents through a cloud server.
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY: &str = "mobileWorkspaceFileDiffV1";
+pub const RUNTIME_HOST_MOBILE_GIT_DIFF_SNAPSHOT_CAPABILITY: &str = "mobileWorkspaceGitDiffSnapshotV1";
+pub const RUNTIME_HOST_MOBILE_GIT_DIFF_DELTA_CAPABILITY: &str = "mobileWorkspaceGitDiffDeltaV1";
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_GIT_STATUS_CAPABILITY: &str = "mobileWorkspaceGitStatusV1";
+pub const RUNTIME_HOST_MOBILE_GIT_STATUS_PREVIEW_CAPABILITY: &str = "mobileWorkspaceGitStatusPreviewV1";
+pub const RUNTIME_HOST_MOBILE_GIT_RECENT_PREVIEW_CAPABILITY: &str = "mobileWorkspaceGitRecentPreviewV1";
+pub const RUNTIME_HOST_MOBILE_GIT_STATUS_BATCH_CAPABILITY: &str = "mobileWorkspaceGitStatusBatchV1";
+pub const RUNTIME_HOST_MOBILE_GIT_LIST_DELTA_CAPABILITY: &str = "mobileWorkspaceGitListDeltaV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_DELTA_CAPABILITY: &str = "mobileWorkspaceGitHistoryDeltaV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_READ_CAPABILITY: &str = "mobileWorkspaceGitScopeReadV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_READ_CAPABILITY: &str = "mobileWorkspaceGitScopeLinkedReadV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_COMMIT_CAPABILITY: &str = "mobileWorkspaceGitScopeLinkedCommitV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_INDEX_CAPABILITY: &str = "mobileWorkspaceGitScopeLinkedIndexV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_GITLINK_CAPABILITY: &str = "mobileWorkspaceGitScopeGitlinkV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_GITLINK_UNSTAGE_CAPABILITY: &str = "mobileWorkspaceGitScopeGitlinkUnstageV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_SUBMODULE_CHECKOUT_CAPABILITY: &str = "mobileWorkspaceGitScopeSubmoduleCheckoutV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_WRITE_CAPABILITY: &str = "mobileWorkspaceGitScopeWriteV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_BRANCH_CAPABILITY: &str = "mobileWorkspaceGitScopeBranchV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitScopeHistoryV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_FILE_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitScopeFileHistoryV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_CAPABILITY: &str = "mobileWorkspaceGitScopeRemoteV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_SYNC_CAPABILITY: &str = "mobileWorkspaceGitScopeSyncV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_BRANCH_CAPABILITY: &str = "mobileWorkspaceGitScopeRemoteBranchV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_CAPABILITY: &str = "mobileWorkspaceGitScopeStashV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_BATCH_IGNORE_CAPABILITY: &str = "mobileWorkspaceGitScopeStashBatchIgnoreV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_TAG_CAPABILITY: &str = "mobileWorkspaceGitScopeTagV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_INTEGRATE_CAPABILITY: &str = "mobileWorkspaceGitScopeIntegrateV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_RECOVERY_CAPABILITY: &str = "mobileWorkspaceGitScopeRecoveryV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_REWRITE_CAPABILITY: &str = "mobileWorkspaceGitScopeRewriteV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_TAG_CAPABILITY: &str = "mobileWorkspaceGitScopeRemoteTagV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_INTEGRATE_CAPABILITY: &str = "mobileWorkspaceGitScopeRemoteIntegrateV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY: &str =
     "mobileWorkspaceDirectoryBrowseV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_VIEW_CAPABILITY: &str = "mobileWorkspaceDirectoryViewV1";

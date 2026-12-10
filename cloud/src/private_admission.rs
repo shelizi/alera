@@ -1,0 +1,568 @@
+//! Bounded, per-operation admission for the single-instance private API.
+//! Only an explicitly trusted loopback proxy may supply a client IP.
+//! Keep source buckets bounded; do not evict a live source to admit another.
+use crate::error::ApiError;
+use crate::private_listener::PrivatePeer;
+use axum::{
+    body::{to_bytes, Body},
+    extract::{ConnectInfo, MatchedPath, Request, State},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use std::{
+    collections::HashMap,
+    net::{IpAddr, Ipv6Addr},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::sync::Semaphore;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lane {
+    Public,
+    Start,
+    Exchange,
+    LocalLogin,
+    Configuration,
+    Redeem,
+    Refresh,
+    Revoke,
+    Grant,
+    Handshake,
+    Api,
+}
+
+impl Lane {
+    const ALL: [Self; 11] = [
+        Self::Public,
+        Self::Start,
+        Self::Exchange,
+        Self::LocalLogin,
+        Self::Configuration,
+        Self::Redeem,
+        Self::Refresh,
+        Self::Revoke,
+        Self::Grant,
+        Self::Handshake,
+        Self::Api,
+    ];
+
+    // Burst, requests per minute, simultaneous HTTP handlers. Separate lanes
+    // keep a slow OAuth exchange from occupying refresh/revoke/relay slots.
+    fn limits(self) -> (u32, u32, usize) {
+        match self {
+            Self::Public => (64, 600, 4),
+            Self::Start => (16, 120, 2),
+            Self::Exchange => (8, 60, 2),
+            Self::LocalLogin => (6, 12, 2),
+            Self::Configuration => (16, 120, 2),
+            Self::Redeem => (16, 120, 2),
+            Self::Refresh => (64, 240, 4),
+            Self::Revoke => (32, 120, 2),
+            Self::Grant => (128, 600, 8),
+            Self::Handshake => (64, 240, 4),
+            Self::Api => (64, 600, 4),
+        }
+    }
+
+    fn from_path(path: &str) -> Self {
+        match path {
+            "/health" | "/.well-known/jwks.json" => Self::Public,
+            "/v1/auth/transactions" => Self::Start,
+            "/v1/auth/exchange" => Self::Exchange,
+            "/v1/auth/local/login" => Self::LocalLogin,
+            "/v1/configuration"
+            | "/v1/configuration/history"
+            | "/v1/configuration/revisions/{revision}" => Self::Configuration,
+            "/v1/mobile/enrollments/redeem" => Self::Redeem,
+            "/v1/auth/refresh" => Self::Refresh,
+            "/v1/auth/revoke" => Self::Revoke,
+            "/v1/relay/grants" => Self::Grant,
+            "/v1/relay/{runtime_id}" => Self::Handshake,
+            _ => Self::Api,
+        }
+    }
+}
+
+struct Bucket {
+    remaining: f64,
+    burst: f64,
+    per_second: f64,
+    updated: Instant,
+}
+impl Bucket {
+    fn new(burst: u32, per_minute: u32, now: Instant) -> Self {
+        assert!(burst > 0 && per_minute > 0);
+        Self {
+            remaining: f64::from(burst),
+            burst: f64::from(burst),
+            per_second: f64::from(per_minute) / 60.0,
+            updated: now,
+        }
+    }
+    fn take(&mut self, now: Instant) -> Result<(), u64> {
+        self.remaining = (self.remaining
+            + now.saturating_duration_since(self.updated).as_secs_f64() * self.per_second)
+            .min(self.burst);
+        self.updated = self.updated.max(now);
+        if self.remaining >= 1.0 {
+            self.remaining -= 1.0;
+            Ok(())
+        } else {
+            Err(((1.0 - self.remaining) / self.per_second).ceil().max(1.0) as u64)
+        }
+    }
+}
+
+struct Budget {
+    bucket: Mutex<Bucket>,
+    slots: Semaphore,
+}
+const SOURCE_CAP: usize = 1024;
+const SOURCE_IDLE: Duration = Duration::from_secs(300);
+const BODY_LIMIT: usize = 64 * 1024;
+pub(crate) const CONFIGURATION_BODY_LIMIT: usize =
+    crate::configuration::MAX_DOCUMENT_BYTES + 32 * 1024;
+const PROXY_IP: &str = "x-alera-client-ip";
+
+struct Source {
+    buckets: [Bucket; 11],
+    last_seen: Instant,
+}
+
+fn source_key(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                IpAddr::V4(v4)
+            } else {
+                IpAddr::V6(Ipv6Addr::from(u128::from(v6) & (!0u128 << 64)))
+            }
+        }
+        v4 => v4,
+    }
+}
+
+fn client_source(
+    peer: Option<PrivatePeer>,
+    headers: &HeaderMap,
+    trust_proxy: bool,
+    lane: Lane,
+) -> Result<Option<IpAddr>, ()> {
+    if !trust_proxy {
+        return Ok(peer.map(|p| source_key(p.0.ip())));
+    }
+    let peer = peer.ok_or(())?.0.ip();
+    if !peer.is_loopback() {
+        return Err(());
+    }
+    let mut values = headers.get_all(PROXY_IP).iter();
+    let Some(value) = values.next() else {
+        // The container healthcheck probes the API directly.
+        return if lane == Lane::Public {
+            Ok(Some(source_key(peer)))
+        } else {
+            Err(())
+        };
+    };
+    if values.next().is_some() {
+        return Err(());
+    }
+    let value = value.to_str().map_err(|_| ())?;
+    if value.len() > 45 {
+        return Err(());
+    }
+    Ok(Some(source_key(value.parse::<IpAddr>().map_err(|_| ())?)))
+}
+
+struct Sources {
+    entries: HashMap<IpAddr, Source>,
+    cap: usize,
+}
+
+impl Sources {
+    fn take(&mut self, ip: IpAddr, lane: Lane, now: Instant) -> Result<(), u64> {
+        if !self.entries.contains_key(&ip) && self.entries.len() >= self.cap {
+            self.entries
+                .retain(|_, source| now.saturating_duration_since(source.last_seen) < SOURCE_IDLE);
+            if self.entries.len() >= self.cap {
+                return Err(60);
+            }
+        }
+        let source = self.entries.entry(ip).or_insert_with(|| Source {
+            buckets: Lane::ALL.map(|lane| {
+                let (burst, rate, _) = lane.limits();
+                Bucket::new((burst / 2).max(1), (rate / 2).max(1), now)
+            }),
+            last_seen: now,
+        });
+        source.last_seen = source.last_seen.max(now);
+        source.buckets[lane as usize].take(now)
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct PrivateAdmission {
+    budgets: Arc<[Budget; 11]>,
+    sources: Arc<Mutex<Sources>>,
+    trust_proxy: bool,
+    body_timeout: Duration,
+}
+
+impl PrivateAdmission {
+    pub(crate) fn new() -> Self {
+        Self::with_limits(Lane::limits)
+    }
+    fn with_limits(limits: impl Fn(Lane) -> (u32, u32, usize)) -> Self {
+        let now = Instant::now();
+        Self {
+            budgets: Arc::new(Lane::ALL.map(|lane| {
+                let (burst, rate, slots) = limits(lane);
+                Budget {
+                    bucket: Mutex::new(Bucket::new(burst, rate, now)),
+                    slots: Semaphore::new(slots),
+                }
+            })),
+            sources: Arc::new(Mutex::new(Sources {
+                entries: HashMap::new(),
+                cap: SOURCE_CAP,
+            })),
+            trust_proxy: false,
+            body_timeout: Duration::from_secs(8),
+        }
+    }
+    fn budget(&self, lane: Lane) -> &Budget {
+        &self.budgets[lane as usize]
+    }
+    pub(crate) fn trust_local_proxy(mut self, enabled: bool) -> Self {
+        self.trust_proxy = enabled;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture(lane: Lane, burst: u32, rate: u32, slots: usize) -> Self {
+        Self::with_limits(|current| {
+            if current == lane {
+                (burst, rate, slots)
+            } else {
+                current.limits()
+            }
+        })
+    }
+}
+
+fn reject(error: ApiError, retry: u64) -> Response {
+    let mut response = error.into_response();
+    if let Ok(value) = HeaderValue::from_str(&retry.to_string()) {
+        response.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+    response
+}
+fn busy() -> Response {
+    reject(
+        ApiError::unavailable(
+            "private_service_busy",
+            "The private service is busy. Try again later.",
+        ),
+        1,
+    )
+}
+
+/// Router-level middleware runs before JSON extraction, signature checks or
+/// database work, including on the WebSocket handshake route. The HTTP
+/// permit is released at response/upgrade; the relay owns a separate permit.
+pub(crate) async fn admit(
+    State(state): State<PrivateAdmission>,
+    request: Request,
+    next: Next,
+) -> Response {
+    // Match the actual route template, not arbitrary query/path components.
+    let lane = Lane::from_path(
+        request
+            .extensions()
+            .get::<MatchedPath>()
+            .map(MatchedPath::as_str)
+            .unwrap_or(request.uri().path()),
+    );
+    let budget = state.budget(lane);
+    let source = match client_source(
+        request
+            .extensions()
+            .get::<ConnectInfo<PrivatePeer>>()
+            .map(|c| c.0),
+        request.headers(),
+        state.trust_proxy,
+        lane,
+    ) {
+        Ok(source) => source,
+        Err(_) => {
+            return ApiError::bad_request(
+                "invalid_proxy_source",
+                "The private proxy source is missing or invalid.",
+            )
+            .into_response()
+        }
+    };
+    let Ok(_slot) = budget.slots.try_acquire() else {
+        return busy();
+    };
+    if let Some(source) = source {
+        let decision = match state.sources.lock() {
+            Ok(mut sources) => sources.take(source, lane, Instant::now()),
+            Err(_) => return busy(),
+        };
+        if let Err(retry) = decision {
+            return reject(
+                ApiError::too_many(
+                    "private_source_limited",
+                    "Too many requests from this source. Try again later.",
+                ),
+                retry,
+            );
+        }
+    }
+    let decision = match budget.bucket.lock() {
+        Ok(mut bucket) => bucket.take(Instant::now()),
+        Err(_) => return busy(),
+    };
+    if let Err(retry) = decision {
+        return reject(
+            ApiError::too_many(
+                "private_rate_limited",
+                "Too many requests. Try again later.",
+            ),
+            retry,
+        );
+    }
+    // Bound only the upload, before any state-changing handler starts.
+    // Do not time out refresh/exchange after a credential is consumed.
+    if request.method() == Method::POST {
+        let limit = if lane == Lane::Configuration && request.uri().path() == "/v1/configuration" {
+            CONFIGURATION_BODY_LIMIT
+        } else {
+            BODY_LIMIT
+        };
+        let (parts, body) = request.into_parts();
+        let bytes = match tokio::time::timeout(state.body_timeout, to_bytes(body, limit)).await {
+            Ok(Ok(bytes)) => bytes,
+            Ok(Err(_)) => {
+                return ApiError::Request {
+                    status: StatusCode::PAYLOAD_TOO_LARGE,
+                    code: "private_body_limit",
+                    message: "Request body exceeds the limit or could not be read.".into(),
+                }
+                .into_response()
+            }
+            Err(_) => {
+                return ApiError::Request {
+                    status: StatusCode::REQUEST_TIMEOUT,
+                    code: "private_body_timeout",
+                    message: "Request body upload timed out.".into(),
+                }
+                .into_response()
+            }
+        };
+        return next
+            .run(Request::from_parts(parts, Body::from(bytes)))
+            .await;
+    }
+    next.run(request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn ip(value: &str) -> IpAddr {
+        value.parse().unwrap()
+    }
+    #[test]
+    fn private_source_trust_requires_loopback_and_single_ip() {
+        let local = Some(PrivatePeer("127.0.0.1:1234".parse().unwrap()));
+        let remote = Some(PrivatePeer("192.0.2.5:1234".parse().unwrap()));
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "198.51.100.1".parse().unwrap());
+        assert_eq!(
+            client_source(local, &headers, false, Lane::Start),
+            Ok(Some(ip("127.0.0.1")))
+        );
+        assert!(client_source(local, &headers, true, Lane::Start).is_err());
+        assert_eq!(
+            client_source(local, &headers, true, Lane::Public),
+            Ok(Some(ip("127.0.0.1")))
+        );
+        headers.insert(PROXY_IP, "198.51.100.2".parse().unwrap());
+        assert_eq!(
+            client_source(local, &headers, true, Lane::Start),
+            Ok(Some(ip("198.51.100.2")))
+        );
+        assert_eq!(
+            client_source(local, &headers, false, Lane::Start),
+            Ok(Some(ip("127.0.0.1")))
+        );
+        assert!(client_source(remote, &headers, true, Lane::Start).is_err());
+        assert!(client_source(None, &headers, true, Lane::Start).is_err());
+        headers.append(PROXY_IP, "198.51.100.3".parse().unwrap());
+        assert!(client_source(local, &headers, true, Lane::Start).is_err());
+        for value in ["198.51.100.2, 198.51.100.3", "198.51.100.2:99", "garbage"] {
+            headers.insert(PROXY_IP, value.parse().unwrap());
+            assert!(client_source(local, &headers, true, Lane::Start).is_err());
+        }
+        assert_eq!(source_key(ip("::ffff:198.51.100.2")), ip("198.51.100.2"));
+        assert_eq!(
+            source_key(ip("2001:db8:abcd:1::99")),
+            ip("2001:db8:abcd:1::")
+        );
+    }
+    #[test]
+    fn private_source_limits_are_independent_and_do_not_evict_live_entries() {
+        let t = Instant::now();
+        let mut state = Sources {
+            entries: HashMap::new(),
+            cap: 2,
+        };
+        let one = ip("192.0.2.1");
+        let two = ip("192.0.2.2");
+        let three = ip("192.0.2.3");
+        for _ in 0..8 {
+            assert_eq!(state.take(one, Lane::Start, t), Ok(()));
+        }
+        assert!(state.take(one, Lane::Start, t).is_err());
+        assert_eq!(state.take(one, Lane::Refresh, t), Ok(()));
+        assert_eq!(state.take(two, Lane::Start, t), Ok(()));
+        assert!(state.take(three, Lane::Start, t).is_err());
+        assert_eq!(state.entries.len(), 2);
+        assert!(state.take(one, Lane::Start, t).is_err());
+        assert_eq!(
+            state.take(one, Lane::Start, t + Duration::from_secs(299)),
+            Ok(())
+        );
+        assert_eq!(
+            state.take(three, Lane::Start, t + Duration::from_secs(301)),
+            Ok(())
+        );
+        assert!(state.entries.contains_key(&one));
+        assert!(!state.entries.contains_key(&two));
+    }
+
+    #[tokio::test]
+    async fn private_body_deadline_and_limit_precede_handler_and_release_slot() {
+        use axum::{body::Bytes, middleware, routing::post, Router};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tower::ServiceExt;
+        let mut state = PrivateAdmission::fixture(Lane::Start, 16, 60, 1);
+        state.body_timeout = Duration::from_millis(50);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let app = Router::new()
+            .route(
+                "/v1/auth/transactions",
+                post({
+                    let calls = calls.clone();
+                    move |bytes: Bytes| {
+                        let calls = calls.clone();
+                        async move {
+                            calls.fetch_add(1, Ordering::Relaxed);
+                            bytes
+                        }
+                    }
+                }),
+            )
+            .layer(middleware::from_fn_with_state(state.clone(), admit));
+        let request = |body| {
+            Request::builder()
+                .method(Method::POST)
+                .uri("/v1/auth/transactions")
+                .body(body)
+                .unwrap()
+        };
+        let slow =
+            Body::from_stream(futures_util::stream::pending::<Result<Bytes, std::io::Error>>());
+        let response = app.clone().oneshot(request(slow)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+        let response = app
+            .clone()
+            .oneshot(request(Body::from(vec![0_u8; BODY_LIMIT + 1])))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        let response = app.oneshot(request(Body::from("valid"))).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            to_bytes(response.into_body(), BODY_LIMIT).await.unwrap(),
+            "valid"
+        );
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert_eq!(state.budget(Lane::Start).slots.available_permits(), 1);
+    }
+    #[test]
+    fn private_bucket_refills_monotonically_without_accumulating_extra_burst() {
+        let t = Instant::now();
+        let mut b = Bucket::new(2, 60, t);
+        assert_eq!(b.take(t), Ok(()));
+        assert_eq!(b.take(t), Ok(()));
+        assert_eq!(b.take(t), Err(1));
+        assert_eq!(b.take(t + Duration::from_millis(500)), Err(1));
+        assert_eq!(b.take(t + Duration::from_secs(1)), Ok(()));
+        assert_eq!(b.take(t + Duration::from_millis(500)), Err(1));
+        assert_eq!(b.take(t + Duration::from_secs(100)), Ok(()));
+        assert_eq!(b.take(t + Duration::from_secs(100)), Ok(()));
+        assert_eq!(b.take(t + Duration::from_secs(100)), Err(1));
+    }
+
+    #[tokio::test]
+    async fn private_http_slots_reject_without_waiting_and_recover_after_drop() {
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+            middleware,
+            routing::get,
+            Router,
+        };
+        use tokio::sync::Notify;
+        use tower::ServiceExt;
+        let state = PrivateAdmission::fixture(Lane::Exchange, 10, 60, 1);
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let app = Router::new()
+            .route(
+                "/v1/auth/exchange",
+                get({
+                    let entered = entered.clone();
+                    let release = release.clone();
+                    move || {
+                        let entered = entered.clone();
+                        let release = release.clone();
+                        async move {
+                            entered.notify_one();
+                            release.notified().await;
+                            StatusCode::OK
+                        }
+                    }
+                }),
+            )
+            .route("/v1/auth/revoke", get(|| async { StatusCode::NO_CONTENT }))
+            .layer(middleware::from_fn_with_state(state.clone(), admit));
+        let call = |path| Request::builder().uri(path).body(Body::empty()).unwrap();
+        let first = tokio::spawn(app.clone().oneshot(call("/v1/auth/exchange")));
+        entered.notified().await;
+        let reply = app
+            .clone()
+            .oneshot(call("/v1/auth/exchange"))
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(reply.headers()[header::RETRY_AFTER], "1");
+        assert_eq!(
+            app.clone()
+                .oneshot(call("/v1/auth/revoke"))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        first.abort();
+        assert!(first.await.is_err());
+        assert_eq!(state.budget(Lane::Exchange).slots.available_permits(), 1);
+    }
+}

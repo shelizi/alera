@@ -29,18 +29,29 @@ class const ConfigurationSyncPane({super.key}) extends ConsumerWidget {
                   ),
                   data: (state) {
                     final controller = ref.read(provider.notifier);
-                    return AleraConfigurationReview(
-                      target: service.target.label,
-                      state: state,
-                      onRefresh: controller.refresh,
-                      onHistory: controller.loadHistory,
-                      onRestore: (revision) =>
-                          controller.refresh(revision: revision),
-                      onChoice: controller.choose,
-                      onRename: controller.rename,
-                      onChooseAll: controller.chooseAll,
-                      onApply: (upload) => controller.apply(upload: upload),
-                      onRetry: controller.retry,
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          context.tr(
+                            'Private preference sync: only supported display, editor and interaction preferences are shared. Commands, prompts, credentials and remote service settings stay local.',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        AleraConfigurationReview(
+                          target: service.target.label,
+                          state: state,
+                          onRefresh: controller.refresh,
+                          onHistory: controller.loadHistory,
+                          onRestore: (revision) =>
+                              controller.refresh(revision: revision),
+                          onChoice: controller.choose,
+                          onRename: controller.rename,
+                          onChooseAll: controller.chooseAll,
+                          onApply: (upload) => controller.apply(upload: upload),
+                          onRetry: controller.retry,
+                        ),
+                      ],
                     );
                   },
                 );

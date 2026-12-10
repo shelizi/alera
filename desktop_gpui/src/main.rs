@@ -69,6 +69,7 @@ mod native_skill_install_ui;
 mod native_privacy_support_ui;
 mod native_automations_ui;
 mod native_whisper_models_ui;
+mod native_private_cloud_ui;
 mod native_shared_settings_ui;
 #[cfg(windows)]
 mod native_tray;
@@ -968,6 +969,7 @@ struct SidebarResizeDrag {
 /// inherit a file's paging cursor, and pages are replaced, not concatenated.
 #[derive(Clone)]
 struct GitFileDiffPaging {
+    scoped: Option<native_git_scoped_ui::ScopedGitDiffRoute>,
     relative: PathBuf,
     area: Option<GitChangeArea>,
     /// Stable for this exact file AND status area, even as each request increments
@@ -1387,6 +1389,12 @@ struct Workbench {
     native_close_confirmation_status: String,
     shell_environment_reload_busy: bool,
     shell_environment_reload_status: String,
+    private_cloud_snapshot: Option<serde_json::Value>,
+    private_cloud_busy: bool,
+    private_cloud_status: String,
+    private_cloud_request: u64,
+    private_cloud_input: Entity<QuickOpenInput>,
+    private_cloud_preferences: native_private_cloud_ui::PrivatePreferenceState,
     history_sync_snapshot: Option<HistorySyncSnapshot>,
     history_sync_loading: bool,
     history_sync_busy: bool,
@@ -4740,6 +4748,7 @@ impl Workbench {
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
         self.center_git_conflict = None;
         self.git_file_diff_paging = Some(GitFileDiffPaging {
+            scoped: None,
             relative: relative.clone(),
             area: None,
             source_ticket: ticket,
@@ -5579,7 +5588,7 @@ impl Workbench {
         self.center_git_diff_hunk = None;
         self.center_git_diff_rows = Arc::new(Vec::new());
         self.git_file_diff_paging = None;
-        self.load_git_file_diff_page(relative, area, 0, Vec::new(), cx);
+        self.load_git_file_diff_page(relative, area, 0, Vec::new(), None, cx);
     }
 
     /// Classic opens a selected Source Control file's diff in the workbench,
@@ -5638,9 +5647,11 @@ impl Workbench {
             };
             previous_start
         };
+        if !self.git_file_diff_route_is_current(state) { return; }
         let relative = state.relative.clone();
         let area = state.area;
-        self.load_git_file_diff_page(relative, area, next_start, previous, cx);
+        let scoped = state.scoped.clone();
+        self.load_git_file_diff_page(relative, area, next_start, previous, scoped, cx);
     }
 
     fn load_git_file_diff_page(
@@ -5649,8 +5660,13 @@ impl Workbench {
         area: Option<GitChangeArea>,
         start_line: usize,
         previous_starts: Vec<usize>,
+        scoped: Option<native_git_scoped_ui::ScopedGitDiffRoute>,
         cx: &mut Context<Self>,
     ) {
+        if let Some(route) = &scoped {
+            if !self.scoped_git.diff_route_is_current(route) || self.git_action_busy
+                || route.row.relative != relative || Some(route.row.area) != area { return; }
+        } else if self.scoped_git.active() { return; }
         self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         let generation = self.workspace_generation;
@@ -5663,10 +5679,11 @@ impl Workbench {
         let source_ticket = self
             .git_file_diff_paging
             .as_ref()
-            .filter(|current| current.relative == relative && current.area == area)
+            .filter(|current| current.relative == relative && current.area == area && current.scoped == scoped)
             .map(|current| current.source_ticket)
             .unwrap_or(ticket);
         self.git_file_diff_paging = Some(GitFileDiffPaging {
+            scoped: scoped.clone(),
             relative: relative.clone(),
             area,
             source_ticket,
@@ -5679,11 +5696,15 @@ impl Workbench {
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
-                    match area {
-                        Some(area) => {
-                            read_file_diff_page_for_area(&root, &relative, area, start_line)
+                    if let Some(route) = scoped {
+                        alera_gpui_desktop::git_inspect::read_scoped_file_diff_page(
+                            &route.scope, &route.row.relative, route.row.area, start_line,
+                        )
+                    } else {
+                        match area {
+                            Some(area) => read_file_diff_page_for_area(&root, &relative, area, start_line),
+                            None => read_file_diff_page(&root, &relative, start_line),
                         }
-                        None => read_file_diff_page(&root, &relative, start_line),
                     }
                 })
                 .await;
@@ -5692,6 +5713,14 @@ impl Workbench {
                     return;
                 }
                 view.git_diff_loading = false;
+                if !view.git_file_diff_paging.as_ref().is_some_and(|page| view.git_file_diff_route_is_current(page)) {
+                    view.git_file_diff_paging = None;
+                    view.center_git_diff_source = None;
+                    view.center_git_diff_rows = Arc::new(Vec::new());
+                    view.git_diff = None;
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(page) => {
                         view.center_git_diff_rows =
@@ -5702,9 +5731,17 @@ impl Workbench {
                         view.git_diff = Some(page.text);
                     }
                     Err(error) => {
-                        view.center_git_diff_rows = Arc::new(Vec::new());
-                        view.git_file_diff_paging = None;
-                        view.git_diff = Some(format!("Diff unavailable: {error}"));
+                        let message = format!("Diff unavailable: {error}");
+                        if view.git_file_diff_paging.as_ref().is_some_and(|page| page.scoped.is_some()) {
+                            // Keep the scoped overlay visible with the explicit error,
+                            // never fall through to an unrelated parent patch.
+                            view.center_git_diff_rows = Arc::new(native_center_git_diff_ui::center_git_diff_rows(&message));
+                            view.model.set_status(message.clone());
+                        } else {
+                            view.center_git_diff_rows = Arc::new(Vec::new());
+                            view.git_file_diff_paging = None;
+                        }
+                        view.git_diff = Some(message);
                     }
                 }
                 cx.notify();
@@ -17406,6 +17443,8 @@ impl Render for Workbench {
                             .child(
                                 if show_center_git_conflict {
                                     self.render_center_git_conflict(window, cx)
+                                } else if show_center_git_diff && self.scoped_git.active() {
+                                    self.render_center_git_diff(cx)
                                 } else if let Some(instance) = conflict_in_primary {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
@@ -20125,6 +20164,12 @@ fn main() {
                             native_close_confirmation_status: String::new(),
                             shell_environment_reload_busy: false,
                             shell_environment_reload_status: String::new(),
+                            private_cloud_snapshot: None,
+                            private_cloud_busy: false,
+                            private_cloud_status: String::new(),
+                            private_cloud_request: 0,
+                            private_cloud_input: cx.new(|cx| QuickOpenInput::with_placeholder("https://alera.example.com", cx)),
+                            private_cloud_preferences: native_private_cloud_ui::PrivatePreferenceState::default(),
                             history_sync_snapshot: None,
                             history_sync_loading: false,
                             history_sync_busy: false,

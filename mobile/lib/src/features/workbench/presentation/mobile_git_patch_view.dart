@@ -2,8 +2,11 @@ import 'dart:math' as math;
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_layout_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_lines.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_rows.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -14,12 +17,20 @@ class MobileGitPatchView extends StatefulWidget {
     super.key,
     required this.patch,
     required this.truncated,
+    this.snapshot,
+    this.initialViewport,
+    this.onViewportChanged,
+    this.revalidating = false,
     this.fullContext = false,
     this.emptyMessage = 'No printable patch for this file.',
   });
 
   final String patch;
   final bool truncated;
+  final MobileWorkspaceFileDiff? snapshot;
+  final MobileGitPatchViewport? initialViewport;
+  final ValueChanged<MobileGitPatchViewport>? onViewportChanged;
+  final bool revalidating;
   final bool fullContext;
   final String emptyMessage;
 
@@ -28,14 +39,15 @@ class MobileGitPatchView extends StatefulWidget {
 }
 
 class _MobileGitPatchViewState extends State<MobileGitPatchView> {
-  static const _previewLimit = 2048;
+  static const _previewLimit = MobileGitPatchLayouts.previewLimit;
   final _vertical = ScrollController();
   final _horizontal = ScrollController();
   final _query = TextEditingController();
   final _splitOffset = ValueNotifier<double>(0);
   MobileGitPatchMode _mode = .unified;
   bool _changesOnly = false;
-  late List<MobileGitPatchLine> _lines;
+  late MobileGitPatchLayouts _layouts;
+  List<MobileGitPatchLine> get _lines => _layouts.lines;
   late List<MobileGitPatchRow> _rows;
   late MobileGitPatchSearch _search;
   Map<(int, int), List<MobileGitPatchHit>> _hitsByCell = {};
@@ -45,43 +57,141 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
   double _splitContentWidth = 0;
   double _splitMaxOffset = 0;
   double _splitViewport = 0;
+  bool _restoringViewport = false;
+  double _lastRowOffset = 0;
+  double _lastHorizontalOffset = 0;
 
   @override
   void initState() {
     super.initState();
+    final saved = widget.initialViewport;
+    if (saved != null) {
+      _mode = saved.mode;
+      _changesOnly = saved.changesOnly;
+      _query.text = saved.query;
+      _lastRowOffset = saved.rowOffset;
+      _lastHorizontalOffset = saved.horizontalOffset;
+      _restoringViewport = true;
+    }
     _loadPatch();
+    _vertical.addListener(_rememberViewport);
+    _horizontal.addListener(_rememberViewport);
+    _splitOffset.addListener(_rememberViewport);
+    if (saved != null) {
+      if (_search.hits.isNotEmpty) {
+        _current = saved.match.clamp(0, _search.hits.length - 1);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_vertical.hasClients) {
+          _vertical.jumpTo(
+            (saved.rowOffset * _rowHeight).clamp(
+              0.0,
+              _vertical.position.maxScrollExtent,
+            ),
+          );
+        }
+        if (_horizontal.hasClients) {
+          _horizontal.jumpTo(
+            saved.horizontalOffset.clamp(
+              0.0,
+              _horizontal.position.maxScrollExtent,
+            ),
+          );
+        }
+        if (_mode == .split) {
+          _splitOffset.value = saved.splitOffset.clamp(0.0, _splitMaxOffset);
+        }
+        _restoringViewport = false;
+        _rememberViewport();
+      });
+    }
+  }
+
+  void _rememberViewport() {
+    final save = widget.onViewportChanged;
+    if (save == null || _restoringViewport || !mounted) return;
+    if (_vertical.hasClients) {
+      _lastRowOffset = math.max(0.0, _vertical.offset / _rowHeight);
+    }
+    if (_horizontal.hasClients) {
+      _lastHorizontalOffset = math.max(0.0, _horizontal.offset);
+    }
+    save((
+      mode: _mode,
+      changesOnly: _changesOnly,
+      query: _query.text,
+      match: _current,
+      rowOffset: _lastRowOffset,
+      horizontalOffset: _lastHorizontalOffset,
+      splitOffset: _splitOffset.value,
+    ));
   }
 
   @override
   void didUpdateWidget(covariant MobileGitPatchView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.patch != widget.patch) {
+      final previous = oldWidget.snapshot;
+      final current = widget.snapshot;
+      final sameScope =
+          previous != null &&
+          current != null &&
+          previous.relativePath == current.relativePath &&
+          previous.area == current.area &&
+          previous.fullContext == current.fullContext;
+      final offset = _vertical.hasClients ? _vertical.offset : 0.0;
+      final horizontal = _horizontal.hasClients ? _horizontal.offset : 0.0;
+      final oldHit = _activeHit;
       _loadPatch();
-      _scheduleJump();
+      if (sameScope && _query.text.isEmpty) {
+        // Preserve the visible row offset on a same-file refresh, clamped
+        // after layout if the updated patch is shorter.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (_vertical.hasClients) {
+            _vertical.jumpTo(
+              offset.clamp(0.0, _vertical.position.maxScrollExtent),
+            );
+          }
+          if (_horizontal.hasClients) {
+            _horizontal.jumpTo(
+              horizontal.clamp(0.0, _horizontal.position.maxScrollExtent),
+            );
+          }
+          if (_mode == .split) {
+            _splitOffset.value = _splitOffset.value.clamp(0.0, _splitMaxOffset);
+          }
+        });
+      } else {
+        if (sameScope && oldHit != null && _search.hits.isNotEmpty) {
+          // Keep the closest occurrence to the previously selected match.
+          var nearest = 0;
+          for (var i = 1; i < _search.hits.length; i++) {
+            if ((_search.hits[i].row - oldHit.row).abs() <
+                (_search.hits[nearest].row - oldHit.row).abs()) {
+              nearest = i;
+            }
+          }
+          _current = nearest;
+        }
+        _scheduleJump();
+      }
     }
   }
 
   void _loadPatch() {
-    _lines = classifyMobileGitPatchLines(widget.patch);
+    _layouts = MobileGitPatchLayouts.forPatch(
+      widget.patch,
+      snapshot: widget.snapshot,
+    );
     _rebuildRows();
   }
 
   void _rebuildRows() {
-    _rows = buildMobileGitPatchRows(
-      _lines,
-      mode: _mode,
-      changesOnly: _changesOnly,
-    );
-    _maxChars = 0;
-    for (final row in _rows) {
-      for (final line in [row.left, row.right]) {
-        if (line == null) continue;
-        _maxChars = math.max(
-          _maxChars,
-          math.min(line.text.length, _previewLimit),
-        );
-      }
-    }
+    final layout = _layouts.layout(mode: _mode, changesOnly: _changesOnly);
+    _rows = layout.rows;
+    _maxChars = layout.maxChars;
     _rebuildSearch();
   }
 
@@ -100,6 +210,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
       _mode = mode;
       _rebuildRows();
     });
+    _rememberViewport();
     _scheduleJump();
   }
 
@@ -108,6 +219,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
       _changesOnly = selected;
       _rebuildRows();
     });
+    _rememberViewport();
     _scheduleJump();
   }
 
@@ -163,6 +275,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
   void _moveHit(int step) {
     if (_search.hits.isEmpty) return;
     setState(() => _current = (_current + step) % _search.hits.length);
+    _rememberViewport();
     _scheduleJump();
   }
 
@@ -513,14 +626,18 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
               ),
               IconButton(
                 tooltip: 'Copy patch',
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: widget.patch));
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Patch copied')),
-                    );
-                  }
-                },
+                onPressed: widget.revalidating
+                    ? null
+                    : () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: widget.patch),
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Patch copied')),
+                          );
+                        }
+                      },
                 icon: const Icon(Icons.copy_outlined),
               ),
             ],
@@ -537,6 +654,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                   hintText: 'Find in patch',
                   onChanged: (_) {
                     setState(_rebuildSearch);
+                    _rememberViewport();
                     _scheduleJump();
                   },
                 ),

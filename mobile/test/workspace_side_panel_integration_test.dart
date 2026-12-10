@@ -82,8 +82,9 @@ class _PanelHost extends FakeTerminalClient implements MobileRuntimeClient {
 
   @override
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
-    String workspaceId,
-  ) async {
+    String workspaceId, {
+    bool initial = false,
+  }) async {
     expect(workspaceId, 'workspace-1');
     gitReads++;
     return MobileWorkspaceGitStatus(

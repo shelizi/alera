@@ -52,6 +52,8 @@ class _Client implements MobileRuntimeClient {
   bool get supportsDesktopNavigation => false;
   @override
   bool get supportsNestedGitScope => false;
+  @override
+  bool get supportsNestedGitStash => false;
   final folderReads = <(String, int, bool)>[];
   final fileReads = <String>[];
   Completer<MobileWorkspaceDirectoryPage>? pendingRoot;

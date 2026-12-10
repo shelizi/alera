@@ -1278,7 +1278,10 @@ impl Workbench {
         match section {
             "application" => { self.refresh_workspace_directory(cx); self.refresh_privacy_policy(cx); }
             "configurationSync" => self.refresh_privacy_policy(cx),
-            "account" => self.refresh_account_mobile(true, cx),
+            "account" => {
+                self.refresh_account_mobile(true, cx);
+                self.refresh_private_cloud(cx);
+            }
             "mobileDevices" => self.refresh_account_mobile(false, cx),
             "remoteHosts" => self.refresh_remote_hosts(cx),
             "quotas" => self.refresh_quota_settings(cx),

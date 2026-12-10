@@ -74,7 +74,7 @@ async fn write_response(
 }
 
 fn callback_success_page() -> &'static str {
-    r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="2;url=https://alera.build/signed-in"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Signed In</title></head><body style="background:#090b10;color:#f4f5f7;font:16px system-ui;display:grid;min-height:100vh;place-items:center"><main><h1>Signed In</h1><p>You can return to Alera. This tab will continue to alera.build.</p></main></body></html>"#
+    r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Signed In</title></head><body style="background:#090b10;color:#f4f5f7;font:16px system-ui;display:grid;min-height:100vh;place-items:center"><main><h1>Signed In</h1><p>You can close this tab and return to Alera.</p></main></body></html>"#
 }
 
 fn callback_error_page() -> &'static str {
@@ -107,7 +107,10 @@ mod tests {
         stream.read_to_end(&mut response).await.unwrap();
 
         assert_eq!(callback.await.unwrap().unwrap(), "code-1");
-        assert!(String::from_utf8(response).unwrap().contains("Signed In"));
+        let page = String::from_utf8(response).unwrap();
+        assert!(page.contains("Signed In"));
+        assert!(!page.contains("alera.build"));
+        assert!(!page.contains("http-equiv"));
     }
 
     #[tokio::test]

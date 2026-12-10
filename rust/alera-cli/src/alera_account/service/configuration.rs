@@ -1,4 +1,11 @@
 use super::AleraAccountService;
+#[path = "native_configuration.rs"]
+mod native_configuration;
+#[path = "private_preferences.rs"]
+mod private_preferences;
+use crate::terminal_host::alera_account::cloud_base_url::{
+    private_cloud_allowed, PRIVATE_CLOUD_CONSENT_KEY,
+};
 use anyhow::{Context as _, Result};
 
 impl AleraAccountService {
@@ -8,6 +15,10 @@ impl AleraAccountService {
         action: &str,
         payload: serde_json::Value,
     ) -> Result<serde_json::Value> {
+        self.require_configuration_consent().await?;
+        if action == "publish" {
+            private_preferences::require_preferences(&payload["document"])?;
+        }
         let account = self
             .local_account()
             .await?
@@ -45,6 +56,12 @@ impl AleraAccountService {
             ),
             _ => anyhow::bail!("Unsupported configuration operation."),
         };
+        self.require_configuration_consent().await?;
         self.cloud.json(method, &path, Some(&token), body).await
+    }
+    async fn require_configuration_consent(&self) -> Result<()> {
+        let consent = self.store.get_metadata(PRIVATE_CLOUD_CONSENT_KEY).await?;
+        anyhow::ensure!(private_cloud_allowed(self.base_url(),consent.as_deref()),"Private cloud configuration sync requires an enabled, explicitly selected private server");
+        Ok(())
     }
 }

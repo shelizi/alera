@@ -111,12 +111,35 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_FILENAME_REFRESH_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_OPTIONS_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DIFF_SNAPSHOT_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DIFF_DELTA_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_GIT_STATUS_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STATUS_PREVIEW_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_RECENT_PREVIEW_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STATUS_BATCH_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_LIST_DELTA_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_READ_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_READ_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_COMMIT_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_INDEX_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_GITLINK_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_GITLINK_UNSTAGE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_SUBMODULE_CHECKOUT_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_WRITE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_BRANCH_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_HISTORY_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_FILE_HISTORY_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_SYNC_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_BRANCH_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_BATCH_IGNORE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_TAG_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_INTEGRATE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_RECOVERY_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REWRITE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_TAG_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_INTEGRATE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY,
@@ -141,6 +164,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_BRANCH_HISTORY_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_HISTORY_PAGING_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HISTORY_DELTA_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_COMPARE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_FULL_CONTEXT_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DIFF_AREA_CAPABILITY,
@@ -232,6 +256,36 @@ mod mobile_codex_file_surface_tests {
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_FILE_HISTORY_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.scopeFileHistory"));
         assert!(mobile_request_allowed("mobile.workspaceGit.scopeBlame"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeRemoteStatus"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_SYNC_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_BRANCH_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_STASH_BATCH_IGNORE_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_TAG_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_INTEGRATE_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_RECOVERY_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REWRITE_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_TAG_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_INTEGRATE_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeRemoteTagList"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeRemoteTagReview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeRemoteTagApply"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeRecoveryState"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeRecoveryReview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeRecoveryApply"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeIntegrateTargets"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeIntegrateReview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeIntegrateApply"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeTagList"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeTagReview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeTagApply"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeStashList"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeStashPreview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeStashReview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeStashApply"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeSyncReview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.scopeSyncApply"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.stage"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY));

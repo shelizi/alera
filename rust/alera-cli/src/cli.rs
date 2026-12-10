@@ -191,6 +191,8 @@ pub struct McpCommand {
 pub enum McpAction {
     /// Serve newline-delimited MCP JSON-RPC on stdin/stdout (no network listener).
     Serve,
+    /// Print the staged Remote MCP tool catalog; does not enable remote access.
+    RemoteTools,
 }
 
 #[derive(Debug, Args)]
@@ -665,6 +667,39 @@ pub struct DesktopSettingsCommand {
 #[derive(Debug, Subcommand)]
 pub enum DesktopSettingsAction {
     Get,
+    /// Read only private cloud settings from the existing Host.
+    PrivateCloudGet,
+    /// Save a private server origin, disabling prior consent.
+    PrivateCloudSetOrigin {
+        #[arg(long)]
+        origin: String,
+    },
+    /// Explicitly toggle consent for the observed active server.
+    PrivateCloudSetEnabled {
+        #[arg(long)]
+        expected_origin: String,
+        #[arg(long, action = clap::ArgAction::Set)]
+        enabled: bool,
+    },
+    /// Begin a browser sign-in on the opted-in private server.
+    PrivateCloudSignIn {
+        #[arg(long, value_parser = ["google", "github"])]
+        provider: String,
+    },
+    /// Local private account sign-in. Read credentials as bounded JSON on stdin.
+    PrivateCloudSignInLocal {
+        #[arg(long)]
+        stdin: bool,
+    },
+    /// Review or apply private preference differences via the existing Host.
+    PrivateCloudPreferences {
+        #[arg(long,value_parser=["review","history","apply","retry"])]
+        action: String,
+        #[arg(long)]
+        stdin: bool,
+    },
+    PrivateCloudSignOut,
+    PrivateCloudCancelSignIn,
     /// Read only the two sidebar sort modes and their stable ID order.
     SidebarOrderGet,
     /// Update one sidebar sort mode in the shared Host preferences.
@@ -808,22 +843,22 @@ pub enum DesktopSettingsAction {
     /// Resolve the actual Git repository containing a Workspace-relative directory.
     FavoritesScopedGet {
         #[arg(long)]
-        root_path:String,
+        root_path: String,
         #[arg(long)]
-        directory:String,
+        directory: String,
     },
     /// CAS only the reviewed repository identity inside the registered Workspace.
     FavoritesScopedSet {
         #[arg(long)]
-        root_path:String,
+        root_path: String,
         #[arg(long)]
-        directory:String,
+        directory: String,
         #[arg(long)]
-        expected_scope:String,
+        expected_scope: String,
         #[arg(long)]
-        expected:String,
+        expected: String,
         #[arg(long)]
-        value:String,
+        value: String,
     },
     /// Publish Native's local Agent executable overrides to the existing Host.
     /// The bounded JSON map is supplied on stdin, never the command line.
@@ -935,6 +970,31 @@ pub enum RuntimeAction {
     AgyAccounts(RuntimeAgyAccountsCommand),
     /// Identify the current OS user without starting a Runtime Host.
     OsIdentity,
+    /// Configure the private cloud origin for this desktop runtime profile.
+    CloudServer {
+        #[command(subcommand)]
+        action: CloudServerAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CloudServerAction {
+    /// Show the configured origin for the next Runtime Host start.
+    Show,
+    /// Save an HTTPS origin. Does not start or enable the cloud relay.
+    Set { origin: String },
+    /// Clear the profile override. Does not enable the official cloud.
+    Reset,
+    /// Enable the observed active private origin on a running Host.
+    Enable {
+        #[arg(long)]
+        expected_origin: String,
+    },
+    /// Disable the observed active private origin on a running Host.
+    Disable {
+        #[arg(long)]
+        expected_origin: String,
+    },
 }
 
 #[derive(Debug, Args)]

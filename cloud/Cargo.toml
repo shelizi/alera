@@ -14,19 +14,20 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1.0.104"
 async-trait = "0.1.92"
-axum = { version = "0.8.9", features = ["http1", "json", "tokio"] }
+aws-lc-rs = { version = "1.18.0", default-features = false, features = ["aws-lc-sys"] }
+axum = { version = "0.8.9", features = ["http1", "json", "tokio", "ws"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde", "std"] }
 ed25519-dalek = "3.0.0"
 hex = "0.4.3"
 hmac = "0.13.0"
-jsonwebtoken = { version = "11.0.0", features = ["rust_crypto"] }
+jsonwebtoken = { version = "11.1.0", features = ["aws_lc_rs"] }
 rand = "0.10.2"
 reqwest = { version = "0.13.4", default-features = false, features = ["form", "json", "rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.11.0"
-sqlx = { version = "0.9.0", default-features = false, features = ["chrono", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-aws-lc-rs", "uuid"] }
+sqlx = { version = "0.9.0", default-features = false, features = ["chrono", "macros", "migrate", "postgres", "sqlite-bundled", "runtime-tokio", "tls-rustls-aws-lc-rs", "uuid"] }
 subtle = "2.6.1"
 thiserror = "2.0.20"
 tokio = { version = "1.53.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
@@ -37,7 +38,9 @@ url = "2.5.8"
 uuid = { version = "1.26.0", features = ["serde", "v4", "v7"] }
 
 [dev-dependencies]
-rsa = "0.9.10"
+tempfile = "3"
+futures-util = "0.3"
+tokio-tungstenite = "0.29.0"
 tower = { version = "0.5.3", features = ["util"] }
 
 [lints.clippy]

@@ -27,6 +27,12 @@ Future<ConfigurationSyncService> configurationSyncService(
   String accountId,
   String? hostId,
 ) async {
+  final configuration = ref.watch(aleraCloudConfigurationProvider);
+  if (!configuration.isPrivateOrigin) {
+    throw StateError(
+      'Select your own private cloud server to synchronize preferences.',
+    );
+  }
   final accounts = ref.read(cloudAccountsControllerProvider.notifier);
   final api = ref.read(aleraCloudApiProvider) as AleraConfigurationCloudApi;
   Future<void> ensureAccount() async {
@@ -48,6 +54,9 @@ Future<ConfigurationSyncService> configurationSyncService(
         .read(cloudAccountRepositoryProvider)
         .getOrCreateInstallationId();
     return ConfigurationSyncService(
+      preferencesOnly: true,
+      privateOrigin: normalizeCloudOrigin(configuration.baseUri.toString())
+          .origin,
       retain: () => ref.keepAlive().close,
       cloud: cloud,
       target: MobileConfigurationTarget(
@@ -81,6 +90,9 @@ Future<ConfigurationSyncService> configurationSyncService(
   await target
       .read(); // The runtime verifies account ownership inside its transaction.
   return ConfigurationSyncService(
+    preferencesOnly: true,
+    privateOrigin: normalizeCloudOrigin(configuration.baseUri.toString())
+        .origin,
     cloud: cloud,
     target: target,
     retain: () => ref.keepAlive().close,

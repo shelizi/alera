@@ -76,7 +76,7 @@ impl ServerActor {
                     request_id,
                     request_type,
                     payload,
-                );
+                ).await;
             }
             None => {}
         }

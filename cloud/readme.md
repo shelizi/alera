@@ -2,6 +2,21 @@
 
 `alera-cloud` is Alera's HTTP control plane for account identity, mobile enrollment, push subscriptions, FCM delivery, and short-lived relay grants. It is intentionally separate from `rust/` and never parses or proxies the terminal-host protocol.
 
+## Private SQLite Deployment
+
+For a single-instance self-hosted mobile relay, use the separate
+[`docker-compose.private.yml`](docker-compose.private.yml) and
+[private deployment guide](deploy/private/README.md). It runs the private
+Rust/SQLite API and a Caddy sidecar with file-based secrets and an isolated
+persistent volume. The default only publishes a loopback gateway for an
+existing HTTPS proxy. An optional HTTPS override supports a standalone
+allowlisted listener. It does not require or start PostgreSQL, Cloudflare,
+FCM, or public MCP. Keep access restricted to trusted clients until the
+remaining public-service hardening and real-device checks are complete.
+
+The original Dockerfile default target and PostgreSQL development Compose
+file below are unchanged in behavior.
+
 ## Local Development
 
 Start PostgreSQL with:

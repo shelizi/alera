@@ -14,24 +14,34 @@ Future<ConfigurationSyncService> configurationSyncService(Ref ref) async {
   if (!await capabilities.supportsRuntimeCapability('configurationSyncV1')) {
     throw StateError('Update the runtime to synchronize configuration.');
   }
-  await ref.watch(settingsRepositoryProvider).load();
   final status = jsonMap(await client.runtimeRequest('account.status'));
-  if (status['selfHostedCloudConfigured'] != true) {
-    throw StateError('Configure your self-hosted Cloud endpoint on the Runtime Host first. Third-party Cloud is disabled.');
+  if (status['privateCloudEnabled'] != true || status['canEnable'] != true) {
+    throw StateError(
+      'Enable your private server in Settings > Alera Account before synchronizing preferences.',
+    );
   }
-  if (status['selfHostedAccountBound'] != true) {
-    throw StateError('The saved account is not bound to this self-hosted Cloud. Authenticate for the configured server first.');
+  if (status['selfHostedCloudConfigured'] != true ||
+      status['selfHostedAccountBound'] != true) {
+    throw StateError(
+      'Sign in to the configured private server before synchronizing preferences.',
+    );
   }
+  await ref.watch(settingsRepositoryProvider).load();
   final accountId = jsonMap(status['account'])['accountId'] as String?;
+  final origin = status['activeOrigin'] as String?;
+  if (origin == null) throw StateError('Private server is unavailable.');
   if (accountId == null) {
     throw StateError('Sign in from Settings > Alera Account first.');
   }
   return ConfigurationSyncService(
+    preferencesOnly: true,
+    privateOrigin: origin,
     retain: () => ref.keepAlive().close,
     cloud: RpcConfigurationCloud(
       (action, payload) =>
           client.runtimeRequest('configuration.cloud.$action', {
             'accountId': accountId,
+            'expectedOrigin': origin,
             if (action == 'publish') 'operation': payload else ...payload,
           }),
     ),

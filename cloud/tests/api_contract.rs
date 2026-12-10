@@ -348,6 +348,180 @@ async fn unverified_email_does_not_auto_link() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL pointing to an isolated PostgreSQL database"]
+async fn relay_identity_concurrent_first_registration_is_not_last_writer_wins() -> anyhow::Result<()>
+{
+    let database_url = std::env::var("TEST_DATABASE_URL")?;
+    let pool = PgPoolOptions::new()
+        .max_connections(6)
+        .connect(&database_url)
+        .await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    let app = test_app(
+        pool.clone(),
+        database_url,
+        format!("{}@example.test", Uuid::now_v7()),
+        true,
+        Arc::new(AtomicUsize::new(0)),
+    )?;
+    let runtime = format!("runtime-{}", Uuid::now_v7());
+    let session = sign_in(&app, "google", &runtime).await?;
+    let account = Uuid::parse_str(session["account"]["id"].as_str().unwrap())?;
+    let token = session["accessToken"].as_str().unwrap();
+    let request = |byte: u8, version: i32| {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/v1/relay/identity")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::from(
+                json!({"publicKey":URL_SAFE_NO_PAD.encode([byte;32]),"keyVersion":version})
+                    .to_string(),
+            ))
+            .unwrap()
+    };
+    let (first, second) = tokio::join!(
+        app.clone().oneshot(request(1, 1)),
+        app.clone().oneshot(request(2, 1))
+    );
+    let statuses = [first?.status(), second?.status()];
+    assert_eq!(statuses.iter().filter(|s| **s == StatusCode::OK).count(), 1);
+    assert_eq!(
+        statuses
+            .iter()
+            .filter(|s| **s == StatusCode::CONFLICT)
+            .count(),
+        1
+    );
+    let winner = if statuses[0] == StatusCode::OK { 1 } else { 2 };
+    let stored:(Vec<u8>,i32)=sqlx::query_as("SELECT public_key,key_version FROM relay_identities WHERE account_id=$1 AND client_kind='runtime' AND client_id=$2")
+        .bind(account).bind(&runtime).fetch_one(&pool).await?;
+    assert_eq!(stored, (vec![winner; 32], 1));
+    assert_eq!(
+        app.clone().oneshot(request(winner, 1)).await?.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.clone().oneshot(request(3, 2)).await?.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.clone().oneshot(request(winner, 1)).await?.status(),
+        StatusCode::CONFLICT
+    );
+    sqlx::query("DELETE FROM accounts WHERE id=$1")
+        .bind(account)
+        .execute(&pool)
+        .await?;
+    pool.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_DATABASE_URL pointing to an isolated PostgreSQL database"]
+async fn pairing_session_failure_rolls_back_and_concurrent_redemption_is_single_use(
+) -> anyhow::Result<()> {
+    let database_url = std::env::var("TEST_DATABASE_URL")?;
+    let pool = PgPoolOptions::new()
+        .max_connections(6)
+        .connect(&database_url)
+        .await?;
+    sqlx::migrate!("./migrations").run(&pool).await?;
+    let app = test_app(
+        pool.clone(),
+        database_url,
+        format!("{}@example.test", Uuid::now_v7()),
+        true,
+        Arc::new(AtomicUsize::new(0)),
+    )?;
+    let runtime = format!("runtime-{}", Uuid::now_v7());
+    let device = "pairing-rollback-fixture".to_owned();
+    let session = sign_in(&app, "google", &runtime).await?;
+    let account = Uuid::parse_str(session["account"]["id"].as_str().unwrap())?;
+    let token = session["accessToken"].as_str().unwrap();
+    let enrollment = call(
+        &app,
+        TestRequest {
+            method: Method::POST,
+            uri: "/v1/mobile/enrollments",
+            bearer: Some(token),
+            body: json!({"runtimeId":runtime,"deviceId":device,"deviceName":"Test phone"}),
+        },
+    )
+    .await?;
+    let code = enrollment["code"].as_str().unwrap();
+    let hash = Sha256::digest(code.as_bytes()).to_vec();
+    let redeem = |id: &str| {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/v1/mobile/enrollments/redeem")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({"code":code,"deviceId":id,"deviceName":"Test phone"}).to_string(),
+            ))
+            .unwrap()
+    };
+    assert_eq!(
+        app.clone()
+            .oneshot(redeem("wrong-installation"))
+            .await?
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    // Test-only fault injection in the isolated database, restricted to the fixture device.
+    // A session INSERT must fail after the device and code writes; all three
+    // writes must roll back together. No production migration is modified.
+    sqlx::query("ALTER TABLE refresh_token_families ADD CONSTRAINT pairing_rollback_fixture CHECK (client_id <> 'pairing-rollback-fixture') NOT VALID").execute(&pool).await?;
+    let failure = app.clone().oneshot(redeem(&device)).await;
+    sqlx::query("ALTER TABLE refresh_token_families DROP CONSTRAINT pairing_rollback_fixture")
+        .execute(&pool)
+        .await?;
+    assert_eq!(failure?.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let used: bool = sqlx::query_scalar(
+        "SELECT redeemed_at IS NOT NULL FROM mobile_enrollments WHERE code_hash=$1",
+    )
+    .bind(&hash)
+    .fetch_one(&pool)
+    .await?;
+    assert!(!used);
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM mobile_devices WHERE account_id=$1 AND id=$2")
+            .bind(account)
+            .bind(&device)
+            .fetch_one(&pool)
+            .await?;
+    assert_eq!(count, 0);
+    let (first, second) = tokio::join!(
+        app.clone().oneshot(redeem(&device)),
+        app.clone().oneshot(redeem(&device))
+    );
+    let statuses = [first?.status(), second?.status()];
+    assert_eq!(statuses.iter().filter(|x| **x == StatusCode::OK).count(), 1);
+    assert_eq!(
+        statuses
+            .iter()
+            .filter(|x| **x == StatusCode::BAD_REQUEST)
+            .count(),
+        1
+    );
+    let count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM refresh_token_families WHERE account_id=$1 AND client_kind='mobile' AND client_id=$2").bind(account).bind(&device).fetch_one(&pool).await?;
+    assert_eq!(count, 1);
+    let used: bool = sqlx::query_scalar(
+        "SELECT redeemed_at IS NOT NULL FROM mobile_enrollments WHERE code_hash=$1",
+    )
+    .bind(&hash)
+    .fetch_one(&pool)
+    .await?;
+    assert!(used);
+    sqlx::query("DELETE FROM accounts WHERE id=$1")
+        .bind(account)
+        .execute(&pool)
+        .await?;
+    pool.close().await;
+    Ok(())
+}
+
 async fn sign_in(app: &Router, provider: &str, runtime_id: &str) -> anyhow::Result<Value> {
     let verifier = "v".repeat(43);
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));

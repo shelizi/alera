@@ -625,6 +625,70 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'large tag catalog builds only viewport rows and filters by name',
+    (tester) async {
+      final client = _Client();
+      client.tags
+        ..clear()
+        ..addAll(
+          List.generate(
+            200,
+            (i) => {
+              'name': 'release-${i.toString().padLeft(3, '0')}',
+              'objectOid': 'f' * 40,
+              'commitOid': _head,
+              'annotated': true,
+            },
+          ),
+        );
+      await _mount(
+        tester,
+        client,
+        screen: const WorkspaceGitRefsScreen(hostId: 'host', workspaceId: 'ws'),
+      );
+      final list = find.byType(ListView);
+      expect(list, findsOneWidget);
+      final widget = tester.widget<ListView>(list);
+      expect(widget.childrenDelegate, isA<SliverChildBuilderDelegate>());
+      expect(
+        widget.childrenDelegate.estimatedChildCount,
+        greaterThanOrEqualTo(200),
+      );
+      final rows = find.byWidgetPredicate(
+        (w) => w is ListTile && w.key.toString().contains('git-tag-release-'),
+      );
+      final initial = rows.evaluate().length;
+      expect(initial, greaterThan(0));
+      expect(initial, lessThan(30));
+      final search = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == 'Find tag or commit',
+      );
+      await tester.enterText(search, 'release-199');
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 200 tags'), findsOneWidget);
+      expect(find.byKey(const ValueKey('git-tag-release-199')), findsOneWidget);
+      expect(find.byKey(const ValueKey('git-tag-release-000')), findsNothing);
+      await tester.enterText(search, '');
+      await tester.pumpAndSettle();
+      final scrollable = find
+          .descendant(of: list, matching: find.byType(Scrollable))
+          .first;
+      final position = tester.state<ScrollableState>(scrollable).position;
+      final tail = find.byKey(const ValueKey('git-tag-release-199'));
+      for (var i = 0; i < 12 && tail.evaluate().isEmpty; i++) {
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+      }
+      expect(tail, findsOneWidget);
+      expect(rows.evaluate().length, lessThan(30));
+      expect(find.byTooltip('Actions for tag release-199'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      // ignore: avoid_print
+      print('Git tags: 200 logical rows, $initial initially mounted');
+    },
+  );
+
   testWidgets('tag worktree uses reviewed commit and editable branch name', (
     tester,
   ) async {
@@ -639,8 +703,10 @@ void main() {
     await _tap(tester, find.text('Open in new worktree'));
     expect(find.text('Target: Tag: v1'), findsOneWidget);
     expect(
-      tester.widget<TextField>(find.widgetWithText(TextField, 'Branch name'))
-          .controller?.text,
+      tester
+          .widget<TextField>(find.widgetWithText(TextField, 'Branch name'))
+          .controller
+          ?.text,
       'v1',
     );
     await tester.enterText(
@@ -687,26 +753,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('tag worktree blocks a replacement workspace during confirmation', (
-    tester,
-  ) async {
-    final client = _Client();
-    await _mount(
-      tester,
-      client,
-      screen: const WorkspaceGitRefsScreen(hostId: 'host', workspaceId: 'ws'),
-    );
-    await _tap(tester, find.byTooltip('Actions for tag v1'));
-    await _tap(tester, find.text('Open in new worktree'));
-    await _tap(tester, _filled('Create worktree'));
-    client.wire = {...client.wire, 'instanceId': 'replacement'};
-    await _tap(tester, _filled('Create worktree').last);
-    expect(client.requests, isEmpty);
-    expect(
-      find.text('Tag or workspace changed. Go back and select the tag again.'),
-      findsOneWidget,
-    );
-  });
+  testWidgets(
+    'tag worktree blocks a replacement workspace during confirmation',
+    (tester) async {
+      final client = _Client();
+      await _mount(
+        tester,
+        client,
+        screen: const WorkspaceGitRefsScreen(hostId: 'host', workspaceId: 'ws'),
+      );
+      await _tap(tester, find.byTooltip('Actions for tag v1'));
+      await _tap(tester, find.text('Open in new worktree'));
+      await _tap(tester, _filled('Create worktree'));
+      client.wire = {...client.wire, 'instanceId': 'replacement'};
+      await _tap(tester, _filled('Create worktree').last);
+      expect(client.requests, isEmpty);
+      expect(
+        find.text(
+          'Tag or workspace changed. Go back and select the tag again.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('non-commit tags cannot open a worktree', (tester) async {
     final client = _Client();

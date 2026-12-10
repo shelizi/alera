@@ -156,7 +156,11 @@ pub(crate) struct CloudAccountClient {
 
 impl CloudAccountClient {
     pub(crate) fn new(base_url: String) -> Result<Self> {
-        let base_url = if base_url.is_empty() { String::new() } else { canonical_cloud_base_url(&base_url)? };
+        let base_url = if base_url.is_empty() {
+            String::new()
+        } else {
+            canonical_cloud_base_url(&base_url)?
+        };
         Ok(Self {
             base_url,
             http: Client::builder()
@@ -171,7 +175,35 @@ impl CloudAccountClient {
     }
 
     pub(crate) fn matches_account_url(&self, saved: &str) -> bool {
-        self.base_url().is_some_and(|base| canonical_cloud_base_url(saved).is_ok_and(|saved| saved == base))
+        self.base_url().is_some_and(|base|
+            canonical_cloud_base_url(saved).is_ok_and(|saved| saved == base))
+    }
+
+    /// Local password auth is only available on an explicitly selected private origin.
+    pub(crate) async fn local_login(
+        &self,
+        login: &str,
+        password: &str,
+        runtime_id: &str,
+        device_name: &str,
+    ) -> Result<AuthEnvelope> {
+        anyhow::ensure!(
+            self.base_url().is_some(),
+            "Local sign-in requires a private cloud server"
+        );
+        self.json(
+            Method::POST,
+            "/v1/auth/local/login",
+            None,
+            Some(serde_json::json!({
+                "login": login,
+                "password": password,
+                "clientId": runtime_id,
+                "clientKind": "runtime",
+                "deviceName": device_name,
+            })),
+        )
+        .await
     }
 
     pub(crate) async fn create_transaction(
@@ -358,13 +390,35 @@ impl CloudAccountClient {
         access_token: &str,
         runtime_id: &str,
     ) -> Result<RelayGrant> {
-        let grant: RelayGrant = self.json(
-            Method::POST,
-            "/v1/relay/grants",
-            Some(access_token),
-            Some(serde_json::json!({ "runtimeId": runtime_id })),
-        ).await?;
+        let grant: RelayGrant = self
+            .json(
+                Method::POST,
+                "/v1/relay/grants",
+                Some(access_token),
+                Some(serde_json::json!({ "runtimeId": runtime_id })),
+            )
+            .await?;
         relay_matches_cloud_origin(&self.base_url, &grant.relay_url)?;
+        {
+            let mut expected = url::Url::parse(&self.base_url)?;
+            let scheme = if expected.scheme() == "https" {
+                "wss"
+            } else {
+                "ws"
+            };
+            expected
+                .set_scheme(scheme)
+                .map_err(|_| anyhow::anyhow!("invalid relay scheme"))?;
+            expected
+                .path_segments_mut()
+                .map_err(|_| anyhow::anyhow!("invalid relay URL"))?
+                .clear()
+                .extend(["v1", "relay", runtime_id]);
+            anyhow::ensure!(
+                url::Url::parse(&grant.relay_url)? == expected,
+                "private relay URL does not match the configured server"
+            );
+        }
         Ok(grant)
     }
 

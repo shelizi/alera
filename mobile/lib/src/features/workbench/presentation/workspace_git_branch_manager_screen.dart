@@ -10,6 +10,8 @@ import 'package:alera_mobile/src/features/workbench/application/workbench_provid
 import 'package:alera_mobile/src/features/workbench/application/deferred_workspace_setup_launcher.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_list_projection.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_archive_screen.dart';
@@ -18,8 +20,6 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_h
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-enum _BranchFilter { all, available, merged }
 
 class WorkspaceGitBranchManagerScreen extends ConsumerStatefulWidget {
   const WorkspaceGitBranchManagerScreen({
@@ -40,7 +40,8 @@ class WorkspaceGitBranchManagerScreen extends ConsumerStatefulWidget {
 class _WorkspaceGitBranchManagerScreenState
     extends ConsumerState<WorkspaceGitBranchManagerScreen> {
   final _query = TextEditingController();
-  _BranchFilter _filter = _BranchFilter.all;
+  final _projectionCache = MobileGitBranchProjectionCache();
+  MobileGitBranchFilter _filter = MobileGitBranchFilter.all;
   bool _remote = false;
   bool _favoritesOnly = false;
   MobileProjectBranchFavorites? _favorites;
@@ -52,8 +53,18 @@ class _WorkspaceGitBranchManagerScreenState
   bool _loading = true;
   bool _reviewing = false;
   bool _mutating = false;
+  bool _fresh = false;
+  int _loadGeneration = 0;
+  late final _readCache = ref.read(mobileGitReadCacheProvider);
+  MobileGitReadKey get _cacheKey => (
+    host: widget.hostId,
+    workspace: widget.workspaceId,
+    view: 'branches',
+    perspective: null,
+  );
 
-  bool get _busy => _loading || _reviewing || _mutating || _favoriteBusy;
+  bool get _requestBusy => _loading || _reviewing || _mutating || _favoriteBusy;
+  bool get _busy => _requestBusy || !_fresh;
 
   MobileProjectBranchFavoritesClient? _favoriteClient(
     MobileWorkspaceClient? connection,
@@ -75,7 +86,19 @@ class _WorkspaceGitBranchManagerScreenState
   @override
   void initState() {
     super.initState();
-    unawaited(_reload());
+    final connection = ref
+        .read(workspaceClientProvider(widget.hostId))
+        .asData
+        ?.value;
+    final cached = _readCache.peek<MobileLocalBranchCatalog>(
+      _cacheKey,
+      connection,
+    );
+    if (cached != null) {
+      _catalog = cached;
+      _connection = connection;
+    }
+    unawaited(_reload(initial: true));
   }
 
   @override
@@ -84,14 +107,15 @@ class _WorkspaceGitBranchManagerScreenState
     super.dispose();
   }
 
-  Future<void> _reload() async {
+  Future<void> _reload({bool initial = false}) async {
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
-      _catalog = null;
-      _connection = null;
+      _fresh = false;
+      // Preserve the visible list and search state while verifying the Host.
+      // A retired connection is hidden by build's identity check.
       _notice = null;
       _favorites = null;
-      _favoritesOnly = false;
       _favoriteNotice = null;
     });
     try {
@@ -99,45 +123,87 @@ class _WorkspaceGitBranchManagerScreenState
         workspaceClientProvider(widget.hostId).future,
       );
       if (!_current(connection) ||
+          generation != _loadGeneration ||
           connection is! MobileWorkspaceGitBranchManageClient ||
           !(connection as MobileWorkspaceGitBranchManageClient)
               .supportsWorkspaceGitBranchManage) {
         throw StateError('Branch management unavailable');
       }
-      final catalog = await (connection as MobileWorkspaceGitBranchManageClient)
-          .loadWorkspaceGitBranches(widget.workspaceId);
-      if (!_current(connection) || catalog.workspaceId != widget.workspaceId) {
+      final previous = identical(_connection, connection)
+          ? _catalog
+          : _readCache.peek<MobileLocalBranchCatalog>(_cacheKey, connection);
+      final catalog = await _readCache.load<MobileLocalBranchCatalog>(
+        _cacheKey,
+        connection,
+        () async {
+          final result =
+              await (connection as MobileWorkspaceGitBranchManageClient)
+                  .loadWorkspaceGitBranches(widget.workspaceId);
+          if (result.workspaceId != widget.workspaceId) {
+            throw StateError('Workspace changed');
+          }
+          return reuseMobileGitBranchRows(previous, result);
+        },
+        joinInitial: initial,
+      );
+      if (!_current(connection) ||
+          generation != _loadGeneration ||
+          catalog.workspaceId != widget.workspaceId) {
         throw StateError('Workspace changed');
       }
       setState(() {
         _catalog = catalog;
         _connection = connection;
+        _fresh = true;
+        _loading = false;
         if (catalog.remoteItems == null) _remote = false;
       });
+      // Favorites are decorations and must not hold branch actions hostage.
       final favoritesClient = _favoriteClient(connection);
       if (favoritesClient != null) {
-        try {
-          final favorites = await favoritesClient.loadProjectGitFavorites(
-            catalog.projectId,
-          );
-          if (_current(connection)) setState(() => _favorites = favorites);
-        } on Object {
-          if (_current(connection)) {
-            setState(
-              () => _favoriteNotice =
-                  'Could not load shared favorites. Refresh to retry.',
-            );
-          }
-        }
+        unawaited(
+          _loadFavorites(connection, catalog, favoritesClient, generation),
+        );
+      } else {
+        setState(() => _favoritesOnly = false);
       }
     } on Object {
-      if (mounted) {
-        setState(
-          () => _notice = 'Could not load local branches. Check the paired Host and refresh.',
-        );
+      if (mounted && generation == _loadGeneration) {
+        setState(() {
+          _fresh = false;
+          _notice = 'Could not load local branches. Check the paired Host and refresh.';
+          _favoritesOnly = false;
+        });
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _loadGeneration && _loading) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _loadFavorites(
+    MobileWorkspaceClient connection,
+    MobileLocalBranchCatalog catalog,
+    MobileProjectBranchFavoritesClient client,
+    int generation,
+  ) async {
+    bool current() =>
+        _current(connection) &&
+        generation == _loadGeneration &&
+        identical(_catalog, catalog) &&
+        _fresh;
+    try {
+      final favorites = await client.loadProjectGitFavorites(catalog.projectId);
+      if (current()) setState(() => _favorites = favorites);
+    } on Object {
+      if (current()) {
+        setState(() {
+          _favoritesOnly = false;
+          _favoriteNotice =
+              'Could not load shared favorites. Refresh to retry.';
+        });
+      }
     }
   }
 
@@ -318,7 +384,9 @@ class _WorkspaceGitBranchManagerScreenState
   MobileWorkspaceGitBranchCreateWorktreeClient? _newWorktreeClient(
     MobileWorkspaceClient? connection,
   ) {
-    if (connection is! MobileWorkspaceGitBranchCreateWorktreeClient) return null;
+    if (connection is! MobileWorkspaceGitBranchCreateWorktreeClient) {
+      return null;
+    }
     final client = connection as MobileWorkspaceGitBranchCreateWorktreeClient;
     return client.supportsWorkspaceGitBranchWorktree ? client : null;
   }
@@ -375,36 +443,39 @@ class _WorkspaceGitBranchManagerScreenState
           return;
         }
       }
-      final confirmed = item.remote || (await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Open in new worktree?'),
-          scrollable: true,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Branch: ${item.name}'),
-              const SizedBox(height: 8),
-              SelectableText('Commit: ${item.oid}'),
-              const SizedBox(height: 8),
-              const Text(
-                'Create a separate workspace using this existing branch. Your current workspace and terminals stay open. No branch is reset, fetched or pushed.',
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Create worktree'),
-            ),
-          ],
-        ),
-      ) == true);
+      final confirmed =
+          item.remote ||
+          (await showDialog<bool>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('Open in new worktree?'),
+                  scrollable: true,
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Branch: ${item.name}'),
+                      const SizedBox(height: 8),
+                      SelectableText('Commit: ${item.oid}'),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Create a separate workspace using this existing branch. Your current workspace and terminals stay open. No branch is reset, fetched or pushed.',
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, false),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      child: const Text('Create worktree'),
+                    ),
+                  ],
+                ),
+              ) ==
+              true);
       if (!confirmed ||
           !mounted ||
           !_current(connection) ||
@@ -419,13 +490,19 @@ class _WorkspaceGitBranchManagerScreenState
       requested = true;
       final creation = item.remote
           ? await remoteClient!.createWorkspaceGitRemoteWorktree(
-              observed, item, localName!,
+              observed,
+              item,
+              localName!,
             )
           : await client!.createWorkspaceGitBranchWorktree(observed, item);
       if (!_current(connection) ||
           !identical(_catalog, observed) ||
           !(item.remote
-              ? observed.matchesRemoteWorktree(item, localName!, creation.workspace)
+              ? observed.matchesRemoteWorktree(
+                  item,
+                  localName!,
+                  creation.workspace,
+                )
               : observed.matchesNewWorktree(item, creation.workspace))) {
         throw StateError('Worktree creation not confirmed');
       }
@@ -450,7 +527,9 @@ class _WorkspaceGitBranchManagerScreenState
       }
       if (setup.hasSetupWarnings) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Worktree created with setup warnings.')),
+          const SnackBar(
+            content: Text('Worktree created with setup warnings.'),
+          ),
         );
       }
       await Navigator.of(context).push<void>(
@@ -664,7 +743,7 @@ class _WorkspaceGitBranchManagerScreenState
       }
       setState(() {
         _remote = false;
-        _filter = _BranchFilter.all;
+        _filter = MobileGitBranchFilter.all;
         _query.text = review.localBranch;
         _notice =
             'Checked out ${review.localBranch} tracking ${review.sourceBranch}.';
@@ -1113,7 +1192,7 @@ class _WorkspaceGitBranchManagerScreenState
         };
         if (newName != null) {
           _query.text = newName;
-          _filter = _BranchFilter.all;
+          _filter = MobileGitBranchFilter.all;
           _remote = false;
           _favoritesOnly = false;
         }
@@ -1146,34 +1225,18 @@ class _WorkspaceGitBranchManagerScreenState
         ? _catalog
         : null;
     final favorites = catalog == null ? null : _favorites;
-    final pinned = favorites?.branches.toSet() ?? const <String>{};
     final remote = _remote && catalog?.remoteItems != null;
-    final all =
-        (remote ? catalog?.remoteItems : catalog?.items) ??
-        const <MobileLocalBranch>[];
-    final needle = _query.text.trim().toLowerCase();
-    final visible =
-        all
-            .where(
-              (item) =>
-                  (item.name.toLowerCase().contains(needle) ||
-                      item.oid.contains(needle)) &&
-                  (!_favoritesOnly || pinned.contains(item.name)) &&
-                  (remote ||
-                      switch (_filter) {
-                        _BranchFilter.all => true,
-                        _BranchFilter.available => !item.protected,
-                        _BranchFilter.merged => item.merged && !item.protected,
-                      }),
-            )
-            .toList()
-          ..sort((a, b) {
-            final order =
-                (pinned.contains(b.name) ? 1 : 0) -
-                (pinned.contains(a.name) ? 1 : 0);
-            return order == 0 ? a.name.compareTo(b.name) : order;
-          });
-    final current = catalog?.find(catalog.branch);
+    final projection = _projectionCache.project(
+      catalog: catalog,
+      favorites: favorites,
+      remote: remote,
+      filter: _filter,
+      query: _query.text,
+      favoritesOnly: _favoritesOnly,
+    );
+    final pinned = projection.pinned;
+    final visible = projection.visible;
+    final current = projection.current;
     final canRemote = _remoteClient(connection, catalog) != null;
     return PopScope(
       canPop: !_mutating,
@@ -1185,7 +1248,7 @@ class _WorkspaceGitBranchManagerScreenState
           actions: [
             IconButton(
               tooltip: 'Refresh branches',
-              onPressed: _busy ? null : _reload,
+              onPressed: _requestBusy ? null : _reload,
               icon: const Icon(Icons.refresh),
             ),
           ],
@@ -1215,14 +1278,14 @@ class _WorkspaceGitBranchManagerScreenState
                               ChoiceChip(
                                 label: const Text('Local'),
                                 selected: !remote,
-                                onSelected: _busy
+                                onSelected: _mutating || _reviewing
                                     ? null
                                     : (_) => setState(() => _remote = false),
                               ),
                               ChoiceChip(
                                 label: const Text('Remote'),
                                 selected: remote,
-                                onSelected: _busy
+                                onSelected: _mutating || _reviewing
                                     ? null
                                     : (_) => setState(() => _remote = true),
                               ),
@@ -1255,7 +1318,7 @@ class _WorkspaceGitBranchManagerScreenState
                         const SizedBox(height: 8),
                         TextField(
                           controller: _query,
-                          readOnly: _busy,
+                          readOnly: _mutating || _reviewing,
                           textInputAction: TextInputAction.search,
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
@@ -1267,7 +1330,7 @@ class _WorkspaceGitBranchManagerScreenState
                                 ? null
                                 : IconButton(
                                     tooltip: 'Clear branch filter',
-                                    onPressed: _busy
+                                    onPressed: _mutating || _reviewing
                                         ? null
                                         : () => setState(_query.clear),
                                     icon: const Icon(Icons.clear),
@@ -1278,15 +1341,15 @@ class _WorkspaceGitBranchManagerScreenState
                           spacing: 6,
                           children: [
                             if (!remote)
-                              for (final filter in _BranchFilter.values)
+                              for (final filter in MobileGitBranchFilter.values)
                                 ChoiceChip(
                                   label: Text(switch (filter) {
-                                    _BranchFilter.all => 'All',
-                                    _BranchFilter.available => 'Unused',
-                                    _BranchFilter.merged => 'Merged',
+                                    MobileGitBranchFilter.all => 'All',
+                                    MobileGitBranchFilter.available => 'Unused',
+                                    MobileGitBranchFilter.merged => 'Merged',
                                   }),
                                   selected: _filter == filter,
-                                  onSelected: _busy
+                                  onSelected: _mutating || _reviewing
                                       ? null
                                       : (_) => setState(() => _filter = filter),
                                 ),
@@ -1302,7 +1365,11 @@ class _WorkspaceGitBranchManagerScreenState
                               ),
                           ],
                         ),
-                        Text('${visible.length} of ${all.length} branches'),
+                        Text('${visible.length} of ${projection.allCount} branches'),
+                        if (!_fresh)
+                          Text(
+                            _loading ? 'Showing previous branches · Updating…' : 'Previous branch snapshot · Refresh to enable actions.',
+                          ),
                         if (remote
                             ? catalog.remoteTruncated
                             : catalog.truncated)
@@ -1674,11 +1741,7 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
     final name = _name.text;
     final valid = widget.openWorktree
         ? widget.catalog.permitsRemoteWorktree(widget.source, name)
-        : widget.catalog.permits(
-            widget.action,
-            widget.source,
-            newBranch: name,
-          );
+        : widget.catalog.permits(widget.action, widget.source, newBranch: name);
     final error =
         name.isEmpty ||
             (widget.action == MobileLocalBranchAction.rename &&
