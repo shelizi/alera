@@ -4,6 +4,7 @@ typedef _GraphPerspective = ({
   MobileGitBranchScope scope,
   MobileGitSelectedBranch? branch,
   String? notice,
+  MobileGitInitialHistory? initialHistory,
 });
 
 /// The desktop graph is a view of the registered repository, not a PTY.
@@ -65,6 +66,7 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
         ? MobileGitBranchScope.all
         : MobileGitBranchScope.head;
     MobileGitSelectedBranch? branch;
+    MobileGitInitialHistory? initialHistory;
     if (!all &&
         !favorites &&
         selectedRef is String &&
@@ -73,29 +75,60 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
       if (!client.supportsWorkspaceGitHistoryPaging) {
         throw StateError('Update the Host to open a saved branch perspective.');
       }
-      final catalog = await client.loadWorkspaceGitHistoryPage(
-        widget.workspace.id,
-        scope: MobileGitBranchScope.all,
-        limit: 1,
-      );
-      // Do not assume origin/* is remote: local branches may have that name.
-      final matches = catalog.refs
-          .where(
-            (item) =>
-                item.name == selectedRef ||
-                (item.remote
-                        ? 'refs/remotes/${item.name}'
-                        : 'refs/heads/${item.name}') ==
-                    selectedRef,
-          )
-          .toList();
-      if (matches.length != 1) {
-        throw StateError(
-          'Saved branch "$selectedRef" is missing or ambiguous.',
+      if (client.supportsWorkspaceGitSavedBranchHistory) {
+        final MobileGitReadKey key = (
+          host: widget.hostId,
+          workspace: widget.workspace.id,
+          view: 'history',
+          perspective: ('savedBranch', selectedRef, 60),
         );
+        final cache = ref.read(mobileGitReadCacheProvider);
+        final history = await cache.load<MobileWorkspaceGitHistory>(
+          key,
+          client,
+          () => client.loadWorkspaceGitSavedBranchHistory(
+            key.workspace,
+            selectedRef,
+          ),
+          joinInitial: true,
+        );
+        if (!mounted ||
+            widget.hostId != key.host ||
+            widget.workspace.id != key.workspace ||
+            !identical(
+              ref.read(hostConnectionControllerProvider(key.host)).asData?.value,
+              client,
+            ) ||
+            history.selectedBranch == null) {
+          throw StateError('Saved Git Graph connection changed.');
+        }
+        branch = history.selectedBranch;
+        initialHistory = (key: key, source: client, history: history);
+      } else {
+        final catalog = await client.loadWorkspaceGitHistoryPage(
+          widget.workspace.id,
+          scope: MobileGitBranchScope.all,
+          limit: 1,
+        );
+        // Do not assume origin/* is remote: local branches may have that name.
+        final matches = catalog.refs
+            .where(
+              (item) =>
+                  item.name == selectedRef ||
+                  (item.remote
+                          ? 'refs/remotes/${item.name}'
+                          : 'refs/heads/${item.name}') ==
+                      selectedRef,
+            )
+            .toList();
+        if (matches.length != 1) {
+          throw StateError(
+            'Saved branch "$selectedRef" is missing or ambiguous.',
+          );
+        }
+        final match = matches.single;
+        branch = MobileGitSelectedBranch(name: match.name, remote: match.remote);
       }
-      final match = matches.single;
-      branch = MobileGitSelectedBranch(name: match.name, remote: match.remote);
       scope = MobileGitBranchScope.all;
     } else if (!client.supportsWorkspaceGitBranchHistory &&
         scope != MobileGitBranchScope.head) {
@@ -106,11 +139,15 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
       scope: scope,
       branch: branch,
       notice: notices.isEmpty ? null : notices.join(' '),
+      initialHistory: initialHistory,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    // The resolver may outlive the transition from another tab. Keep the
+    // auto-disposed connection alive until the history child takes over.
+    ref.watch(hostConnectionControllerProvider(widget.hostId));
     return FutureBuilder<_GraphPerspective>(
       future: _perspective,
       builder: (context, snapshot) {
@@ -148,6 +185,7 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
           embedded: true,
           initialScope: perspective.scope,
           initialBranch: perspective.branch,
+          initialHistory: perspective.initialHistory,
           scopeNotice: perspective.notice,
           visitScope: widget.tab.id,
         );

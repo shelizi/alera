@@ -61,6 +61,9 @@ mod mobile_workspace_entry_details;
 mod mobile_workspace_git_history_cache;
 #[path = "mobile_workspace_git_history_identity.rs"]
 mod mobile_workspace_git_history_identity;
+#[cfg(test)]
+#[path = "mobile_workspace_git_saved_branch_tests.rs"]
+mod mobile_workspace_git_saved_branch_tests;
 #[path = "mobile_workspace_git_history_delta.rs"]
 mod mobile_workspace_git_history_delta;
 #[path = "mobile_workspace_git_list_delta.rs"]
@@ -1754,11 +1757,12 @@ fn resolve_mobile_git_tag(repo: &Repository, tag: &MobileGitSelectedTag) -> Host
     Ok(expected)
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct MobileGitHistoryPage {
     enabled: bool,
     cursor: Option<MobileGitHistoryCursor>,
     selected_branch: Option<MobileGitSelectedBranch>,
+    saved_branch_ref: Option<String>,
     selected_tag: Option<MobileGitSelectedTag>,
     known_snapshot: Option<MobileGitHistorySnapshot>,
     delta_enabled: bool,
@@ -1843,6 +1847,20 @@ impl MobileGitHistoryPage {
             !enabled || cursor.is_some() || !snapshot.valid()) {
             return Err(HostError::format("Invalid Git history snapshot"));
         }
+        // Resolve only against the same bounded direct branch inventory used
+        // for ordinary history. This is an exclusive first-page selection,
+        // never an arbitrary revparse or an alternative paging cursor.
+        let saved_branch_ref = match payload.get("savedBranchRef") {
+            None => None,
+            Some(Value::String(name)) if enabled
+                && scope == MobileGitBranchScope::All
+                && cursor.is_none() && known_snapshot.is_none()
+                && selected_branch.is_none() && selected_tag.is_none()
+                && !name.is_empty() && name != "HEAD"
+                && name.len() <= 1037
+                && !name.chars().any(char::is_control) => Some(name.clone()),
+            _ => return Err(HostError::format("Invalid saved Git branch selection")),
+        };
         let delta_enabled = match payload.get("historyDeltaV1") {
             None | Some(Value::Bool(false)) => false,
             Some(Value::Bool(true)) if enabled => true,
@@ -1852,6 +1870,7 @@ impl MobileGitHistoryPage {
             enabled,
             cursor,
             selected_branch,
+            saved_branch_ref,
             selected_tag,
             known_snapshot,
             delta_enabled,
@@ -1864,6 +1883,24 @@ struct MobileGitBranchRef {
     name: String,
     oid: Oid,
     remote: bool,
+}
+
+fn resolve_mobile_git_saved_branch(
+    refs: &[MobileGitBranchRef],
+    saved: &str,
+) -> HostResult<MobileGitSelectedBranch> {
+    let mut matches = refs.iter().filter(|reference| {
+        reference.name == saved
+            || saved.strip_prefix(if reference.remote { "refs/remotes/" } else { "refs/heads/" })
+                == Some(reference.name.as_str())
+    });
+    let reference = matches.next()
+        .filter(|_| matches.next().is_none())
+        .ok_or_else(|| HostError::state("Saved Git branch is missing or ambiguous. Refresh branch selection."))?;
+    Ok(MobileGitSelectedBranch {
+        name: reference.name.clone(),
+        remote: reference.remote,
+    })
 }
 
 /// Enumerate only direct local/remote-tracking branches of this exact repo.
@@ -2025,6 +2062,19 @@ fn workspace_git_history_page_in_repository(
         Vec::new()
     } else {
         mobile_git_branch_refs_with_peels(repo, &mut peels)?
+    };
+    // Normalize the saved name into the ordinary exact branch selection
+    // before constructing the cursor/snapshot identity. Subsequent pages,
+    // refresh and comparison use the same selectedBranch as legacy clients.
+    let resolved_page;
+    let page = if let Some(saved) = &page.saved_branch_ref {
+        let mut resolved = page.clone();
+        resolved.selected_branch = Some(resolve_mobile_git_saved_branch(&refs, saved)?);
+        resolved.saved_branch_ref = None;
+        resolved_page = resolved;
+        &resolved_page
+    } else {
+        page
     };
     let selected = refs
         .iter()

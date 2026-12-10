@@ -16,6 +16,7 @@ void main() {
         var malformed = false;
         var acknowledged = true;
         var conditionalMode = 'unchanged';
+        var savedMode = 'ok';
         addTearDown(() async {
           for (final socket in sockets) {
             await socket.close();
@@ -35,6 +36,7 @@ void main() {
             requests.add(message);
             final input = message['payload'] as Map;
             final next = input['cursor'] != null;
+            final saved = input['savedBranchRef'] != null;
             final conditional =
                 input['knownSnapshot'] != null && conditionalMode != 'fallback';
             Map<String, Object?> snapshot(int count) => {
@@ -48,12 +50,34 @@ void main() {
                   mobileWorkspaceGitHistoryCapability,
                   mobileWorkspaceGitBranchHistoryCapability,
                   if (advertised) mobileWorkspaceGitHistoryPagingCapability,
+                  if (advertised) mobileWorkspaceGitSavedBranchHistoryCapability,
                 ]
               else ...{
                 'branch': 'main',
-                'branchScope': input['branchScope'] ?? 'head',
+                'branchScope': saved && savedMode == 'wrongScope'
+                    ? 'head'
+                    : input['branchScope'] ?? 'head',
                 'paged': acknowledged,
-                'selectedBranch': input['selectedBranch'],
+                'selectedBranch': saved
+                    ? savedMode == 'missing'
+                        ? null
+                        : {
+                            'name': savedMode == 'wrongBranch'
+                                ? 'other/topic'
+                                : 'origin/topic',
+                            'remote': true,
+                          }
+                    : input['selectedBranch'],
+                if (saved)
+                  'refs': [
+                    {
+                      'name': 'origin/topic',
+                      'remote': savedMode != 'wrongRef',
+                      'commitId': savedMode == 'wrongTip' ? 'other' : 'a',
+                    },
+                    if (savedMode == 'extraRef')
+                      {'name': 'main', 'remote': false, 'commitId': 'a'},
+                  ],
                 'commits': [
                   if (!conditional)
                     {
@@ -91,6 +115,7 @@ void main() {
         addTearDown(client.dispose);
         await client.authenticate(deviceId: 'phone', deviceToken: 'token');
         expect(client.supportsWorkspaceGitHistoryPaging, advertised);
+        expect(client.supportsWorkspaceGitSavedBranchHistory, advertised);
         const selected = MobileGitSelectedBranch(
           name: 'origin/topic',
           remote: true,
@@ -105,9 +130,37 @@ void main() {
         if (!advertised) {
           final count = requests.length;
           await expectLater(first(), throwsUnsupportedError);
+          await expectLater(
+            client.loadWorkspaceGitSavedBranchHistory('ws', 'origin/topic'),
+            throwsUnsupportedError,
+          );
           expect(requests, hasLength(count));
           return;
         }
+        Future<MobileWorkspaceGitHistory> saved() =>
+            client.loadWorkspaceGitSavedBranchHistory(
+              'ws', 'refs/remotes/origin/topic', limit: 1,
+            );
+        final beforeSaved = requests.length;
+        final savedPage = await saved();
+        expect(requests.length, beforeSaved + 1);
+        expect(savedPage.selectedBranch!.matches(selected), isTrue);
+        expect(savedPage.commits.single.id, 'a');
+        expect(requests.last['payload'], {
+          'workspaceId': 'ws',
+          'limit': 1,
+          'branchScope': 'all',
+          'paged': true,
+          'savedBranchRef': 'refs/remotes/origin/topic',
+        });
+        for (final mode in [
+          'missing', 'wrongBranch', 'wrongRef', 'wrongTip',
+          'extraRef', 'wrongScope',
+        ]) {
+          savedMode = mode;
+          await expectLater(saved(), throwsStateError);
+        }
+        savedMode = 'ok';
         malformed = true;
         await expectLater(first(), throwsStateError);
         malformed = false;

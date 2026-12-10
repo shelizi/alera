@@ -1957,6 +1957,12 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceGitHistoryPaging =>
       runtimeCapabilities.contains(mobileWorkspaceGitHistoryPagingCapability);
 
+  bool get supportsWorkspaceGitSavedBranchHistory =>
+      supportsWorkspaceGitHistory &&
+      supportsWorkspaceGitBranchHistory &&
+      supportsWorkspaceGitHistoryPaging &&
+      runtimeCapabilities.contains(mobileWorkspaceGitSavedBranchHistoryCapability);
+
   bool get supportsWorkspaceGitTagHistory =>
       supportsWorkspaceGitHistoryPaging &&
       supportsWorkspaceGitBranchHistory &&
@@ -2375,6 +2381,62 @@ mixin MobileRuntimeCodexWorkspaceRequests
         if (cursor != null) 'cursor': cursor.toJson(),
       }),
     );
+    return _validateGitHistoryPage(result, scope, selectedBranch, cursor, limit);
+  }
+
+  /// Resolve a saved desktop branch and load its initial history in one RPC.
+  /// The Host must confirm one exact local/remote branch from its inventory.
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitSavedBranchHistory(
+    String workspaceId,
+    String savedRef, {
+    int limit = 60,
+  }) async {
+    if (!supportsWorkspaceGitSavedBranchHistory) {
+      throw UnsupportedError('Update the Host for saved branch history.');
+    }
+    if (limit < 1 || limit > 100) throw ArgumentError.value(limit, 'limit');
+    if (savedRef.isEmpty ||
+        savedRef == 'HEAD' ||
+        savedRef.length > 1037 ||
+        savedRef.codeUnits.any((unit) => unit < 32 || unit == 127)) {
+      throw ArgumentError.value(savedRef, 'savedRef');
+    }
+    final result = MobileWorkspaceGitHistory.fromJson(
+      await requestMap('mobile.workspaceGit.history', {
+        'workspaceId': workspaceId,
+        'limit': limit,
+        'branchScope': 'all',
+        'paged': true,
+        'savedBranchRef': savedRef,
+        if (runtimeCapabilities.contains(mobileGitHistoryDeltaCapability))
+          'historyDeltaV1': true,
+      }),
+    );
+    final branch = result.selectedBranch;
+    if (branch == null ||
+        branch.name.isEmpty ||
+        (savedRef != branch.name &&
+            savedRef !=
+                '${branch.remote ? 'refs/remotes/' : 'refs/heads/'}${branch.name}') ||
+        result.refs.length != 1 ||
+        result.refs.single.name != branch.name ||
+        result.refs.single.remote != branch.remote ||
+        result.commits.isEmpty ||
+        result.commits.first.id != result.refs.single.commitId) {
+      throw StateError('Host did not confirm the saved Git branch.');
+    }
+    return _validateGitHistoryPage(
+      result, MobileGitBranchScope.all, branch, null, limit,
+    );
+  }
+
+  MobileWorkspaceGitHistory _validateGitHistoryPage(
+    MobileWorkspaceGitHistory result,
+    MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selectedBranch,
+    MobileGitHistoryCursor? cursor,
+    int limit,
+  ) {
     final offset = cursor?.offset ?? 0;
     final loaded = offset + result.commits.length;
     if (!result.paged ||

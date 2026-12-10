@@ -42,6 +42,14 @@ enum _GitHistoryAction {
   checkout,
 }
 
+/// A fresh, connection-bound first page from the saved-branch resolver.
+/// Its shared cache key was reserved before the Host request started.
+typedef MobileGitInitialHistory = ({
+  MobileGitReadKey key,
+  Object source,
+  MobileWorkspaceGitHistory history,
+});
+
 /// Read-only, bounded commit history from HEAD or registered repository branches.
 /// History never exposes arbitrary Git ref lookups or shell commands.
 class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
@@ -54,6 +62,7 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
     this.initialScope = MobileGitBranchScope.head,
     this.initialBranch,
     this.initialTag,
+    this.initialHistory,
     this.scopeNotice,
     this.visitScope,
   });
@@ -65,6 +74,7 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
   final MobileGitBranchScope initialScope;
   final MobileGitSelectedBranch? initialBranch;
   final MobileGitSelectedTag? initialTag;
+  final MobileGitInitialHistory? initialHistory;
   final String? scopeNotice;
   final String? visitScope;
 
@@ -87,20 +97,42 @@ class _WorkspaceGitHistoryScreenState
   Object? _displaySource;
   bool _historyReady = false;
   late final _readCache = ref.read(mobileGitReadCacheProvider);
-  MobileGitReadKey get _cacheKey => (
-    host: widget.hostId,
-    workspace: widget.workspaceId,
-    view: 'history',
-    perspective: (
-      _scope,
-      _selectedBranch?.name,
-      _selectedBranch?.remote,
-      _selectedTag?.name,
-      _selectedTag?.objectOid,
-      _selectedTag?.commitOid,
-      _limit,
-    ),
-  );
+  MobileGitReadKey get _cacheKey {
+    final seed = widget.initialHistory;
+    if (seed != null &&
+        seed.key.host == widget.hostId &&
+        seed.key.workspace == widget.workspaceId &&
+        _scope == MobileGitBranchScope.all &&
+        _selectedTag == null &&
+        _limit == 60 &&
+        sameMobileGitBranch(_selectedBranch, seed.history.selectedBranch)) {
+      return seed.key;
+    }
+    return (
+      host: widget.hostId,
+      workspace: widget.workspaceId,
+      view: 'history',
+      perspective: (
+        _scope,
+        _selectedBranch?.name,
+        _selectedBranch?.remote,
+        _selectedTag?.name,
+        _selectedTag?.objectOid,
+        _selectedTag?.commitOid,
+        _limit,
+      ),
+    );
+  }
+
+  MobileWorkspaceGitHistory? _peekHistory(MobileGitReadKey key, Object? source) {
+    final history = _readCache.peek<MobileWorkspaceGitHistory>(key, source);
+    return history != null &&
+            history.branchScope == _scope.wireName &&
+            sameMobileGitBranch(_selectedBranch, history.selectedBranch) &&
+            sameMobileGitTag(_selectedTag, history.selectedTag)
+        ? history
+        : null;
+  }
   bool get _currentSource =>
       _displaySource != null &&
       identical(
@@ -421,6 +453,7 @@ class _WorkspaceGitHistoryScreenState
     final selectedTag = _selectedTag;
     final key = _cacheKey;
     final generation = _generation;
+    final seed = initial && generation == 0 ? widget.initialHistory : null;
     final knownSource = ref
         .read(hostConnectionControllerProvider(widget.hostId))
         .asData
@@ -428,10 +461,7 @@ class _WorkspaceGitHistoryScreenState
     _adoptViewport(knownSource);
     _historyReady = false;
     if (_displayKey != key || !identical(_displaySource, knownSource)) {
-      _displayHistory = _readCache.peek<MobileWorkspaceGitHistory>(
-        key,
-        knownSource,
-      );
+      _displayHistory = _peekHistory(key, knownSource);
       _displayKey = key;
       _displaySource = knownSource;
     }
@@ -444,24 +474,36 @@ class _WorkspaceGitHistoryScreenState
       }
       if (!identical(_displaySource, client)) {
         _adoptViewport(client);
-        _displayHistory = _readCache.peek<MobileWorkspaceGitHistory>(
-          key,
-          client,
-        );
+        _displayHistory = _peekHistory(key, client);
         _displayKey = key;
         _displaySource = client;
       }
       final previous = _displayHistory;
-      final result = await _readCache.load<MobileWorkspaceGitHistory>(
+      // The resolver already completed this first page under the shared
+      // cache token. Do not start a second read or publish its result again.
+      if (seed != null &&
+          (seed.key != key ||
+              !identical(seed.source, client) ||
+              seed.history.unchanged ||
+              !seed.history.paged ||
+              seed.history.branchScope != scope.wireName ||
+              !sameMobileGitBranch(selectedBranch, seed.history.selectedBranch) ||
+              seed.history.selectedTag != null)) {
+        throw StateError('Saved Git history connection or scope changed.');
+      }
+      final result = seed != null
+          ? seed.history
+          : await _readCache.load<MobileWorkspaceGitHistory>(
         key,
         client,
         () async {
           final history =
-              previous?.snapshot != null &&
+              previous != null &&
+                  previous.snapshot != null &&
                   client.supportsWorkspaceGitHistoryPaging
               ? await client.refreshWorkspaceGitHistorySnapshot(
                   widget.workspaceId,
-                  previous: previous!,
+                  previous: previous,
                   limit: limit,
                 )
               : selectedTag != null

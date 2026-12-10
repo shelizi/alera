@@ -63,11 +63,15 @@ class _GraphTabClient extends FakeTerminalClient {
 }
 
 class _GraphRuntime implements MobileRuntimeClient {
+  _GraphRuntime({this.savedBranchSupported = false});
+  final bool savedBranchSupported;
   final requests = <(String, MobileGitBranchScope, String?, int)>[];
   @override
   bool get supportsWorkspaceGitHistory => true;
   @override
   bool get supportsWorkspaceGitHistoryPaging => true;
+  @override
+  bool get supportsWorkspaceGitSavedBranchHistory => savedBranchSupported;
   @override
   bool get supportsWorkspaceGitIntegrate => false;
   @override
@@ -84,6 +88,28 @@ class _GraphRuntime implements MobileRuntimeClient {
     int limit = 60,
   }) async {
     requests.add((workspaceId, scope, selectedBranch?.name, limit));
+    return _page(scope, selectedBranch);
+  }
+
+  @override
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitSavedBranchHistory(
+    String workspaceId,
+    String savedRef, {
+    int limit = 60,
+  }) async {
+    expect(savedBranchSupported, isTrue);
+    expect(savedRef, 'feature/topic');
+    requests.add((workspaceId, MobileGitBranchScope.all, 'saved:$savedRef', limit));
+    return _page(
+      MobileGitBranchScope.all,
+      const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
+    );
+  }
+
+  MobileWorkspaceGitHistory _page(
+    MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selectedBranch,
+  ) {
     return MobileWorkspaceGitHistory(
       branch: 'main',
       branchScope: scope.wireName,
@@ -702,14 +728,15 @@ void main() {
     expect(find.byType(TerminalTabView), findsOneWidget);
   });
 
+  for (final savedBranchSupported in [false, true]) {
   testWidgets(
-    'desktop Git Graph opens in the tab strip without attaching a PTY',
+    'desktop Git Graph opens in the tab strip without attaching a PTY (saved branch: $savedBranchSupported)',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final runtime = _GraphRuntime();
+      final runtime = _GraphRuntime(savedBranchSupported: savedBranchSupported);
       final client = _GraphTabClient()
         ..tabs = [
           fakeTab(id: 'term', title: 'Terminal'),
@@ -784,9 +811,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('3/4'), findsOneWidget);
       expect(runtime.requests.skip(1), [
-        ('workspace-1', MobileGitBranchScope.all, null, 1),
-        ('workspace-1', MobileGitBranchScope.all, 'feature/topic', 60),
+        if (savedBranchSupported)
+          ('workspace-1', MobileGitBranchScope.all, 'saved:feature/topic', 60)
+        else ...[
+          ('workspace-1', MobileGitBranchScope.all, null, 1),
+          ('workspace-1', MobileGitBranchScope.all, 'feature/topic', 60),
+        ],
       ]);
+      expect(find.text('A real commit'), findsOneWidget);
       expect(client.attachments, isEmpty);
 
       await tester.timedDragFrom(
@@ -801,7 +833,7 @@ void main() {
       );
       expect(
         runtime.requests.length,
-        3,
+        savedBranchSupported ? 2 : 3,
         reason: 'do not substitute repository history for file history',
       );
       expect(client.attachments, isEmpty);
@@ -832,6 +864,7 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  }
 
   testWidgets('Renders a commit graph tab chip without a terminal body', (
     tester,
