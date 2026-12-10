@@ -76,6 +76,220 @@ fn event_kinds(report: &Value, name: &str) -> Vec<String> {
         .collect()
 }
 
+fn resources(
+    cpu: Option<u64>,
+    threshold: u64,
+    alert: &str,
+) -> super::super::resource_health::Snapshot {
+    serde_json::from_value(json!({
+        "cpuPercent":{"value":cpu,"threshold":threshold,"alert":alert},
+        "residentBytes":{"value":1048576,"threshold":536870912,"alert":"normal"},
+        "databaseFreeBytes":{"value":null,"threshold":536870912,"alert":"unknown"},
+        "backupFreeBytes":{"value":1073741824,"threshold":536870912,"alert":"normal"},
+        "diagnosticsFreeBytes":{"value":2147483648u64,"threshold":536870912,"alert":"normal"}
+    }))
+    .unwrap()
+}
+
+#[test]
+fn resource_and_backup_history_preserves_observed_transitions_and_legacy_unknowns() {
+    let (directory, scope) = fixture();
+    let writer = Writer::new(directory.path(), scope.clone()).unwrap();
+    let p = policy();
+    sample(&writer, p, 100, 1, false);
+    let old = read(&writer.managed, &scope, 101).unwrap();
+    assert!(old["samples"][0]["resources"].is_null());
+    assert!(old["samples"][0]["backupScheduler"].is_null());
+    let tracker = super::super::backup_health::Tracker::default();
+    tracker.begin(150);
+    tracker.finish(151, false, Duration::from_secs(300));
+    let relay = observation(2, false);
+    writer.publish(160, true, Some(relay)).unwrap();
+    publish_with_health(
+        &writer,
+        p,
+        160,
+        relay,
+        Some(resources(Some(220), 200, "active")),
+        Some(tracker.snapshot()),
+    )
+    .unwrap();
+    let report = read(&writer.managed, &scope, 161).unwrap();
+    assert_eq!(report["samples"][1]["resources"]["cpuPercent"], 220);
+    assert!(report["samples"][1]["resources"]["databaseFreeBytes"].is_null());
+    assert_eq!(
+        report["samples"][1]["backupScheduler"]["consecutiveFailures"],
+        1
+    );
+    assert_eq!(event_kinds(&report, "processCpuPercent"), ["activated"]);
+    assert_eq!(event_kinds(&report, "backupCheckFailure"), ["activated"]);
+    tracker.begin(211);
+    let relay = observation(3, false);
+    writer.publish(220, true, Some(relay)).unwrap();
+    publish_with_health(
+        &writer,
+        p,
+        220,
+        relay,
+        Some(resources(Some(220), 200, "active")),
+        Some(tracker.snapshot()),
+    )
+    .unwrap();
+    assert_eq!(
+        event_kinds(
+            &read(&writer.managed, &scope, 221).unwrap(),
+            "backupCheckFailure"
+        ),
+        ["activated"]
+    );
+    tracker.finish(271, true, Duration::from_secs(3600));
+    let relay = observation(4, false);
+    writer.publish(280, true, Some(relay)).unwrap();
+    publish_with_health(
+        &writer,
+        p,
+        280,
+        relay,
+        Some(resources(Some(20), 200, "normal")),
+        Some(tracker.snapshot()),
+    )
+    .unwrap();
+    let report = read(&writer.managed, &scope, 281).unwrap();
+    assert_eq!(
+        event_kinds(&report, "processCpuPercent"),
+        ["cleared", "activated"]
+    );
+    assert_eq!(
+        event_kinds(&report, "backupCheckFailure"),
+        ["cleared", "activated"]
+    );
+    tracker.begin(330);
+    tracker.finish(331, false, Duration::from_secs(300));
+    let relay = observation(5, false);
+    writer.publish(340, true, Some(relay)).unwrap();
+    publish_with_health(
+        &writer,
+        p,
+        340,
+        relay,
+        Some(resources(Some(220), 200, "active")),
+        Some(tracker.snapshot()),
+    )
+    .unwrap();
+    drop(writer);
+    let writer = Writer::new(directory.path(), scope.clone()).unwrap();
+    let tracker = super::super::backup_health::Tracker::default();
+    let relay = observation(1, false);
+    writer.publish(400, true, Some(relay)).unwrap();
+    publish_with_health(
+        &writer,
+        p,
+        400,
+        relay,
+        Some(resources(Some(20), 200, "normal")),
+        Some(tracker.snapshot()),
+    )
+    .unwrap();
+    let report = read(&writer.managed, &scope, 401).unwrap();
+    assert_eq!(
+        event_kinds(&report, "processCpuPercent"),
+        ["interrupted", "activated", "cleared", "activated"]
+    );
+    assert_eq!(
+        event_kinds(&report, "backupCheckFailure"),
+        ["interrupted", "activated", "cleared", "activated"]
+    );
+    assert_eq!(report["samples"][3]["continuous"], false);
+    assert!(!report.to_string().contains(&writer.instance_id.to_string()));
+}
+
+#[test]
+fn resource_history_change_and_missing_sample_do_not_claim_recovery() {
+    let (directory, scope) = fixture();
+    let writer = Writer::new(directory.path(), scope.clone()).unwrap();
+    let p = policy();
+    for (i, snapshot) in [
+        Some(resources(Some(220), 200, "active")),
+        Some(resources(Some(220), 300, "normal")),
+        Some(resources(Some(320), 300, "active")),
+        None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let time = 100 + i as i64 * 60;
+        let relay = observation(i as u64 + 1, false);
+        writer.publish(time, true, Some(relay)).unwrap();
+        publish_with_health(&writer, p, time, relay, snapshot, None).unwrap();
+    }
+    let report = read(&writer.managed, &scope, 281).unwrap();
+    assert_eq!(
+        event_kinds(&report, "processCpuPercent"),
+        [
+            "interrupted",
+            "activated",
+            "configurationChanged",
+            "activated"
+        ]
+    );
+    assert!(report["samples"][3]["resources"].is_null());
+}
+
+#[test]
+fn full_day_compact_health_samples_fit_existing_file_budget() {
+    let (_directory, scope) = fixture();
+    let p = Policy {
+        keep_samples: MAX_SAMPLES,
+        ..policy()
+    };
+    let mut points = VecDeque::new();
+    let instance = Uuid::new_v4();
+    let mut backup = super::super::backup_health::Snapshot::default();
+    backup.successful_checks = u64::MAX;
+    backup.failed_checks = u64::MAX;
+    backup.consecutive_failures = u64::MAX;
+    backup.failure_alert = true;
+    let health = health::HealthPoint::new(
+        Some(resources(Some(u64::MAX), 100_000, "active")),
+        Some(backup),
+    );
+    for i in 0..MAX_SAMPLES {
+        let mut point = Point::new(
+            100 + i as i64 * 60,
+            instance,
+            observation(i as u64 + 1, true),
+        );
+        point.health = health;
+        point.counters = Some(Counters {
+            uptime_millis: u64::MAX,
+            admitted: u64::MAX,
+            rejected: u64::MAX,
+            received_bytes: u64::MAX,
+            sent_bytes: u64::MAX,
+            write_failures: u64::MAX,
+            renewal_failures: u64::MAX,
+        });
+        point.validate().unwrap();
+        points.push_back(point);
+    }
+    let history = History {
+        version: 1,
+        scope,
+        policy: p,
+        points,
+        events: VecDeque::new(),
+        alert_epoch: 0,
+    };
+    let bytes = serde_json::to_vec(&history).unwrap();
+    assert!(
+        (bytes.len() as u64) + 65536 < MAX_BYTES,
+        "history uses {} bytes",
+        bytes.len()
+    );
+    let parsed: History = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed.points.len(), MAX_SAMPLES);
+}
+
 #[test]
 fn alert_events_survive_retention_and_restart_without_false_recovery() {
     let (directory, scope) = fixture();

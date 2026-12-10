@@ -27,6 +27,35 @@ fn renders_offline_charts_and_unknown_states_without_injected_text() {
     assert!(!html.contains("https://"));
     assert!(html.contains("M72.00,106.67 L224.50,63.33 M682.00,20.00"));
     assert!(html.contains("Relay traffic"));
+    assert!(html.contains("Process CPU history"));
+    assert!(html.contains("No observations for this metric."));
+}
+
+#[test]
+fn resource_charts_break_at_unknown_values_and_restarts() {
+    let samples = json!([
+        {"observedAt":100,"continuous":false,"resources":{"cpuPercent":100}},
+        {"observedAt":160,"continuous":true,"resources":null},
+        {"observedAt":220,"continuous":true,"resources":{"cpuPercent":200}},
+        {"observedAt":280,"continuous":false,"resources":{"cpuPercent":50}}
+    ]);
+    let mut html = String::new();
+    chart(
+        &mut html,
+        "CPU",
+        "%",
+        samples.as_array().unwrap(),
+        &[Series {
+            label: "CPU",
+            class: "a",
+            key: "resources.cpuPercent",
+            interval: false,
+            divisor: 1.0,
+        }],
+        None,
+    );
+    assert!(html.contains("M72.00,85.00 M478.67,20.00 M682.00,117.50"));
+    assert!(!html.contains("L478.67"));
 }
 
 #[test]

@@ -14,6 +14,12 @@ enum Rule {
     RejectedPerMinute,
     WriteFailuresPerMinute,
     RenewalFailuresPerMinute,
+    ProcessCpuPercent,
+    ProcessResidentBytes,
+    DatabaseFreeBytes,
+    BackupFreeBytes,
+    DiagnosticsFreeBytes,
+    BackupCheckFailure,
 }
 
 impl Rule {
@@ -24,6 +30,12 @@ impl Rule {
     fn maximum(self) -> u64 {
         match self {
             Self::SocketUtilizationPercent | Self::QueueUtilizationPercent => 100,
+            Self::ProcessCpuPercent => 100_000,
+            Self::ProcessResidentBytes
+            | Self::DatabaseFreeBytes
+            | Self::BackupFreeBytes
+            | Self::DiagnosticsFreeBytes => 1 << 40,
+            Self::BackupCheckFailure => 1,
             _ => 1_000_000,
         }
     }
@@ -110,6 +122,44 @@ pub(super) fn record(
         }
         if current_active && (!previous_active || policy_changed) {
             push(Kind::Activated, threshold);
+        }
+    }
+}
+
+// Unknown states must not clear an alert. Each rule compares its own threshold,
+// independently of the Relay connection-alert policy.
+pub(super) fn record_health(
+    events: &mut VecDeque<Event>,
+    now: i64,
+    before: &[Value],
+    after: &[Value],
+    continuous: bool,
+) {
+    for (old, new) in before.iter().zip(after) {
+        let old_threshold = old["threshold"].as_u64();
+        let new_threshold = new["threshold"].as_u64();
+        let changed = old_threshold
+            .zip(new_threshold)
+            .is_some_and(|(old, new)| old != new);
+        let mut observed = new.clone();
+        // The journal needs a numeric threshold; a missing observation retains
+        // the old threshold only for closing the old episode.
+        if new_threshold.is_none() {
+            observed["threshold"] = serde_json::json!(old_threshold.unwrap_or(0));
+        }
+        if !continuous {
+            let mut interrupted = observed.clone();
+            interrupted["state"] = serde_json::json!("unknown");
+            record(
+                events,
+                now,
+                std::slice::from_ref(old),
+                &[interrupted],
+                false,
+            );
+            record(events, now, &[], &[observed], false);
+        } else {
+            record(events, now, std::slice::from_ref(old), &[observed], changed);
         }
     }
 }

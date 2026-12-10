@@ -9,7 +9,7 @@ mod platform;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum Alert {
+pub(super) enum Alert {
     Disabled,
     Unknown,
     Pending,
@@ -19,10 +19,10 @@ enum Alert {
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Metric {
-    value: Option<u64>,
-    threshold: u64,
-    alert: Alert,
+pub(super) struct Metric {
+    pub(super) value: Option<u64>,
+    pub(super) threshold: u64,
+    pub(super) alert: Alert,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -33,6 +33,18 @@ pub(super) struct Snapshot {
     database_free_bytes: Metric,
     backup_free_bytes: Metric,
     diagnostics_free_bytes: Metric,
+}
+
+impl Snapshot {
+    pub(super) fn metrics(self) -> [Metric; 5] {
+        [
+            self.cpu_percent,
+            self.resident_bytes,
+            self.database_free_bytes,
+            self.backup_free_bytes,
+            self.diagnostics_free_bytes,
+        ]
+    }
 }
 
 #[derive(Clone, Copy, Default)]

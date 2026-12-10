@@ -456,7 +456,11 @@ impl Writer {
                     let now = chrono::Utc::now().timestamp();
                     writer.publish_with_health(now, true, observation, resources, backup)?;
                     if let Some((policy, relay)) = historical {
-                        if history::publish(&writer, policy, now, relay).is_err() {
+                        if history::publish_with_health(
+                            &writer, policy, now, relay, resources, backup,
+                        )
+                        .is_err()
+                        {
                             tracing::warn!("unable to publish local Relay history");
                         }
                     }

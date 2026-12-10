@@ -15,6 +15,8 @@ use uuid::Uuid;
 
 #[path = "private_diagnostics_events.rs"]
 mod events;
+#[path = "private_diagnostics_health_history.rs"]
+mod health;
 
 const FILE: &str = "history.json";
 pub(super) const SAMPLE_INTERVAL: Duration = Duration::from_secs(60);
@@ -119,6 +121,8 @@ struct Point {
     queue_bytes: usize,
     queue_limit: usize,
     counters: Option<Counters>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    health: Option<health::HealthPoint>,
 }
 
 impl Point {
@@ -146,6 +150,7 @@ impl Point {
                     renewal_failures: totals.renewal_failed,
                 }
             }),
+            health: None,
         }
     }
 
@@ -161,6 +166,9 @@ impl Point {
                 && self.queue_bytes <= self.queue_limit,
             "invalid historical sample"
         );
+        if let Some(health) = self.health {
+            health.validate()?;
+        }
         Ok(())
     }
 
@@ -201,6 +209,8 @@ impl Point {
             "queueBytes":self.queue_bytes,"queueLimit":self.queue_limit,
             "queuePercent":percent(self.queue_bytes,self.queue_limit),
             "interval":delta.map(|d| d.report()),
+            "resources":self.health.and_then(health::HealthPoint::resources),
+            "backupScheduler":self.health.and_then(health::HealthPoint::backup),
         })
     }
 }
@@ -285,11 +295,23 @@ fn load(path: &Path) -> anyhow::Result<History> {
     Ok(history)
 }
 
+#[cfg(test)]
 pub(super) fn publish(
     writer: &Writer,
     policy: Policy,
     now: i64,
     relay: RelayObservation,
+) -> anyhow::Result<()> {
+    publish_with_health(writer, policy, now, relay, None, None)
+}
+
+pub(super) fn publish_with_health(
+    writer: &Writer,
+    policy: Policy,
+    now: i64,
+    relay: RelayObservation,
+    resources: Option<super::resource_health::Snapshot>,
+    backup: Option<super::backup_health::Snapshot>,
 ) -> anyhow::Result<()> {
     private_directory(&writer.managed)?;
     policy.validate()?;
@@ -310,7 +332,8 @@ pub(super) fn publish(
         history.scope == writer.scope,
         "history belongs to another configuration"
     );
-    let point = Point::new(now, writer.instance_id, relay);
+    let mut point = Point::new(now, writer.instance_id, relay);
+    point.health = health::HealthPoint::new(resources, backup);
     point.validate()?;
     // Never create backwards or duplicated wall-clock samples. A clock step
     // leaves a gap until the next valid sample; rates always use monotonic time.
@@ -322,6 +345,7 @@ pub(super) fn publish(
         "history clock not increasing"
     );
     let before = alerts(&history, true);
+    let previous = history.points.back().copied();
     let policy_changed = history.policy != policy;
     if policy_changed {
         history.alert_epoch = now;
@@ -333,6 +357,13 @@ pub(super) fn publish(
     }
     let after = alerts(&history, true);
     events::record(&mut history.events, now, &before, &after, policy_changed);
+    events::record_health(
+        &mut history.events,
+        now,
+        &health::HealthPoint::rules(previous.and_then(|point| point.health)),
+        &health::HealthPoint::rules(point.health),
+        previous.is_some_and(|prior| point.contiguous(&prior)),
+    );
     let bytes = serde_json::to_vec(&history)?;
     ensure!(
         bytes.len() as u64 <= MAX_BYTES,

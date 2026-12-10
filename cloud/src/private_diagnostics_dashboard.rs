@@ -82,7 +82,8 @@ impl Series {
         } else {
             point
         };
-        number(&source[self.key]).map(|n| n / self.divisor)
+        let value = self.key.split('.').fold(source, |value, key| &value[key]);
+        number(value).map(|n| n / self.divisor)
     }
 }
 
@@ -107,6 +108,13 @@ fn chart(
         out.push_str("<p>No historical samples.</p></section>");
         return;
     };
+    if !series
+        .iter()
+        .any(|line| samples.iter().any(|point| line.value(point).is_some()))
+    {
+        out.push_str("<p>No observations for this metric.</p></section>");
+        return;
+    }
     let span = last.saturating_sub(first).max(1) as f64;
     let _ = write!(out, "<svg viewBox=\"0 0 700 182\" role=\"img\" aria-label=\"{title}\"><line class=\"gridline\" x1=\"72\" y1=\"20\" x2=\"682\" y2=\"20\"/><line class=\"gridline\" x1=\"72\" y1=\"85\" x2=\"682\" y2=\"85\"/><line class=\"gridline\" x1=\"72\" y1=\"150\" x2=\"682\" y2=\"150\"/><text x=\"66\" y=\"24\" text-anchor=\"end\">{maximum:.1}</text><text x=\"66\" y=\"154\" text-anchor=\"end\">0</text><text x=\"72\" y=\"175\">{unit}</text></svg>");
     // Insert paths before the closing SVG tag. A discontinuity or unavailable
@@ -170,6 +178,12 @@ fn alert_label(value: &Value) -> &'static str {
         Some("rejectedPerMinute") => "Rejected connections / min",
         Some("writeFailuresPerMinute") => "Write failures / min",
         Some("renewalFailuresPerMinute") => "Renewal failures / min",
+        Some("processCpuPercent") => "Process CPU (%)",
+        Some("processResidentBytes") => "Process resident memory (bytes)",
+        Some("databaseFreeBytes") => "Database volume free (bytes)",
+        Some("backupFreeBytes") => "Backup volume free (bytes)",
+        Some("diagnosticsFreeBytes") => "Diagnostics volume free (bytes)",
+        Some("backupCheckFailure") => "Backup check failure",
         _ => "Unknown rule",
     }
 }
@@ -323,7 +337,73 @@ fn render(driver: DatabaseDriver, report: &Observation) -> String {
         ],
         None,
     );
-    out.push_str("</div><footer>Aggregate-only local observations. Interval rates exclude process restarts and missing samples. Transport bytes exclude network framing and do not prove application delivery. Use the local operator CLI for account and device changes.</footer></main></body></html>");
+    chart(
+        &mut out,
+        "Process CPU history",
+        "% (100% = one logical core)",
+        samples,
+        &[s("CPU", "a", "resources.cpuPercent", false, 1.0)],
+        None,
+    );
+    chart(
+        &mut out,
+        "Resident memory history",
+        "MiB",
+        samples,
+        &[s(
+            "Resident",
+            "b",
+            "resources.residentBytes",
+            false,
+            1048576.0,
+        )],
+        None,
+    );
+    chart(
+        &mut out,
+        "Available storage history",
+        "GiB",
+        samples,
+        &[
+            s(
+                "Database",
+                "a",
+                "resources.databaseFreeBytes",
+                false,
+                1073741824.0,
+            ),
+            s(
+                "Backup",
+                "b",
+                "resources.backupFreeBytes",
+                false,
+                1073741824.0,
+            ),
+            s(
+                "Diagnostics",
+                "c",
+                "resources.diagnosticsFreeBytes",
+                false,
+                1073741824.0,
+            ),
+        ],
+        None,
+    );
+    chart(
+        &mut out,
+        "Consecutive backup failures",
+        "checks",
+        samples,
+        &[s(
+            "Consecutive failures",
+            "c",
+            "backupScheduler.consecutiveFailures",
+            false,
+            1.0,
+        )],
+        None,
+    );
+    out.push_str("</div><footer>Aggregate-only local observations. Interval rates exclude process restarts and missing samples. Resource and backup histories are minute observations, not all intermediate events. Transport bytes exclude network framing and do not prove application delivery. Use the local operator CLI for account and device changes.</footer></main></body></html>");
     out
 }
 

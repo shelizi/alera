@@ -508,7 +508,7 @@ alera-cloud private dashboard /srv/alera/diagnostics/relay-report.html
 The interactive `private manage` menu also has a History and alerts
 summary. The JSON command and HTML export read only the protected local
 observations; they do not open or migrate the database. The HTML snapshot
-contains current aggregate counts, four history charts and alert states.
+contains current aggregate counts, eight history charts and alert states.
 Open it locally in a browser. It has no scripts, external assets, network
 requests, or administrative actions. Re-export to a new filename to
 refresh; existing files are never overwritten. The output parent must be
@@ -579,7 +579,9 @@ above CPU/memory thresholds or at or below the free-space threshold
 activate a resource alert. Unknown samples or a sampling gap reset the
 streak. The first CPU sample has no rate; failed or unsupported metrics
 remain unknown. Stale/stopped diagnostics never report active resource
-alarms. These are current local observations, not durable alert events.
+alarms. When history is enabled, each minute sample includes the latest
+resource observation and its alert state; the dashboard graphs CPU,
+resident memory, and available space on the configured storage volumes.
 
 The actual scheduled SQLite backup task reports starting, checking,
 waiting or retrying, its most recent successful and failed check, number
@@ -590,8 +592,17 @@ alert. A successful check may verify a recent snapshot instead of
 creating a new one. This state resets with the server process and is
 available only with fresh live diagnostics. It is separate from retained
 backup inventory. Resource and backup state appears in `private status`,
-`private watch` and HTML exports. Old records remain readable; use a
-fresh diagnostics directory if downgrading to a reader without these fields.
+`private watch` and HTML exports. With history enabled, the minute samples
+also retain scheduler counters and graph consecutive failed checks. The
+shared 256-event journal records observed resource and backup alert
+transitions at minute boundaries. A missing observation, sampling gap or
+restart interrupts an active alert rather than claiming recovery; a
+changed resource threshold ends the previous alert configuration. Short
+transitions between minute samples may not be retained. These are not
+an exhaustive audit log or a second alert threshold detector. Earlier
+samples without these fields remain unknown. The history retention and
+2 MiB file cap are unchanged. Old records remain readable; use a fresh
+diagnostics directory if downgrading to a reader without these fields.
 
 ## Stop, upgrade, backup
 

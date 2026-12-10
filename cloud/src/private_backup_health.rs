@@ -22,10 +22,10 @@ pub(super) struct Snapshot {
     last_success_at: Option<i64>,
     last_failure_at: Option<i64>,
     next_attempt_at: Option<i64>,
-    successful_checks: u64,
-    failed_checks: u64,
-    consecutive_failures: u64,
-    failure_alert: bool,
+    pub(super) successful_checks: u64,
+    pub(super) failed_checks: u64,
+    pub(super) consecutive_failures: u64,
+    pub(super) failure_alert: bool,
 }
 
 impl Default for Snapshot {
