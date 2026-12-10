@@ -1,6 +1,7 @@
 //! Bounded pull-based filename traversal using the same directory snapshots
 //! and visibility policy as the ordinary mobile Explorer.
 use std::collections::{HashSet, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,128 @@ const SLICE_TIME: Duration = Duration::from_millis(150);
 const MAX_PENDING_DIRECTORIES: usize = 50_000;
 const MAX_RETAINED_BYTES: usize = 16 * 1024 * 1024;
 const MAX_RELATIVE_PATH_BYTES: usize = 4096;
+const MAX_DIRECTORY_WORKERS: usize = 3;
+const MAX_EXTRA_WORKERS: usize = 4;
+const SLOW_DIRECTORY: Duration = Duration::from_millis(3);
+static EXTRA_WORKERS: AtomicUsize = AtomicUsize::new(0);
+
+type DirectoryRead = Result<(DirectoryScan, bool), WorkspaceFileError>;
+
+struct WorkerPermit<'a>(&'a AtomicUsize);
+
+impl<'a> WorkerPermit<'a> {
+    fn acquire(active: &'a AtomicUsize) -> Option<Self> {
+        active
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                (count < MAX_EXTRA_WORKERS).then_some(count + 1)
+            })
+            .ok()
+            .map(|_| Self(active))
+    }
+}
+
+impl Drop for WorkerPermit<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+// All worker results are joined before a page returns. Commit them in
+// breadth-first order even if an earlier directory is slower than a later one.
+fn read_ordered(
+    paths: &[String],
+    active: &AtomicUsize,
+    read: &(impl Fn(&str) -> DirectoryRead + Sync),
+) -> Vec<DirectoryRead> {
+    if paths.len() <= 1 {
+        return paths.iter().map(|path| read(path)).collect();
+    }
+    std::thread::scope(|scope| {
+        let workers = paths[1..]
+            .iter()
+            .map(|path| {
+                WorkerPermit::acquire(active).and_then(|permit| {
+                    std::thread::Builder::new()
+                        .name("filename-directory".into())
+                        .spawn_scoped(scope, move || {
+                            let _permit = permit;
+                            read(path)
+                        })
+                        .ok()
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut results = Vec::with_capacity(paths.len());
+        results.push(read(&paths[0]));
+        for (path, worker) in paths[1..].iter().zip(workers) {
+            results.push(match worker {
+                Some(worker) => worker.join().unwrap_or_else(|_| {
+                    Err(WorkspaceFileError::new(
+                        WorkspaceFileErrorKind::Io,
+                        "Filename directory worker failed",
+                    ))
+                }),
+                None => read(path),
+            });
+        }
+        results
+    })
+}
+
+#[derive(Default)]
+struct ScanPacing {
+    slow: u8,
+    fast: u8,
+    parallel: bool,
+    baseline: Duration,
+    cooldown: u8,
+}
+
+impl ScanPacing {
+    fn width(&self, workers: usize) -> usize {
+        if self.parallel {
+            workers.clamp(1, MAX_DIRECTORY_WORKERS)
+        } else {
+            1
+        }
+    }
+
+    fn observe(&mut self, width: usize, elapsed: Duration) {
+        if width > 1 {
+            // Retreat when thread startup or disk contention cancels the
+            // benefit of a wave. Reassess after some sequential reads.
+            if elapsed < SLOW_DIRECTORY || elapsed / width as u32 >= self.baseline {
+                self.fast = self.fast.saturating_add(1);
+                if self.fast >= 2 {
+                    self.parallel = false;
+                    self.slow = 0;
+                    self.cooldown = 12;
+                }
+            } else {
+                self.fast = 0;
+            }
+            return;
+        }
+        if self.cooldown > 0 {
+            self.cooldown -= 1;
+            return;
+        }
+        if elapsed >= SLOW_DIRECTORY {
+            self.baseline = elapsed;
+            self.fast = 0;
+            self.slow = self.slow.saturating_add(1);
+            if self.slow >= 2 {
+                self.parallel = true;
+            }
+        } else {
+            self.slow = 0;
+            self.fast = self.fast.saturating_add(1);
+            if self.fast >= 2 {
+                self.parallel = false;
+            }
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct WorkspaceFilenameSearchPage {
@@ -34,7 +157,7 @@ pub struct WorkspaceFilenameSearchCursor {
     include_hidden: bool,
     cache: Option<Arc<WorkspaceFilenameSnapshotCache>>,
     bypass_cache: bool,
-    cached_directories: u64,
+    workers: usize,
 }
 
 impl WorkspaceFilenameSearchCursor {
@@ -49,7 +172,8 @@ impl WorkspaceFilenameSearchCursor {
             include_hidden,
             cache: None,
             bypass_cache: false,
-            cached_directories: 0,
+            workers: std::thread::available_parallelism()
+                .map_or(1, |n| n.get().min(MAX_DIRECTORY_WORKERS)),
         })
     }
 
@@ -74,18 +198,13 @@ impl WorkspaceFilenameSearchCursor {
         let cache = &self.cache;
         let bypass_cache = self.bypass_cache;
         let query = self.traversal.query.clone();
-        let hits = &mut self.cached_directories;
-        let mut page = self.traversal.next_page_scan(limit, |directory| {
+        let read = |directory: &str| -> DirectoryRead {
             if let Some(cache) = cache {
-                let (entries, hit) = if bypass_cache {
-                    cache.read_fresh(root, directory, include_hidden, &query)?
+                return if bypass_cache {
+                    cache.read_fresh(root, directory, include_hidden, &query)
                 } else {
-                    cache.read(root, directory, include_hidden, &query)?
+                    cache.read(root, directory, include_hidden, &query)
                 };
-                if hit {
-                    *hits += 1;
-                }
-                return Ok(entries);
             }
             let entries = collect_workspace_directory_entries(
                 root,
@@ -93,10 +212,11 @@ impl WorkspaceFilenameSearchCursor {
                 include_hidden,
                 &WorkspaceDirectoryView::default(),
             )?;
-            DirectoryScan::from_rows(directory, entries, &query)
-        })?;
-        page.cached_directories = self.cached_directories;
-        Ok(page)
+            Ok((DirectoryScan::from_rows(directory, entries, &query)?, false))
+        };
+        self.traversal.next_page_scan(limit, self.workers, |paths| {
+            read_ordered(paths, &EXTRA_WORKERS, &read)
+        })
     }
 }
 
@@ -107,6 +227,8 @@ struct Traversal {
     retained_bytes: usize,
     scanned_directories: u64,
     scanned_entries: u64,
+    cached_directories: u64,
+    pacing: ScanPacing,
     delivered_first_match: bool,
     failed: bool,
 }
@@ -209,6 +331,8 @@ impl Traversal {
             retained_bytes: path_cost(""),
             scanned_directories: 0,
             scanned_entries: 0,
+            cached_directories: 0,
+            pacing: ScanPacing::default(),
             delivered_first_match: false,
             failed: false,
         })
@@ -247,15 +371,24 @@ impl Traversal {
         mut read_directory: impl FnMut(&str) -> Result<Vec<WorkspaceDirectoryEntry>, WorkspaceFileError>,
     ) -> Result<WorkspaceFilenameSearchPage, WorkspaceFileError> {
         let query = self.query.clone();
-        self.next_page_scan(limit, |directory| {
-            DirectoryScan::from_rows(directory, read_directory(directory)?, &query)
+        self.next_page_scan(limit, 1, |paths| {
+            paths
+                .iter()
+                .map(|directory| {
+                    Ok((
+                        DirectoryScan::from_rows(directory, read_directory(directory)?, &query)?,
+                        false,
+                    ))
+                })
+                .collect()
         })
     }
 
     fn next_page_scan(
         &mut self,
         limit: usize,
-        mut read_directory: impl FnMut(&str) -> Result<DirectoryScan, WorkspaceFileError>,
+        workers: usize,
+        mut read_batch: impl FnMut(&[String]) -> Vec<DirectoryRead>,
     ) -> Result<WorkspaceFilenameSearchPage, WorkspaceFileError> {
         if limit == 0 || limit > MAX_REMOTE_DIRECTORY_PAGE_ENTRIES {
             return Err(invalid_path("Invalid filename search page size"));
@@ -275,11 +408,30 @@ impl Traversal {
             if scanned > 0 && started.elapsed() >= SLICE_TIME {
                 break;
             }
-            let Some(directory) = self.pending.pop_front() else {
+            let width = self
+                .pacing
+                .width(workers)
+                .min(DIRECTORIES_PER_PAGE - scanned)
+                .min(self.pending.len());
+            if width == 0 {
                 break;
-            };
-            self.retained_bytes -= path_cost(&directory);
-            let result = read_directory(&directory).and_then(|scan| self.record_directory(scan));
+            }
+            let paths = self.pending.drain(..width).collect::<Vec<_>>();
+            for path in &paths {
+                self.retained_bytes -= path_cost(path);
+            }
+            let began = Instant::now();
+            let results = read_batch(&paths);
+            if !paths[0].is_empty() {
+                self.pacing.observe(width, began.elapsed());
+            }
+            let result: Result<(), WorkspaceFileError> =
+                results.into_iter().try_for_each(|result| {
+                    let (scan, hit) = result?;
+                    self.record_directory(scan)?;
+                    self.cached_directories += u64::from(hit);
+                    Ok(())
+                });
             if let Err(error) = result {
                 // No silently incomplete result after a scan or memory failure.
                 self.pending.clear();
@@ -288,7 +440,7 @@ impl Traversal {
                 self.failed = true;
                 return Err(error);
             }
-            scanned += 1;
+            scanned += width;
         }
         let mut entries = Vec::with_capacity(limit.min(self.matches.len()));
         while entries.len() < limit {
@@ -304,7 +456,7 @@ impl Traversal {
             has_more: !self.pending.is_empty() || !self.matches.is_empty(),
             scanned_directories: self.scanned_directories,
             scanned_entries: self.scanned_entries,
-            cached_directories: 0,
+            cached_directories: self.cached_directories,
         })
     }
 }
@@ -321,6 +473,192 @@ mod tests {
             size_bytes: if is_directory { 0 } else { 17 },
             modified_at_ms: Some(123),
         }
+    }
+
+    #[test]
+    fn filename_cursor_pacing_avoids_unprofitable_parallel_reads() {
+        let mut pacing = ScanPacing::default();
+        for _ in 0..10 {
+            pacing.observe(1, Duration::from_micros(200));
+            assert_eq!(pacing.width(3), 1);
+        }
+        pacing.observe(1, Duration::from_millis(8));
+        assert_eq!(pacing.width(3), 1);
+        pacing.observe(1, Duration::from_millis(8));
+        assert_eq!(pacing.width(3), 3);
+        pacing.observe(3, Duration::from_millis(10));
+        assert_eq!(pacing.width(3), 3);
+        for _ in 0..2 {
+            pacing.observe(3, Duration::from_millis(30));
+        }
+        assert_eq!(pacing.width(3), 1);
+        for _ in 0..12 {
+            pacing.observe(1, Duration::from_millis(8));
+            assert_eq!(pacing.width(3), 1);
+        }
+        pacing.observe(1, Duration::from_millis(8));
+        pacing.observe(1, Duration::from_millis(8));
+        assert_eq!(pacing.width(3), 3);
+    }
+
+    #[test]
+    fn filename_cursor_parallel_worker_budget_and_order() {
+        let gate = AtomicUsize::new(0);
+        let permits = (0..MAX_EXTRA_WORKERS)
+            .map(|_| WorkerPermit::acquire(&gate).unwrap())
+            .collect::<Vec<_>>();
+        assert!(WorkerPermit::acquire(&gate).is_none());
+        let paths = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        let read = |path: &str| -> DirectoryRead {
+            if path == "a" {
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            Ok((
+                DirectoryScan::from_rows(
+                    path,
+                    vec![entry(&format!("{path}/needle.txt"), false)],
+                    "needle",
+                )?,
+                false,
+            ))
+        };
+        let actual = read_ordered(&paths, &gate, &read)
+            .into_iter()
+            .map(|result| result.unwrap().0.matches[0].relative_path.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(actual, vec!["a/needle.txt", "b/needle.txt", "c/needle.txt"]);
+        assert_eq!(gate.load(Ordering::Acquire), MAX_EXTRA_WORKERS);
+        drop(permits);
+        let actual = read_ordered(&paths, &gate, &read)
+            .into_iter()
+            .map(|result| result.unwrap().0.matches[0].relative_path.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(actual, vec!["a/needle.txt", "b/needle.txt", "c/needle.txt"]);
+        assert_eq!(gate.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn filename_cursor_adaptive_parallel_sparse_search_preserves_order() {
+        const DIRS: usize = 24;
+        let run = |workers| {
+            let gate = AtomicUsize::new(0);
+            let active = AtomicUsize::new(0);
+            let peak = AtomicUsize::new(0);
+            let calls = AtomicUsize::new(0);
+            let read = |path: &str| -> DirectoryRead {
+                calls.fetch_add(1, Ordering::Relaxed);
+                if path.is_empty() {
+                    return Ok((
+                        DirectoryScan::from_rows(
+                            path,
+                            (0..DIRS)
+                                .map(|i| entry(&format!("dir{i:02}"), true))
+                                .collect(),
+                            "needle",
+                        )?,
+                        false,
+                    ));
+                }
+                let count = active.fetch_add(1, Ordering::AcqRel) + 1;
+                peak.fetch_max(count, Ordering::AcqRel);
+                let i = path[3..].parse::<usize>().unwrap();
+                // Deliberately model independent slow directories with
+                // different completion times. This is not a disk benchmark.
+                std::thread::sleep(Duration::from_millis(if i % 3 == 0 { 16 } else { 12 }));
+                active.fetch_sub(1, Ordering::AcqRel);
+                let rows = if i >= 16 {
+                    vec![entry(&format!("{path}/needle.txt"), false)]
+                } else {
+                    vec![]
+                };
+                Ok((DirectoryScan::from_rows(path, rows, "needle")?, i % 2 == 0))
+            };
+            let mut cursor = Traversal::new("needle").unwrap();
+            let start = Instant::now();
+            let mut first = None;
+            let mut paths = Vec::new();
+            loop {
+                let before = calls.load(Ordering::Relaxed);
+                let page = cursor
+                    .next_page_scan(50, workers, |paths| read_ordered(paths, &gate, &read))
+                    .unwrap();
+                assert!(calls.load(Ordering::Relaxed) - before <= DIRECTORIES_PER_PAGE);
+                assert_eq!(active.load(Ordering::Acquire), 0);
+                assert_eq!(gate.load(Ordering::Acquire), 0);
+                if !page.entries.is_empty() && first.is_none() {
+                    first = Some(start.elapsed());
+                }
+                paths.extend(page.entries.into_iter().map(|row| row.relative_path));
+                if !page.has_more {
+                    assert_eq!(page.scanned_directories, DIRS as u64 + 1);
+                    assert_eq!(page.scanned_entries, DIRS as u64 + 8);
+                    assert_eq!(page.cached_directories, 12);
+                    break;
+                }
+            }
+            assert_eq!(cursor.retained_bytes, 0);
+            assert_eq!(calls.load(Ordering::Relaxed), DIRS + 1);
+            (
+                paths,
+                first.unwrap().as_millis(),
+                start.elapsed().as_millis(),
+                peak.load(Ordering::Relaxed),
+            )
+        };
+        let serial = run(1);
+        let parallel = run(3);
+        assert_eq!(serial.0, parallel.0);
+        assert_eq!(
+            serial.0,
+            (16..24)
+                .map(|i| format!("dir{i:02}/needle.txt"))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(serial.3, 1);
+        assert!((1..=MAX_DIRECTORY_WORKERS).contains(&parallel.3));
+        println!("FILENAME_PARALLEL_BENCH serial_first_ms={} serial_total_ms={} adaptive_first_ms={} adaptive_total_ms={} peak_workers={}", serial.1, serial.2, parallel.1, parallel.2, parallel.3);
+    }
+
+    #[test]
+    fn filename_cursor_parallel_error_clears_partial_wave_and_stops_cursor() {
+        let gate = AtomicUsize::new(0);
+        let mut cursor = Traversal::new("needle").unwrap();
+        cursor.pending = VecDeque::from(["a".to_owned(), "b".to_owned(), "c".to_owned()]);
+        cursor.retained_bytes = cursor.pending.iter().map(|path| path_cost(path)).sum();
+        cursor.pacing.observe(1, Duration::from_millis(8));
+        cursor.pacing.observe(1, Duration::from_millis(8));
+        let calls = AtomicUsize::new(0);
+        let err = cursor
+            .next_page_scan(50, 3, |paths| {
+                assert_eq!(paths.len(), 3);
+                read_ordered(paths, &gate, &|path| {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    if path == "b" {
+                        return Err(WorkspaceFileError::new(
+                            WorkspaceFileErrorKind::NotFound,
+                            "directory removed",
+                        ));
+                    }
+                    Ok((
+                        DirectoryScan::from_rows(
+                            path,
+                            vec![entry(&format!("{path}/needle.txt"), false)],
+                            "needle",
+                        )?,
+                        false,
+                    ))
+                })
+            })
+            .unwrap_err();
+        assert_eq!(err.kind, WorkspaceFileErrorKind::NotFound);
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
+        assert_eq!(gate.load(Ordering::Acquire), 0);
+        assert!(cursor.pending.is_empty() && cursor.matches.is_empty());
+        assert_eq!(cursor.retained_bytes, 0);
+        let err = cursor
+            .next_page_scan(50, 3, |_| panic!("failed cursor must not read again"))
+            .unwrap_err();
+        assert_eq!(err.kind, WorkspaceFileErrorKind::Conflict);
     }
 
     #[test]
