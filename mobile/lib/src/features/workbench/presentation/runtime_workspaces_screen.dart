@@ -3,6 +3,9 @@ import 'package:alera_mobile/src/features/workbench/presentation/section_picker_
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
@@ -79,6 +82,8 @@ class _RuntimeWorkspacesScreenState
     extends ConsumerState<RuntimeWorkspacesScreen> {
   _HostSection _selected = _HostSection.workspaces;
   final _visited = <_HostSection>{_HostSection.workspaces};
+  ManagementSessionMemory _managementMemory = ManagementSessionMemory();
+  MobileManagementHostIdentity? _managementIdentity;
 
   @override
   void didUpdateWidget(RuntimeWorkspacesScreen oldWidget) {
@@ -131,6 +136,12 @@ class _RuntimeWorkspacesScreenState
             ?.where((profile) => profile.id == widget.host.id)
             .firstOrNull ??
         widget.host;
+    final managementIdentity = mobileManagementIdentity(host);
+    if (_managementIdentity != managementIdentity) {
+      _managementMemory.clear();
+      _managementMemory = ManagementSessionMemory();
+      _managementIdentity = managementIdentity;
+    }
     return Scaffold(
       body: WorkspaceTabSwipeRegion(
         canStart: () => MediaQuery.viewInsetsOf(context).bottom == 0,
@@ -148,7 +159,24 @@ class _RuntimeWorkspacesScreenState
       ),
       bottomNavigationBar: SafeArea(
         top: false,
-        child: _HostSectionBar(selected: _selected, onSelected: _select),
+        child: Row(
+          children: [
+            Expanded(
+              child: _HostSectionBar(selected: _selected, onSelected: _select),
+            ),
+            IconButton(
+              key: const Key('mobile-management-agent'),
+              tooltip: 'Management Agent',
+              icon: const Icon(Icons.smart_toy_outlined),
+              onPressed: () {
+                if (ModalRoute.of(context)?.isCurrent != true) return;
+                unawaited(
+                  showMobileManagementAgent(context, host, _managementMemory),
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

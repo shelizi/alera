@@ -169,6 +169,9 @@ pub enum Command {
     /// Private, Host-authenticated UI-event relay for Alera Native GPUI.
     #[command(name = "native-ui-bridge", hide = true)]
     NativeUiBridge(NativeUiBridgeCommand),
+    /// Private named Management Agent relay for the local native desktop.
+    #[command(name = "native-management-bridge", hide = true)]
+    NativeManagementBridge(RuntimeDirArgs),
 }
 
 #[derive(Debug, Args)]
@@ -191,6 +194,9 @@ pub struct McpCommand {
 pub enum McpAction {
     /// Serve newline-delimited MCP JSON-RPC on stdin/stdout (no network listener).
     Serve,
+    /// Dedicated ACP management MCP; requires a live Host-issued capability.
+    #[command(name="serve-management",hide=true)]
+    ServeManagement,
 }
 
 #[derive(Debug, Args)]

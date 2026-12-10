@@ -24,6 +24,20 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  alera_management:
+    dependency: "direct main"
+    description:
+      path: "packages/alera_management"
+      relative: true
+    source: path
+    version: "0.1.0"
+  alera_management_ui:
+    dependency: "direct main"
+    description:
+      path: "packages/alera_management_ui"
+      relative: true
+    source: path
+    version: "0.1.0"
   alera_native:
     dependency: "direct main"
     description:

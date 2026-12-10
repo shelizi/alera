@@ -10,6 +10,10 @@ environment:
 dependencies:
   alera_configuration:
     path: packages/alera_configuration
+  alera_management:
+    path: packages/alera_management
+  alera_management_ui:
+    path: packages/alera_management_ui
   flutter:
     sdk: flutter
   flutter_localizations:

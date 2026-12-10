@@ -24,6 +24,7 @@ const MCP_UI_WAIT: Duration = Duration::from_secs(13);
 pub(crate) async fn run(command: McpCommand) -> i32 {
     match command.action {
         McpAction::Serve => serve(&command.runtime).await,
+        McpAction::ServeManagement => crate::management_mcp::serve(&command.runtime).await,
     }
 }
 
@@ -74,7 +75,7 @@ async fn serve(runtime: &RuntimeDirArgs) -> i32 {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum McpLine {
+pub(crate) enum McpLine {
     Data(String),
     Oversized,
     InvalidUtf8,
@@ -83,7 +84,7 @@ enum McpLine {
 /// Read a newline-delimited JSON-RPC frame without buffering an unbounded
 /// request. Oversized input is drained to the next newline so a subsequent
 /// valid request on the same stdio channel remains usable.
-async fn read_mcp_line<R: AsyncBufRead + Unpin>(reader: &mut R) -> io::Result<Option<McpLine>> {
+pub(crate) async fn read_mcp_line<R: AsyncBufRead + Unpin>(reader: &mut R) -> io::Result<Option<McpLine>> {
     let mut content = Vec::new();
     let mut oversized = false;
     loop {
@@ -226,7 +227,7 @@ async fn dispatch(
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
-fn rpc_error(id: Value, code: i64, message: &str) -> Value {
+pub(crate) fn rpc_error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 

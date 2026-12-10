@@ -355,6 +355,20 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
     }
 
     let policy = match request_type {
+        "mobile.management.access"
+        | "mobile.management.sessions"
+        | "mobile.management.sessionStatus"
+        | "mobile.management.sessionHistory"
+        | "mobile.management.events" => MOBILE,
+        "mobile.management.createSession"
+        | "mobile.management.updateSession"
+        | "mobile.management.startSession"
+        | "mobile.management.prompt"
+        | "mobile.management.actionDecision" => MOBILE_CONFLICT,
+        "mobile.management.cancel"
+        | "mobile.management.stop"
+        | "mobile.management.permission"
+        | "mobile.management.flushHistory" => MOBILE,
         "host.restart" => RequestRoutePolicy {
             mobile_allowed: true,
             post_response: PostResponseAction::Restart,

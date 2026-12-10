@@ -145,6 +145,12 @@ mod managed_workspace_requests;
 #[cfg(test)]
 mod mcp_agent_focus_tests;
 mod mcp_agent_requests;
+mod management_agent_requests;
+mod management_mobile_requests;
+mod management_history_requests;
+mod management_session_requests;
+mod management_action_requests;
+mod management_mcp_requests;
 #[cfg(test)]
 mod mcp_cross_project_navigation_tests;
 #[cfg(test)]
@@ -363,6 +369,7 @@ struct ServerActor {
     mobile_prompt_image_uploads: HashMap<u64, HashSet<String>>,
     agent_presence: AgentPresenceRegistry,
     mcp_ui: mcp_ui_requests::McpUiControlState,
+    management_agent: crate::management_agent::ManagementAgent,
     orchestration_waiters: MessageWaiterRegistry,
     orchestration_delivery_in_flight: HashSet<String>,
     orchestration_delivery_backpressured: HashSet<String>,
@@ -411,6 +418,7 @@ impl ServerActor {
                 );
             }
             ServerCommand::ClientLine { id, line } => self.handle_line(id, line).await,
+            ServerCommand::ManagementAgentFinished => self.schedule_shutdown_if_idle(),
             ServerCommand::AdmittedClientLine {
                 id,
                 line,
@@ -449,6 +457,9 @@ impl ServerActor {
                 result,
             } => {
                 self.finish_deferred_request(client_id, request_id, result);
+            }
+            ServerCommand::ManagementHistorySearchFinished {client_id,request_id,lease,revision,result} => {
+                self.finish_management_history_search(client_id,request_id,lease,revision,result).await;
             }
             ServerCommand::PortableAttachPrepared {job,window} => {
                 self.finish_portable_attach(job,window).await;

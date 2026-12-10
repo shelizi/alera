@@ -1,0 +1,193 @@
+//! Local desktop-only management relay. A narrow, bounded stdio protocol
+//! keeps Host credentials and the authenticated socket inside the CLI.
+//! This never starts a Host, accepts arbitrary RPCs or retries mutations.
+use crate::{
+    cli::RuntimeDirArgs,
+    mcp::{read_mcp_line, McpLine},
+    runtime_host_client::RuntimeHostRpcClient,
+};
+use anyhow::{anyhow, Result};
+use serde_json::{json, Value};
+use tokio::io::{AsyncWriteExt, BufReader};
+
+const MAX_RESPONSE: usize = 2 * 1024 * 1024;
+fn canonical_uuid(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok_and(|u| u.to_string() == s))
+}
+
+fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| anyhow!("Invalid management request"))?;
+    if obj.len() != 3 {
+        return Err(anyhow!("Invalid management envelope"));
+    }
+    let id = value["id"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| anyhow!("Invalid request ID"))?;
+    let method = value["method"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Invalid management method"))?;
+    let payload = &value["payload"];
+    let fields = payload
+        .as_object()
+        .ok_or_else(|| anyhow!("Invalid management payload"))?;
+    let (allowed, session, live): (&[&str], bool, bool) = match method {
+        "sessions" => (&["includeArchived"], false, false),
+        "preferences" | "providers" => (&[], false, false),
+        "setPreferences" => (&["expectedRevision", "preferences"], false, false),
+        "createSession" => (
+            &["managementSessionId", "provider", "title", "mcpEnabled"],
+            true,
+            false,
+        ),
+        "updateSession" => (
+            &[
+                "managementSessionId",
+                "expectedRevision",
+                "title",
+                "pinned",
+                "archived",
+            ],
+            true,
+            false,
+        ),
+        "sessionStatus" | "startSession" | "flushHistory" => {
+            (&["managementSessionId"], true, false)
+        }
+        "sessionHistory" => (
+            &[
+                "managementSessionId",
+                "beforeSequence",
+                "afterSequence",
+                "limit",
+            ],
+            true,
+            false,
+        ),
+        "events" => (
+            &["managementSessionId", "generation", "afterCursor", "limit"],
+            true,
+            true,
+        ),
+        "prompt" => (&["managementSessionId", "generation", "text"], true, true),
+        "cancel" => (&["managementSessionId", "generation", "turnId"], true, true),
+        "permission" => (
+            &[
+                "managementSessionId",
+                "generation",
+                "turnId",
+                "permissionKey",
+                "optionId",
+            ],
+            true,
+            true,
+        ),
+        "stop" => (&["managementSessionId", "generation"], true, true),
+        "actionDecision" => (
+            &[
+                "managementSessionId",
+                "generation",
+                "turnId",
+                "actionId",
+                "approved",
+            ],
+            true,
+            true,
+        ),
+        _ => return Err(anyhow!("Unsupported management method")),
+    };
+    if fields.keys().any(|key| !allowed.contains(&key.as_str()))
+        || (session && !canonical_uuid(&payload["managementSessionId"]))
+        || (live && !canonical_uuid(&payload["generation"]))
+    {
+        return Err(anyhow!("Invalid named management scope"));
+    }
+    Ok((id, method, payload))
+}
+
+async fn send(out: &mut tokio::io::Stdout, value: &Value) -> Result<()> {
+    let mut bytes = serde_json::to_vec(value)?;
+    if bytes.len() > MAX_RESPONSE {
+        return Err(anyhow!("Management response exceeded limit"));
+    }
+    bytes.push(b'\n');
+    out.write_all(&bytes).await?;
+    out.flush().await?;
+    Ok(())
+}
+
+pub(crate) async fn run(args: RuntimeDirArgs) -> i32 {
+    if run_checked(args).await.is_ok() {
+        0
+    } else {
+        1
+    }
+}
+async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
+    let dir = crate::runtime_dir(&args);
+    let mut client = RuntimeHostRpcClient::connect_native_ui_app(&dir)
+        .await?
+        .ok_or_else(|| anyhow!("Host is not running"))?;
+    let mut input = BufReader::new(tokio::io::stdin());
+    let mut output = tokio::io::stdout();
+    let mut previous = 0u64;
+    while let Some(line) = read_mcp_line(&mut input).await? {
+        let McpLine::Data(line) = line else {
+            return Err(anyhow!("Invalid management frame"));
+        };
+        let request: Value = serde_json::from_str(&line)?;
+        let (id, method, payload) = validate(&request)?;
+        if id <= previous {
+            return Err(anyhow!("Replayed management envelope"));
+        }
+        previous = id;
+        let deadline = if method == "actionDecision" {
+            180_000
+        } else {
+            15_000
+        };
+        match client
+            .request_value_with_deadline(&format!("managementAgent.{method}"), payload, deadline)
+            .await
+        {
+            Ok(result) => send(&mut output, &json!({"id":id,"result":result})).await?,
+            Err(_) => {
+                // After any error the caller must refresh. In particular a
+                // timeout must not reuse the same socket or retry a mutation.
+                send(
+                    &mut output,
+                    &json!({"id":id,"error":"Management request rejected or outcome unknown"}),
+                )
+                .await?;
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn management_native_relay_only_accepts_named_exact_scope() {
+        let session = uuid::Uuid::new_v4().to_string();
+        let generation = uuid::Uuid::new_v4().to_string();
+        let request = json!({"id":1,"method":"prompt","payload":{"managementSessionId":session,"generation":generation,"text":"hello"}});
+        assert!(validate(&request).is_ok());
+        let mut wrong = request.clone();
+        wrong["method"] = json!("terminal.write");
+        assert!(validate(&wrong).is_err());
+        let mut wrong = request.clone();
+        wrong["payload"]["managementSessionId"] = Value::Null;
+        assert!(validate(&wrong).is_err());
+        let mut wrong = request.clone();
+        wrong["payload"]["command"] = json!("other");
+        assert!(validate(&wrong).is_err());
+        assert!(validate(&json!({"id":2,"method":"startSession","payload":{"managementSessionId":session,"provider":"claude"}})).is_err());
+        assert!(validate(&json!({"id":2,"method":"start","payload":{}})).is_err());
+    }
+}

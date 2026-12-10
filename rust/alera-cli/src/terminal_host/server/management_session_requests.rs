@@ -1,0 +1,386 @@
+//! Persistent, explicitly addressed management conversations. The Host actor
+//! is the single live owner. UI selection is never an execution target.
+use super::ServerActor;
+use crate::management_agent::ManagerError;
+use crate::terminal_host::host_error::{HostError, HostResult};
+use alera_core::management_acp::ManagementProvider;
+use alera_core::runtime::ManagementSessionRecord;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+fn input<'a>(payload: &'a Value, key: &str) -> HostResult<&'a str> {
+    payload[key]
+        .as_str()
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| HostError::format(format!("Invalid {key}.")))
+}
+fn id(payload: &Value) -> HostResult<&str> {
+    let value = input(payload, "managementSessionId")?;
+    if !uuid::Uuid::parse_str(value).is_ok_and(|u| u.to_string() == value) {
+        return Err(HostError::format("Invalid management session ID."));
+    }
+    Ok(value)
+}
+fn flag(payload: &Value, key: &str, default: Option<bool>) -> HostResult<bool> {
+    match payload.get(key) {
+        None => default.ok_or_else(|| HostError::format(format!("Missing {key}."))),
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| HostError::format(format!("Invalid {key}."))),
+    }
+}
+fn fields(payload: &Value, allowed: &[&str]) -> HostResult<()> {
+    if payload
+        .as_object()
+        .is_none_or(|obj| obj.keys().any(|key| !allowed.contains(&key.as_str())))
+    {
+        return Err(HostError::format(
+            "Unknown management session request field.",
+        ));
+    }
+    Ok(())
+}
+fn manager_error(error: ManagerError) -> HostError {
+    HostError::state(error.to_string())
+}
+fn view(record: &ManagementSessionRecord, live: Option<Value>, compact: bool) -> Value {
+    let live =
+        live.unwrap_or_else(|| json!({"phase":"stopped","mcpConnected":false,"latestCursor":0}));
+    let live = if compact {
+        let pending = live["actions"].as_array().map_or(0, |a| {
+            a.iter()
+                .filter(|x| x["status"] == "pendingApproval")
+                .count()
+        }) + live["permissions"]
+            .as_array()
+            .map_or(0, |a| a.iter().filter(|x| x["submitted"] != true).count());
+        json!({"phase":live["phase"],"generation":live["generation"],"latestCursor":live["latestCursor"],
+            "pendingApprovals":pending,"mcpConnected":live["mcpConnected"],"historyError":live["historyError"]})
+    } else {
+        live
+    };
+    json!({"record":record,"live":live,
+        "recoveryRequired":record.launch_attempted&&record.native_session_id.is_none(),
+        "canResume":record.native_session_id.is_some()&&record.load_session&&!record.archived})
+}
+
+pub(super) fn is_session_request(method: &str) -> bool {
+    matches!(
+        method,
+        "managementAgent.sessions"
+            | "managementAgent.createSession"
+            | "managementAgent.updateSession"
+            | "managementAgent.sessionStatus"
+            | "managementAgent.sessionHistory"
+            | "managementAgent.startSession"
+            | "managementAgent.flushHistory"
+    )
+}
+impl ServerActor {
+    /// Reached only after the managementAgent desktop-role admission check.
+    pub(super) async fn handle_management_session_request(
+        &mut self,
+        method: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        match method {
+            "managementAgent.sessions" => {
+                fields(payload, &["includeArchived"])?;
+                let include = flag(payload, "includeArchived", Some(false))?;
+                let records = self
+                    .runtime_store
+                    .list_management_sessions(include)
+                    .await
+                    .map_err(|_| HostError::state("Management sessions unavailable."))?;
+                let items = records
+                    .iter()
+                    .map(|r| view(r, self.management_agent.named_status(&r.id), true))
+                    .collect::<Vec<_>>();
+                Ok(json!({"items":items,"running":self.management_agent.active_count()}))
+            }
+            "managementAgent.createSession" => {
+                fields(
+                    payload,
+                    &["managementSessionId", "provider", "title", "mcpEnabled"],
+                )?;
+                let id = id(payload)?;
+                let stored = self
+                    .runtime_store
+                    .management_preferences()
+                    .await
+                    .map_err(|_| HostError::state("Management preferences unavailable."))?;
+                let provider: ManagementProvider = match payload.get("provider") {
+                    Some(value) => serde_json::from_value(value.clone())
+                        .map_err(|_| HostError::format("Unknown management Agent."))?,
+                    None => stored
+                        .preferences
+                        .default_provider
+                        .ok_or_else(|| HostError::format("Choose a management Agent."))?,
+                };
+                let title = input(payload, "title")?;
+                let mcp = flag(payload, "mcpEnabled", Some(stored.preferences.mcp_enabled))?;
+                let record=self.runtime_store.create_management_session(id,provider,title,mcp).await
+                    .map_err(|_|HostError::state("Management session could not be created; verify its identity and title."))?;
+                Ok(view(&record, self.management_agent.named_status(id), false))
+            }
+            "managementAgent.updateSession" => {
+                fields(
+                    payload,
+                    &[
+                        "managementSessionId",
+                        "expectedRevision",
+                        "title",
+                        "pinned",
+                        "archived",
+                    ],
+                )?;
+                let id = id(payload)?;
+                let revision = payload["expectedRevision"]
+                    .as_i64()
+                    .filter(|n| *n >= 0)
+                    .ok_or_else(|| HostError::format("Expected management session revision."))?;
+                let title = input(payload, "title")?;
+                let pinned = flag(payload, "pinned", None)?;
+                let archived = flag(payload, "archived", None)?;
+                if archived && self.management_agent.named_is_active(id) {
+                    return Err(HostError::state(
+                        "Stop the management session before archiving.",
+                    ));
+                }
+                let record = self
+                    .runtime_store
+                    .update_management_session(id, revision, title, pinned, archived)
+                    .await
+                    .map_err(|error| {
+                        if error
+                            .to_string()
+                            .contains("management_session_revision_conflict")
+                        {
+                            HostError::conflict(
+                                "management_session_revision_conflict",
+                                "Management session changed elsewhere.",
+                                json!({}),
+                            )
+                        } else {
+                            HostError::state("Management session update failed.")
+                        }
+                    })?;
+                Ok(view(&record, self.management_agent.named_status(id), false))
+            }
+            "managementAgent.sessionStatus" => {
+                fields(payload, &["managementSessionId"])?;
+                let id = id(payload)?;
+                let record = self
+                    .runtime_store
+                    .management_session(id)
+                    .await
+                    .map_err(|_| HostError::state("Management session unavailable."))?
+                    .ok_or_else(|| HostError::state("Management session not found."))?;
+                Ok(view(&record, self.management_agent.named_status(id), false))
+            }
+            "managementAgent.sessionHistory" => {
+                fields(
+                    payload,
+                    &[
+                        "managementSessionId",
+                        "afterSequence",
+                        "beforeSequence",
+                        "limit",
+                    ],
+                )?;
+                let id = id(payload)?;
+                let limit = payload
+                    .get("limit")
+                    .map_or(Some(64), Value::as_i64)
+                    .filter(|n| (1..=128).contains(n))
+                    .ok_or_else(|| HostError::format("Invalid history page limit."))?;
+                let result = if let Some(after) = payload.get("afterSequence") {
+                    if payload.get("beforeSequence").is_some() {
+                        return Err(HostError::format("Choose one history direction."));
+                    }
+                    let after = after
+                        .as_i64()
+                        .filter(|n| *n >= 0)
+                        .ok_or_else(|| HostError::format("Invalid history cursor."))?;
+                    self.runtime_store
+                        .management_history_page(id, after, limit)
+                        .await
+                } else {
+                    let before = match payload.get("beforeSequence") {
+                        None => None,
+                        Some(value) => Some(
+                            value
+                                .as_i64()
+                                .filter(|n| *n > 0)
+                                .ok_or_else(|| HostError::format("Invalid history cursor."))?,
+                        ),
+                    };
+                    self.runtime_store
+                        .management_history_tail(id, before, limit)
+                        .await
+                };
+                result.map_err(|_| HostError::state("Management history unavailable."))
+            }
+            "managementAgent.startSession" => {
+                // Provider, executable and native identity always come from
+                // saved Host records, not the opening client's input.
+                fields(payload, &["managementSessionId"])?;
+                let id = id(payload)?;
+                let record = self
+                    .runtime_store
+                    .management_session(id)
+                    .await
+                    .map_err(|_| HostError::state("Management session unavailable."))?
+                    .ok_or_else(|| HostError::state("Management session not found."))?;
+                let stored = self
+                    .runtime_store
+                    .management_preferences()
+                    .await
+                    .map_err(|_| HostError::state("Management preferences unavailable."))?;
+                let executable = stored
+                    .preferences
+                    .adapter_paths
+                    .get(&record.provider)
+                    .map(PathBuf::from);
+                let cwd = self.runtime_dir.join(format!("management-agent-{id}"));
+                let inbox = self.inbox.clone();
+                let result = self.management_agent.start_named(
+                    &record,
+                    self.runtime_store.clone(),
+                    executable,
+                    cwd,
+                    move || {
+                        let _ = inbox.send(super::ServerCommand::ManagementAgentFinished);
+                    },
+                );
+                if result.is_ok() {
+                    self.cancel_shutdown_timer();
+                }
+                result.map_err(manager_error)
+            }
+            "managementAgent.flushHistory" => {
+                fields(payload, &["managementSessionId"])?;
+                let id = id(payload)?;
+                if self.management_agent.named_is_active(id) {
+                    return Err(HostError::state(
+                        "The active session checkpoints automatically.",
+                    ));
+                }
+                self.management_agent
+                    .flush_named(id)
+                    .await
+                    .map_err(manager_error)?;
+                Ok(self
+                    .management_agent
+                    .named_status(id)
+                    .unwrap_or_else(|| json!({"phase":"stopped"})))
+            }
+            _ => Err(HostError::format("Unknown management session request.")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::terminal_host::{
+        client::ClientHandle,
+        server::actor_test_harness::{local_client, mobile_client, test_actor},
+    };
+    use serde_json::json;
+    use std::collections::HashMap;
+    #[tokio::test]
+    async fn management_session_routes_persist_and_do_not_select_globally() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = ClientHandle::test_channels();
+        let (other, _) = ClientHandle::test_channels();
+        let (cli, _) = ClientHandle::test_channels();
+        let (phone, _) = ClientHandle::test_channels();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([
+                (1, super::super::ClientState::local(app, true)),
+                (2, super::super::ClientState::local(other, true)),
+                (3, local_client(cli)),
+                (4, mobile_client(phone, "phone")),
+            ]),
+            HashMap::new(),
+        )
+        .await;
+        let id = uuid::Uuid::new_v4().to_string();
+        let second = uuid::Uuid::new_v4().to_string();
+        let create = json!({"managementSessionId":id,"provider":"claude","title":"Daily"});
+        let item = actor
+            .handle_management_agent_request(1, "managementAgent.createSession", &create)
+            .await
+            .unwrap();
+        assert_eq!(item["record"]["provider"], "claude");
+        assert_eq!(item["live"]["phase"], "stopped");
+        assert_eq!(
+            actor
+                .handle_management_agent_request(2, "managementAgent.createSession", &create)
+                .await
+                .unwrap()["record"]["id"],
+            id
+        );
+        actor
+            .handle_management_agent_request(
+                2,
+                "managementAgent.createSession",
+                &json!({"managementSessionId":second,"provider":"codex","title":"Settings"}),
+            )
+            .await
+            .unwrap();
+        let list = actor
+            .handle_management_agent_request(1, "managementAgent.sessions", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(list["items"].as_array().unwrap().len(), 2);
+        assert!(!actor.management_agent.is_active());
+        for client in [3, 4] {
+            assert!(actor
+                .handle_management_agent_request(client, "managementAgent.sessions", &json!({}))
+                .await
+                .is_err());
+        }
+        assert!(actor
+            .handle_management_agent_request(
+                2,
+                "managementAgent.startSession",
+                &json!({"managementSessionId":id,"provider":"codex"})
+            )
+            .await
+            .is_err());
+        let edit = json!({"managementSessionId":id,"expectedRevision":0,"title":"Pinned","pinned":true,"archived":false});
+        let saved = actor
+            .handle_management_agent_request(2, "managementAgent.updateSession", &edit)
+            .await
+            .unwrap();
+        assert_eq!(saved["record"]["revision"], 1);
+        assert!(actor
+            .handle_management_agent_request(1, "managementAgent.updateSession", &edit)
+            .await
+            .is_err());
+        assert_eq!(
+            actor
+                .handle_management_agent_request(
+                    1,
+                    "managementAgent.sessionStatus",
+                    &json!({"managementSessionId":id})
+                )
+                .await
+                .unwrap()["record"]["title"],
+            "Pinned"
+        );
+        assert_eq!(
+            actor
+                .handle_management_agent_request(
+                    1,
+                    "managementAgent.sessionHistory",
+                    &json!({"managementSessionId":second})
+                )
+                .await
+                .unwrap()["items"],
+            json!([])
+        );
+    }
+}

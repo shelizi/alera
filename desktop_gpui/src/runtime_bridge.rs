@@ -180,6 +180,14 @@ impl RuntimeCliBridge {
         }
     }
 
+    pub fn management_relay(&self) -> crate::management_runtime_bridge::ManagementRelay {
+        crate::management_runtime_bridge::ManagementRelay::new(self.executable.clone(),self.runtime_dir.clone())
+    }
+
+    pub fn owns_management_relay(&self, relay:&crate::management_runtime_bridge::ManagementRelay)->bool {
+        relay.matches(&self.executable,&self.runtime_dir)
+    }
+
     /// Read Classic's Host quota snapshot. Native never starts a Host, reads
     /// credentials, or invokes an agent CLI directly.
     pub fn agent_quota_snapshot(

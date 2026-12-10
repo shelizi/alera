@@ -1,0 +1,338 @@
+# Global Management Agent (ACP only)
+
+## Scope
+
+One Runtime Host owns independently addressed management conversations.
+The named-session backend permits at most four occupied ACP processes,
+including the interim unscoped Classic conversation. Conversations are
+independent of Project, Workspace, worktree, terminal tab and desktop window.
+Classic, GPUI and mobile must use the same Host-owned session registry.
+Closing a panel does not stop a conversation. Stop is explicit; a normal Host
+shutdown/restart is blocked while a management agent is active.
+
+This increment exposes management inventory and reviewed settings, terminal
+creation and exact historical resume proposals. Only an authenticated desktop
+decision may apply a proposal. Shell command execution and Agent steering are
+not yet exposed. No terminal compatibility mode is implemented. ACP client
+filesystem/terminal capabilities are disabled.
+
+## Providers
+
+| Provider | Stored ID | ACP executable / arguments |
+| --- | --- | --- |
+| Claude Code | claude | claude-agent-acp |
+| Codex | codex | codex-acp |
+| Antigravity | agy | agy acp |
+| Devin | devin | devin acp |
+| Grok | grok | grok agent stdio |
+
+Select an installed adapter. The Host only resolves these fixed presets on
+absolute PATH entries or an explicit absolute path with the matching preset
+filename. No installer is executed automatically. An adapter's initialize
+capabilities, not its name, determine support for session/load.
+
+## Desktop request contract
+
+The following RPCs require an authenticated local app-role Host connection.
+The local OS user remains the trust boundary; app-role selection is not an
+OS-level sandbox. Mobile/relay/CLI management conversation control is not yet
+enabled. The following payloads are JSON objects.
+
+- `managementAgent.status`: empty payload. Returns phase, generation,
+  provider, native sessionId, loadSession, turnId, latestCursor, firstCursor,
+  permissions, reviewed action receipts and MCP discovery state. Initial phase is stopped with no
+  generation. mcpConnected indicates authenticated tool discovery during this
+  live generation, not a continuously checked transport heartbeat.
+- `managementAgent.start`: provider, optional executable, optional
+  resumeSessionId, optional mcpEnabled (default true). The response admits
+  startup, not completion. Wait for ready/failed. The dedicated cwd is created
+  under the runtime directory; no active coding workspace is selected.
+- `managementAgent.events`: generation, afterCursor (default 0), limit
+  (default 64, 1..256). Returns ordered items with cursor and event,
+  nextCursor, latestCursor, firstCursor, hasMore and historyGap. A generation
+  change resets cursors. On historyGap, show an explicit missing-history
+  indicator; do not pretend the retained log is complete.
+- `managementAgent.prompt`: generation, text (nonempty, at most 64 KiB
+  UTF-8). Accepted response returns turnId; only one prompt can be queued or
+  running. Completion is a matching promptFinished or promptRejected event.
+- `managementAgent.cancel`: generation and exact turnId. Cancelling is not
+  completion; wait for the matching turn result. The Host ends the connection
+  if the adapter does not settle a cancellation within the bounded timeout.
+- `managementAgent.permission`: generation, turnId, permissionKey, optional
+  optionId. Null optionId means cancelled; choose only a displayed ACP option.
+  The Host rejects stale keys, duplicate answers, unknown options and answers
+  from a cancelled turn. Pending permissions appear in status even if a
+  preceding permission event is no longer retained.
+- `managementAgent.stop`: generation. Explicitly stops that generation,
+  revokes its management capability immediately and aborts its process task.
+- `managementAgent.actionDecision`: generation, originating turnId, actionId
+  and explicit approved boolean. Only a local app-role client can decide.
+  The request cannot replace any reviewed action fields. Decisions consume
+  a proposal exactly once; the receipt distinguishes applied, failed,
+  uncertain and declined. Normal end_turn allows a pending proposal to be
+  decided while idle; a new prompt, cancellation, abnormal end or stop
+  invalidates pending proposals. Pending proposals expire after five minutes.
+
+The event kinds are userPrompt, update (ACP session/update payload, replay
+flag during load), permission, permissionAnswered, permissionCancelled,
+promptFinished, promptRejected, managementActionResult, and omitted. Events are retained in memory
+with a byte/count cap and are not durable yet. The UI should poll only while
+needed, reuse the cursor, drain hasMore pages, and render text and structured
+ACP tool events without parsing terminal output.
+
+## Management MCP
+
+The Host injects a separate stdio MCP server using its own binary and a
+generation-bound, ephemeral capability. Only a local CLI connection presenting
+the live capability can discover or call its catalog. The capability is never
+included in UI status or arguments provided to the CLI process command line.
+It is revoked when the generation is stopped or exits.
+
+Inventory tools:
+
+- alera.list_projects
+- alera.list_workspaces (optional projectId and includeArchived)
+- alera.list_tabs (required exact active workspaceId; persisted tabs only)
+- alera.list_terminals (optional workspaceId; live metadata, no output)
+- alera.list_agent_profiles (public identity, provider, launch mode and revision;
+  no configured command or private prompt)
+
+All five accept query, limit and afterId for bounded projection/pagination.
+They do not call the generic Host dispatcher, impersonate a terminal agent,
+read arbitrary files or execute commands. Existing terminal-backed MCP
+remains unchanged.
+
+Settings and reviewed actions:
+
+- alera.list_settings (query/limit) and alera.get_setting (exact path) read
+  49 explicitly reviewed shared desktop settings. Values and saved status
+  come from the RuntimeStore, not invented defaults. Destructive confirmations,
+  credentials, private endpoints, permission changes, and history-retention
+  changes cannot be written through this surface.
+- alera.propose_settings accepts up to 12 distinct path/value edits. The Host
+  captures actual old values, skips no-ops, validates types and presents the
+  immutable diff for approval. Approval uses the existing all-or-nothing
+  shared-settings CAS transaction, verifies stored readback and broadcasts
+  runtimeSettingsChanged. Stored success is not a desktop rendering ACK.
+- alera.propose_open_terminal accepts an exact registered active workspace;
+  the Host snapshots its identity and uses existing default-shell creation
+  only after approval and scope revalidation.
+- alera.propose_resume_session accepts exact Claude/Codex account, project,
+  workspace, profile and canonical provider session UUID. Approval verifies
+  the original native source and profile revision, reuses the existing
+  history-resume path and avoids duplicate existing tabs. A running new PTY
+  does not prove the Agent has finished resuming, and no prompt is injected.
+- alera.get_action_status reads the exact generation-bound action receipt.
+- alera.search_agent_sessions searches existing bounded Claude/Codex
+  history through the local FTS index (up to 20 matches; optional project,
+  worktree, provider and account filters). Desktop users must explicitly
+  enable historySearchEnabled in Management Agent preferences, disabled
+  by default. The configured ACP agent may receive bounded historical
+  titles and exact identities, never full transcripts or native file paths.
+  Titles are untrusted metadata. Scan work is deferred outside the Host
+  actor. Consent revision and the exact live generation/turn are rechecked
+  before delivery, and changed worktree identities are excluded. Resume
+  still requires a separate reviewed action and native source verification.
+
+The action ledger is bounded and currently in memory. Proposal creation is
+not execution; MCP cannot approve its own requests via the management route.
+The local OS user remains the trust boundary; these checks are not a sandbox
+for a local provider executable. If an operation has an uncertain receipt,
+inspect the actual state before creating another proposal.
+
+## Multi-session backend and client contract
+
+The named-session backend now has persistent local SQLite metadata and a
+bounded live-run registry. Classic now uses the explicit named-session
+contract, with compact selection and an expanded searchable session sidebar.
+Desktop managementAgent RPCs remain restricted to authenticated desktop
+App clients. GPUI uses the same named-session API through a dedicated
+persistent CLI relay; its native cargo check and four headless tests passed.
+Mobile uses a distinct, explicit mobile.management namespace and the existing
+authenticated direct or encrypted relay transport. Interactive end-to-end
+provider and device acceptance remain pending.
+
+- managementAgent.sessions: optional includeArchived; returns persisted
+  records plus compact live state and pending approval counts.
+- managementAgent.createSession: caller-generated canonical
+  managementSessionId (UUID), title, optional provider and mcpEnabled.
+  Creation is lazy and retry-safe for the same identity/provider/MCP policy.
+- managementAgent.updateSession: managementSessionId, expectedRevision,
+  title, pinned, archived. Active sessions must stop before archive.
+- managementAgent.sessionStatus: exact managementSessionId, returns record,
+  live state, recoveryRequired and canResume.
+- managementAgent.startSession: only managementSessionId. Provider and
+  native identity cannot be overridden. Native session/new is fenced before
+  dispatch; uncertain creation is not silently repeated. Known native IDs
+  must use session/load when the adapter supports it.
+- managementAgent.sessionHistory: managementSessionId, limit (1..128),
+  optional beforeSequence for older pages or afterSequence for incremental
+  updates. With neither cursor, return the latest retained chronological
+  page; the two cursor directions are mutually exclusive.
+- managementAgent.flushHistory: retry retained unsaved events for a stopped
+  resident session. Live sessions checkpoint automatically.
+- Existing events, prompt, cancel, permission, stop and actionDecision routes
+  require managementSessionId as well as generation for named sessions.
+  The interim unscoped RPC cannot address named generations; neither desktop
+  panel uses it.
+
+Initial resource limits: 256 stored sessions, four occupied ACP processes,
+eight resident named runs, and up to 4096 history events or 8 MiB of retained
+history per session. Checkpoint live events every 750 ms in bounded batches,
+including prompt text, assistant text, tool summaries and action result
+events. Native replay and raw tool payloads are excluded from saved history.
+Explicit stop/normal exit attempt a final flush. An abrupt Host crash can
+lose uncheckpointed events; durable mutation receipts and crash recovery
+reconciliation still need further acceptance work.
+
+- A persistent Alera management session ID is independent of the provider's
+  native ACP session ID and the live generation. Each session stores its
+  provider, title, timestamps, optional pinned workspace context and bounded
+  transcript. Reopening a session must not silently create a new provider
+  conversation if its native resume is unavailable.
+- Each running session owns its own ACP process, event cursor, turn,
+  cancellation state and generation-scoped MCP capability. Every prompt,
+  approval and action receipt must address the exact session and generation.
+  Switching the UI selection must never change the target of a pending action.
+- The session registry should support create, select, rename, pin, search,
+  archive and explicit stop. Switching sessions is not cancellation.
+  Lazy startup and a bounded number of running sessions keep idle resource
+  usage low; do not stop a running turn or silently discard pending approvals.
+- Store session metadata, conversation history and action receipts locally in
+  SQLite. Keep credentials ephemeral. Report whether an interrupted turn was
+  completed, cancelled or has an unknown outcome; never automatically replay
+  an uncertain mutation after recovery.
+- The default Classic panel is now compact (400 x 520 logical pixels, clamped
+  to the viewport) with an in-place expanded mode (900 x 760). The expanded
+  layout shows a searchable session sidebar; a compact selector permits
+  switching in the smaller view. An optional detached window
+  should observe the same Host-owned sessions, not launch a duplicate agent.
+- Classic retains per-session drafts and scroll positions independently of
+  panel size or visibility. The pure Dart client/cache uses exact scoped RPC
+  targets and combines a latest-first durable page with incremental history
+  and live generation/cursor events. Native replay and persisted/live
+  duplicates are excluded. Older pages are loaded on demand. The per-Host
+  in-memory cache retains four recently used sessions, with up to 4096
+  events or 4 MiB of serialized character units each. The UI preserves
+  independent pending prompt submissions and requires acknowledgement of
+  unknown outcomes before manual retry. Session creation retries reuse
+  the same UUID. Pending approvals are shown in the open session list;
+  collapsed-dock unread indicators and notification integration remain
+  planned. Pending permission controls require a fresh live response.
+- The default Agent preference applies to new sessions only. Existing
+  sessions keep their provider identity. Agent-initiated session creation or
+  delegation must be explicit and bounded; no recursive unbounded spawning.
+
+## Native GPUI management panel
+
+- The bottom-right status bar opens a native GPUI entity independently of
+  the active workspace. Compact and expanded dimensions match Classic
+  (400 x 520 and 900 x 760, clamped to the viewport). The expanded layout
+  has a searchable session sidebar; the compact layout has a session picker.
+- The dedicated hidden native-management-bridge CLI command uses the
+  authenticated local App connection and bounded newline JSON envelopes.
+  Only explicitly allowlisted named management requests are forwarded.
+  Live controls require canonical session and generation UUIDs; arbitrary
+  Host RPCs, the interim unscoped start, arbitrary shell commands and
+  caller-supplied native resume IDs are rejected. The relay never starts a
+  Host, and failures are not automatically retried.
+- GPUI holds one lazy persistent relay per opened Workbench panel; polling
+  is dormant when the panel is collapsed. Background requests use a bounded
+  response frame and deadlines. Scope/selection epochs reject stale UI
+  results. A failed request drops the relay so a later read can reconnect.
+- The UI-independent Rust cache uses up to four session caches with 4096
+  events or 4 MiB of serialized data per cache. It merges latest-first
+  durable pages, older pages and incremental live events by exact
+  generation/cursor. The panel retains separate drafts and scroll handles,
+  with explicit warnings for uncertain prompt and creation results.
+- The panel contains create/rename/pin/archive, default Agent preferences,
+  adapter paths, start/resume/stop, prompt/cancel, history paging and live
+  permission and action review controls. Approval is disabled when complete
+  review details are unavailable. The Host remains the authority for
+  action admission and receipts. No Terminal fallback is introduced.
+- Four headless GPUI management cache/relay tests and the native Cargo check
+  pass. Pointer/keyboard/IME, viewport, process cleanup and end-to-end Host/provider
+  acceptance remain required. Collapsed-dock unread badges and notifications
+  are not implemented yet.
+
+## Mobile management center
+
+Mobile is a first-class client of the same Host-owned multi-session registry,
+not a separate ACP runtime. Classic, GPUI and mobile share persistent session
+IDs, conversation history, live status, permissions and action receipts.
+No provider credential, adapter executable or management MCP capability needs
+to be copied onto the phone.
+
+- The global Host bottom bar now opens a compact Management Agent sheet
+  (72% of the available height) with an expand-to-full-height control;
+  expanded tablet layouts use a searchable two-pane session/conversation
+  view. The compact selector includes a search dialog. Closing the sheet
+  does not send stop or cancel to the Host.
+- Provide session selection, creation, rename, pin, search and archive;
+  show provider, execution status, unread changes and pending approval counts.
+  Retain independent drafts, scroll positions and selected sessions per
+  device. Session selection and panel expansion are local UI preferences,
+  not global commands that switch another device's view.
+- Desktop Management Agent settings now persist a machine-local
+  mobileAccess policy with four levels: disabled (default), readOnly,
+  control and review. It applies to existing authenticated paired/relay
+  devices on this Host; it is not a per-device grant or cloud-synced
+  preference. Each mobile management request checks the current device
+  identity and policy. The review level additionally permits explicit
+  approval/decline of immutable action and ACP permission requests.
+  The phone cannot change this policy, adapter paths, executable or native
+  resume identity, or invoke managementMcp.*. New mobile sessions cannot
+  enable MCP beyond the saved Host default.
+- Capability mobileManagementAgentV1 advertises the surface. The access
+  response exposes only the management policy and safe provider choices.
+  Mobile session views omit the native provider session ID. Below review
+  level, full pending action and permission payloads are omitted. Live event
+  projection omits raw tool I/O and native replay while preserving cursors.
+- Allow mobile prompts, streamed replies, cancellation, settings review and
+  authorized management actions. The Host remains the sole owner of process
+  lifecycle and action admission. Duplicate submissions, stale generations
+  and concurrent desktop/mobile decisions must be rejected or reconciled
+  with the authoritative receipt, never executed twice.
+- The alera_management pure Dart package and alera_management_ui Flutter
+  package are now shared by Classic and mobile. Reuse incremental cursor-based delivery, bounded local caches and lazy
+  loading of historical messages. Display cached history immediately and
+  fetch only missing events after reconnect. Keep separate cache partitions
+  for Host identity and management session. If retained events have a gap,
+  reconcile from persisted history or clearly mark unavailable history.
+- Backgrounding, disconnecting or switching tabs/Hosts on mobile must not stop
+  a running management session. Reconnect to the same Host and exact session;
+  never silently create another ACP conversation or replay an uncertain
+  command or approval. Per-Host memory retains drafts and history during
+  sheet collapse and reconnect; it is cleared on identity change or denied
+  access. The phone does not persist conversation content to disk in this
+  increment. Submission and mutation require a live authenticated connection.
+- Reuse the existing notification mechanism for completed tasks, errors and
+  pending approvals where available. Avoid duplicate notifications and
+  sensitive message contents on the lock screen by default. Notifications
+  should navigate to the exact Host/session, with fresh authorization before
+  approving anything.
+- Current shared Flutter analysis and three widget cases pass: read-only
+  controls, scoped submission/draft retention/offline cache, and 320dp
+  at 125% text size plus expanded tablet layout. Full mobile integration
+  analysis, updated Host authorization tests and device acceptance still
+  need confirmation. Remaining acceptance includes swipe/back
+  navigation, immediate cached reopening, incremental reconnect, cross-device
+  session visibility, independent drafts, duplicate approval rejection,
+  stale-Host rejection and background/foreground recovery.
+
+## Remaining work
+
+1. Verify the real adapter discovery and session/new/load with Claude, Codex,
+   agy, Devin and Grok. Install or select explicit adapter versions as needed.
+2. Validate the implemented multi-session registry, native session binding,
+   bounded SQLite checkpoints and cursor-based history. Complete durable
+   action receipts, crash recovery and lifecycle acceptance. Default
+   provider, local adapter paths and MCP preference are persisted.
+3. Verify the implemented Classic, GPUI and mobile named-session panels,
+   including actual device/Host reconnect, cross-device decisions and
+   reviewed settings/Terminal actions. Add collapsed unread notifications.
+4. Verify the new scoped history search; add verified live Terminal input, agent message delivery,
+   and command execution/completion tracking. Validate real Terminal and
+   history-resume integration; do not equate startup with conversation readiness.
+5. Validate process-tree cleanup, restart/recovery and provider-specific
+   permission behavior. No compatibility fallback.

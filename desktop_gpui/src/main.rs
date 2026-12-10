@@ -30,6 +30,7 @@ use native_git_commit_ops_ui::GraphCommitTarget;
 use native_git_ref_menu_ui::GraphRefTarget;
 mod native_git_graph_ui;
 mod native_global_agents_ui;
+mod native_management_agent_ui;
 mod dashboard_lane_ui;
 mod native_history_sync_ui;
 mod native_host_pins_ui;
@@ -988,6 +989,7 @@ struct ProjectCopyRowInputs {
 }
 
 struct Workbench {
+    management_panel: Option<Entity<native_management_agent_ui::NativeManagementPanel>>,
     model: WorkbenchModel,
     agent_context_selection: Option<(String, String, String, String)>,
     agent_context_expanded: HashSet<String>,
@@ -19245,11 +19247,14 @@ impl Render for Workbench {
                         format!("{} · {}", branch, NATIVE_APP_NAME),
                         window,
                         cx,
-                    )),
+                    ))
+                    .child(icon_button("native-management-agent-dock", UiIcon::Bot, "Management Agent", false)
+                        .on_click(cx.listener(|view, _, _, cx| view.toggle_management_panel(cx)))),
             )
             .when(self.global_agent_inspector.is_some(), |root| {
                 root.child(native_global_agents_ui::inspector_overlay(self, cx))
             })
+            .children(self.management_panel.clone())
     }
 }
 
@@ -19728,6 +19733,7 @@ fn main() {
                         cx.observe(&git_commit_input, |_: &mut Workbench, _, cx| cx.notify())
                             .detach();
                         let mut workbench = Workbench {
+                            management_panel: None,
                             tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
                                 .ok(),
                             tree_mode: true,

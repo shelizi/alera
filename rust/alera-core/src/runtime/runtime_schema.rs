@@ -19,6 +19,34 @@ pub(super) const RUNTIME_SCHEMA: &[&str] = &[
         updatedAt TEXT NOT NULL,
         kind TEXT NOT NULL
     );",
+    "CREATE TABLE IF NOT EXISTS managementSessions (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL,
+        title TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 0,
+        pinned INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
+        mcpEnabled INTEGER NOT NULL,
+        nativeSessionId TEXT,
+        loadSession INTEGER NOT NULL DEFAULT 0,
+        launchAttempted INTEGER NOT NULL DEFAULT 0,
+        lastGeneration TEXT,
+        historyCursor INTEGER NOT NULL DEFAULT 0,
+        historyPruned INTEGER NOT NULL DEFAULT 0,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL
+    );",
+    "CREATE UNIQUE INDEX IF NOT EXISTS managementNativeSessionIdx ON managementSessions(provider,nativeSessionId) WHERE nativeSessionId IS NOT NULL;",
+    "CREATE TABLE IF NOT EXISTS managementSessionHistory (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+        sessionId TEXT NOT NULL,
+        generation TEXT NOT NULL,
+        cursor INTEGER NOT NULL,
+        eventJson TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        UNIQUE(sessionId,generation,cursor)
+    );",
+    "CREATE INDEX IF NOT EXISTS managementSessionHistoryPageIdx ON managementSessionHistory(sessionId,sequence);",
     "CREATE TABLE IF NOT EXISTS projectConfigs (
         projectId TEXT PRIMARY KEY,
         dataJson TEXT NOT NULL,

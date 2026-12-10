@@ -402,6 +402,18 @@ impl ServerActor {
             }
             RequestHandlerFamily::Core | RequestHandlerFamily::Orchestration => {}
         }
+        if request_type.starts_with("mobile.management.") {
+            return self.handle_mobile_management_request(client_id, request_type, payload).await;
+        }
+        if request_type == "managementAgent.actionDecision" {
+            return self.handle_management_action_decision(client_id, payload).await;
+        }
+        if request_type.starts_with("managementAgent.") {
+            return self.handle_management_agent_request(client_id, request_type, payload).await;
+        }
+        if request_type.starts_with("managementMcp.") {
+            return self.handle_management_mcp_request(client_id, request_type, payload).await;
+        }
         match request_type {
             "mobile.desktopNavigation.windows" | "mobile.desktopNavigation.request" | "mobile.desktopNavigation.status" => {
                 self.handle_mobile_desktop_navigation(client_id, request_type, payload).await
@@ -453,7 +465,8 @@ impl ServerActor {
                     + usize::from(self.managed_workspace_jobs > 0)
                     + self.coordinators.len()
                     + self.mutation_queue.outstanding();
-                let active_agents = self.agent_presence_items().as_array().map_or(0, Vec::len);
+                let active_agents = self.agent_presence_items().as_array().map_or(0, Vec::len)
+                    + self.management_agent.active_count();
                 if !force {
                     if let Some(message) = host_shutdown_busy_message(
                         active_agents,
@@ -487,7 +500,8 @@ impl ServerActor {
                     + usize::from(self.managed_workspace_jobs > 0)
                     + self.coordinators.len()
                     + self.mutation_queue.outstanding();
-                let active_agents = self.agent_presence_items().as_array().map_or(0, Vec::len);
+                let active_agents = self.agent_presence_items().as_array().map_or(0, Vec::len)
+                    + self.management_agent.active_count();
                 if !force {
                     if let Some(message) = host_shutdown_busy_message(
                         active_agents,

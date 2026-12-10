@@ -78,6 +78,13 @@ pub enum ServerCommand {
         request_id: i64,
         result: HostResult<Value>,
     },
+    ManagementHistorySearchFinished {
+        client_id: u64,
+        request_id: i64,
+        lease: crate::management_agent::ManagementSearchLease,
+        revision: u64,
+        result: HostResult<Value>,
+    },
     PortableAttachPrepared {
         job: super::portable_attach::PortableAttachJob,
         window: Option<crate::terminal_host::session::portable_checkpoint::PortableHistoryWindow>,
@@ -107,6 +114,7 @@ pub enum ServerCommand {
     ShutdownTick {
         generation: u64,
     },
+    ManagementAgentFinished,
     RequestedShutdown,
     RequestedRestart,
     AgentHookEvent {

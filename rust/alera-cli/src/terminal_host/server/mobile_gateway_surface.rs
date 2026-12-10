@@ -56,6 +56,7 @@ use super::request_route_policy::request_route_policy;
 /// capability is in it: features are independent of release versions and of
 /// the negotiated wire range. An omission leaves phones on the older code path.
 pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
+    "mobileManagementAgentV1",
     "configurationSyncV1",
     "relayAuthorizationRenewalV1",
     RUNTIME_HOST_CAPABILITY,

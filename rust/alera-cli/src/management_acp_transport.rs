@@ -1,0 +1,586 @@
+//! Local ACP stdio connection. Deliberately independent of PTY and UI lifecycle.
+use alera_core::management_acp::{
+    self as acp, Incoming, ManagementProvider, NegotiatedCapabilities, StdioMcpServer,
+};
+use serde_json::{json, Value};
+use std::{io, path::Path, process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
+    process::{Child, ChildStdin, ChildStdout, Command},
+    time::timeout,
+};
+
+const SETUP_TIMEOUT: Duration = Duration::from_secs(45);
+const MAX_PENDING_PERMISSIONS: usize = 16;
+const MAX_SETUP_UPDATES: usize = 512;
+const MAX_SETUP_UPDATE_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AcpError {
+    #[error("ACP I/O failed: {0}")]
+    Io(#[from] io::Error),
+    #[error("ACP protocol error: {0}")]
+    Protocol(#[from] acp::ProtocolError),
+    #[error("ACP adapter closed the stream")]
+    Closed,
+    #[error("ACP adapter returned an invalid or unexpected response")]
+    UnexpectedResponse,
+    #[error("ACP adapter rejected a request (code {0})")]
+    Remote(i64),
+    #[error("ACP setup timed out")]
+    Timeout,
+    #[error("ACP connection is no longer usable")]
+    Failed,
+    #[error("No active ACP session or a prompt is already running")]
+    InvalidState,
+    #[error("ACP setup replay exceeded the bounded buffer")]
+    ReplayLimit,
+    #[error("ACP executable and working directory must be explicit absolute local paths")]
+    InvalidLaunch,
+    #[error("Management session storage could not confirm the native conversation or history")]
+    Storage,
+}
+
+/// A single reader owns the partial frame buffer. Dropping a pending receive
+/// (e.g. to accept a UI cancel) retains all bytes already consumed.
+pub struct AcpWire<R, W> {
+    reader: BufReader<R>,
+    writer: W,
+    partial: Vec<u8>,
+    failed: bool,
+}
+
+impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpWire<R, W> {
+    pub fn new(reader: R, writer: W) -> Self {
+        Self {
+            reader: BufReader::new(reader),
+            writer,
+            partial: Vec::new(),
+            failed: false,
+        }
+    }
+
+    /// The owner must finish each write before starting another operation.
+    pub async fn send(&mut self, value: &Value) -> Result<(), AcpError> {
+        if self.failed {
+            return Err(AcpError::Failed);
+        }
+        let mut bytes = serde_json::to_vec(value).map_err(|_| acp::ProtocolError::InvalidJson)?;
+        if bytes.len() > acp::MAX_FRAME_BYTES {
+            return Err(acp::ProtocolError::FrameTooLarge.into());
+        }
+        bytes.push(b'\n');
+        // Fail closed if an in-flight write is cancelled or only partly sent.
+        self.failed = true;
+        self.writer.write_all(&bytes).await?;
+        self.writer.flush().await?;
+        self.failed = false;
+        Ok(())
+    }
+
+    pub async fn receive(&mut self) -> Result<Incoming, AcpError> {
+        if self.failed {
+            return Err(AcpError::Failed);
+        }
+        loop {
+            let buf = match self.reader.fill_buf().await {
+                Ok(buf) => buf,
+                Err(e) => {
+                    self.failed = true;
+                    return Err(e.into());
+                }
+            };
+            if buf.is_empty() {
+                self.failed = true;
+                return if self.partial.is_empty() {
+                    Err(AcpError::Closed)
+                } else {
+                    Err(acp::ProtocolError::InvalidEnvelope.into())
+                };
+            }
+            let newline = buf.iter().position(|b| *b == b'\n');
+            let len = newline.unwrap_or(buf.len());
+            if self.partial.len() + len > acp::MAX_FRAME_BYTES {
+                self.failed = true;
+                return Err(acp::ProtocolError::FrameTooLarge.into());
+            }
+            self.partial.extend_from_slice(&buf[..len]);
+            self.reader.consume(len + usize::from(newline.is_some()));
+            if newline.is_some() {
+                let decoded = acp::decode(&self.partial);
+                self.partial.clear();
+                if decoded.is_err() {
+                    self.failed = true;
+                }
+                return decoded.map_err(Into::into);
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum AcpEvent {
+    Update(Value),
+    Permission { id: Value, params: Value },
+    PromptFinished { stop_reason: String },
+    PromptRejected { code: i64 },
+}
+
+/// One ACP process owns one management conversation; a future Host actor
+/// serializes commands and select!s between receive() and local UI requests.
+/// No project terminal handle or raw shell input is accepted.
+pub struct AcpSession<R, W> {
+    wire: AcpWire<R, W>,
+    next_id: u64,
+    pub capabilities: NegotiatedCapabilities,
+    pub initialization: Value,
+    session_id: Option<String>,
+    prompt_id: Option<u64>,
+    cancelling: bool,
+    pending_permissions: Vec<(Value, Value)>,
+    failed: bool,
+}
+
+impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
+    pub async fn initialize(mut wire: AcpWire<R, W>, version: &str) -> Result<Self, AcpError> {
+        let (initialization, _) = timeout(SETUP_TIMEOUT, async {
+            wire.send(&acp::initialize(1, version)).await?;
+            await_setup_response(&mut wire, 1, false).await
+        })
+        .await
+        .map_err(|_| AcpError::Timeout)??;
+        let capabilities = NegotiatedCapabilities::from_initialize(&initialization)?;
+        Ok(Self {
+            wire,
+            next_id: 2,
+            capabilities,
+            initialization,
+            session_id: None,
+            prompt_id: None,
+            cancelling: false,
+            pending_permissions: Vec::new(),
+            failed: false,
+        })
+    }
+
+    fn request_id(&mut self) -> Result<u64, AcpError> {
+        if self.failed {
+            return Err(AcpError::Failed);
+        }
+        let id = self.next_id;
+        self.next_id = id.checked_add(1).ok_or(AcpError::Failed)?;
+        Ok(id)
+    }
+
+    pub fn session_id(&self) -> Option<&str> {
+        self.session_id.as_deref()
+    }
+
+    /// Return early setup updates, including replay when loading. Never silently
+    /// create a fresh session if the requested native session fails to load.
+    pub async fn open(
+        &mut self,
+        cwd: &Path,
+        servers: &[StdioMcpServer],
+        resume: Option<&str>,
+    ) -> Result<Vec<Value>, AcpError> {
+        if self.failed || self.session_id.is_some() {
+            return Err(AcpError::InvalidState);
+        }
+        let id = self.request_id()?;
+        let request = match resume {
+            Some(session) => acp::load_session(id, &self.capabilities, session, cwd, servers)?,
+            None => acp::new_session(id, cwd, servers)?,
+        };
+        // A failed/cancelled open has an unknown remote state; reconnect instead.
+        self.failed = true;
+        let (result, updates) = timeout(SETUP_TIMEOUT, async {
+            self.wire.send(&request).await?;
+            await_setup_response(&mut self.wire, id, true).await
+        })
+        .await
+        .map_err(|_| AcpError::Timeout)??;
+        let session_id = match resume {
+            Some(session) => {
+                if result.get("sessionId").is_some()
+                    && result["sessionId"].as_str() != Some(session)
+                {
+                    return Err(AcpError::UnexpectedResponse);
+                }
+                session.to_owned()
+            }
+            None => acp::session_from_result(&result)?,
+        };
+        if updates.iter().any(|(sid, _)| sid != &session_id) {
+            return Err(AcpError::UnexpectedResponse);
+        }
+        self.session_id = Some(session_id);
+        self.failed = false;
+        Ok(updates.into_iter().map(|(_, update)| update).collect())
+    }
+
+    pub async fn start_prompt(&mut self, text: &str) -> Result<(), AcpError> {
+        if self.failed || self.prompt_id.is_some() {
+            return Err(AcpError::InvalidState);
+        }
+        let id = self.request_id()?;
+        let session = self.session_id.as_deref().ok_or(AcpError::InvalidState)?;
+        let request = acp::prompt(id, session, text)?;
+        self.failed = true;
+        self.wire.send(&request).await?;
+        self.prompt_id = Some(id);
+        self.cancelling = false;
+        self.failed = false;
+        Ok(())
+    }
+
+    pub async fn answer_permission(
+        &mut self,
+        id: &Value,
+        selected: Option<&str>,
+    ) -> Result<(), AcpError> {
+        if self.failed || self.cancelling {
+            return Err(AcpError::InvalidState);
+        }
+        let index = self
+            .pending_permissions
+            .iter()
+            .position(|(pending, _)| pending == id)
+            .ok_or(AcpError::InvalidState)?;
+        let response = acp::permission_response(id, &self.pending_permissions[index].1, selected)?;
+        self.failed = true;
+        self.wire.send(&response).await?;
+        self.pending_permissions.remove(index);
+        self.failed = false;
+        Ok(())
+    }
+
+    pub async fn cancel(&mut self) -> Result<(), AcpError> {
+        if self.failed || self.prompt_id.is_none() {
+            return Err(AcpError::InvalidState);
+        }
+        if self.cancelling {
+            return Ok(());
+        }
+        let request = acp::cancel(self.session_id.as_deref().ok_or(AcpError::InvalidState)?)?;
+        self.failed = true;
+        self.wire.send(&request).await?;
+        for (id, params) in &self.pending_permissions {
+            self.wire
+                .send(&acp::permission_response(id, params, None)?)
+                .await?;
+        }
+        self.pending_permissions.clear();
+        self.cancelling = true;
+        self.failed = false;
+        Ok(())
+    }
+
+    /// Read only; safe to cancel in the Host's select! while waiting.
+    pub async fn receive_message(&mut self) -> Result<Incoming, AcpError> {
+        if self.failed {
+            return Err(AcpError::Failed);
+        }
+        match self.wire.receive().await {
+            Ok(message) => Ok(message),
+            Err(e) => {
+                self.failed = true;
+                Err(e)
+            }
+        }
+    }
+
+    /// Handle an already-received message. Finish all writes before polling
+    /// the next UI action, so an unsupported RPC acknowledgement cannot be
+    /// partially sent by cancellation of a select! branch.
+    pub async fn handle_message(
+        &mut self,
+        message: Incoming,
+    ) -> Result<Option<AcpEvent>, AcpError> {
+        if self.failed {
+            return Err(AcpError::Failed);
+        }
+        match message {
+            Incoming::SessionUpdate { session_id, update } => {
+                if self.session_id.as_deref() != Some(session_id.as_str()) {
+                    self.failed = true;
+                    return Err(AcpError::UnexpectedResponse);
+                }
+                return Ok(Some(AcpEvent::Update(update)));
+            }
+            Incoming::PermissionRequest {
+                id,
+                session_id,
+                params,
+            } => {
+                if self
+                    .pending_permissions
+                    .iter()
+                    .any(|(pending, _)| pending == &id)
+                {
+                    self.failed = true;
+                    return Err(AcpError::UnexpectedResponse);
+                }
+                if self.session_id.as_deref() != Some(session_id.as_str())
+                    || self.prompt_id.is_none()
+                    || self.cancelling
+                    || self.pending_permissions.len() >= MAX_PENDING_PERMISSIONS
+                {
+                    self.wire
+                        .send(&acp::permission_response(&id, &params, None)?)
+                        .await?;
+                    return Ok(None);
+                }
+                self.pending_permissions.push((id.clone(), params.clone()));
+                return Ok(Some(AcpEvent::Permission { id, params }));
+            }
+            Incoming::UnsupportedRequest { id, .. } => {
+                self.wire.send(&acp::unsupported_response(&id)?).await?;
+            }
+            Incoming::Notification { .. } => {}
+            Incoming::Response { id, result } => {
+                if self.prompt_id.map(|expected| json!(expected)).as_ref() != Some(&id)
+                    || !self.pending_permissions.is_empty()
+                {
+                    self.failed = true;
+                    return Err(AcpError::UnexpectedResponse);
+                }
+                self.prompt_id = None;
+                self.cancelling = false;
+                match result {
+                    Ok(value) => {
+                        if let Some(reason) = value["stopReason"].as_str() {
+                            return Ok(Some(AcpEvent::PromptFinished {
+                                stop_reason: reason.to_owned(),
+                            }));
+                        }
+                        self.failed = true;
+                        return Err(AcpError::UnexpectedResponse);
+                    }
+                    Err(error) => {
+                        return Ok(Some(AcpEvent::PromptRejected {
+                            code: error["code"].as_i64().unwrap_or(-32603),
+                        }))
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// The prompt is finished only on its matching response.
+    #[cfg(test)]
+    pub async fn next_event(&mut self) -> Result<AcpEvent, AcpError> {
+        loop {
+            let message = self.receive_message().await?;
+            if let Some(event) = self.handle_message(message).await? {
+                return Ok(event);
+            }
+        }
+    }
+}
+
+async fn await_setup_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    wire: &mut AcpWire<R, W>,
+    id: u64,
+    accept_updates: bool,
+) -> Result<(Value, Vec<(String, Value)>), AcpError> {
+    let mut updates = Vec::new();
+    let mut update_bytes = 0usize;
+    loop {
+        match wire.receive().await? {
+            Incoming::Response { id: actual, result } if actual == json!(id) => {
+                let value = result
+                    .map_err(|error| AcpError::Remote(error["code"].as_i64().unwrap_or(-32603)))?;
+                return Ok((value, updates));
+            }
+            Incoming::SessionUpdate { session_id, update } if accept_updates => {
+                update_bytes += serde_json::to_vec(&update)
+                    .map_err(|_| acp::ProtocolError::InvalidJson)?
+                    .len();
+                if updates.len() >= MAX_SETUP_UPDATES || update_bytes > MAX_SETUP_UPDATE_BYTES {
+                    return Err(AcpError::ReplayLimit);
+                }
+                updates.push((session_id, update));
+            }
+            Incoming::UnsupportedRequest { id, .. } => {
+                wire.send(&acp::unsupported_response(&id)?).await?
+            }
+            Incoming::PermissionRequest { id, params, .. } => {
+                wire.send(&acp::permission_response(&id, &params, None)?)
+                    .await?
+            }
+            Incoming::Notification { .. } => {}
+            _ => return Err(AcpError::UnexpectedResponse),
+        }
+    }
+}
+
+/// Child ownership remains with the future Host manager, not the UI. The
+/// executable must already have been resolved/approved by trusted settings.
+pub struct AcpProcess {
+    pub session: AcpSession<ChildStdout, ChildStdin>,
+    child: Child,
+}
+
+impl AcpProcess {
+    pub async fn spawn(
+        provider: ManagementProvider,
+        executable: &Path,
+        cwd: &Path,
+        version: &str,
+    ) -> Result<Self, AcpError> {
+        if !executable.is_absolute() || !executable.is_file() || !cwd.is_absolute() || !cwd.is_dir()
+        {
+            return Err(AcpError::InvalidLaunch);
+        }
+        let preset = provider.launch_preset();
+        let mut command = Command::new(executable);
+        command
+            .args(preset.arguments)
+            .current_dir(cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        // A global ACP process never inherits a Terminal Agent's proof.
+        for key in [
+            "ALERA_MCP_UI_TOKEN",
+            "ALERA_TERMINAL_HANDLE",
+            "ALERA_WORKSPACE_ID",
+            "ALERA_PROJECT_ID",
+            "ALERA_MANAGEMENT_MCP_TOKEN",
+            "ALERA_MANAGEMENT_MCP_GENERATION",
+            "ALERA_RUNTIME_DIR",
+        ] {
+            command.env_remove(key);
+        }
+        #[cfg(windows)]
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        let mut child = command.spawn()?;
+        let stdout = child.stdout.take().ok_or(AcpError::Closed)?;
+        let stdin = child.stdin.take().ok_or(AcpError::Closed)?;
+        let session = AcpSession::initialize(AcpWire::new(stdout, stdin), version).await?;
+        Ok(Self { session, child })
+    }
+
+    pub async fn shutdown(mut self) -> Result<(), AcpError> {
+        if self.child.try_wait()?.is_none() {
+            self.child.kill().await?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{duplex, split, AsyncBufReadExt, AsyncWriteExt};
+
+    async fn read_request<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Value {
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    async fn send_message<W: AsyncWrite + Unpin>(writer: &mut W, message: Value) {
+        writer
+            .write_all(format!("{}\n", message).as_bytes())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn structured_turn_permission_and_cancel() {
+        let (client, agent) = duplex(65536);
+        let (read, write) = split(client);
+        let (agent_read, mut agent_write) = split(agent);
+        let mut agent_read = BufReader::new(agent_read);
+        let mock = tokio::spawn(async move {
+            let init = read_request(&mut agent_read).await;
+            assert_eq!(init["method"], "initialize");
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}})).await;
+            let new = read_request(&mut agent_read).await;
+            assert_eq!(new["method"], "session/new");
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":new["id"],"result":{"sessionId":"manager-1"}}),
+            )
+            .await;
+            let prompt = read_request(&mut agent_read).await;
+            assert_eq!(prompt["params"]["prompt"][0]["text"], "hello");
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"manager-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi"}}}})).await;
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":"permission-1","method":"session/request_permission","params":{"sessionId":"manager-1","options":[{"optionId":"allow","kind":"allow_once","name":"Allow"}]}})).await;
+            let cancellation = read_request(&mut agent_read).await;
+            assert_eq!(cancellation["method"], "session/cancel");
+            let permission = read_request(&mut agent_read).await;
+            assert_eq!(permission["result"]["outcome"]["outcome"], "cancelled");
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":"cancelled"}}),
+            )
+            .await;
+        });
+        let mut client = AcpSession::initialize(AcpWire::new(read, write), "test")
+            .await
+            .unwrap();
+        client
+            .open(&std::env::current_dir().unwrap(), &[], None)
+            .await
+            .unwrap();
+        assert_eq!(client.session_id(), Some("manager-1"));
+        client.start_prompt("hello").await.unwrap();
+        assert!(client.start_prompt("duplicate").await.is_err());
+        assert!(matches!(
+            client.next_event().await.unwrap(),
+            AcpEvent::Update(_)
+        ));
+        assert!(matches!(
+            client.next_event().await.unwrap(),
+            AcpEvent::Permission { .. }
+        ));
+        client.cancel().await.unwrap();
+        assert_eq!(
+            client.next_event().await.unwrap(),
+            AcpEvent::PromptFinished {
+                stop_reason: "cancelled".into()
+            }
+        );
+        mock.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn receive_preserves_partial_frame_across_cancelled_poll() {
+        let (client, mut agent) = duplex(65536);
+        let (read, write) = split(client);
+        let mut wire = AcpWire::new(read, write);
+        agent
+            .write_all(br#"{"jsonrpc":"2.0","id":1,"#)
+            .await
+            .unwrap();
+        assert!(timeout(Duration::from_millis(10), wire.receive())
+            .await
+            .is_err());
+        agent.write_all(b"\"result\":{}}\n").await.unwrap();
+        assert!(matches!(
+            wire.receive().await.unwrap(),
+            Incoming::Response { .. }
+        ));
+    }
+
+    #[tokio::test]
+    async fn oversized_frame_fails_without_waiting_for_newline() {
+        let (client, mut agent) = duplex(65536);
+        let (read, write) = split(client);
+        let mut wire = AcpWire::new(read, write);
+        let writer = tokio::spawn(async move {
+            let _ = agent.write_all(&vec![b'x'; acp::MAX_FRAME_BYTES + 1]).await;
+        });
+        assert!(matches!(
+            wire.receive().await,
+            Err(AcpError::Protocol(acp::ProtocolError::FrameTooLarge))
+        ));
+        writer.await.unwrap();
+        assert!(matches!(wire.receive().await, Err(AcpError::Failed)));
+    }
+}

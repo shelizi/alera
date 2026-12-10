@@ -85,6 +85,8 @@ pub mod detached_host_tab;
 pub mod detached_viewport;
 mod external_terminal;
 pub mod runtime_bridge;
+pub mod management_runtime_bridge;
+pub mod management_center;
 pub mod runtime_catalog;
 pub mod session;
 pub mod settings_menu_catalog;

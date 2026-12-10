@@ -159,6 +159,7 @@ impl ServerActor {
             || !self.coordinators.is_empty()
             || self.account_push.active_subscriptions > 0
             || self.automations_active
+            || self.management_agent.is_active()
         {
             self.cancel_shutdown_timer();
             return;
@@ -221,6 +222,7 @@ impl ServerActor {
         self.shutdown_timer.cancel();
         if !self.disposed
             && !self.has_authenticated_clients()
+            && !self.management_agent.is_active()
             && self.mutation_queue.pending_workspace_shutdowns.is_empty()
         {
             self.dispose().await;

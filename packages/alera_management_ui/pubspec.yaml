@@ -1,0 +1,15 @@
+name: alera_management_ui
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.13.2
+  flutter: '>=3.47.2'
+dependencies:
+  flutter:
+    sdk: flutter
+  alera_management:
+    path: ../alera_management
+  uuid: ^4.6.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
