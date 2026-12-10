@@ -18,6 +18,7 @@ class MobileWorkingTreePatchPane extends ConsumerStatefulWidget {
     required this.fullContext,
     required this.refreshEpoch,
     this.catalogUpdating = false,
+    this.visitScope,
     required this.emptyMessage,
     required this.errorPrefix,
   });
@@ -30,6 +31,7 @@ class MobileWorkingTreePatchPane extends ConsumerStatefulWidget {
   final bool fullContext;
   final int refreshEpoch;
   final bool catalogUpdating;
+  final Object? visitScope;
   final String emptyMessage;
   final String errorPrefix;
 
@@ -40,6 +42,13 @@ class MobileWorkingTreePatchPane extends ConsumerStatefulWidget {
     perspective: (relativePath, area, fullContext),
   );
 
+  MobileGitReadKey get viewportKey => (
+    host: hostId,
+    workspace: workspaceId,
+    view: 'workingTreeViewport',
+    perspective: (readKey.perspective, visitScope),
+  );
+
   @override
   ConsumerState<MobileWorkingTreePatchPane> createState() => _PaneState();
 }
@@ -48,6 +57,7 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
   late final _cache = ref.read(mobileGitReadCacheProvider);
   late Future<MobileWorkspaceFileDiff> _read;
   MobileWorkspaceFileDiff? _initial;
+  MobileGitPatchViewport? _viewport;
 
   @override
   void initState() {
@@ -59,6 +69,7 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
   void didUpdateWidget(covariant MobileWorkingTreePatchPane oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.readKey != widget.readKey ||
+        oldWidget.viewportKey != widget.viewportKey ||
         !identical(oldWidget.client, widget.client)) {
       _start(initial: true);
     } else if (oldWidget.refreshEpoch != widget.refreshEpoch) {
@@ -73,6 +84,7 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
     final area = widget.area;
     final fullContext = widget.fullContext;
     _initial = _cache.peek<MobileWorkspaceFileDiff>(key, client);
+    _viewport = _cache.peek<MobileGitPatchViewport>(widget.viewportKey, client);
     _read = _cache.load(
       key,
       client,
@@ -114,7 +126,7 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<MobileWorkspaceFileDiff>(
-    key: ValueKey((widget.readKey, widget.client)),
+    key: ValueKey((widget.viewportKey, widget.client)),
     future: _read,
     initialData: _initial,
     builder: (context, snapshot) {
@@ -156,6 +168,9 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
             child: MobileGitPatchView(
               patch: diff.patch,
               snapshot: diff,
+              initialViewport: _viewport,
+              onViewportChanged: (viewport) =>
+                  _cache.remember(widget.viewportKey, widget.client, viewport),
               truncated: diff.truncated,
               fullContext: diff.fullContext,
               emptyMessage: widget.emptyMessage,

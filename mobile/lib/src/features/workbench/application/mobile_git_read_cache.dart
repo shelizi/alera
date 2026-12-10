@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_rows.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,18 @@ typedef MobileGitDiffVisit = ({
   String path,
   MobileGitDiffArea area,
   bool fullContext,
+});
+
+/// UI-only reading state, scoped to the exact Host, workspace, tab, path,
+/// area and context mode. No patch text or authorization is stored here.
+typedef MobileGitPatchViewport = ({
+  MobileGitPatchMode mode,
+  bool changesOnly,
+  String query,
+  int match,
+  double rowOffset,
+  double horizontalOffset,
+  double splitOffset,
 });
 
 /// A memory-only presentation cache. Cached status, refs and history can be
@@ -95,6 +108,26 @@ class MobileGitReadCache {
     return future;
   }
 
+  /// A page may extend the shared cache only while its exact base is still
+  /// current. A newer refresh, eviction, invalidation or memory clear must
+  /// not be undone by a late page from a different screen.
+  Future<T> extend<T extends Object>(
+    MobileGitReadKey key,
+    Object source,
+    T previous,
+    Future<T> Function() read,
+  ) {
+    final entry = _entries[key];
+    if (entry == null ||
+        !identical(entry.source.target, source) ||
+        !identical(entry.value, previous) ||
+        _now().difference(entry.at) > maxAge ||
+        _pending.containsKey(key)) {
+      return Future<T>.sync(read);
+    }
+    return load(key, source, read);
+  }
+
   void remember(MobileGitReadKey key, Object source, Object value) {
     _entries.remove(key);
     final cost = _cost(value);
@@ -108,6 +141,19 @@ class MobileGitReadCache {
   }
 
   static int? _cost(Object value) {
+    if (value is MobileGitPatchViewport) {
+      if (value.query.length > 1024 ||
+          value.match < 0 ||
+          !value.rowOffset.isFinite ||
+          value.rowOffset < 0 ||
+          !value.horizontalOffset.isFinite ||
+          value.horizontalOffset < 0 ||
+          !value.splitOffset.isFinite ||
+          value.splitOffset < 0) {
+        return null;
+      }
+      return 192 + value.query.length;
+    }
     if (value is MobileGitDiffVisit) {
       return value.path.length <= 4096 ? 128 + value.path.length : null;
     }

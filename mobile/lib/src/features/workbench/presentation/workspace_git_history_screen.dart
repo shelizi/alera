@@ -432,7 +432,9 @@ class _WorkspaceGitHistoryScreenState
       }
       // Reuse unchanged immutable commit rows and graph layout. Never treat
       // the unvalidated tail of an older paged snapshot as a fresh cursor.
-      final fresh = reuseMobileGitHistoryRows(_displayHistory, result);
+      // The cache loader already reused immutable rows. Keep its exact
+      // published object so only that base may extend the shared cache.
+      final fresh = result;
       _displayHistory = fresh;
       _displayKey = key;
       _displaySource = client;
@@ -516,28 +518,31 @@ class _WorkspaceGitHistoryScreenState
           !identical(_displaySource, client)) {
         return;
       }
-      final page = selectedTag != null
-          ? await client.loadWorkspaceGitTagHistoryPage(
-              widget.workspaceId,
-              tag: selectedTag,
-              cursor: cursor,
-              limit: 100,
-            )
-          : await client.loadWorkspaceGitHistoryPage(
-              widget.workspaceId,
-              scope: scope,
-              selectedBranch: selectedBranch,
-              cursor: cursor,
-              limit: 100,
-            );
-      final combined = appendMobileGitHistoryPage(history, page);
+      final combined = await _readCache.extend(
+        _cacheKey, client, history, () async {
+          final page = selectedTag != null
+              ? await client.loadWorkspaceGitTagHistoryPage(
+                  widget.workspaceId,
+                  tag: selectedTag,
+                  cursor: cursor,
+                  limit: 100,
+                )
+              : await client.loadWorkspaceGitHistoryPage(
+                  widget.workspaceId,
+                  scope: scope,
+                  selectedBranch: selectedBranch,
+                  cursor: cursor,
+                  limit: 100,
+                );
+          return appendMobileGitHistoryPage(history, page);
+        },
+      );
       if (!mounted ||
           _generation != generation ||
           !_freshHistory ||
           !identical(_displaySource, client)) {
         return;
       }
-      _readCache.remember(_cacheKey, client, combined);
       setState(() {
         _extendedHistory = combined;
         _displayHistory = combined;

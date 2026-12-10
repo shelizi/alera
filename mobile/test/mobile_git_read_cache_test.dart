@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_rows.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 MobileGitReadKey key(
@@ -243,6 +244,84 @@ void main() {
     await request;
     expect(cache.length, 0);
   });
+
+  test('paged cache only extends an exact current base; refresh and invalidation retire it', () async {
+    final cache = MobileGitReadCache();
+    final source = Object();
+    final k = key('history');
+    final base = history('base');
+    final extended = history('extended');
+    cache.remember(k, source, base);
+    await cache.extend(k, source, base, () async => extended);
+    expect(cache.peek<MobileWorkspaceGitHistory>(k, source), same(extended));
+
+    final pending = Completer<MobileWorkspaceGitHistory>();
+    final late = cache.extend(k, source, extended, () => pending.future);
+    final fresh = history('fresh');
+    await cache.load(k, source, () async => fresh);
+    pending.complete(history('old tail'));
+    await late;
+    expect(cache.peek<MobileWorkspaceGitHistory>(k, source), same(fresh));
+    await cache.extend(k, source, extended, () async => history('stale base'));
+    expect(cache.peek<MobileWorkspaceGitHistory>(k, source), same(fresh));
+
+    final pendingRefresh = Completer<MobileWorkspaceGitHistory>();
+    final refresh = cache.load(k, source, () => pendingRefresh.future);
+    await cache.extend(k, source, fresh, () async => history('during refresh'));
+    expect(cache.peek<MobileWorkspaceGitHistory>(k, source), same(fresh));
+    pendingRefresh.complete(history('new head'));
+    final newHead = await refresh;
+    expect(cache.peek<MobileWorkspaceGitHistory>(k, source), same(newHead));
+    final pendingPage = Completer<MobileWorkspaceGitHistory>();
+    final page = cache.extend(k, source, newHead, () => pendingPage.future);
+    cache.invalidateWorkspace(k.host, k.workspace);
+    pendingPage.complete(history('invalidated'));
+    await page;
+    expect(cache.peek<MobileWorkspaceGitHistory>(k, source), isNull);
+    await cache.extend(k, source, newHead, () async => extended);
+    expect(cache.peek<MobileWorkspaceGitHistory>(k, source), isNull);
+  });
+
+  test(
+    'patch viewport is bounded and scoped by source and exact visit key',
+    () {
+      final cache = MobileGitReadCache();
+      final source = Object();
+      final first = key(
+        'workingTreeViewport',
+        perspective: ('tab-a', 'file.dart'),
+      );
+      final other = key(
+        'workingTreeViewport',
+        perspective: ('tab-b', 'file.dart'),
+      );
+      const MobileGitPatchViewport viewport = (
+        mode: MobileGitPatchMode.split,
+        changesOnly: true,
+        query: 'search',
+        match: 2,
+        rowOffset: 42.5,
+        horizontalOffset: 10.0,
+        splitOffset: 80.0,
+      );
+      cache.remember(first, source, viewport);
+      expect(cache.peek<MobileGitPatchViewport>(other, source), isNull);
+      expect(cache.peek<MobileGitPatchViewport>(first, source), viewport);
+      final MobileGitPatchViewport invalid = (
+        mode: viewport.mode,
+        changesOnly: true,
+        query: 'x' * 1025,
+        match: 2,
+        rowOffset: double.infinity,
+        horizontalOffset: 0.0,
+        splitOffset: 0.0,
+      );
+      cache.remember(first, source, invalid);
+      expect(cache.peek<MobileGitPatchViewport>(first, source), isNull);
+      cache.remember(first, source, viewport);
+      expect(cache.peek<MobileGitPatchViewport>(first, Object()), isNull);
+    },
+  );
 
   test('verified identical graph rows retain identity but permissions and metadata are fresh', () {
     final previous = history('same', checkout: true);

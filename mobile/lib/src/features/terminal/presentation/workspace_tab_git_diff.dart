@@ -639,6 +639,7 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
           fullContext: _fullContext,
           refreshEpoch: widget.refreshEpoch,
           catalogUpdating: widget.catalogUpdating,
+          visitScope: widget.selectionKey.perspective,
           errorPrefix: 'Cannot load Git patch',
           emptyMessage: 'No ${_file.area.name} changes for this file.',
         ),

@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_layout_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_lines.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_rows.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,6 +18,8 @@ class MobileGitPatchView extends StatefulWidget {
     required this.patch,
     required this.truncated,
     this.snapshot,
+    this.initialViewport,
+    this.onViewportChanged,
     this.revalidating = false,
     this.fullContext = false,
     this.emptyMessage = 'No printable patch for this file.',
@@ -25,6 +28,8 @@ class MobileGitPatchView extends StatefulWidget {
   final String patch;
   final bool truncated;
   final MobileWorkspaceFileDiff? snapshot;
+  final MobileGitPatchViewport? initialViewport;
+  final ValueChanged<MobileGitPatchViewport>? onViewportChanged;
   final bool revalidating;
   final bool fullContext;
   final String emptyMessage;
@@ -52,11 +57,75 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
   double _splitContentWidth = 0;
   double _splitMaxOffset = 0;
   double _splitViewport = 0;
+  bool _restoringViewport = false;
+  double _lastRowOffset = 0;
+  double _lastHorizontalOffset = 0;
 
   @override
   void initState() {
     super.initState();
+    final saved = widget.initialViewport;
+    if (saved != null) {
+      _mode = saved.mode;
+      _changesOnly = saved.changesOnly;
+      _query.text = saved.query;
+      _lastRowOffset = saved.rowOffset;
+      _lastHorizontalOffset = saved.horizontalOffset;
+      _restoringViewport = true;
+    }
     _loadPatch();
+    _vertical.addListener(_rememberViewport);
+    _horizontal.addListener(_rememberViewport);
+    _splitOffset.addListener(_rememberViewport);
+    if (saved != null) {
+      if (_search.hits.isNotEmpty) {
+        _current = saved.match.clamp(0, _search.hits.length - 1);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_vertical.hasClients) {
+          _vertical.jumpTo(
+            (saved.rowOffset * _rowHeight).clamp(
+              0.0,
+              _vertical.position.maxScrollExtent,
+            ),
+          );
+        }
+        if (_horizontal.hasClients) {
+          _horizontal.jumpTo(
+            saved.horizontalOffset.clamp(
+              0.0,
+              _horizontal.position.maxScrollExtent,
+            ),
+          );
+        }
+        if (_mode == .split) {
+          _splitOffset.value = saved.splitOffset.clamp(0.0, _splitMaxOffset);
+        }
+        _restoringViewport = false;
+        _rememberViewport();
+      });
+    }
+  }
+
+  void _rememberViewport() {
+    final save = widget.onViewportChanged;
+    if (save == null || _restoringViewport || !mounted) return;
+    if (_vertical.hasClients) {
+      _lastRowOffset = math.max(0.0, _vertical.offset / _rowHeight);
+    }
+    if (_horizontal.hasClients) {
+      _lastHorizontalOffset = math.max(0.0, _horizontal.offset);
+    }
+    save((
+      mode: _mode,
+      changesOnly: _changesOnly,
+      query: _query.text,
+      match: _current,
+      rowOffset: _lastRowOffset,
+      horizontalOffset: _lastHorizontalOffset,
+      splitOffset: _splitOffset.value,
+    ));
   }
 
   @override
@@ -141,6 +210,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
       _mode = mode;
       _rebuildRows();
     });
+    _rememberViewport();
     _scheduleJump();
   }
 
@@ -149,6 +219,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
       _changesOnly = selected;
       _rebuildRows();
     });
+    _rememberViewport();
     _scheduleJump();
   }
 
@@ -204,6 +275,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
   void _moveHit(int step) {
     if (_search.hits.isEmpty) return;
     setState(() => _current = (_current + step) % _search.hits.length);
+    _rememberViewport();
     _scheduleJump();
   }
 
@@ -582,6 +654,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                   hintText: 'Find in patch',
                   onChanged: (_) {
                     setState(_rebuildSearch);
+                    _rememberViewport();
                     _scheduleJump();
                   },
                 ),
