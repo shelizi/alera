@@ -157,6 +157,66 @@ class MobileGitGraphBuilder {
     _seen.clear();
   }
 
+  /// A verified linear chain ending at the previous first row has exactly
+  /// the same lane/color frontier after that first row. Only its incoming
+  /// edge changes; every older row and the append frontier can be retained.
+  /// Merges/reordering/trimming must instead be laid out from scratch.
+  bool tryPrependLinearChain(List<MobileWorkspaceGitCommit> prefix) {
+    if (!_valid ||
+        prefix.isEmpty ||
+        _rows.isEmpty ||
+        _rows.length + prefix.length > maxRows) {
+      return false;
+    }
+    final first = _rows.first;
+    if (first.lane != 0 ||
+        first.colorIndex != 0 ||
+        first.segments.any((edge) => edge.fromY == 0)) {
+      return false;
+    }
+    final ids = <String>{};
+    for (var i = 0; i < prefix.length; i++) {
+      final row = prefix[i];
+      final parent = i + 1 < prefix.length ? prefix[i + 1].id : first.commitId;
+      if (row.id.isEmpty ||
+          !ids.add(row.id) ||
+          _seen.contains(row.id) ||
+          _pending.containsKey(row.id) ||
+          row.parents.length != 1 ||
+          row.parents.single != parent) {
+        return false;
+      }
+    }
+    final head = MobileGitGraphBuilder()..append(prefix);
+    if (!head._valid ||
+        head._pending.length != 1 ||
+        head._pending[first.commitId] != 0 ||
+        head._nextColor != 1 ||
+        head._laneCount != 1 ||
+        head._lanes[0]?.colorIndex != 0) {
+      return false;
+    }
+    _rows[0] = MobileGitGraphRow(
+      commitId: first.commitId,
+      lane: first.lane,
+      colorIndex: first.colorIndex,
+      merge: first.merge,
+      segments: List.unmodifiable([
+        const MobileGitGraphSegment(
+          fromLane: 0,
+          toLane: 0,
+          fromY: 0,
+          toY: 0.5,
+          colorIndex: 0,
+        ),
+        ...first.segments,
+      ]),
+    );
+    _rows.insertAll(0, head._rows);
+    _seen.addAll(ids);
+    return true;
+  }
+
   void append(Iterable<MobileWorkspaceGitCommit> commits) {
     if (!_valid) return;
     for (final commit in commits) {

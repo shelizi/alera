@@ -181,6 +181,7 @@ class _WorkspaceFileDiffScreenState
               Expanded(
                 child: MobileGitPatchView(
                   patch: diff.patch,
+                  snapshot: diff,
                   truncated: diff.truncated,
                   fullContext: diff.fullContext,
                   emptyMessage: widget.area == null

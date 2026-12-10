@@ -73,8 +73,10 @@ pub const RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_OPTIONS_CAPABILITY: &str =
 /// Paired phones may read a bounded exact-path Git diff, without executing
 /// arbitrary commands or sending workspace contents through a cloud server.
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY: &str = "mobileWorkspaceFileDiffV1";
+pub const RUNTIME_HOST_MOBILE_GIT_DIFF_SNAPSHOT_CAPABILITY: &str = "mobileWorkspaceGitDiffSnapshotV1";
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_GIT_STATUS_CAPABILITY: &str = "mobileWorkspaceGitStatusV1";
 pub const RUNTIME_HOST_MOBILE_GIT_LIST_DELTA_CAPABILITY: &str = "mobileWorkspaceGitListDeltaV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_DELTA_CAPABILITY: &str = "mobileWorkspaceGitHistoryDeltaV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_READ_CAPABILITY: &str = "mobileWorkspaceGitScopeReadV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_READ_CAPABILITY: &str = "mobileWorkspaceGitScopeLinkedReadV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_LINKED_COMMIT_CAPABILITY: &str = "mobileWorkspaceGitScopeLinkedCommitV1";

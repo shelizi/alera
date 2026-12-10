@@ -22,6 +22,93 @@ Set<(int, int)> boundary(MobileGitGraphRow row, {required bool bottom}) => {
 };
 
 void main() {
+  test(
+    'verified linear prepend reuses older lanes and matches complete layout',
+    () {
+      final older = [
+        commit('merge', ['left', 'right']),
+        commit('left', ['base']),
+        commit('right', ['base']),
+      ];
+      final builder = MobileGitGraphBuilder()..append(older);
+      final before = builder.snapshot();
+      final prefix = [
+        commit('new2', ['new1']),
+        commit('new1', ['merge']),
+      ];
+      expect(builder.tryPrependLinearChain(prefix), isTrue);
+      final updated = builder.snapshot();
+      expect(updated.rows[3], same(before.rows[1]));
+      expect(updated.rows[4], same(before.rows[2]));
+      expect(updated.rows[2], isNot(same(before.rows[0])));
+      Object describe(MobileGitGraphLayout layout) => [
+        layout.laneCount,
+        layout.continuingLanes,
+        layout.valid,
+        for (final row in layout.rows)
+          [
+            row.commitId,
+            row.lane,
+            row.colorIndex,
+            row.merge,
+            [
+              for (final edge in row.segments)
+                (
+                  edge.fromLane,
+                  edge.toLane,
+                  edge.fromY,
+                  edge.toY,
+                  edge.colorIndex,
+                ),
+            ],
+          ],
+      ];
+      // Compare every lane and edge, including the newly connected old head.
+      expect(
+        describe(updated),
+        equals(describe(layoutMobileGitGraph([...prefix, ...older]))),
+      );
+      final tail = [commit('base', [])];
+      builder.append(tail);
+      expect(
+        describe(builder.snapshot()),
+        equals(describe(layoutMobileGitGraph([...prefix, ...older, ...tail]))),
+      );
+      final stable = builder.snapshot();
+      expect(
+        builder.tryPrependLinearChain([
+          commit('bad', ['new2', 'other']),
+        ]),
+        isFalse,
+      );
+      expect(
+        builder.tryPrependLinearChain([
+          commit('base', ['new2']),
+        ]),
+        isFalse,
+      );
+      expect(
+        builder.tryPrependLinearChain([
+          commit('wrong', ['left']),
+        ]),
+        isFalse,
+      );
+      expect(builder.snapshot().rows.first, same(stable.rows.first));
+      final second = [
+        commit('new3', ['new2']),
+      ];
+      expect(builder.tryPrependLinearChain(second), isTrue);
+      expect(
+        describe(builder.snapshot()),
+        equals(
+          describe(
+            layoutMobileGitGraph([...second, ...prefix, ...older, ...tail]),
+          ),
+        ),
+      );
+    },
+  );
+
   test('dense 630-branch graph keeps topology with compact continuation rows', () {
     final commits = <MobileWorkspaceGitCommit>[
       for (var i = 0; i < 10; i++)

@@ -55,6 +55,8 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_workspace
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_workspace_client.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_project_client.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_git_list_delta.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_git_history_delta.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_git_diff_snapshot.dart';
 import 'package:alera_mobile/src/core/logging/log_redaction.dart';
 import 'package:logging/logging.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -275,6 +277,7 @@ class MobileRuntimeClient._(
     // this phone to the runtime, and exported logs are meant to be shareable.
     registerLogSecret(deviceToken);
     _clearTerminalSnapshotCache();
+    _gitDiffSnapshot.clear();
     final payload = await requestMap('mobile.hello', <String, Object?>{
       ...mobileHelloProtocolFields,
       'deviceId': deviceId,

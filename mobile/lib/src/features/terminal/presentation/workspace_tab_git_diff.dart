@@ -432,8 +432,9 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
   }
 
   void _select(int index) {
-    if (index < 0 || index >= widget.catalog.files.length || index == _index)
+    if (index < 0 || index >= widget.catalog.files.length || index == _index) {
       return;
+    }
     setState(() {
       _index = index;
       _patch = _fetch(_file, _fullContext);
@@ -552,6 +553,7 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
             return MobileGitPatchView(
               key: ValueKey((_file, _fullContext)),
               patch: diff.patch,
+              snapshot: diff,
               truncated: diff.truncated,
               fullContext: diff.fullContext,
               emptyMessage: 'No ${_file.area.name} changes for this file.',

@@ -232,6 +232,25 @@ class _WorkspaceGitHistoryScreenState
   MobileGitGraphLayout _layout(List<MobileWorkspaceGitCommit> commits) {
     if (!identical(_graphSource, commits)) {
       final previous = _graphSource;
+      if (previous != null &&
+          previous.isNotEmpty &&
+          _graphBuilder != null &&
+          commits.length > previous.length) {
+        final added = commits.length - previous.length;
+        var sameSuffix = true;
+        for (var i = 0; i < previous.length; i++) {
+          if (!identical(previous[i], commits[added + i])) {
+            sameSuffix = false;
+            break;
+          }
+        }
+        if (sameSuffix &&
+            _graphBuilder!.tryPrependLinearChain(commits.sublist(0, added))) {
+          _graphSource = commits;
+          _graph = _graphBuilder!.snapshot();
+          return _graph!;
+        }
+      }
       // appendMobileGitHistoryPage preserves original commit identities.
       // Reuse the frontier only for that verified append, never a new scope.
       var append =
@@ -418,6 +437,10 @@ class _WorkspaceGitHistoryScreenState
       _displayKey = key;
       _displaySource = client;
       _historyReady = true;
+      if (_comparisonBase != null &&
+          !fresh.commits.any((commit) => commit.id == _comparisonBase)) {
+        _comparisonBase = null;
+      }
       return fresh;
     } on Object catch (error, trace) {
       _logger.warning('Could not load mobile Git history', error, trace);

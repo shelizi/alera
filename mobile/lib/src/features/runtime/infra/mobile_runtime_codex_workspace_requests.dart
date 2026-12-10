@@ -23,6 +23,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceContentOptionsClient {
   Set<String> get runtimeCapabilities;
   final _gitListDelta = MobileGitListDeltaCache();
+  final _gitDiffSnapshot = MobileGitDiffSnapshotCache();
 
   Future<Object?> request(
     String type, [
@@ -2090,6 +2091,8 @@ mixin MobileRuntimeCodexWorkspaceRequests
         'branchScope': 'all',
         'paged': true,
         'selectedTag': tag.toJson(),
+        if (runtimeCapabilities.contains(mobileGitHistoryDeltaCapability))
+          'historyDeltaV1': true,
         if (cursor != null) 'cursor': cursor.toJson(),
       }),
     );
@@ -2251,6 +2254,8 @@ mixin MobileRuntimeCodexWorkspaceRequests
         'branchScope': scope.wireName,
         'paged': true,
         if (selectedBranch != null) 'selectedBranch': selectedBranch.toJson(),
+        if (runtimeCapabilities.contains(mobileGitHistoryDeltaCapability))
+          'historyDeltaV1': true,
         if (cursor != null) 'cursor': cursor.toJson(),
       }),
     );
@@ -2298,18 +2303,23 @@ mixin MobileRuntimeCodexWorkspaceRequests
         limit > 100) {
       throw ArgumentError('Invalid Git history refresh snapshot.');
     }
-    final result = MobileWorkspaceGitHistory.fromJson(
-      await requestMap('mobile.workspaceGit.history', {
+    final deltaEnabled = runtimeCapabilities.contains(mobileGitHistoryDeltaCapability);
+    final response = await requestMap('mobile.workspaceGit.history', {
         'workspaceId': workspaceId,
         'limit': limit,
         'branchScope': scope.wireName,
         'paged': true,
+        if (deltaEnabled) 'historyDeltaV1': true,
         if (previous.selectedBranch != null)
           'selectedBranch': previous.selectedBranch!.toJson(),
         if (tag != null) 'selectedTag': tag.toJson(),
         'knownSnapshot': known.toJson(),
-      }),
-    );
+      });
+    if (response.containsKey('historyDelta')) {
+      if (!deltaEnabled) throw StateError('Unnegotiated Git history delta.');
+      return applyMobileGitHistoryDelta(previous, response, limit: limit);
+    }
+    final result = MobileWorkspaceGitHistory.fromJson(response);
     if (!result.paged ||
         result.branchScope != scope.wireName ||
         !sameMobileGitBranch(previous.selectedBranch, result.selectedBranch) ||
@@ -2319,8 +2329,8 @@ mixin MobileRuntimeCodexWorkspaceRequests
     if (result.unchanged) {
       return confirmMobileGitHistorySnapshot(previous, result);
     }
-    // Changed roots, legacy Hosts and repositories ineligible for snapshot
-    // verification all return an ordinary authoritative first page.
+    // Cache misses, large rewrites, legacy Hosts and ineligible repositories
+    // return an ordinary authoritative first page.
     final loaded = result.commits.length;
     if (loaded > limit ||
         (result.snapshot != null && result.snapshot!.count != loaded) ||
@@ -2646,6 +2656,9 @@ mixin MobileRuntimeCodexWorkspaceRequests
     if (!supportsWorkspaceFileDiff) {
       throw UnsupportedError('Update the paired runtime to view Git diffs.');
     }
+    if (runtimeCapabilities.contains(mobileGitDiffSnapshotCapability)) {
+      return _readWorkspaceGitDiffSnapshot(workspaceId, relativePath, null, false);
+    }
     final payload = await requestMap(
       'mobile.workspaceFile.diff',
       <String, Object?>{
@@ -2667,6 +2680,9 @@ mixin MobileRuntimeCodexWorkspaceRequests
     if (!supportsWorkspaceGitDiffArea ||
         (fullContext && !supportsWorkspaceGitFullContext)) {
       throw UnsupportedError('Update the Host for scoped Git diffs.');
+    }
+    if (runtimeCapabilities.contains(mobileGitDiffSnapshotCapability)) {
+      return _readWorkspaceGitDiffSnapshot(workspaceId, relativePath, area.name, fullContext);
     }
     final result = MobileWorkspaceFileDiff.fromJson(
       await requestMap('mobile.workspaceFile.diff', {
@@ -2691,6 +2707,9 @@ mixin MobileRuntimeCodexWorkspaceRequests
     if (!supportsWorkspaceFileDiff || !supportsWorkspaceGitFullContext) {
       throw UnsupportedError('Update the paired runtime for full-file diffs.');
     }
+    if (runtimeCapabilities.contains(mobileGitDiffSnapshotCapability)) {
+      return _readWorkspaceGitDiffSnapshot(workspaceId, relativePath, null, true);
+    }
     final result = MobileWorkspaceFileDiff.fromJson(
       await requestMap('mobile.workspaceFile.diff', <String, Object?>{
         'workspaceId': workspaceId,
@@ -2703,6 +2722,16 @@ mixin MobileRuntimeCodexWorkspaceRequests
     }
     return result;
   }
+
+  Future<MobileWorkspaceFileDiff> _readWorkspaceGitDiffSnapshot(
+    String workspaceId, String relativePath, String? area, bool fullContext,
+  ) => _gitDiffSnapshot.read(
+    workspaceId: workspaceId,
+    relativePath: relativePath,
+    area: area,
+    fullContext: fullContext,
+    request: (payload) => requestMap('mobile.workspaceFile.diff', payload),
+  );
 
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
     String workspaceId,
