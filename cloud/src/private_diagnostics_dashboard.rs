@@ -1,5 +1,5 @@
 //! Offline, read-only HTML report. Never starts an HTTP server or loads scripts.
-use super::{live_diagnostics, optional_value};
+use super::{diagnostics_overview::Observation, live_diagnostics};
 use crate::database::DatabaseDriver;
 use anyhow::{ensure, Context};
 use serde_json::Value;
@@ -9,6 +9,9 @@ use std::{
     io::{ErrorKind, Write as _},
     path::Path,
 };
+
+#[path = "private_diagnostics_views.rs"]
+mod views;
 
 const STYLE: &str = r#"
 :root{color-scheme:light dark;font:15px system-ui,sans-serif;--paper:#f5f7fb;--panel:#fff;--ink:#172133;--muted:#52647a;--line:#dbe2eb;--a:#1769c2;--b:#087f77;--c:#b66a11}
@@ -181,7 +184,10 @@ fn alert_state(value: &Value) -> (&'static str, &'static str) {
     }
 }
 
-fn render(driver: DatabaseDriver, now: i64, live: &Value, history: &Value) -> String {
+fn render(driver: DatabaseDriver, report: &Observation) -> String {
+    let now = report.now;
+    let live = &report.live;
+    let history = &report.history;
     let mut out = String::with_capacity(32 * 1024);
     let _ = write!(
         out,
@@ -251,7 +257,9 @@ fn render(driver: DatabaseDriver, now: i64, live: &Value, history: &Value) -> St
     } else {
         out.push_str("<tr><td colspan=\"3\">No alert observations.</td></tr>");
     }
-    out.push_str("</tbody></table></div></section><div class=\"charts\">");
+    out.push_str("</tbody></table></div></section>");
+    views::append_details(&mut out, &report.resources, &report.backups, history);
+    out.push_str("<div class=\"charts\">");
     let samples = history["samples"]
         .as_array()
         .map(Vec::as_slice)
@@ -347,13 +355,11 @@ fn write_new(path: &Path, html: &str) -> anyhow::Result<()> {
 }
 
 pub(super) fn export(driver: DatabaseDriver, path: &Path, now: i64) -> anyhow::Result<()> {
-    let address = optional_value("ALERA_BIND")?
-        .unwrap_or_else(|| "127.0.0.1:6769".into())
-        .parse()
-        .ok();
-    let live = live_diagnostics::read_from_env(driver, address, now);
-    let history = live_diagnostics::history_from_env(driver, now);
-    write_new(path, &render(driver, now, &live, &history))
+    write_new(path, &render(driver, &Observation::read(driver, now)))
+}
+
+pub(super) fn terminal_frame(driver: DatabaseDriver, report: &Observation) -> String {
+    views::terminal_frame(driver, report)
 }
 
 #[cfg(test)]

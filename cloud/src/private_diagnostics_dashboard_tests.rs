@@ -11,9 +11,13 @@ fn renders_offline_charts_and_unknown_states_without_injected_text() {
     ]});
     let html = render(
         DatabaseDriver::Sqlite,
-        341,
-        &json!({"state":"stale","liveWebSocketCount":null}),
-        &history,
+        &Observation {
+            now: 341,
+            live: json!({"state":"stale","liveWebSocketCount":null}),
+            history,
+            resources: json!({"state":"unavailable"}),
+            backups: json!({"state":"disabled"}),
+        },
     );
     assert!(html.contains("Stale / historical only"));
     assert!(html.contains("Unknown rule"));

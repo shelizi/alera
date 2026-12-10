@@ -66,6 +66,105 @@ fn rule(report: &Value, name: &str) -> Value {
         .clone()
 }
 
+fn event_kinds(report: &Value, name: &str) -> Vec<String> {
+    report["alertEvents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["rule"] == name)
+        .map(|event| event["kind"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn alert_events_survive_retention_and_restart_without_false_recovery() {
+    let (directory, scope) = fixture();
+    let writer = Writer::new(directory.path(), scope.clone()).unwrap();
+    let p = policy();
+    for n in 1..=4 {
+        sample(&writer, p, 100 + 60 * (n as i64 - 1), n, true);
+    }
+    let report = read(&writer.managed, &scope, 281).unwrap();
+    assert_eq!(
+        event_kinds(&report, "socketUtilizationPercent"),
+        ["activated"]
+    );
+    sample(&writer, p, 340, 5, false);
+    let report = read(&writer.managed, &scope, 341).unwrap();
+    assert_eq!(
+        event_kinds(&report, "socketUtilizationPercent"),
+        ["cleared", "activated"]
+    );
+    for n in 6..=8 {
+        sample(&writer, p, 100 + 60 * (n as i64 - 1), n, true);
+    }
+    writer.publish(521, false, None).unwrap();
+    let report = read(&writer.managed, &scope, 522).unwrap();
+    assert_eq!(rule(&report, "socketUtilizationPercent"), "unknown");
+    assert_eq!(
+        event_kinds(&report, "socketUtilizationPercent"),
+        ["activated", "cleared", "activated"]
+    );
+    drop(writer);
+    let writer = Writer::new(directory.path(), scope.clone()).unwrap();
+    sample(&writer, p, 580, 1, true);
+    let report = read(&writer.managed, &scope, 581).unwrap();
+    assert_eq!(
+        event_kinds(&report, "socketUtilizationPercent"),
+        ["interrupted", "activated", "cleared", "activated"]
+    );
+    assert_eq!(report["samples"].as_array().unwrap().len(), 4);
+    assert_eq!(report["alertEvents"][0]["observedAt"], 580);
+    assert!(!report.to_string().contains(&writer.instance_id.to_string()));
+}
+
+#[test]
+fn changed_thresholds_require_new_samples_and_legacy_history_is_readable() {
+    let (directory, scope) = fixture();
+    let writer = Writer::new(directory.path(), scope.clone()).unwrap();
+    let p = policy();
+    for n in 1..=3 {
+        sample(&writer, p, 100 + 60 * (n as i64 - 1), n, true);
+    }
+    let path = writer.managed.join(FILE);
+    let mut legacy: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    legacy.as_object_mut().unwrap().remove("events");
+    legacy.as_object_mut().unwrap().remove("alertEpoch");
+    fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    let report = read(&writer.managed, &scope, 221).unwrap();
+    assert_eq!(rule(&report, "socketUtilizationPercent"), "active");
+    assert!(report["alertEvents"].as_array().unwrap().is_empty());
+    let changed = Policy {
+        socket_percent: 85,
+        ..p
+    };
+    sample(&writer, changed, 280, 4, true);
+    let report = read(&writer.managed, &scope, 281).unwrap();
+    assert_eq!(
+        rule(&report, "socketUtilizationPercent"),
+        "insufficientData"
+    );
+    assert_eq!(
+        event_kinds(&report, "socketUtilizationPercent"),
+        ["configurationChanged"]
+    );
+    sample(&writer, changed, 340, 5, true);
+    assert_eq!(
+        rule(
+            &read(&writer.managed, &scope, 341).unwrap(),
+            "socketUtilizationPercent"
+        ),
+        "insufficientData"
+    );
+    sample(&writer, changed, 400, 6, true);
+    let report = read(&writer.managed, &scope, 401).unwrap();
+    assert_eq!(rule(&report, "socketUtilizationPercent"), "active");
+    assert_eq!(
+        event_kinds(&report, "socketUtilizationPercent"),
+        ["activated", "configurationChanged"]
+    );
+}
+
 #[test]
 fn retention_rates_and_consecutive_alerts_use_only_completed_intervals() {
     let (directory, scope) = fixture();

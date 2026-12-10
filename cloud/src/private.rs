@@ -41,6 +41,8 @@ mod admin_console;
 mod live_diagnostics;
 #[path = "private_diagnostics_dashboard.rs"]
 mod diagnostics_dashboard;
+#[path = "private_diagnostics_overview.rs"]
+mod diagnostics_overview;
 use storage::PrivateStore;
 
 const HELP: &str = "alera-cloud private init
@@ -48,6 +50,7 @@ alera-cloud private serve
 alera-cloud private status
 alera-cloud private history
 alera-cloud private dashboard <new-html-path>
+alera-cloud private watch (local live terminal)
 alera-cloud private backups
 alera-cloud private manage (local interactive terminal)
 alera-cloud private account-add <email> <google|github> <provider-subject>
@@ -452,6 +455,7 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
             println!("Private Relay dashboard exported (offline snapshot).");
             return Ok(());
         }
+        ["watch"] => return diagnostics_overview::watch(selection.driver).await,
         _ => {}
     }
     if matches!(args.as_slice(), [command] if command == "status" || command == "backups") {

@@ -13,6 +13,9 @@ use std::{
 };
 use uuid::Uuid;
 
+#[path = "private_diagnostics_events.rs"]
+mod events;
+
 const FILE: &str = "history.json";
 pub(super) const SAMPLE_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_SAMPLES: usize = 1440;
@@ -21,7 +24,7 @@ const MAX_GAP: i64 = 120;
 const MIN_GAP: i64 = 30;
 const CONSECUTIVE: usize = 3;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Policy {
     keep_samples: usize,
@@ -243,6 +246,10 @@ struct History {
     scope: Scope,
     policy: Policy,
     points: VecDeque<Point>,
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    events: VecDeque<events::Event>,
+    #[serde(default)]
+    alert_epoch: i64,
 }
 
 fn load(path: &Path) -> anyhow::Result<History> {
@@ -270,6 +277,11 @@ fn load(path: &Path) -> anyhow::Result<History> {
         );
         previous = Some(point.observed_at);
     }
+    ensure!(
+        history.alert_epoch >= 0 && history.alert_epoch <= previous.unwrap_or(0),
+        "invalid alert policy epoch"
+    );
+    events::validate(&history.events, previous)?;
     Ok(history)
 }
 
@@ -289,6 +301,8 @@ pub(super) fn publish(
             scope: writer.scope.clone(),
             policy,
             points: VecDeque::new(),
+            events: VecDeque::new(),
+            alert_epoch: 0,
         },
         Err(error) => return Err(error.into()),
     };
@@ -307,11 +321,18 @@ pub(super) fn publish(
             .is_none_or(|prior| point.observed_at > prior.observed_at),
         "history clock not increasing"
     );
+    let before = alerts(&history, true);
+    let policy_changed = history.policy != policy;
+    if policy_changed {
+        history.alert_epoch = now;
+    }
     history.policy = policy;
     history.points.push_back(point);
     while history.points.len() > policy.keep_samples {
         history.points.pop_front();
     }
+    let after = alerts(&history, true);
+    events::record(&mut history.events, now, &before, &after, policy_changed);
     let bytes = serde_json::to_vec(&history)?;
     ensure!(
         bytes.len() as u64 <= MAX_BYTES,
@@ -354,6 +375,9 @@ fn alerts(history: &History, fresh: bool) -> Vec<Value> {
     // A gap or process restart ends the current streak for all rules.
     let mut latest = Vec::new();
     for point in history.points.iter().rev().take(CONSECUTIVE + 1) {
+        if point.observed_at < history.alert_epoch {
+            break;
+        }
         if latest
             .last()
             .is_some_and(|newer: &&Point| !newer.contiguous(point))
@@ -406,7 +430,7 @@ fn alerts(history: &History, fresh: bool) -> Vec<Value> {
 }
 
 fn empty(state: &str) -> Value {
-    json!({"state":state,"sampleIntervalSeconds":SAMPLE_INTERVAL.as_secs(),"samples":[],"alerts":[]})
+    json!({"state":state,"sampleIntervalSeconds":SAMPLE_INTERVAL.as_secs(),"samples":[],"alerts":[],"alertEvents":[],"alertEventLimit":events::LIMIT})
 }
 
 pub(super) fn read(managed: &Path, scope: &Scope, now: i64) -> anyhow::Result<Value> {
@@ -449,6 +473,8 @@ pub(super) fn read(managed: &Path, scope: &Scope, now: i64) -> anyhow::Result<Va
         "retentionSamples":history.policy.keep_samples,
         "lastSampleAt":history.points.back().map(|point|point.observed_at),
         "alerts":alerts(&history,fresh),
+        "alertEvents":history.events.iter().rev().collect::<Vec<_>>(),
+        "alertEventLimit":events::LIMIT,
         "samples":samples,
     }))
 }

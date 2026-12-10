@@ -528,6 +528,32 @@ The snapshot is then in the protected host private-diagnostics directory.
 Use local administrator access to review it; never relax the directory
 permissions to make a report publicly readable.
 
+Use `alera-cloud private watch` for a local interactive terminal view
+that redraws every five seconds; Ctrl+C exits. It reads the same protected
+files and never opens a database or starts an HTTP listener. Use an
+ANSI-capable terminal. HTML exports remain offline, immutable snapshots.
+Both views include aggregate completed backup count, last completion,
+retained bytes and whether the completion time is past the configured
+interval. These are inventory observations, not fresh verification,
+backup failure detection or proof that the scheduler is running.
+SQLite storage usage reports file lengths for the database, WAL and SHM
+(a missing optional sidecar counts as zero); these are not disk allocation,
+free space or process memory. PostgreSQL-specific storage is not measured.
+
+The history record also retains the most recent 256 alert transitions
+independent of the sample retention count. `private history` returns
+`alertEvents` newest first. The HTML dashboard displays the last 20,
+the live view the last five, and the management summary the last ten.
+Events distinguish activated, cleared, interrupted and configurationChanged.
+Changing the history/threshold policy requires a new qualifying streak;
+an observed restart, gap or missing counter interval interrupts an active
+rule rather than asserting recovery. An interruption is recorded at the
+next valid sample, not at an inferred failure time. Stopping the server
+immediately makes current alerts unknown, but does not fabricate events.
+Earlier history records remain readable; no old events are backfilled.
+When downgrading to a binary that does not recognize these history fields,
+use a new dedicated diagnostics directory.
+
 ## Stop, upgrade, backup
 
 ### Consistent SQLite backup and verified restore

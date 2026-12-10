@@ -95,6 +95,7 @@ fn history_summary(driver: DatabaseDriver) -> Value {
         "lastSampleAt":report["lastSampleAt"],
         "retentionSamples":report["retentionSamples"],
         "alerts":report["alerts"],
+        "alertEvents":report["alertEvents"].as_array().map(|events|events.iter().take(10).collect::<Vec<_>>()),
     })
 }
 
