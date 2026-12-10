@@ -4,6 +4,76 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:crypto/crypto.dart';
 
 const mobileGitDiffSnapshotCapability = 'mobileWorkspaceGitDiffSnapshotV1';
+const mobileGitDiffDeltaCapability = 'mobileWorkspaceGitDiffDeltaV1';
+
+const _maxDeltaBytes = 512 * 1024;
+const _maxDeltaLines = 16384;
+const _maxDeltaEdits = 256;
+
+/// Unlike LineSplitter, keep every LF, CR and final unterminated line.
+List<String> _exactLines(String patch) {
+  final lines = <String>[];
+  var start = 0;
+  while (start < patch.length) {
+    final end = patch.indexOf('\n', start);
+    final next = end == -1 ? patch.length : end + 1;
+    lines.add(patch.substring(start, next));
+    if (lines.length > _maxDeltaLines) {
+      throw StateError('Git patch delta exceeds line limit.');
+    }
+    start = next;
+  }
+  return lines;
+}
+
+String _reconstructPatch(String previous, Object? edits) {
+  Never invalid() => throw StateError('Invalid Git patch delta.');
+  if (previous.length > _maxDeltaBytes ||
+      utf8.encode(previous).length > _maxDeltaBytes ||
+      edits is! List ||
+      edits.isEmpty ||
+      edits.length > _maxDeltaEdits) {
+    invalid();
+  }
+  final lines = _exactLines(previous);
+  final result = StringBuffer();
+  var units = 0;
+  var reused = false;
+  void append(String text) {
+    units += text.length;
+    if (units > _maxDeltaBytes) invalid();
+    result.write(text);
+  }
+
+  for (final edit in edits) {
+    if (edit is String && edit.isNotEmpty) {
+      append(edit);
+    } else if (edit is List &&
+        edit.length == 2 &&
+        edit[0] is int &&
+        edit[1] is int) {
+      final start = edit[0] as int;
+      final count = edit[1] as int;
+      if (start < 0 ||
+          count < 1 ||
+          start >= lines.length ||
+          count > lines.length - start) {
+        invalid();
+      }
+      reused = true;
+      for (var i = start; i < start + count; i++) {
+        append(lines[i]);
+      }
+    } else {
+      invalid();
+    }
+  }
+  if (!reused) invalid();
+  final patch = result.toString();
+  if (utf8.encode(patch).length > _maxDeltaBytes) invalid();
+  _exactLines(patch);
+  return patch;
+}
 
 typedef _Key = (String, String, String?, bool);
 
@@ -25,6 +95,7 @@ class MobileGitDiffSnapshotCache {
     required String relativePath,
     required String? area,
     required bool fullContext,
+    bool enableDelta = false,
     required Future<Map<String, Object?>> Function(Map<String, Object?>)
     request,
   }) async {
@@ -50,6 +121,7 @@ class MobileGitDiffSnapshotCache {
         'area': ?area,
         if (fullContext) 'fullContext': true,
         'diffSnapshotV1': true,
+        if (enableDelta) 'diffDeltaV1': true,
         if (previous != null) 'knownPatchSnapshot': previous.token,
       });
       final token = reply['patchSnapshot'];
@@ -58,6 +130,7 @@ class MobileGitDiffSnapshotCache {
       final instance = reply['instanceId'];
       final truncated = reply['truncated'];
       final unchanged = reply['patchUnchanged'];
+      final delta = reply['patchDelta'];
       if (reply['workspaceId'] != workspaceId ||
           reply['relativePath'] != relativePath ||
           reply['area'] != area ||
@@ -74,6 +147,7 @@ class MobileGitDiffSnapshotCache {
       if (unchanged == true) {
         if (previous == null ||
             reply.containsKey('patch') ||
+            reply.containsKey('patchDelta') ||
             token != previous.token ||
             digest != previous.digest ||
             instance != previous.instance ||
@@ -83,9 +157,26 @@ class MobileGitDiffSnapshotCache {
         }
         result = previous.value;
       } else {
-        final patch = reply['patch'];
-        if (patch is! String ||
-            sha256.convert(utf8.encode(patch)).toString() != digest) {
+        final String patch;
+        if (reply.containsKey('patchDelta')) {
+          if (!enableDelta ||
+              previous == null ||
+              delta is! Map ||
+              delta.length != 2 ||
+              delta['base'] != previous.token ||
+              token == previous.token ||
+              instance != previous.instance ||
+              project != previous.project ||
+              reply.containsKey('patch')) {
+            invalid();
+          }
+          patch = _reconstructPatch(previous.value.patch, delta['edits']);
+        } else {
+          final full = reply['patch'];
+          if (full is! String) invalid();
+          patch = full;
+        }
+        if (sha256.convert(utf8.encode(patch)).toString() != digest) {
           invalid();
         }
         result = MobileWorkspaceFileDiff(

@@ -2730,6 +2730,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
     relativePath: relativePath,
     area: area,
     fullContext: fullContext,
+    enableDelta: runtimeCapabilities.contains(mobileGitDiffDeltaCapability),
     request: (payload) => requestMap('mobile.workspaceFile.diff', payload),
   );
 
