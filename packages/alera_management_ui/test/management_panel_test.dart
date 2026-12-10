@@ -42,6 +42,7 @@ ManagementJson view() => {
 
 class Fixture {
   ManagementJson? action;
+  bool receiptArchive = false;
   List<ManagementJson> savedReceipts = [];
   bool stopped = false;
   ManagementJson currentView() {
@@ -56,6 +57,7 @@ class Fixture {
     }
     v['live'] = state;
     v['recentActionReceipts'] = savedReceipts;
+    if (receiptArchive) v['receiptArchiveVersion'] = 1;
     return v;
   }
 
@@ -67,6 +69,34 @@ class Fixture {
         'items': [currentView()],
       },
       'mobile.management.sessionStatus' => currentView(),
+      'mobile.management.actionReceipts' => {
+        'managementSessionId': session,
+        'items': [
+          if (payload['actionId'] == null ||
+              payload['actionId'] == 'dddddddd-dddd-4ddd-8ddd-dddddddddddd')
+            if (payload['beforeActionId'] != null)
+              {
+                'actionId': 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                'actionKind': 'settings',
+                'status': 'applied',
+                'note': 'Older receipt',
+              }
+            else
+              {
+                'actionId': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                'actionKind': 'agentMessage',
+                'status': 'delivered',
+                'note': 'Latest receipt',
+              },
+        ],
+        'hasOlder':
+            payload['beforeActionId'] == null && payload['actionId'] == null,
+        'cursorExpired': false,
+        'nextBeforeActionId':
+            payload['beforeActionId'] == null && payload['actionId'] == null
+            ? 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+            : null,
+      },
       'mobile.management.sessionHistory' => {
         'managementSessionId': session,
         'items': [],
@@ -132,6 +162,59 @@ Future<void> disposePanel(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'receipt archive pages and exact lookup remain scoped and read only',
+    (tester) async {
+      final f = Fixture()
+        ..receiptArchive = true
+        ..stopped = true;
+      tester.view.physicalSize = const Size(1024, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(panel(f, policy: access, expanded: true));
+      await settle(tester);
+      final browse = find.text('Browse receipt history');
+      expect(browse, findsOneWidget);
+      await tester.ensureVisible(browse);
+      await tester.tap(browse);
+      await settle(tester);
+      expect(find.textContaining('Latest receipt'), findsOneWidget);
+      final older = find.widgetWithText(TextButton, 'Older');
+      await tester.ensureVisible(older);
+      await tester.tap(older);
+      await settle(tester);
+      expect(find.textContaining('Older receipt'), findsOneWidget);
+      final pages = f.requests
+          .where((r) => r.$1 == 'mobile.management.actionReceipts')
+          .toList();
+      expect(pages.last.$2, {
+        'managementSessionId': session,
+        'limit': 16,
+        'beforeActionId': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      });
+      final field = find.widgetWithText(TextField, 'Action ID');
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd');
+      await tester.tap(find.byTooltip('Find exact receipt'));
+      await settle(tester);
+      expect(find.textContaining('Latest receipt'), findsOneWidget);
+      expect(
+        f.requests
+            .where((r) => r.$1 == 'mobile.management.actionReceipts')
+            .last
+            .$2,
+        {
+          'managementSessionId': session,
+          'limit': 16,
+          'actionId': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        },
+      );
+      expect(find.widgetWithText(FilledButton, 'Approve'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
   testWidgets('delivery and native turn observation remain distinct', (
     tester,
   ) async {

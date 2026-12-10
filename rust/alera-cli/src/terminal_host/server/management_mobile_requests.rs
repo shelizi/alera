@@ -22,6 +22,11 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
         "sessionStatus" | "startSession" | "flushHistory" => {
             (&["managementSessionId"], true, false)
         }
+        "actionReceipts" => (
+            &["managementSessionId", "beforeActionId", "actionId", "limit"],
+            true,
+            false,
+        ),
         "sessionHistory" => (
             &[
                 "managementSessionId",
@@ -104,7 +109,9 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     use ManagementMobileAccess::*;
     match method {
         "access" => true,
-        "sessions" | "sessionStatus" | "sessionHistory" | "events" => mode != Disabled,
+        "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "events" => {
+            mode != Disabled
+        }
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
         | "flushHistory" => matches!(mode, Control | Review),
@@ -464,6 +471,25 @@ mod tests {
             .unwrap();
         assert_eq!(durable[0]["status"], "applied");
         assert_eq!(durable[0]["actionId"], proposal["actionId"]);
+        let archive = actor
+            .handle_mobile_management_request(
+                3,
+                "mobile.management.actionReceipts",
+                &json!({"managementSessionId":id,"actionId":proposal["actionId"]}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(archive["items"][0]["status"], "applied");
+        assert!(archive["items"][0].get("action").is_none());
+        let cross = actor
+            .handle_mobile_management_request(
+                3,
+                "mobile.management.actionReceipts",
+                &json!({"managementSessionId":other,"actionId":proposal["actionId"]}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cross["items"], json!([]));
         assert_eq!(
             actor
                 .runtime_store

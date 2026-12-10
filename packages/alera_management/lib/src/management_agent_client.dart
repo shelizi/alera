@@ -76,6 +76,23 @@ class ManagementAgentClient {
   Future<ManagementJson> flushHistory(String id) =>
       request('flushHistory', {'managementSessionId': id});
 
+  Future<ManagementJson> actionReceipts(
+    String id, {
+    String? beforeActionId,
+    String? actionId,
+    int limit = 16,
+  }) {
+    if (beforeActionId != null && actionId != null) {
+      throw ArgumentError('Choose one receipt archive direction');
+    }
+    return request('actionReceipts', {
+      'managementSessionId': id,
+      'limit': limit,
+      if (beforeActionId != null) 'beforeActionId': beforeActionId,
+      if (actionId != null) 'actionId': actionId,
+    });
+  }
+
   Future<ManagementJson> history(
     String id, {
     int? after,

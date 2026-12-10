@@ -5,6 +5,182 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+/// On-demand archive pages are kept separate from the frequently refreshed
+/// recent receipts. Unmounting on scope or policy change discards every page.
+class _ManagementReceiptArchive extends StatefulWidget {
+  const _ManagementReceiptArchive({
+    super.key,
+    required this.client,
+    required this.sessionId,
+  });
+  final ManagementAgentClient client;
+  final String sessionId;
+  @override
+  State<_ManagementReceiptArchive> createState() =>
+      _ManagementReceiptArchiveState();
+}
+
+class _ManagementReceiptArchiveState extends State<_ManagementReceiptArchive> {
+  final _query = TextEditingController();
+  ManagementJson? _page;
+  final List<String?> _back = [];
+  String? _before;
+  bool _busy = false;
+  bool _searching = false;
+  String? _error;
+  static final _uuid = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+  );
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({
+    String? before,
+    String? action,
+    bool reset = false,
+    bool goBack = false,
+  }) async {
+    if (_busy) return;
+    if (action != null && !_uuid.hasMatch(action)) {
+      setState(() => _error = 'Enter a complete Action ID.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final page = await widget.client.actionReceipts(
+        widget.sessionId,
+        beforeActionId: before,
+        actionId: action,
+      );
+      if (!mounted) return;
+      final items = managementItems(page['items']);
+      if (page['managementSessionId'] != widget.sessionId ||
+          items.length > 16 ||
+          items.any(
+            (r) =>
+                r['actionId'] is! String ||
+                !_uuid.hasMatch(r['actionId'] as String),
+          ) ||
+          items.map((r) => r['actionId']).toSet().length != items.length ||
+          (action != null &&
+              (items.length > 1 ||
+                  items.any((r) => r['actionId'] != action))) ||
+          (page['hasOlder'] == true &&
+              (items.isEmpty ||
+                  page['nextBeforeActionId'] != items.last['actionId'] ||
+                  page['nextBeforeActionId'] == before))) {
+        throw const FormatException('Invalid receipt archive');
+      }
+      setState(() {
+        if (reset || action != null || page['cursorExpired'] == true) {
+          _back.clear();
+        } else if (goBack) {
+          if (_back.isNotEmpty) _back.removeLast();
+        } else if (before != null) {
+          _back.add(_before);
+        }
+        _before = before;
+        _searching = action != null;
+        _page = page;
+      });
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => _error =
+              'Could not read saved receipts. Refresh history to retry.',
+        );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = managementItems(_page?['items']);
+    final next = _page?['nextBeforeActionId'] as String?;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_page == null)
+          OutlinedButton(
+            onPressed: _busy ? null : () => unawaited(_load(reset: true)),
+            child: const Text('Browse receipt history'),
+          )
+        else ...[
+          TextField(
+            controller: _query,
+            decoration: InputDecoration(
+              labelText: 'Action ID',
+              suffixIcon: IconButton(
+                tooltip: 'Find exact receipt',
+                icon: const Icon(Icons.search),
+                onPressed: _busy
+                    ? null
+                    : () => unawaited(
+                        _load(action: _query.text.trim(), reset: true),
+                      ),
+              ),
+            ),
+            onSubmitted: (text) =>
+                unawaited(_load(action: text.trim(), reset: true)),
+          ),
+          Wrap(
+            spacing: 4,
+            children: [
+              TextButton(
+                onPressed: _busy ? null : () => unawaited(_load(reset: true)),
+                child: const Text('Newest'),
+              ),
+              TextButton(
+                onPressed: _busy || _searching || _back.isEmpty
+                    ? null
+                    : () => unawaited(_load(before: _back.last, goBack: true)),
+                child: const Text('Newer'),
+              ),
+              TextButton(
+                onPressed:
+                    _busy ||
+                        _searching ||
+                        _page?['hasOlder'] != true ||
+                        next == null
+                    ? null
+                    : () => unawaited(_load(before: next)),
+                child: const Text('Older'),
+              ),
+            ],
+          ),
+          if (_page?['cursorExpired'] == true)
+            const Text('Older records were pruned. Select Newest to reload.')
+          else if (items.isEmpty)
+            const Text('No saved receipt found in this session.'),
+          for (final receipt in items)
+            ListTile(
+              dense: true,
+              title: Text("${receipt['actionKind']} · ${receipt['status']}"),
+              subtitle: SelectableText(
+                [
+                  receipt['actionId'],
+                  receipt['createdAt'],
+                  receipt['note'],
+                  if (receipt['taskStatus'] is String)
+                    'Native turn: ${receipt['taskStatus']} (success not verified)',
+                ].whereType<String>().join('\n'),
+              ),
+            ),
+        ],
+        if (_busy) const LinearProgressIndicator(),
+        if (_error != null) Text(_error!),
+      ],
+    );
+  }
+}
+
 class ManagementAgentPanel extends StatefulWidget {
   const ManagementAgentPanel({
     super.key,
@@ -1328,6 +1504,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                     : null,
               ),
           ],
+        ),
+      if (_fresh && _canRead && _view['receiptArchiveVersion'] == 1)
+        _ManagementReceiptArchive(
+          key: ValueKey('receipt-archive-$id-$_selectionEpoch'),
+          client: widget.client,
+          sessionId: id,
         ),
     ];
     final earlier = cache.hasOlder;

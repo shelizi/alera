@@ -317,12 +317,220 @@ impl RuntimeStore {
     }
 }
 
+impl RuntimeStore {
+    /// Stable historical archive ordered by immutable creation time.
+    /// The cursor is an exact action ID scoped to the named session.
+    pub async fn management_action_receipt_page(
+        &self,
+        session: &str,
+        live_generation: Option<&str>,
+        before_action: Option<&str>,
+        exact_action: Option<&str>,
+        limit: i64,
+    ) -> Result<Value> {
+        if !uuid(session)
+            || live_generation.is_some_and(|g| !uuid(g))
+            || before_action.is_some_and(|id| !uuid(id))
+            || exact_action.is_some_and(|id| !uuid(id))
+            || (before_action.is_some() && exact_action.is_some())
+            || !(1..=32).contains(&limit)
+        {
+            bail!("Invalid management receipt archive scope");
+        }
+        let mut tx = self.pool().begin().await?;
+        let exists: Option<String> =
+            sqlx::query_scalar("SELECT id FROM managementSessions WHERE id=?")
+                .bind(session)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if exists.is_none() {
+            bail!("Unknown management session");
+        }
+        let cursor = if let Some(before) = before_action {
+            let created: Option<String> = sqlx::query_scalar(
+                "SELECT createdAt FROM managementActionReceipts WHERE sessionId=? AND actionId=?",
+            )
+            .bind(session)
+            .bind(before)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let Some(created) = created else {
+                return Ok(
+                    json!({"managementSessionId":session,"items":[],"cursorExpired":true,"hasOlder":false,"nextBeforeActionId":null}),
+                );
+            };
+            Some((created, before))
+        } else {
+            None
+        };
+        let rows = if let Some(action) = exact_action {
+            sqlx::query("SELECT generation,receiptJson,updatedAt,createdAt FROM managementActionReceipts WHERE sessionId=? AND actionId=?")
+                .bind(session).bind(action).fetch_all(&mut *tx).await?
+        } else if let Some((created, before)) = cursor {
+            sqlx::query("SELECT generation,receiptJson,updatedAt,createdAt FROM managementActionReceipts WHERE sessionId=? AND (createdAt<? OR (createdAt=? AND actionId<?)) ORDER BY createdAt DESC,actionId DESC LIMIT ?")
+                .bind(session).bind(&created).bind(&created).bind(before).bind(limit+1).fetch_all(&mut *tx).await?
+        } else {
+            sqlx::query("SELECT generation,receiptJson,updatedAt,createdAt FROM managementActionReceipts WHERE sessionId=? ORDER BY createdAt DESC,actionId DESC LIMIT ?")
+                .bind(session).bind(limit+1).fetch_all(&mut *tx).await?
+        };
+        tx.commit().await?;
+        let has_older = exact_action.is_none() && rows.len() > limit as usize;
+        let mut items = Vec::new();
+        for row in rows.into_iter().take(limit as usize) {
+            let generation: String = row.try_get("generation")?;
+            let raw: String = row.try_get("receiptJson")?;
+            let updated: String = row.try_get("updatedAt")?;
+            let created: String = row.try_get("createdAt")?;
+            let mut item = summary(
+                &serde_json::from_str(&raw)?,
+                &generation,
+                &updated,
+                live_generation,
+            );
+            item["createdAt"] = json!(created);
+            items.push(item);
+        }
+        let next = if has_older {
+            items
+                .last()
+                .map(|row| row["actionId"].clone())
+                .unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
+        Ok(
+            json!({"managementSessionId":session,"items":items,"cursorExpired":false,
+            "hasOlder":has_older,"nextBeforeActionId":next}),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::management_acp::ManagementProvider;
     fn id() -> String {
         uuid::Uuid::new_v4().to_string()
+    }
+    #[tokio::test]
+    async fn management_receipt_archive_is_stable_scoped_and_read_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let session = id();
+        let other = id();
+        let generation = id();
+        let other_gen = id();
+        for (s, g) in [(&session, &generation), (&other, &other_gen)] {
+            store
+                .create_management_session(s, ManagementProvider::Codex, s, true)
+                .await
+                .unwrap();
+            store
+                .begin_management_native_open(s, g, None)
+                .await
+                .unwrap();
+            store
+                .bind_management_native_session(s, g, &format!("native-{s}"), true)
+                .await
+                .unwrap();
+        }
+        let mut ids = Vec::new();
+        for _ in 0..5 {
+            let action = id();
+            let receipt = json!({"actionId":action,"turnId":id(),"status":"applying","action":{"kind":"agentMessage","text":"private payload"}});
+            store
+                .claim_management_action_receipt(&session, &generation, &receipt)
+                .await
+                .unwrap();
+            ids.push(action);
+        }
+        let foreign = id();
+        let receipt = json!({"actionId":foreign,"turnId":id(),"status":"applying","action":{"kind":"settings","changes":[{"value":"private"}]}});
+        store
+            .claim_management_action_receipt(&other, &other_gen, &receipt)
+            .await
+            .unwrap();
+        let first = store
+            .management_action_receipt_page(&session, Some(&generation), None, None, 2)
+            .await
+            .unwrap();
+        assert_eq!(first["items"].as_array().unwrap().len(), 2);
+        assert_eq!(first["hasOlder"], true);
+        let cursor = first["nextBeforeActionId"].as_str().unwrap().to_owned();
+        let oldest = store
+            .management_action_receipt_page(&session, None, None, None, 32)
+            .await
+            .unwrap()["items"][4]["actionId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let (_, mut receipt) = store
+            .management_action_receipt(&generation, &oldest)
+            .await
+            .unwrap()
+            .unwrap();
+        receipt["status"] = json!("failed");
+        receipt["result"] = json!({"message":"No operation"});
+        store
+            .settle_management_action_receipt(&session, &generation, &receipt)
+            .await
+            .unwrap();
+        let second = store
+            .management_action_receipt_page(&session, None, Some(&cursor), None, 2)
+            .await
+            .unwrap();
+        let third = store
+            .management_action_receipt_page(
+                &session,
+                None,
+                second["nextBeforeActionId"].as_str(),
+                None,
+                2,
+            )
+            .await
+            .unwrap();
+        let seen = [&first, &second, &third]
+            .iter()
+            .flat_map(|page| {
+                page["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| row["actionId"].as_str().unwrap().to_owned())
+            })
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(seen, ids.into_iter().collect());
+        assert_eq!(third["hasOlder"], false);
+        assert_eq!(third["items"][0]["actionId"], oldest);
+        assert_eq!(third["items"][0]["status"], "failed");
+        assert_eq!(
+            store
+                .management_action_receipt_page(&session, None, Some(&foreign), None, 16)
+                .await
+                .unwrap()["cursorExpired"],
+            true
+        );
+        assert_eq!(
+            store
+                .management_action_receipt_page(&session, None, None, Some(&foreign), 16)
+                .await
+                .unwrap()["items"],
+            json!([])
+        );
+        let exact = store
+            .management_action_receipt_page(&session, None, None, Some(&oldest), 16)
+            .await
+            .unwrap();
+        assert_eq!(exact["items"][0]["actionId"], oldest);
+        assert!(!exact.to_string().contains("private payload"));
+        assert!(store
+            .management_action_receipt_page(&session, None, Some(&cursor), Some(&oldest), 16)
+            .await
+            .is_err());
+        assert!(store
+            .management_action_receipt_page(&session, None, None, None, 33)
+            .await
+            .is_err());
     }
     #[tokio::test]
     async fn management_turn_evidence_is_separate_from_delivery_and_exact() {

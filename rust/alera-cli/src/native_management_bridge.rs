@@ -58,6 +58,11 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "sessionStatus" | "startSession" | "flushHistory" => {
             (&["managementSessionId"], true, false)
         }
+        "actionReceipts" => (
+            &["managementSessionId", "beforeActionId", "actionId", "limit"],
+            true,
+            false,
+        ),
         "sessionHistory" => (
             &[
                 "managementSessionId",

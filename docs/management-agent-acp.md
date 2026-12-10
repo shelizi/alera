@@ -214,9 +214,28 @@ generation may read that exact observation using alera.get_action_status.
 Historical summaries contain observation status, times and report
 availability, not the report text or native paths. Classic, GPUI and
 mobile distinguish start observed, turn ended, interrupted and not
-observed. The new shared Flutter UI passed six tests and static analysis;
-current-source Rust tests for the observer, native Hook fixture and SQLite
-evidence are pending.
+observed. Commit b7359da96 passed 38 focused CLI/Host tests and 15 core
+tests (including native Hook fixture and SQLite evidence), plus six shared
+Flutter Widget tests and static analysis.
+
+### Historical receipt archive
+
+The session status advertises receiptArchiveVersion: 1. The authenticated
+desktop and explicitly permitted mobile read-only route actionReceipts
+requires a canonical managementSessionId, an optional exact actionId or
+exclusive beforeActionId cursor, and a page limit of 1-32 (default 16).
+Both clients load pages only on request. Rows are ordered by immutable
+createdAt and actionId, with a dedicated SQLite index; late delivery or
+task-observation updates cannot move a record between pages. Missing or
+pruned cursors return cursorExpired rather than skipping to another
+session or silently restarting. Exact lookup cannot retrieve another
+session's receipt. The result uses the redacted summary projection only:
+no full historical instruction, setting values, report text or native
+transcript paths, and no historical approval buttons. Classic/mobile and
+native GPUI provide newest/newer/older and exact Action ID lookup, reset
+the archive on session changes and do not restore old action admission.
+The new shared Flutter archive test and previous regressions passed
+7/7. Current Rust archive and native GPUI validation remain pending.
 
 ## Multi-session backend and client contract
 

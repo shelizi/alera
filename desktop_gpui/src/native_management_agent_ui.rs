@@ -13,6 +13,7 @@ enum Mode {
     Create,
     Rename,
     Settings,
+    Receipts,
 }
 struct LocalSession {
     draft: Entity<QuickOpenInput>,
@@ -49,6 +50,11 @@ pub(super) struct NativeManagementPanel {
     title: Entity<QuickOpenInput>,
     search: Entity<QuickOpenInput>,
     adapter: Entity<QuickOpenInput>,
+    receipt_query: Entity<QuickOpenInput>,
+    receipt_page: Value,
+    receipt_before: Option<String>,
+    receipt_back: Vec<Option<String>>,
+    receipt_searching: bool,
     preferences: Option<Value>,
     providers: Vec<Value>,
     provider: Option<String>,
@@ -97,7 +103,9 @@ impl NativeManagementPanel {
         let title = cx.new(|cx| QuickOpenInput::automation_input("Session title", false, cx));
         let search = cx.new(|cx| QuickOpenInput::automation_input("Search sessions", false, cx));
         let adapter = cx.new(|cx| QuickOpenInput::automation_input("ACP adapter path", false, cx));
-        for input in [&title, &search, &adapter] {
+        let receipt_query =
+            cx.new(|cx| QuickOpenInput::automation_input("Exact Action ID", false, cx));
+        for input in [&title, &search, &adapter, &receipt_query] {
             cx.observe(input, |_, _, cx| cx.notify()).detach();
         }
         cx.spawn(async move |owner, cx| loop {
@@ -132,6 +140,11 @@ impl NativeManagementPanel {
             title,
             search,
             adapter,
+            receipt_query,
+            receipt_page: Value::Null,
+            receipt_before: None,
+            receipt_back: Vec::new(),
+            receipt_searching: false,
             preferences: None,
             providers: vec![],
             provider: None,
@@ -152,6 +165,11 @@ impl NativeManagementPanel {
         self.open = !self.open;
         self.epoch = self.epoch.wrapping_add(1);
         self.fresh = false;
+        if !self.open && self.mode == Mode::Receipts {
+            self.mode = Mode::Chat;
+            self.receipt_page = Value::Null;
+            self.receipt_back.clear();
+        }
         if self.open {
             self.list_due = true;
             self.history_due = true;
@@ -184,6 +202,8 @@ impl NativeManagementPanel {
             self.epoch = self.epoch.wrapping_add(1);
             self.fresh = false;
             self.view = Value::Null;
+            self.receipt_page = Value::Null;
+            self.receipt_back.clear();
             self.history_due = true;
             self.last_history = None;
             self.prepend = None;
@@ -243,6 +263,14 @@ impl NativeManagementPanel {
                             panel.list_due = false;
                         }
                         if panel.selected != poll.session_id {
+                            // The polling owner can choose a replacement when
+                            // the selected session disappears from the list.
+                            // Do not leave another session's archive visible.
+                            if panel.mode == Mode::Receipts {
+                                panel.mode = Mode::Chat;
+                                panel.receipt_page = Value::Null;
+                                panel.receipt_back.clear();
+                            }
                             panel.selected = poll.session_id.clone();
                             if let Some(id) = panel.selected.clone() {
                                 panel.ensure_local(&id, cx);
@@ -677,6 +705,208 @@ impl NativeManagementPanel {
                     ),
             )
             .child(self.search.clone())
+            .child(rows)
+            .into_any_element()
+    }
+    fn load_receipts(
+        &mut self,
+        before: Option<String>,
+        exact: Option<String>,
+        reset: bool,
+        back: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || self.mode != Mode::Receipts {
+            return;
+        }
+        let Some(id) = self.selected.clone() else {
+            return;
+        };
+        if exact
+            .as_deref()
+            .is_some_and(|v| !uuid::Uuid::parse_str(v).is_ok_and(|u| u.to_string() == v))
+        {
+            self.error = Some("Enter a complete Action ID.".into());
+            cx.notify();
+            return;
+        }
+        let mut payload = json!({"managementSessionId":id,"limit":16});
+        if let Some(cursor) = before.as_ref() {
+            payload["beforeActionId"] = json!(cursor);
+        }
+        if let Some(action) = exact.as_ref() {
+            payload["actionId"] = json!(action);
+        }
+        self.request(
+            "actionReceipts",
+            payload,
+            move |panel, result, _| {
+                if !panel.open
+                    || panel.mode != Mode::Receipts
+                    || panel.selected.as_deref() != Some(id.as_str())
+                {
+                    return;
+                }
+                let Ok(page) = result else {
+                    return;
+                };
+                let valid = page["managementSessionId"] == id
+                    && page["items"].as_array().is_some_and(|items| {
+                        let ids = items
+                            .iter()
+                            .filter_map(|r| r["actionId"].as_str())
+                            .collect::<std::collections::HashSet<_>>();
+                        items.len() <= 16
+                            && ids.len() == items.len()
+                            && ids.iter().all(|s| {
+                                uuid::Uuid::parse_str(s).is_ok_and(|u| u.to_string() == *s)
+                            })
+                            && exact.as_ref().is_none_or(|action| {
+                                items.len() <= 1
+                                    && items
+                                        .iter()
+                                        .all(|r| r["actionId"].as_str() == Some(action.as_str()))
+                            })
+                            && (page["hasOlder"] != true
+                                || (items
+                                    .last()
+                                    .is_some_and(|r| r["actionId"] == page["nextBeforeActionId"])
+                                    && page["nextBeforeActionId"].as_str() != before.as_deref()))
+                    });
+                if !valid {
+                    panel.error = Some("Invalid receipt archive scope.".into());
+                    return;
+                }
+                if reset || exact.is_some() || page["cursorExpired"] == true {
+                    panel.receipt_back.clear();
+                } else if back {
+                    panel.receipt_back.pop();
+                } else if before.is_some() {
+                    panel.receipt_back.push(panel.receipt_before.clone());
+                }
+                panel.receipt_before = before;
+                panel.receipt_searching = exact.is_some();
+                panel.receipt_page = page;
+            },
+            cx,
+        );
+    }
+    fn open_receipts(&mut self, cx: &mut Context<Self>) {
+        if !self.fresh || self.view["receiptArchiveVersion"] != 1 || self.busy {
+            return;
+        }
+        self.mode = Mode::Receipts;
+        self.receipt_page = Value::Null;
+        self.receipt_before = None;
+        self.receipt_back.clear();
+        self.receipt_searching = false;
+        self.receipt_query
+            .update(cx, |input, cx| input.set_query("", cx));
+        self.load_receipts(None, None, true, false, cx);
+    }
+    fn receipt_archive(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let next = self.receipt_page["nextBeforeActionId"]
+            .as_str()
+            .map(str::to_owned);
+        let previous = self.receipt_back.last().cloned();
+        let mut rows = div()
+            .id("management-receipt-archive-rows")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_2();
+        if self.receipt_page["cursorExpired"] == true {
+            rows = rows.child("Older records were pruned. Select Newest to reload.");
+        } else if let Some(items) = self.receipt_page["items"].as_array() {
+            if items.is_empty() {
+                rows = rows.child("No saved receipt found in this session.");
+            }
+            for receipt in items {
+                let task = if receipt["taskStatus"].is_string() {
+                    format!(
+                        "Native turn: {} (success not verified)",
+                        field(receipt, "taskStatus")
+                    )
+                } else {
+                    String::new()
+                };
+                rows = rows.child(
+                    div()
+                        .bg(rgb(ELEVATED))
+                        .rounded_md()
+                        .p_2()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(format!(
+                            "{} - {}",
+                            field(receipt, "actionKind"),
+                            field(receipt, "status")
+                        ))
+                        .child(div().text_xs().child(format!(
+                            "{}\n{}\n{}\n{}",
+                            field(receipt, "actionId"),
+                            field(receipt, "createdAt"),
+                            field(receipt, "note"),
+                            task
+                        ))),
+                );
+            }
+        }
+        div()
+            .p_2()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child("Saved receipt history (read-only)")
+            .child(self.receipt_query.clone())
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(
+                        action("receipt-find", "Find", !self.busy).on_click(cx.listener(
+                            |p, _, _, cx| {
+                                let query = p.receipt_query.read(cx).query().trim().to_owned();
+                                p.load_receipts(None, Some(query), true, false, cx);
+                            },
+                        )),
+                    )
+                    .child(action("receipt-newest", "Newest", !self.busy).on_click(
+                        cx.listener(|p, _, _, cx| p.load_receipts(None, None, true, false, cx)),
+                    ))
+                    .child(
+                        action(
+                            "receipt-newer",
+                            "Newer",
+                            !self.busy && !self.receipt_searching && previous.is_some(),
+                        )
+                        .on_click(cx.listener(move |p, _, _, cx| {
+                            if let Some(before) = previous.clone() {
+                                p.load_receipts(before, None, false, true, cx);
+                            }
+                        })),
+                    )
+                    .child(
+                        action(
+                            "receipt-older",
+                            "Older",
+                            !self.busy
+                                && !self.receipt_searching
+                                && self.receipt_page["hasOlder"] == true
+                                && next.is_some(),
+                        )
+                        .on_click(cx.listener(move |p, _, _, cx| {
+                            if let Some(before) = next.clone() {
+                                p.load_receipts(Some(before), None, false, false, cx);
+                            }
+                        })),
+                    ),
+            )
             .child(rows)
             .into_any_element()
     }
@@ -1147,6 +1377,16 @@ impl NativeManagementPanel {
         if let Some(scope) = scope.as_ref() {
             messages = messages.children(self.reviews(scope, cx));
         }
+        if self.view["receiptArchiveVersion"] == 1 {
+            messages = messages.child(
+                action(
+                    "management-receipt-history",
+                    "Browse receipt history",
+                    enabled,
+                )
+                .on_click(cx.listener(|p, _, _, cx| p.open_receipts(cx))),
+            );
+        }
         if let Some(saved) = self.view["recentActionReceipts"].as_array() {
             let recent = saved
                 .iter()
@@ -1398,6 +1638,21 @@ impl Render for NativeManagementPanel {
                     .text_color(rgb(0xe38383))
                     .child(error.clone()),
             );
+        }
+        if self.mode == Mode::Receipts {
+            return panel
+                .child(
+                    action("management-receipt-back", "Back to conversation", true).on_click(
+                        cx.listener(|p, _, _, cx| {
+                            p.mode = Mode::Chat;
+                            p.receipt_page = Value::Null;
+                            p.receipt_back.clear();
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(self.receipt_archive(cx))
+                .into_any_element();
         }
         if matches!(self.mode, Mode::Create | Mode::Rename | Mode::Settings) {
             return panel

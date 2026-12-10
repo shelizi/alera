@@ -71,6 +71,7 @@ pub(super) fn is_session_request(method: &str) -> bool {
             | "managementAgent.createSession"
             | "managementAgent.updateSession"
             | "managementAgent.sessionStatus"
+            | "managementAgent.actionReceipts"
             | "managementAgent.sessionHistory"
             | "managementAgent.startSession"
             | "managementAgent.flushHistory"
@@ -211,7 +212,51 @@ impl ServerActor {
                 }
                 let mut result = view(&record, live, false);
                 result["recentActionReceipts"] = json!(receipts);
+                result["receiptArchiveVersion"] = json!(1);
                 Ok(result)
+            }
+            "managementAgent.actionReceipts" => {
+                fields(
+                    payload,
+                    &["managementSessionId", "beforeActionId", "actionId", "limit"],
+                )?;
+                let id = id(payload)?;
+                let optional_id = |key: &str| -> HostResult<Option<&str>> {
+                    match payload.get(key) {
+                        None => Ok(None),
+                        Some(v) => v
+                            .as_str()
+                            .filter(|s| uuid::Uuid::parse_str(s).is_ok_and(|u| u.to_string() == *s))
+                            .map(Some)
+                            .ok_or_else(|| HostError::format("Invalid receipt action identity.")),
+                    }
+                };
+                let before = optional_id("beforeActionId")?;
+                let action = optional_id("actionId")?;
+                if before.is_some() && action.is_some() {
+                    return Err(HostError::format(
+                        "Choose an archive page or one exact action.",
+                    ));
+                }
+                let limit = payload
+                    .get("limit")
+                    .map_or(Some(16), Value::as_i64)
+                    .filter(|n| (1..=32).contains(n))
+                    .ok_or_else(|| HostError::format("Invalid receipt archive page limit."))?;
+                let live = self.management_agent.named_status(id);
+                let live_generation = live
+                    .as_ref()
+                    .filter(|v| {
+                        matches!(
+                            v["phase"].as_str(),
+                            Some("starting" | "ready" | "queued" | "running" | "cancelling")
+                        )
+                    })
+                    .and_then(|v| v["generation"].as_str());
+                self.runtime_store
+                    .management_action_receipt_page(id, live_generation, before, action, limit)
+                    .await
+                    .map_err(|_| HostError::state("Management receipt archive unavailable."))
             }
             "managementAgent.sessionHistory" => {
                 fields(
