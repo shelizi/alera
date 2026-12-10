@@ -161,6 +161,23 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
         final key = _savedBranchKey(selectedRef);
         final cache = ref.read(mobileGitReadCacheProvider);
         final previous = cache.peek<MobileWorkspaceGitHistory>(key, client);
+        final previousBranch = previous?.selectedBranch;
+        // Resolve the saved name again before confirming its cached prefix.
+        // A moved or ambiguous shorthand must not reuse another branch.
+        final refreshBase = previous != null &&
+                previous.paged &&
+                !previous.unchanged &&
+                previous.branchScope == 'all' &&
+                previous.selectedTag == null &&
+                previousBranch != null &&
+                (selectedRef == previousBranch.name ||
+                    selectedRef ==
+                        '${previousBranch.remote ? 'refs/remotes/' : 'refs/heads/'}${previousBranch.name}') &&
+                previous.snapshot != null &&
+                previous.snapshot!.count == previous.commits.length &&
+                client.supportsWorkspaceGitSavedBranchRefresh
+            ? previous
+            : null;
         final history = await timing.timeShared(
           () => cache.load<MobileWorkspaceGitHistory>(
             key,
@@ -168,10 +185,16 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
             () async => reuseMobileGitHistoryRows(
               previous,
               await timing.timeClient(
-                () => client.loadWorkspaceGitSavedBranchHistory(
-                  key.workspace,
-                  selectedRef,
-                ),
+                () => refreshBase != null
+                    ? client.refreshWorkspaceGitSavedBranchHistory(
+                        key.workspace,
+                        selectedRef,
+                        previous: refreshBase,
+                      )
+                    : client.loadWorkspaceGitSavedBranchHistory(
+                        key.workspace,
+                        selectedRef,
+                      ),
               ),
             ),
             joinInitial: true,

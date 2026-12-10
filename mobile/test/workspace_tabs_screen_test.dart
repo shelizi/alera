@@ -152,6 +152,113 @@ class _GraphRuntime implements MobileRuntimeClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// A paged saved branch with 80 commits, so a revisit must keep the 20 rows
+/// beyond the original page instead of merely repainting the first 60.
+class _PagedSavedGraphRuntime extends _GraphRuntime {
+  _PagedSavedGraphRuntime({required this.refreshSupported})
+      : super(savedBranchSupported: true);
+
+  final bool refreshSupported;
+  final refreshBases = <MobileWorkspaceGitHistory>[];
+  final pageOffsets = <int>[];
+  static const selected = MobileGitSelectedBranch(
+    name: 'feature/topic', remote: false,
+  );
+  static String oid(int n) => n.toRadixString(16).padLeft(40, '0');
+  static MobileWorkspaceGitCommit row(int n) => MobileWorkspaceGitCommit(
+    id: oid(n + 1),
+    summary: 'Paged commit $n',
+    message: 'Paged commit $n',
+    author: 'Author',
+    timestamp: n + 1,
+    parents: n == 0 ? [] : [oid(n)],
+  );
+  final rows = List.generate(80, (i) => row(79 - i));
+
+  @override
+  bool get supportsWorkspaceGitSavedBranchRefresh => refreshSupported;
+
+  MobileWorkspaceGitHistory page({
+    int offset = 0,
+    int limit = 60,
+    bool advanced = false,
+  }) {
+    final all = advanced ? [row(80), ...rows] : rows;
+    final end = (offset + limit).clamp(0, all.length);
+    return MobileWorkspaceGitHistory(
+      branch: 'main',
+      branchScope: 'all',
+      selectedBranch: selected,
+      paged: true,
+      refs: [
+        MobileWorkspaceGitRef(
+          name: selected.name, remote: false, commitId: all.first.id,
+        ),
+      ],
+      commits: List.unmodifiable(all.sublist(offset, end)),
+      truncated: end < all.length,
+      nextCursor: end < all.length
+          ? MobileGitHistoryCursor(offset: end, fingerprint: 'a' * 64)
+          : null,
+      snapshot: MobileGitHistorySnapshot(
+        count: end,
+        rootsFingerprint: (advanced ? 'd' : 'b') * 64,
+        fingerprint: (end == 60 ? 'c' : 'e') * 64,
+      ),
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitSavedBranchHistory(
+    String workspaceId,
+    String savedRef, {
+    int limit = 60,
+  }) async {
+    expect(savedRef, selected.name);
+    requests.add((workspaceId, MobileGitBranchScope.all, 'saved:$savedRef', limit));
+    final pending = nextSaved;
+    nextSaved = null;
+    return pending != null ? pending.future : page(limit: limit);
+  }
+
+  @override
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
+    String workspaceId, {
+    required MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selectedBranch,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    if (selectedBranch == null) {
+      return super.loadWorkspaceGitHistoryPage(
+        workspaceId, scope: scope, limit: limit, cursor: cursor,
+      );
+    }
+    expect(selectedBranch.matches(selected), isTrue);
+    expect(cursor?.offset, 60);
+    requests.add((workspaceId, scope, selectedBranch.name, limit));
+    pageOffsets.add(cursor!.offset);
+    return page(offset: cursor.offset, limit: limit);
+  }
+
+  @override
+  Future<MobileWorkspaceGitHistory> refreshWorkspaceGitSavedBranchHistory(
+    String workspaceId,
+    String savedRef, {
+    required MobileWorkspaceGitHistory previous,
+    int limit = 60,
+  }) async {
+    expect(refreshSupported, isTrue);
+    expect(savedRef, selected.name);
+    expect(previous.snapshot?.count, previous.commits.length);
+    refreshBases.add(previous);
+    requests.add((workspaceId, MobileGitBranchScope.all, 'refresh:$savedRef', limit));
+    final pending = nextSaved;
+    nextSaved = null;
+    return pending != null ? pending.future : previous;
+  }
+}
+
 class _GraphConnection extends HostConnectionController {
   _GraphConnection(this.client, {this.currentClient});
   final MobileRuntimeClient client;
@@ -1119,6 +1226,134 @@ void main() {
         }
         debugPrint('Saved graph revisit controlled timing ($outcome): $measured');
       }
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final outcome in ['unchanged', 'advanced', 'legacy']) {
+    testWidgets('saved graph preserves loaded page depth ($outcome)', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final runtime = _PagedSavedGraphRuntime(refreshSupported: outcome != 'legacy');
+      final cache = MobileGitReadCache();
+      final samples = <Map<String, Object?>>[];
+      final perf = MobileGitHistoryPerf(
+        nowUs: () => tester.binding.clock.now().microsecondsSinceEpoch,
+        emit: samples.add,
+      );
+      const MobileGitReadKey key = (
+        host: 'host-1', workspace: 'workspace-1', view: 'history',
+        perspective: ('savedBranch', 'feature/topic', 60),
+      );
+      final client = _GraphTabClient()
+        ..tabs = [
+          const WorkspaceTabSummary(
+            id: 'graph', workspaceId: 'workspace-1', kind: 'gitHistory',
+            title: 'All Graph', payload: {},
+          ),
+          const WorkspaceTabSummary(
+            id: 'branch', workspaceId: 'workspace-1', kind: 'gitHistory',
+            title: 'Saved branch',
+            payload: {
+              'gitHistoryAllBranches': false,
+              'gitHistorySelectedRef': 'feature/topic',
+            },
+          ),
+        ];
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-1').overrideWith((ref) async => client),
+            workspaceClientProvider('host-1').overrideWith((ref) async => client),
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _GraphConnection(runtime),
+            ),
+            mobileGitReadCacheProvider.overrideWithValue(cache),
+            mobileGitHistoryPerfProvider.overrideWithValue(perf),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceTabsScreen(
+              hostId: 'host-1', initialTabId: 'branch', selectFallbackTab: false,
+              workspace: WorkspaceSummary(
+                id: 'workspace-1', projectId: 'project-1',
+                name: 'Workspace', path: '/repo',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      MobileWorkspaceGitHistory? cached() =>
+          cache.peek<MobileWorkspaceGitHistory>(key, runtime);
+      expect(cached()!.commits.length, 60);
+      expect(runtime.requests.length, 1);
+      expect(runtime.refreshBases, isEmpty);
+      final view = find.byType(CustomScrollView).last;
+      // Exercise actual History paging through scroll-triggered prefetch.
+      for (var i = 0; i < 100 && cached()!.commits.length < 80; i++) {
+        await tester.drag(view, const Offset(0, -500));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      final previous = cached()!;
+      expect(previous.commits.length, 80);
+      expect(previous.snapshot!.count, 80);
+      expect(runtime.pageOffsets, [60]);
+      expect(runtime.requests.length, 2);
+      // Return to the top so the delayed preview and new tip are observable.
+      for (var i = 0; i < 100 && find.text('Paged commit 79').evaluate().isEmpty; i++) {
+        await tester.drag(view, const Offset(0, 500));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Paged commit 79'), findsOneWidget);
+      await tester.tap(find.text('All Graph'));
+      await tester.pumpAndSettle();
+      final before = runtime.requests.length;
+      final pending = Completer<MobileWorkspaceGitHistory>();
+      runtime.nextSaved = pending;
+      samples.clear();
+      await tester.tap(find.text('Saved branch'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      final screen = find.byType(WorkspaceGitHistoryScreen);
+      expect(screen, findsOneWidget);
+      expect(tester.widget<WorkspaceGitHistoryScreen>(screen)
+          .initialHistory!.history.commits.length, 80);
+      expect(find.text('Paged commit 79'), findsOneWidget);
+      expect(samples, isEmpty);
+      expect(runtime.requests.length, before + 1);
+      if (outcome == 'legacy') {
+        expect(runtime.refreshBases, isEmpty);
+        expect(runtime.requests.last.$3, 'saved:feature/topic');
+        pending.complete(runtime.page());
+      } else {
+        expect(runtime.refreshBases.single, same(previous));
+        expect(runtime.requests.last.$3, 'refresh:feature/topic');
+        pending.complete(outcome == 'advanced'
+            ? runtime.page(limit: 81, advanced: true)
+            : previous);
+      }
+      await tester.pumpAndSettle();
+      final expected = outcome == 'legacy' ? 60 : outcome == 'advanced' ? 81 : 80;
+      expect(cached()!.commits.length, expected);
+      expect(cached()!.snapshot!.count, expected);
+      if (outcome != 'legacy') {
+        expect(cached()!.commits.last, same(previous.commits.last));
+      }
+      expect(runtime.requests.length, before + 1);
+      expect(samples.single['commits'], expected);
+      expect(samples.single['clientCalls'], 1);
+      expect(samples.single['firstFrameCached'], isTrue);
+      expect(samples.single['firstFrameUs'] as int, lessThan(300000));
+      expect(samples.single['freshFrameUs'] as int, greaterThanOrEqualTo(300000));
+      expect(find.text('Showing previous history · Updating…'), findsNothing);
+      debugPrint('Saved graph depth ($outcome): ${samples.single}');
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);
     });
