@@ -24,6 +24,7 @@ import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 import 'package:alera_mobile/src/core/mobile_protocol.dart';
+import 'package:alera_mobile/src/core/mobile_git_history_trace.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_device_credentials.dart';
 import 'package:alera_mobile/src/features/diagnostics/infra/crash_reporting.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_binary_output_payload.dart';
@@ -374,13 +375,14 @@ class MobileRuntimeClient._(
       'type': type,
       'payload': payload,
     });
+    final historyTiming = MobileGitHistoryWirePerf.begin(type, payload);
     unawaited(
       _sendTransport(encoded).catchError((error, stackTrace) {
         _handleSocketError(error, stackTrace);
       }),
     );
     final effectiveTimeout = timeout ?? _requestTimeout;
-    return completer.future.timeout(
+    final reply = completer.future.timeout(
       effectiveTimeout,
       onTimeout: () {
         _pending.remove(id);
@@ -391,6 +393,7 @@ class MobileRuntimeClient._(
         );
       },
     );
+    return historyTiming == null ? reply : historyTiming.observe(reply);
   }
 
   @override
