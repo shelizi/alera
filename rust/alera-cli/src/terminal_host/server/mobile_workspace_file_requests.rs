@@ -1208,7 +1208,7 @@ async fn read_mobile_workspace_git_status(
     let project_id = workspace.project_id.clone();
     let instance_id = workspace.instance_id.clone();
     let read = move || async move { spawn_blocking_workspace("Workspace Git status", move || {
-        let root = open_validated_mobile_workspace_root(&workspace.path, known_roots)?;
+        let root = open_mobile_git_status_root(&workspace.path, known_roots)?;
         let repo = open_mobile_git_repository(root.canonical_path())?;
         let scope = json!(["status",workspace.id,workspace.project_id,workspace.instance_id,root.canonical_path()]).to_string();
         let key = mobile_workspace_git_status_preview::Key::new(root.canonical_path(), scope.clone());
@@ -2691,6 +2691,21 @@ fn absolute_workspace_file_target(
     Ok((root, relative))
 }
 
+// The exact registered root is already the deepest possible authorization
+// boundary. Opening it verifies its directory handle against the canonical
+// path; no unrelated registered directory can make that boundary narrower.
+// Keep the original containment/protected-path validation for aliases or
+// descendants, and do not cache directory handles or authorization.
+fn open_mobile_git_status_root(
+    candidate: &str,
+    roots: Vec<String>,
+) -> HostResult<WorkspaceFileRoot> {
+    if roots.iter().any(|root| root == candidate) {
+        return open_workspace_file_root(candidate).map_err(workspace_file_error);
+    }
+    open_validated_mobile_workspace_root(candidate, roots)
+}
+
 fn open_validated_mobile_workspace_root(
     candidate: &str,
     roots: Vec<String>,
@@ -2749,6 +2764,57 @@ mod tests {
     use serde_json::json;
     use std::collections::HashMap;
     use std::path::Path;
+
+    #[test]
+    fn mobile_git_status_registered_root_fast_path_preserves_boundaries() {
+        let directory = tempfile::tempdir().unwrap();
+        let base = directory.path();
+        let registered = base.join("registered");
+        let nested = registered.join("src");
+        let protected = registered.join(".git");
+        let outside = base.join("outside");
+        for path in [&nested, &protected, &outside] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let path = |value: &Path| value.to_string_lossy().into_owned();
+        let mut roots = vec![path(&registered)];
+        for i in 0..96 {
+            let other = base.join(format!("other-{i:03}"));
+            std::fs::create_dir(&other).unwrap();
+            roots.push(path(&other));
+        }
+        let missing = base.join("missing");
+        roots.push(path(&missing));
+        for candidate in [&registered, &nested, &protected, &outside, &missing] {
+            let slow = super::open_validated_mobile_workspace_root(&path(candidate), roots.clone());
+            let fast = super::open_mobile_git_status_root(&path(candidate), roots.clone());
+            assert_eq!(slow.is_ok(), fast.is_ok(), "{candidate:?}");
+            if let (Ok(slow), Ok(fast)) = (slow, fast) {
+                assert_eq!(slow.canonical_path(), fast.canonical_path());
+            }
+        }
+        assert!(super::open_mobile_git_status_root(&path(&protected), roots.clone()).is_err());
+        assert!(super::open_mobile_git_status_root(&path(&outside), roots.clone()).is_err());
+        assert!(super::open_mobile_git_status_root(&path(&missing), roots.clone()).is_err());
+        // Alternate the order to reduce warm-cache bias; do not assert timing.
+        let mut legacy = std::time::Duration::ZERO;
+        let mut fast = std::time::Duration::ZERO;
+        let candidate = path(&registered);
+        for i in 0..8 {
+            for use_fast in [i % 2 == 0, i % 2 != 0] {
+                let start = std::time::Instant::now();
+                if use_fast {
+                    super::open_mobile_git_status_root(&candidate, roots.clone()).unwrap();
+                    fast += start.elapsed();
+                } else {
+                    super::open_validated_mobile_workspace_root(&candidate, roots.clone()).unwrap();
+                    legacy += start.elapsed();
+                }
+            }
+        }
+        eprintln!("Git status root validation ({} registered paths, 8 iterations): legacy {:?}, exact {:?}",
+            roots.len(), legacy / 8, fast / 8);
+    }
 
     #[test]
     fn mobile_git_full_context_is_opt_in_bounded_and_exact_path_scoped() {
