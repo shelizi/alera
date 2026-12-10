@@ -98,11 +98,12 @@ class _WorkspaceGitRefsScreenState
         widget.targetOid == selected.commitOid &&
         widget.sourceTagWorkspace?.sameWorkspace(state) == true &&
         state.tags?.items.any(
-          (tag) =>
-              tag.name == selected.name &&
-              tag.objectOid == selected.objectOid &&
-              tag.commitOid == selected.commitOid,
-        ) == true;
+              (tag) =>
+                  tag.name == selected.name &&
+                  tag.objectOid == selected.objectOid &&
+                  tag.commitOid == selected.commitOid,
+            ) ==
+            true;
   }
 
   Future<void> _load() async {
@@ -507,16 +508,234 @@ class _WorkspaceGitRefsScreenState
     final canArchive = client?.supportsWorkspaceGitArchive == true;
     final target = widget.targetOid ?? state?.snapshot.headOid;
     final query = _search.text.trim().toLowerCase();
-    final visible =
-        catalog?.items
-            .where(
-              (tag) =>
-                  tag.name.toLowerCase().contains(query) ||
-                  tag.objectOid.contains(query) ||
-                  (tag.commitOid?.contains(query) ?? false),
-            )
-            .toList() ??
-        const <MobileGitTag>[];
+    final visible = query.isEmpty
+        ? catalog?.items ?? const <MobileGitTag>[]
+        : catalog?.items
+                  .where(
+                    (tag) =>
+                        tag.name.toLowerCase().contains(query) ||
+                        tag.objectOid.contains(query) ||
+                        (tag.commitOid?.contains(query) ?? false),
+                  )
+                  .toList() ??
+              const <MobileGitTag>[];
+    final headers = <Widget>[
+      if (_busy) const LinearProgressIndicator(),
+      if (_notice != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(_notice!),
+        ),
+      if (_creation case final creation?) ...[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(creation.workspace.name),
+          subtitle: Text(creation.workspace.path),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => WorkspaceTabsScreen(
+                hostId: widget.hostId,
+                workspace: creation.workspace,
+              ),
+            ),
+          ),
+          icon: const Icon(Icons.open_in_new),
+          label: const Text('Open worktree'),
+        ),
+      ],
+      if (state != null) ...[
+        Text('Current branch: ${state.snapshot.branch}'),
+        if (state.snapshot.state != 'clean')
+          const Text('Finish the current Git operation before changing refs.'),
+        if (_tags) ...[
+          const Text(
+            'Local Git tags. Deleting a tag here does not delete it from a remote.',
+          ),
+          if (canTransfer) ...[
+            DropdownButton<String>(
+              isExpanded: true,
+              value: remote,
+              items: [
+                for (final name in catalog!.remotes)
+                  DropdownMenuItem(
+                    value: name,
+                    child: Text(name, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (name) => setState(() => _remote = name),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy || state.snapshot.state != 'clean'
+                  ? null
+                  : () => _transferTags(),
+              icon: const Icon(Icons.download),
+              label: const Text('Fetch tags'),
+            ),
+          ],
+          OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () => setState(() => _showCreate = !_showCreate),
+            icon: Icon(_showCreate ? Icons.close : Icons.add),
+            label: Text(_showCreate ? 'Hide creation form' : 'New tag'),
+          ),
+        ],
+        if (_showCreate && !_completed && target != null) ...[
+          const SizedBox(height: 12),
+          Text('Target: ${widget.targetLabel ?? 'Current HEAD'}'),
+          SelectableText(target),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _name,
+            enabled: !_busy,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: _tags ? 'Tag name' : 'Branch name',
+              border: const OutlineInputBorder(),
+              errorText:
+                  _name.text.isNotEmpty &&
+                      !validMobileLocalBranchName(_name.text)
+                  ? 'Invalid Git name'
+                  : null,
+            ),
+          ),
+          if (_tags) ...[
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Annotated tag'),
+              subtitle: const Text('Include a tag message'),
+              value: _annotated,
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _annotated = value),
+            ),
+            if (_annotated)
+              TextField(
+                controller: _message,
+                enabled: !_busy,
+                maxLines: 3,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Tag message',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+          ],
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _canCreate(state) ? _create : null,
+            child: Text(_createLabel),
+          ),
+        ],
+        if (catalog != null) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Find tag or commit',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          Text(
+            '${visible.length} of ${catalog.items.length}${catalog.truncated ? '+' : ''} tags',
+          ),
+          if (catalog.truncated)
+            const Text(
+              'Showing a bounded tag list. Use desktop for tags outside this list.',
+            ),
+          if (visible.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('No matching tags'),
+            ),
+        ],
+      ] else if (!_loading && _notice == null)
+        const Text('Connection changed. Refresh before continuing.'),
+    ];
+    Widget tagRow(
+      MobileGitTag tag,
+      MobileGitIntegrationState state,
+    ) => ListTile(
+      key: ValueKey('git-tag-${tag.name}'),
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.sell_outlined),
+      title: Text(tag.name),
+      subtitle: Text(
+        '${tag.annotated ? 'Annotated' : 'Lightweight'} · ${tag.commitOid?.substring(0, 12) ?? 'Non-commit object'}',
+      ),
+      trailing: PopupMenuButton<String>(
+        enabled: !_busy,
+        tooltip: 'Actions for tag ${tag.name}',
+        onSelected: (value) async {
+          if (value == 'delete') {
+            await _delete(tag);
+          } else if (value == 'push') {
+            await _transferTags(tag: tag);
+          } else if (value == 'history') {
+            await _browseTag(tag);
+          } else if (value == 'archive') {
+            await _exportTag(tag);
+          } else if (value == 'worktree') {
+            await _openTagWorktree(tag);
+          } else {
+            await Clipboard.setData(
+              ClipboardData(
+                text: value == 'copyCommit' ? tag.commitOid! : tag.objectOid,
+              ),
+            );
+          }
+        },
+        itemBuilder: (_) => [
+          if (tag.commitOid != null && canBrowseTag)
+            const PopupMenuItem(
+              value: 'history',
+              child: Text('Browse tag history'),
+            ),
+          if (tag.commitOid != null &&
+              client?.supportsWorkspaceGitCommitActions == true)
+            PopupMenuItem(
+              value: 'worktree',
+              enabled: state.snapshot.state == 'clean',
+              child: const Text('Open in new worktree'),
+            ),
+          if (tag.commitOid != null && canArchive)
+            const PopupMenuItem(
+              value: 'archive',
+              child: Text('Export tag archive'),
+            ),
+          if (tag.commitOid != null)
+            const PopupMenuItem(
+              value: 'copyCommit',
+              child: Text('Copy commit ID'),
+            ),
+          const PopupMenuItem(
+            value: 'copyObject',
+            child: Text('Copy tag object ID'),
+          ),
+          if (canTransfer)
+            PopupMenuItem(
+              value: 'push',
+              enabled: state.snapshot.state == 'clean',
+              child: Text('Push tag to $remote'),
+            ),
+          PopupMenuItem(
+            value: 'delete',
+            enabled: state.snapshot.state == 'clean',
+            child: const Text('Delete local tag'),
+          ),
+        ],
+      ),
+    );
+    final indices = <Key, int>{
+      for (var i = 0; i < visible.length; i++)
+        ValueKey('git-tag-${visible[i].name}'): headers.length + i,
+    };
     return PopScope(
       canPop: !_writing,
       child: Scaffold(
@@ -531,223 +750,13 @@ class _WorkspaceGitRefsScreenState
           ],
         ),
         body: SafeArea(
-          child: ListView(
+          child: ListView.builder(
             padding: const EdgeInsets.all(12),
-            children: [
-              if (_busy) const LinearProgressIndicator(),
-              if (_notice != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(_notice!),
-                ),
-              if (_creation case final creation?) ...[
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(creation.workspace.name),
-                  subtitle: Text(creation.workspace.path),
-                ),
-                FilledButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => WorkspaceTabsScreen(
-                        hostId: widget.hostId,
-                        workspace: creation.workspace,
-                      ),
-                    ),
-                  ),
-                  icon: const Icon(Icons.open_in_new),
-                  label: const Text('Open worktree'),
-                ),
-              ],
-              if (state != null) ...[
-                Text('Current branch: ${state.snapshot.branch}'),
-                if (state.snapshot.state != 'clean')
-                  const Text(
-                    'Finish the current Git operation before changing refs.',
-                  ),
-                if (_tags) ...[
-                  const Text(
-                    'Local Git tags. Deleting a tag here does not delete it from a remote.',
-                  ),
-                  if (canTransfer) ...[
-                    DropdownButton<String>(
-                      isExpanded: true,
-                      value: remote,
-                      items: [
-                        for (final name in catalog!.remotes)
-                          DropdownMenuItem(
-                            value: name,
-                            child: Text(name, overflow: TextOverflow.ellipsis),
-                          ),
-                      ],
-                      onChanged: _busy
-                          ? null
-                          : (name) => setState(() => _remote = name),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _busy || state.snapshot.state != 'clean'
-                          ? null
-                          : () => _transferTags(),
-                      icon: const Icon(Icons.download),
-                      label: const Text('Fetch tags'),
-                    ),
-                  ],
-                  OutlinedButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => setState(() => _showCreate = !_showCreate),
-                    icon: Icon(_showCreate ? Icons.close : Icons.add),
-                    label: Text(_showCreate ? 'Hide creation form' : 'New tag'),
-                  ),
-                ],
-                if (_showCreate && !_completed && target != null) ...[
-                  const SizedBox(height: 12),
-                  Text('Target: ${widget.targetLabel ?? 'Current HEAD'}'),
-                  SelectableText(target),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _name,
-                    enabled: !_busy,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      labelText: _tags ? 'Tag name' : 'Branch name',
-                      border: const OutlineInputBorder(),
-                      errorText:
-                          _name.text.isNotEmpty &&
-                              !validMobileLocalBranchName(_name.text)
-                          ? 'Invalid Git name'
-                          : null,
-                    ),
-                  ),
-                  if (_tags) ...[
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Annotated tag'),
-                      subtitle: const Text('Include a tag message'),
-                      value: _annotated,
-                      onChanged: _busy
-                          ? null
-                          : (value) => setState(() => _annotated = value),
-                    ),
-                    if (_annotated)
-                      TextField(
-                        controller: _message,
-                        enabled: !_busy,
-                        maxLines: 3,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          labelText: 'Tag message',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                  ],
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _canCreate(state) ? _create : null,
-                    child: Text(_createLabel),
-                  ),
-                ],
-                if (catalog != null) ...[
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _search,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'Find tag or commit',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  Text(
-                    '${visible.length} of ${catalog.items.length}${catalog.truncated ? '+' : ''} tags',
-                  ),
-                  if (catalog.truncated)
-                    const Text(
-                      'Showing a bounded tag list. Use desktop for tags outside this list.',
-                    ),
-                  if (visible.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Text('No matching tags'),
-                    ),
-                  for (final tag in visible)
-                    ListTile(
-                      key: ValueKey('git-tag-${tag.name}'),
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.sell_outlined),
-                      title: Text(tag.name),
-                      subtitle: Text(
-                        '${tag.annotated ? 'Annotated' : 'Lightweight'} · ${tag.commitOid?.substring(0, 12) ?? 'Non-commit object'}',
-                      ),
-                      trailing: PopupMenuButton<String>(
-                        enabled: !_busy,
-                        tooltip: 'Actions for tag ${tag.name}',
-                        onSelected: (value) async {
-                          if (value == 'delete') {
-                            await _delete(tag);
-                          } else if (value == 'push') {
-                            await _transferTags(tag: tag);
-                          } else if (value == 'history') {
-                            await _browseTag(tag);
-                          } else if (value == 'archive') {
-                            await _exportTag(tag);
-                          } else if (value == 'worktree') {
-                            await _openTagWorktree(tag);
-                          } else {
-                            await Clipboard.setData(
-                              ClipboardData(
-                                text: value == 'copyCommit'
-                                    ? tag.commitOid!
-                                    : tag.objectOid,
-                              ),
-                            );
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          if (tag.commitOid != null && canBrowseTag)
-                            const PopupMenuItem(
-                              value: 'history',
-                              child: Text('Browse tag history'),
-                            ),
-                          if (tag.commitOid != null &&
-                              client?.supportsWorkspaceGitCommitActions == true)
-                            PopupMenuItem(
-                              value: 'worktree',
-                              enabled: state.snapshot.state == 'clean',
-                              child: const Text('Open in new worktree'),
-                            ),
-                          if (tag.commitOid != null && canArchive)
-                            const PopupMenuItem(
-                              value: 'archive',
-                              child: Text('Export tag archive'),
-                            ),
-                          if (tag.commitOid != null)
-                            const PopupMenuItem(
-                              value: 'copyCommit',
-                              child: Text('Copy commit ID'),
-                            ),
-                          const PopupMenuItem(
-                            value: 'copyObject',
-                            child: Text('Copy tag object ID'),
-                          ),
-                          if (canTransfer)
-                            PopupMenuItem(
-                              value: 'push',
-                              enabled: state.snapshot.state == 'clean',
-                              child: Text('Push tag to $remote'),
-                            ),
-                          PopupMenuItem(
-                            value: 'delete',
-                            enabled: state.snapshot.state == 'clean',
-                            child: const Text('Delete local tag'),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ] else if (!_loading && _notice == null)
-                const Text('Connection changed. Refresh before continuing.'),
-            ],
+            itemCount: headers.length + visible.length,
+            findChildIndexCallback: (key) => indices[key],
+            itemBuilder: (context, index) => index < headers.length
+                ? headers[index]
+                : tagRow(visible[index - headers.length], state!),
           ),
         ),
       ),

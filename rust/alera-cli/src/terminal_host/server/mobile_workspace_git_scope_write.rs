@@ -7,6 +7,8 @@ use alera_core::git::{
 };
 
 const MAX_STAGE_SELECTION: usize = 50;
+#[path = "mobile_workspace_git_scope_linked_write.rs"]
+pub(super) mod linked;
 const MAX_STAGE_BYTES: u64 = 128 * 1024 * 1024;
 
 fn state(message: impl Into<String>) -> HostError {
@@ -26,7 +28,7 @@ fn checked_token(raw: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn index_fingerprint(index: &Index) -> String {
+pub(super) fn index_fingerprint(index: &Index) -> String {
     let mut digest = Sha256::new();
     for entry in index.iter() {
         digest.update((entry.path.len() as u64).to_le_bytes());
@@ -68,7 +70,7 @@ pub(super) fn head_identity(repo: &Repository) -> HostResult<(String, String)> {
 fn regular_mode(mode: u32) -> bool {
     matches!(mode, 0o100644 | 0o100755)
 }
-fn regular_git_entries(repo: &Repository, index: &Index, path: &str) -> HostResult<()> {
+pub(super) fn regular_git_entries(repo: &Repository, index: &Index, path: &str) -> HostResult<()> {
     if let Some(entry) = index.get_path(Path::new(path), 0) {
         if !regular_mode(entry.mode) {
             return Err(state(
@@ -332,6 +334,15 @@ pub(in super::super) async fn handle(
     payload: &Value,
 ) -> HostResult<Value> {
     use MobileWorkspaceFileOperation::*;
+    if matches!(
+        operation,
+        WorkspaceGitScopeGitlinkReview | WorkspaceGitScopeGitlinkApply
+    ) {
+        return linked::gitlink::handle(owner, store, operation, payload).await;
+    }
+    if payload.get("inspectionToken").is_some() {
+        return linked::handle(owner, store, operation, payload).await;
+    }
     let keys: &[&str] = match operation {
         WorkspaceGitScopeStageReview => &["workspaceId", "gitRoot", "relativePaths", "stage"],
         WorkspaceGitScopeStageApply => &[

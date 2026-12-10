@@ -3,6 +3,8 @@ use super::*;
 use git2::{BranchType, FileMode, Sort};
 #[path = "mobile_workspace_git_scope_file_history.rs"]
 mod file_history;
+#[path = "mobile_workspace_git_scope_remote.rs"]
+pub(super) mod remote;
 
 const PAGE: usize = 40;
 const HISTORY_LIMIT: usize = 2000;
@@ -15,7 +17,7 @@ fn unavailable() -> HostError {
 fn git_error(_: git2::Error) -> HostError {
     unavailable()
 }
-fn oid(raw: &str) -> HostResult<Oid> {
+pub(super) fn oid(raw: &str) -> HostResult<Oid> {
     if raw.len() != 40
         || !raw
             .bytes()
@@ -25,7 +27,7 @@ fn oid(raw: &str) -> HostResult<Oid> {
     }
     Oid::from_str(raw).map_err(git_error)
 }
-fn observed_head(
+pub(super) fn observed_head(
     root: &WorkspaceNestedGitRoot,
     repo: &Repository,
 ) -> HostResult<(Option<String>, Oid)> {
@@ -86,12 +88,17 @@ struct Revision {
     branch: Option<String>,
     base: Option<Oid>,
     target: Oid,
+    tag_oid: Option<Oid>,
 }
 
 impl Revision {
     fn json(&self) -> Value {
-        json!({"kind":self.kind,"targetBranch":self.branch,
-            "baseCommit":self.base.map(|v|v.to_string()),"targetCommit":self.target.to_string()})
+        let mut result = json!({"kind":self.kind,"targetBranch":self.branch,
+            "baseCommit":self.base.map(|v|v.to_string()),"targetCommit":self.target.to_string()});
+        if let Some(oid) = self.tag_oid {
+            result["targetTagOid"] = json!(oid.to_string());
+        }
+        result
     }
 }
 
@@ -103,6 +110,7 @@ fn revision(
 ) -> HostResult<Revision> {
     let kind = require_string_key(payload, "kind")?;
     let target = oid(&require_string_key(payload, "targetCommit")?)?;
+    let mut tag_oid = None;
     let (branch, base) = match kind.as_str() {
         "commit" => {
             if !payload["targetBranch"].is_null()
@@ -131,6 +139,24 @@ fn revision(
             }
             (Some(name), Some(head))
         }
+        "remote" => {
+            let name = require_string_key(payload, "targetBranch")?;
+            if remote::tracking_oid(root, repo, &name)? != target {
+                return Err(unavailable());
+            }
+            (Some(name), Some(head))
+        }
+        "tag" => {
+            let name = require_string_key(payload, "targetBranch")?;
+            let observed = tags::exact(root, repo, &name)?;
+            if observed.commit != target
+                || observed.oid != oid(&require_string_key(payload, "targetTagOid")?)?
+            {
+                return Err(unavailable());
+            }
+            tag_oid = Some(observed.oid);
+            (Some(name), Some(head))
+        }
         _ => return Err(HostError::format("Unknown nested revision selection.")),
     };
     Ok(Revision {
@@ -138,6 +164,7 @@ fn revision(
         branch,
         base,
         target,
+        tag_oid,
     })
 }
 
@@ -275,8 +302,27 @@ pub(in super::super) async fn handle(
         "expectedHeadOid",
         "scopeToken",
     ];
+    let linked_read = payload.get("inspectionToken").is_some();
+    if linked_read {
+        keys.push("inspectionToken");
+        if !matches!(
+            operation,
+            WorkspaceGitScopeHistory
+                | WorkspaceGitScopeFileHistory
+                | WorkspaceGitScopeBlame
+                | WorkspaceGitScopeRevisionFiles
+                | WorkspaceGitScopeRevisionPatch
+        ) || (matches!(
+            operation,
+            WorkspaceGitScopeRevisionFiles | WorkspaceGitScopeRevisionPatch
+        ) && payload["kind"] != "commit")
+        {
+            return Err(unavailable());
+        }
+    }
     match operation {
         WorkspaceGitScopeHistory => keys.push("offset"),
+        WorkspaceGitScopeRemoteStatus => (),
         WorkspaceGitScopeFileHistory | WorkspaceGitScopeBlame => {
             keys.extend(["relativePath", "offset"])
         }
@@ -289,6 +335,13 @@ pub(in super::super) async fn handle(
             "relativePath",
         ]),
         _ => return Err(HostError::format("Unknown nested history request.")),
+    }
+    if matches!(
+        operation,
+        WorkspaceGitScopeRevisionFiles | WorkspaceGitScopeRevisionPatch
+    ) && payload["kind"] == "tag"
+    {
+        keys.push("targetTagOid");
     }
     if !write::keys_exact(payload, &keys) {
         return Err(HostError::format("Invalid nested history arguments."));
@@ -312,10 +365,25 @@ pub(in super::super) async fn handle(
             &relative,
             "",
         )?;
-        let root = open_workspace_nested_git_root(&workspace_root, &relative)
-            .map_err(workspace_file_error)?;
-        let repo = verify_repository(&root)?;
-        let (branch, head) = observed_head(&root, &repo)?;
+        let root = if linked_read {
+            open_workspace_nested_git_inspection_root(&workspace_root, &relative)
+        } else {
+            open_workspace_nested_git_root(&workspace_root, &relative)
+        }
+        .map_err(workspace_file_error)?;
+        let opened = inspection::open(&root, &workspace_root, &roots)?;
+        let repo = &opened.repo;
+        let linked = root.kind() != WorkspaceNestedGitKind::Independent;
+        if linked != linked_read {
+            return Err(unavailable());
+        }
+        if linked
+            && payload["inspectionToken"]
+                != inspection::token(&workspace, &root, &relative, &opened)?
+        {
+            return Err(unavailable());
+        }
+        let (branch, head) = inspection::observed_head(&root, repo)?;
         if payload["expectedBranch"] != json!(branch)
             || oid(&require_string_key(&payload, "expectedHeadOid")?)? != head
         {
@@ -327,9 +395,17 @@ pub(in super::super) async fn handle(
             &root,
             &relative,
             "history",
-            &json!([branch, head.to_string()]),
+            &if linked {
+                json!([branch, head.to_string(), payload["inspectionToken"]])
+            } else {
+                json!([branch, head.to_string()])
+            },
         )?;
         let boundary = |path: &str| {
+            if linked {
+                root.validate_regular_path(path)
+                    .map_err(workspace_file_error)?;
+            }
             mobile_workspace_directory_relocate::check_registered_boundaries(
                 &workspace_root,
                 &roots,
@@ -349,6 +425,11 @@ pub(in super::super) async fn handle(
                 return Err(unavailable());
             }
             history_page(&repo, head, offset)?
+        } else if operation == WorkspaceGitScopeRemoteStatus {
+            if payload["scopeToken"] != scope_token {
+                return Err(unavailable());
+            }
+            remote::catalog(&root, &repo, branch.as_deref(), head)?
         } else if matches!(
             operation,
             WorkspaceGitScopeFileHistory | WorkspaceGitScopeBlame
@@ -413,8 +494,30 @@ pub(in super::super) async fn handle(
             selected = Some(rev);
             response
         };
-        let fresh = write::ensure_same_root(&workspace_root, &root, &relative)?;
-        if observed_head(&root, &fresh)? != (branch.clone(), head) {
+        let fresh_root = if linked {
+            open_workspace_nested_git_inspection_root(&workspace_root, &relative)
+        } else {
+            open_workspace_nested_git_root(&workspace_root, &relative)
+        }
+        .map_err(workspace_file_error)?;
+        if !root
+            .same_identity(&fresh_root)
+            .map_err(workspace_file_error)?
+        {
+            return Err(unavailable());
+        }
+        let fresh_opened = inspection::open(&fresh_root, &workspace_root, &roots)?;
+        let fresh = &fresh_opened.repo;
+        if inspection::observed_head(&fresh_root, fresh)? != (branch.clone(), head)
+            || (linked
+                && payload["inspectionToken"]
+                    != inspection::token(&workspace, &fresh_root, &relative, &fresh_opened)?)
+        {
+            return Err(unavailable());
+        }
+        if operation == WorkspaceGitScopeRemoteStatus
+            && remote::catalog(&root, &fresh, branch.as_deref(), head)? != result
+        {
             return Err(unavailable());
         }
         if let Some(rev) = selected {
@@ -427,6 +530,9 @@ pub(in super::super) async fn handle(
         result["expectedBranch"] = json!(branch);
         result["expectedHeadOid"] = json!(head.to_string());
         result["scopeToken"] = json!(scope_token);
+        if linked {
+            result["inspectionToken"] = payload["inspectionToken"].clone();
+        }
         Ok(result)
     })
     .await

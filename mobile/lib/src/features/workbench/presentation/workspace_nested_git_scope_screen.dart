@@ -7,6 +7,10 @@ import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patc
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_commit_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_remote_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_stash_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_tag_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_integration_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -49,9 +53,45 @@ class _WorkspaceNestedGitScopeScreenState
       _current &&
       !_busy &&
       !_writeUnconfirmed &&
+      !scope.readOnly &&
       widget.client.supportsNestedGitWrites &&
       scope.branch != null &&
       !scope.detachedHead;
+  bool _stageSupported(MobileNestedGitScope scope) =>
+      widget.client.supportsNestedGitWrites &&
+      (!scope.readOnly ||
+          widget.client.supportsNestedGitLinkedIndex &&
+              scope.linkedIndexSupported);
+  bool _commitSupported(MobileNestedGitScope scope) =>
+      widget.client.supportsNestedGitWrites &&
+      (!scope.readOnly ||
+          widget.client.supportsNestedGitLinkedCommit &&
+              scope.linkedCommitSupported);
+  bool _canStage(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      _stageSupported(scope) &&
+      scope.canStage;
+  bool _canCommit(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      _commitSupported(scope) &&
+      scope.canCommit;
+  bool _canGitlink(MobileNestedGitScope scope, {bool unstage = false}) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      widget.client.supportsNestedGitGitlink &&
+      (!unstage || widget.client.supportsNestedGitGitlinkUnstage) &&
+      MobileNestedGitlinkReview.canReview(scope, unstage: unstage);
+  bool _canCheckoutSubmodule(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      widget.client.supportsNestedGitSubmoduleCheckout &&
+      MobileNestedSubmoduleCheckoutReview.canReview(scope);
   bool _retired = false;
   String? _error;
   Timer? _guard;
@@ -157,7 +197,7 @@ class _WorkspaceNestedGitScopeScreenState
     List<String> paths,
     bool stage,
   ) async {
-    if (!_canWrite(scope) ||
+    if (!_canStage(scope) ||
         !identical(scope, _scope) ||
         !validNestedGitStageSelection(scope, paths, stage)) {
       return;
@@ -195,7 +235,7 @@ class _WorkspaceNestedGitScopeScreenState
           ),
           content: SingleChildScrollView(
             child: Text(
-              '/${scope.gitRoot}\nBranch: ${review.branch}\n\n${paths.join('\n')}\n\nOnly this repository’s Git index changes. Working files are kept.',
+              '/${scope.gitRoot}\nBranch: ${review.branch ?? 'Detached HEAD'}\n\n${paths.join('\n')}\n\nOnly this repository’s Git index changes. Working files are kept.',
             ),
           ),
           actions: [
@@ -241,8 +281,191 @@ class _WorkspaceNestedGitScopeScreenState
     if (success && _current && epoch == _epoch) await _refresh();
   }
 
+  Future<void> _stageGitlink(
+    MobileNestedGitScope scope, {
+    bool unstage = false,
+  }) async {
+    if (!_canGitlink(scope, unstage: unstage) || !identical(scope, _scope)) {
+      return;
+    }
+    final epoch = _epoch;
+    setState(() {
+      _mutating = true;
+      _writeNotice = null;
+    });
+    var attempted = false;
+    var success = false;
+    try {
+      final review = unstage
+          ? await widget.client.reviewNestedGitlinkUnstage(scope)
+          : await widget.client.reviewNestedGitlink(scope);
+      if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
+      if (!identical(review.scope, scope) || review.unstage != unstage) {
+        throw const FormatException('Unexpected parent gitlink review.');
+      }
+      if (!mounted) return;
+      setState(() => _awaitingInteraction = true);
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(
+            unstage ? 'Unstage parent gitlink?' : 'Stage parent gitlink?',
+          ),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Parent: /${review.parentRoot}'),
+              Text('Path: ${review.relativePath}'),
+              Text('Parent branch: ${review.parentBranch ?? 'Detached HEAD'}'),
+              const SizedBox(height: 8),
+              const Text('Recorded gitlink'),
+              SelectableText(review.previousGitlinkOid),
+              const SizedBox(height: 8),
+              const Text('New gitlink'),
+              SelectableText(review.newGitlinkOid),
+              const SizedBox(height: 8),
+              Text(
+                unstage
+                    ? 'Restore the parent HEAD gitlink in the parent index only. The submodule HEAD, index and working files remain unchanged.'
+                    : 'Only the parent index records this commit. Neither repository is checked out, committed, or pushed. Uncommitted submodule files are not included.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('nested-gitlink-confirm'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(unstage ? 'Unstage gitlink' : 'Stage gitlink'),
+            ),
+          ],
+        ),
+      );
+      if (!_current ||
+          epoch != _epoch ||
+          approved != true ||
+          !identical(scope, _scope)) {
+        return;
+      }
+      attempted = true;
+      setState(() => _awaitingInteraction = false);
+      await widget.client.applyNestedGitlink(review);
+      if (!_current || epoch != _epoch) return;
+      success = true;
+    } on Object {
+      if (_current && epoch == _epoch) {
+        setState(() {
+          _writeUnconfirmed = true;
+          _writeNotice = attempted
+              ? 'Parent gitlink result unconfirmed. Refresh before retrying.'
+              : 'Cannot review parent gitlink. Refresh Git status.';
+        });
+      }
+    } finally {
+      if (mounted && epoch == _epoch) {
+        setState(() {
+          _mutating = false;
+          _awaitingInteraction = false;
+        });
+      }
+    }
+    if (success && _current && epoch == _epoch) await _refresh();
+  }
+
+  Future<void> _checkoutSubmodule(MobileNestedGitScope scope) async {
+    if (!_canCheckoutSubmodule(scope) || !identical(scope, _scope)) return;
+    final epoch = _epoch;
+    setState(() {
+      _mutating = true;
+      _writeNotice = null;
+    });
+    var attempted = false;
+    var success = false;
+    try {
+      final review = await widget.client.reviewNestedSubmoduleCheckout(scope);
+      if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
+      if (!identical(review.scope, scope)) {
+        throw const FormatException('Unexpected submodule checkout review.');
+      }
+      if (!mounted) return;
+      setState(() => _awaitingInteraction = true);
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Checkout recorded commit?'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Submodule: /${scope.gitRoot}'),
+              const Text('Current HEAD'),
+              SelectableText(review.previousHeadOid),
+              const SizedBox(height: 8),
+              const Text('Recorded gitlink (target)'),
+              SelectableText(review.targetOid),
+              const SizedBox(height: 8),
+              const Text(
+                'Checkout will detach HEAD and update only this submodule index and working files. Parent index, parent HEAD and existing branches are unchanged. No fetch or push.',
+              ),
+              if (review.retainedRef != null)
+                Text('Previous commit retained by ${review.retainedRef}'),
+              Text('${review.changes.length} changed paths'),
+              for (final change in review.changes)
+                Text('${change['status']}: ${change['path']}'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('nested-submodule-checkout-confirm'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Checkout'),
+            ),
+          ],
+        ),
+      );
+      if (!_current ||
+          epoch != _epoch ||
+          approved != true ||
+          !identical(scope, _scope)) {
+        return;
+      }
+      attempted = true;
+      setState(() => _awaitingInteraction = false);
+      await widget.client.applyNestedSubmoduleCheckout(review);
+      if (!_current || epoch != _epoch) return;
+      success = true;
+    } on Object {
+      if (_current && epoch == _epoch) {
+        setState(() {
+          _writeUnconfirmed = true;
+          _writeNotice = attempted
+              ? 'Submodule checkout result unconfirmed. Refresh before retrying.'
+              : 'Cannot review recorded submodule checkout. Refresh or inspect on desktop.';
+        });
+      }
+    } finally {
+      if (mounted && epoch == _epoch) {
+        setState(() {
+          _mutating = false;
+          _awaitingInteraction = false;
+        });
+      }
+    }
+    if (success && _current && epoch == _epoch) await _refresh();
+  }
+
   Future<void> _openCommit(MobileNestedGitScope scope) async {
-    if (!_canWrite(scope) || !identical(scope, _scope)) return;
+    if (!_canCommit(scope) || !identical(scope, _scope)) return;
     setState(() {
       _mutating = true;
       _awaitingInteraction = true;
@@ -304,11 +527,237 @@ class _WorkspaceNestedGitScopeScreenState
     if (_current) await _refresh();
   }
 
+  Future<void> _openRemotes(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        scope.readOnly ||
+        scope.localBranches?.headOid == null ||
+        !widget.client.supportsNestedGitRemote) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitRemoteScreen(
+          scope: scope,
+          client: widget.client,
+          allowSync: !_writeUnconfirmed,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
+  bool _canStash(MobileNestedGitScope scope) =>
+      _current &&
+      !_busy &&
+      !_writeUnconfirmed &&
+      !scope.readOnly &&
+      widget.client.supportsNestedGitStash &&
+      scope.branch != null &&
+      !scope.detachedHead &&
+      scope.localBranches?.headOid != null;
+
+  Future<void> _openStashes(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        !widget.client.supportsNestedGitStash ||
+        scope.branch == null ||
+        scope.localBranches?.headOid == null) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitStashScreen(
+          scope: scope,
+          client: widget.client,
+          allowWrites: !_writeUnconfirmed,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
+  Future<void> _discard(
+    MobileNestedGitScope scope,
+    MobileWorkspaceGitStatusEntry entry, {
+    bool ignore = false,
+  }) async {
+    if (!_canStash(scope) ||
+        !identical(scope, _scope) ||
+        (ignore
+            ? !widget.client.supportsNestedGitStashBatchIgnore ||
+                  !canIgnoreNestedGitChange(entry)
+            : !canDiscardNestedGitChange(entry))) {
+      return;
+    }
+    final epoch = _epoch;
+    setState(() {
+      _mutating = true;
+      _writeNotice = null;
+    });
+    var attempted = false;
+    var success = false;
+    MobileGitIgnoreResult? ignoreResult;
+    try {
+      final catalog = await widget.client.loadNestedGitStashes(scope);
+      if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
+      if (!identical(catalog.scope, scope)) {
+        throw const FormatException('Unexpected nested stash scope.');
+      }
+      final selection = MobileNestedGitStashSelection.select(
+        catalog,
+        ignore
+            ? MobileNestedGitStashAction.ignore
+            : MobileNestedGitStashAction.discard,
+        path: entry.relativePath,
+      );
+      if (selection == null) {
+        throw const FormatException('Discard unavailable.');
+      }
+      final review = await widget.client.reviewNestedGitStash(selection);
+      if (!_current || epoch != _epoch || !identical(scope, _scope)) return;
+      if (!identical(review.selection, selection) ||
+          review.paths.length != 1 ||
+          review.paths.single != entry.relativePath) {
+        throw const FormatException('Unexpected discard review.');
+      }
+      if (!mounted) return;
+      setState(() => _awaitingInteraction = true);
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            ignore ? 'Ignore untracked file?' : 'Discard unstaged changes?',
+          ),
+          scrollable: true,
+          content: Text(
+            ignore
+                ? '/${scope.gitRoot}\n${entry.relativePath}\n\nAppend ${review.ignorePattern} to this repository’s .gitignore. The file and index will be preserved.'
+                : '/${scope.gitRoot}\n${entry.relativePath}\n\nRestore this working file from the Git index. Staged changes and all other files stay unchanged. Unstaged edits will be lost.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: ValueKey(
+                ignore ? 'nested-ignore-confirm' : 'nested-discard-confirm',
+              ),
+              style: ignore
+                  ? null
+                  : FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                      foregroundColor: Theme.of(context).colorScheme.onError,
+                    ),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(ignore ? 'Ignore' : 'Discard'),
+            ),
+          ],
+        ),
+      );
+      if (!_current ||
+          epoch != _epoch ||
+          !identical(scope, _scope) ||
+          confirmed != true) {
+        return;
+      }
+      attempted = true;
+      setState(() => _awaitingInteraction = false);
+      if (ignore) {
+        ignoreResult = await widget.client.applyNestedGitIgnore(review);
+      } else {
+        await widget.client.applyNestedGitStash(review);
+      }
+      if (!_current || epoch != _epoch) return;
+      success = true;
+    } on Object {
+      if (_current && epoch == _epoch) {
+        setState(() {
+          _writeUnconfirmed = true;
+          _writeNotice = attempted
+              ? '${ignore ? 'Ignore' : 'Discard'} result unconfirmed. Refresh Git status before retrying.'
+              : 'Cannot review this file. Refresh Git status.';
+        });
+      }
+    } finally {
+      if (mounted && epoch == _epoch) {
+        setState(() {
+          _mutating = false;
+          _awaitingInteraction = false;
+        });
+      }
+    }
+    if (success && _current && epoch == _epoch) {
+      await _refresh();
+      if (mounted && _current && ignoreResult != null) {
+        final result = ignoreResult;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.ignored ? 'File ignored. Contents preserved.' : 'Rule saved, but another ignore rule overrides it. Review .gitignore.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _openIntegration(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        scope.readOnly ||
+        !widget.client.supportsNestedGitIntegration ||
+        scope.branch == null ||
+        scope.detachedHead ||
+        scope.localBranches?.headOid == null) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitIntegrationScreen(
+          scope: scope,
+          client: widget.client,
+          allowWrites: !_writeUnconfirmed,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
+  Future<void> _openTags(MobileNestedGitScope scope) async {
+    if (!_current ||
+        _busy ||
+        !identical(scope, _scope) ||
+        scope.readOnly ||
+        !widget.client.supportsNestedGitTags ||
+        scope.localBranches?.headOid == null) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceNestedGitTagScreen(
+          scope: scope,
+          client: widget.client,
+          allowWrites: !_writeUnconfirmed,
+          isCurrent: () => _current && identical(scope, _scope),
+        ),
+      ),
+    );
+    if (_current) await _refresh();
+  }
+
   Future<void> _openBranches(MobileNestedGitScope scope) async {
     if (!_current ||
         _busy ||
         !identical(scope, _scope) ||
-        scope.localBranches == null) {
+        scope.displayBranches == null) {
       return;
     }
     await Navigator.of(context).push<void>(
@@ -316,7 +765,13 @@ class _WorkspaceNestedGitScopeScreenState
         builder: (_) => _NestedGitBranchScreen(
           scope: scope,
           client: widget.client,
-          allowWrites: _canWrite(scope),
+          allowWrites:
+              _canWrite(scope) ||
+              (_current &&
+                  !_busy &&
+                  !_writeUnconfirmed &&
+                  scope.linkedBranchCreateSupported &&
+                  widget.client.supportsNestedGitBranchWrites),
           isCurrent: () => _current && identical(scope, _scope),
         ),
       ),
@@ -357,11 +812,73 @@ class _WorkspaceNestedGitScopeScreenState
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    widget.client.supportsNestedGitWrites
-                        ? 'Nested repository'
-                        : 'Nested repository · Read-only',
-                  ),
+                  Text(switch (scope?.kind) {
+                    MobileNestedGitKind.linkedWorktree =>
+                      _stageSupported(scope!)
+                          ? 'Linked worktree · Scoped changes'
+                          : 'Linked worktree · Read-only',
+                    MobileNestedGitKind.submodule =>
+                      _stageSupported(scope!)
+                          ? 'Git submodule · Scoped changes'
+                          : 'Git submodule · Read-only',
+                    _ =>
+                      widget.client.supportsNestedGitWrites
+                          ? 'Nested repository'
+                          : 'Nested repository · Read-only',
+                  }),
+                  if (scope?.readOnly == true) ...[
+                    if (_stageSupported(scope!))
+                      Text(
+                        _commitSupported(scope) && scope.canCommit
+                            ? 'Stage and commit this checkout only. Shared branch management is unavailable.'
+                            : 'Stage and unstage this checkout only. Commit requires an eligible attached branch.',
+                      ),
+                    Text(
+                      'Metadata owner: ${scope.metadataOwner!.isEmpty ? '/' : '/${scope.metadataOwner}'}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (scope.gitlinkOid != null)
+                      Text(
+                        'Recorded gitlink: ${scope.gitlinkOid!.substring(0, 12)} · ${scope.gitlinkOid == scope.localBranches?.headOid ? 'Matches checkout' : 'Checkout differs'}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    if (widget.client.supportsNestedGitGitlink &&
+                        MobileNestedGitlinkReview.canReview(scope))
+                      OutlinedButton.icon(
+                        key: const ValueKey('nested-gitlink-stage'),
+                        onPressed: _canGitlink(scope)
+                            ? () => _stageGitlink(scope)
+                            : null,
+                        icon: const Icon(Icons.add_link),
+                        label: const Text('Stage parent gitlink'),
+                      ),
+                    if (widget.client.supportsNestedGitGitlinkUnstage &&
+                        MobileNestedGitlinkReview.canReview(
+                          scope,
+                          unstage: true,
+                        ))
+                      OutlinedButton.icon(
+                        key: const ValueKey('nested-gitlink-unstage'),
+                        onPressed: _canGitlink(scope, unstage: true)
+                            ? () => _stageGitlink(scope, unstage: true)
+                            : null,
+                        icon: const Icon(Icons.link_off),
+                        label: const Text('Unstage parent gitlink'),
+                      ),
+                    if (widget.client.supportsNestedGitSubmoduleCheckout &&
+                        scope.kind == MobileNestedGitKind.submodule &&
+                        scope.gitlinkOid != scope.localBranches?.headOid)
+                      OutlinedButton.icon(
+                        key: const ValueKey('nested-submodule-checkout'),
+                        onPressed: _canCheckoutSubmodule(scope)
+                            ? () => _checkoutSubmodule(scope)
+                            : null,
+                        icon: const Icon(Icons.check_circle_outline),
+                        label: const Text('Checkout recorded commit'),
+                      ),
+                  ],
                   if (scope != null)
                     Text(
                       scope.detachedHead
@@ -423,7 +940,7 @@ class _WorkspaceNestedGitScopeScreenState
                                           .titleSmall,
                                     ),
                                   ),
-                                  if (_canWrite(scope) &&
+                                  if (_canStage(scope) &&
                                       !scope.truncated &&
                                       _groupPaths(scope, area).length > 1 &&
                                       _groupPaths(scope, area).length <=
@@ -455,13 +972,51 @@ class _WorkspaceNestedGitScopeScreenState
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: Text(entry.status),
-                                trailing:
-                                    widget.client.supportsNestedGitWrites &&
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (!scope.readOnly &&
+                                        area == MobileGitDiffArea.untracked &&
+                                        widget
+                                            .client
+                                            .supportsNestedGitStashBatchIgnore &&
+                                        canIgnoreNestedGitChange(entry))
+                                      IconButton(
+                                        key: ValueKey(
+                                          'nested-ignore-${entry.relativePath}',
+                                        ),
+                                        tooltip: 'Ignore untracked file',
+                                        onPressed: _canStash(scope)
+                                            ? () => _discard(
+                                                scope,
+                                                entry,
+                                                ignore: true,
+                                              )
+                                            : null,
+                                        icon: const Icon(
+                                          Icons.visibility_off_outlined,
+                                        ),
+                                      ),
+                                    if (!scope.readOnly &&
+                                        area == MobileGitDiffArea.unstaged &&
+                                        widget.client.supportsNestedGitStash &&
+                                        canDiscardNestedGitChange(entry))
+                                      IconButton(
+                                        key: ValueKey(
+                                          'nested-discard-${entry.relativePath}',
+                                        ),
+                                        tooltip: 'Discard unstaged changes',
+                                        onPressed: _canStash(scope)
+                                            ? () => _discard(scope, entry)
+                                            : null,
+                                        icon: const Icon(Icons.restore),
+                                      ),
+                                    if (_stageSupported(scope) &&
                                         canStageNestedGitChange(
                                           entry,
                                           area != MobileGitDiffArea.staged,
-                                        )
-                                    ? IconButton(
+                                        ))
+                                      IconButton(
                                         key: ValueKey(
                                           'nested-stage-${area.name}-${entry.relativePath}',
                                         ),
@@ -469,7 +1024,7 @@ class _WorkspaceNestedGitScopeScreenState
                                             area == MobileGitDiffArea.staged
                                             ? 'Unstage ${entry.relativePath}'
                                             : 'Stage ${entry.relativePath}',
-                                        onPressed: _canWrite(scope)
+                                        onPressed: _canStage(scope)
                                             ? () => _stage(
                                                 scope,
                                                 [entry.relativePath],
@@ -483,7 +1038,10 @@ class _WorkspaceNestedGitScopeScreenState
                                               : Icons.add_circle_outline,
                                         ),
                                       )
-                                    : const Icon(Icons.chevron_right),
+                                    else
+                                      const Icon(Icons.chevron_right),
+                                  ],
+                                ),
                                 onTap: _busy
                                     ? null
                                     : () => _openPatch(scope, entry, area),
@@ -499,15 +1057,35 @@ class _WorkspaceNestedGitScopeScreenState
                 children: [
                   if (scope?.localBranches?.headOid != null &&
                       widget.client.supportsNestedGitHistory)
-                    OutlinedButton.icon(
-                      key: const ValueKey('nested-git-history'),
-                      onPressed: _current && !_busy
-                          ? () => _openHistory(scope!)
-                          : null,
-                      icon: const Icon(Icons.history),
-                      label: const Text('Git history'),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('nested-git-history'),
+                            onPressed: _current && !_busy
+                                ? () => _openHistory(scope!)
+                                : null,
+                            icon: const Icon(Icons.history),
+                            label: const Text('Git history'),
+                          ),
+                        ),
+                        if (scope?.readOnly == false &&
+                            widget.client.supportsNestedGitTags) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('nested-git-tags'),
+                              onPressed: _current && !_busy
+                                  ? () => _openTags(scope!)
+                                  : null,
+                              icon: const Icon(Icons.sell_outlined),
+                              label: const Text('Tags'),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  if (scope?.localBranches != null)
+                  if (scope?.displayBranches != null)
                     OutlinedButton.icon(
                       key: const ValueKey('nested-git-branches'),
                       onPressed: _current && !_busy
@@ -516,12 +1094,48 @@ class _WorkspaceNestedGitScopeScreenState
                       icon: const Icon(Icons.account_tree_outlined),
                       label: const Text('Local branches'),
                     ),
+                  if (scope?.localBranches?.headOid != null &&
+                      scope?.readOnly == false &&
+                      scope?.branch != null &&
+                      widget.client.supportsNestedGitIntegration)
+                    OutlinedButton.icon(
+                      key: const ValueKey('nested-git-integration'),
+                      onPressed: _current && !_busy
+                          ? () => _openIntegration(scope!)
+                          : null,
+                      icon: const Icon(Icons.merge_type),
+                      label: const Text('Git integration'),
+                    ),
+                  if (scope?.localBranches?.headOid != null &&
+                      scope?.readOnly == false &&
+                      widget.client.supportsNestedGitRemote)
+                    OutlinedButton.icon(
+                      key: const ValueKey('nested-git-remotes'),
+                      onPressed: _current && !_busy
+                          ? () => _openRemotes(scope!)
+                          : null,
+                      icon: const Icon(Icons.cloud_outlined),
+                      label: const Text('Remote branches'),
+                    ),
+                  if (scope?.localBranches?.headOid != null &&
+                      scope?.readOnly == false &&
+                      scope?.branch != null &&
+                      widget.client.supportsNestedGitStash)
+                    OutlinedButton.icon(
+                      key: const ValueKey('nested-git-stashes'),
+                      onPressed: _current && !_busy
+                          ? () => _openStashes(scope!)
+                          : null,
+                      icon: const Icon(Icons.inventory_2_outlined),
+                      label: const Text('Stashes'),
+                    ),
                   if (scope != null &&
-                      widget.client.supportsNestedGitWrites &&
+                      _commitSupported(scope) &&
+                      scope.canCommit &&
                       scope.items.any((item) => item.staged))
                     FilledButton.icon(
                       key: const ValueKey('nested-git-commit'),
-                      onPressed: _canWrite(scope)
+                      onPressed: _canCommit(scope)
                           ? () => _openCommit(scope)
                           : null,
                       icon: const Icon(Icons.check),
@@ -570,15 +1184,16 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
   late MobileNestedGitScope _scope;
   bool get _current => mounted && !_retired && widget.isCurrent();
   bool get _writeSupported =>
-      widget.allowWrites && widget.client.supportsNestedGitBranchWrites;
+      (!_scope.readOnly || _scope.linkedBranchCreateSupported) &&
+      widget.allowWrites &&
+      widget.client.supportsNestedGitBranchWrites;
   bool get _canWrite =>
       _current &&
       !_busy &&
       !_unconfirmed &&
       _writeSupported &&
-      _scope.localBranches?.truncated == false &&
-      _scope.branch != null &&
-      !_scope.detachedHead;
+      _scope.displayBranches?.truncated == false &&
+      (_scope.readOnly || (_scope.branch != null && !_scope.detachedHead));
 
   @override
   void initState() {
@@ -613,7 +1228,9 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
     if (!_current) return;
     if (scope.workspaceId != widget.scope.workspaceId ||
         scope.gitRoot != widget.scope.gitRoot ||
-        scope.localBranches == null) {
+        scope.kind != widget.scope.kind ||
+        scope.metadataOwner != widget.scope.metadataOwner ||
+        scope.displayBranches == null) {
       throw const FormatException('Nested branch catalog changed');
     }
     setState(() {
@@ -712,16 +1329,25 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
       }
       setState(() => _interacting = true);
       if (!mounted) return;
+      final operationDescription = !scope.readOnly
+          ? 'Only this independent repository will change.'
+          : switch (action) {
+              MobileNestedGitBranchAction.create => 'Create a shared local branch in the verified repository. HEAD, indexes and working files remain unchanged.',
+              MobileNestedGitBranchAction.checkout => 'Switch only this linked worktree. Other worktree HEADs, indexes and shared branch targets remain unchanged.',
+              MobileNestedGitBranchAction.rename => 'Rename this unoccupied shared local branch, preserving its commit and reflog. HEADs, indexes and working files remain unchanged.',
+              MobileNestedGitBranchAction.delete => 'Delete this unoccupied local branch only if fully merged into the current HEAD. No remote branch is deleted.',
+            };
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text('${_label(action)}?'),
           content: SingleChildScrollView(
             child: Text(
-              '/${scope.gitRoot}\nCurrent: ${scope.branch}\n'
+              '/${scope.gitRoot}\nCurrent: ${scope.branch ?? "Detached HEAD"}\n'
               'Selected: ${source.name}\nCommit: ${source.oid}\n'
               '${destination == null ? "" : "New: $destination\n"}\n'
-              'Only this independent repository will change. '
+              '$operationDescription\n'
+              '${review.targetTreeOid == null ? "" : "Changed files (${review.changes.length}):\n${review.changes.map((row) => "${row['status']}: ${row['path']}").join("\n")}\n\n"}'
               'No remote operations or forced checkout.',
             ),
           ),
@@ -751,7 +1377,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
           _unconfirmed = attempted;
           _notice = attempted
               ? 'Branch result unconfirmed. Refresh before retrying.'
-              : 'Branch review refused. Check for dirty files, protected or unmerged branches, or refresh.';
+              : 'Branch review refused. Check for dirty files, branches occupied by another worktree, protected or unmerged branches, or refresh.';
         });
       }
     } finally {
@@ -766,7 +1392,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final catalog = _scope.localBranches!;
+    final catalog = _scope.displayBranches!;
     final items =
         catalog.items
             .where(
@@ -810,12 +1436,19 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                         ),
                         Text(
                           _writeSupported
-                              ? 'Local branches · Independent repository'
+                              ? (_scope.readOnly
+                                    ? (_scope.linkedBranchCheckoutSupported
+                                          ? 'Local branches · Linked worktree'
+                                          : 'Local branches · Create only')
+                                    : 'Local branches · Independent repository')
                               : 'Local branches · Read-only',
                         ),
                         if (catalog.truncated)
                           const Text('First 512 branches only.'),
-                        if (_scope.items.isNotEmpty || _scope.truncated)
+                        if (_writeSupported &&
+                            (!_scope.readOnly ||
+                                _scope.linkedBranchCheckoutSupported) &&
+                            (_scope.items.isNotEmpty || _scope.truncated))
                           const Text(
                             'Commit pending changes before switching branches.',
                           ),
@@ -845,6 +1478,13 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                             itemCount: items.length,
                             itemBuilder: (_, index) {
                               final branch = items[index];
+                              final occupied =
+                                  _scope.linkedBranchCheckoutOccupied?.any(
+                                    (name) =>
+                                        name.toLowerCase() ==
+                                        branch.name.toLowerCase(),
+                                  ) ??
+                                  false;
                               return ListTile(
                                 key: ValueKey('nested-branch-${branch.name}'),
                                 leading: Icon(
@@ -861,6 +1501,8 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                 subtitle: Text(
                                   branch.current
                                       ? 'Current · ${branch.oid.substring(0, 12)}'
+                                      : occupied
+                                      ? 'Other worktree · ${branch.oid.substring(0, 12)}'
                                       : branch.oid.substring(0, 12),
                                 ),
                                 trailing: !_writeSupported
@@ -886,54 +1528,61 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                               ),
                                             ),
                                           ),
-                                          PopupMenuItem(
-                                            value: MobileNestedGitBranchAction
-                                                .checkout,
-                                            enabled: validNestedBranchAction(
-                                              _scope,
-                                              branch,
-                                              MobileNestedGitBranchAction
+                                          if (!_scope.readOnly ||
+                                              _scope
+                                                  .linkedBranchCheckoutSupported)
+                                            PopupMenuItem(
+                                              value: MobileNestedGitBranchAction
                                                   .checkout,
-                                              null,
-                                            ),
-                                            child: Text(
-                                              _label(
+                                              enabled: validNestedBranchAction(
+                                                _scope,
+                                                branch,
                                                 MobileNestedGitBranchAction
                                                     .checkout,
+                                                null,
+                                              ),
+                                              child: Text(
+                                                _label(
+                                                  MobileNestedGitBranchAction
+                                                      .checkout,
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                          PopupMenuItem(
-                                            value: MobileNestedGitBranchAction
-                                                .rename,
-                                            enabled:
-                                                !branch.current &&
-                                                branch.name != 'main' &&
-                                                branch.name != 'master',
-                                            child: Text(
-                                              _label(
-                                                MobileNestedGitBranchAction
-                                                    .rename,
+                                          if (!_scope.readOnly ||
+                                              _scope.linkedBranchEditSupported)
+                                            PopupMenuItem(
+                                              value: MobileNestedGitBranchAction
+                                                  .rename,
+                                              enabled: canEditNestedBranch(
+                                                _scope,
+                                                branch,
+                                              ),
+                                              child: Text(
+                                                _label(
+                                                  MobileNestedGitBranchAction
+                                                      .rename,
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                          PopupMenuItem(
-                                            value: MobileNestedGitBranchAction
-                                                .delete,
-                                            enabled: validNestedBranchAction(
-                                              _scope,
-                                              branch,
-                                              MobileNestedGitBranchAction
+                                          if (!_scope.readOnly ||
+                                              _scope.linkedBranchEditSupported)
+                                            PopupMenuItem(
+                                              value: MobileNestedGitBranchAction
                                                   .delete,
-                                              null,
-                                            ),
-                                            child: Text(
-                                              _label(
+                                              enabled: validNestedBranchAction(
+                                                _scope,
+                                                branch,
                                                 MobileNestedGitBranchAction
                                                     .delete,
+                                                null,
+                                              ),
+                                              child: Text(
+                                                _label(
+                                                  MobileNestedGitBranchAction
+                                                      .delete,
+                                                ),
                                               ),
                                             ),
-                                          ),
                                         ],
                                       ),
                               );

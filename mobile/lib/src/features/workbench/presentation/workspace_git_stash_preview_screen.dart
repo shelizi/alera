@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
@@ -9,11 +11,15 @@ class WorkspaceGitStashPreviewScreen extends StatefulWidget {
     required this.workspaceId,
     required this.item,
     required this.load,
+    this.isCurrent,
+    this.scopeLabel,
   });
 
   final String workspaceId;
   final MobileGitStashItem item;
   final Future<MobileGitStashPreview> Function() load;
+  final bool Function()? isCurrent;
+  final String? scopeLabel;
 
   @override
   State<WorkspaceGitStashPreviewScreen> createState() =>
@@ -24,11 +30,27 @@ class _WorkspaceGitStashPreviewScreenState
     extends State<WorkspaceGitStashPreviewScreen> {
   late Future<MobileGitStashPreview> _preview;
   bool _staged = true;
+  Timer? _guard;
+  bool _retired = false;
+  bool get _current => !_retired && (widget.isCurrent?.call() ?? true);
 
   @override
   void initState() {
     super.initState();
     _preview = widget.load();
+    if (widget.isCurrent != null) {
+      _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
+        if (!mounted || _retired || _current) return;
+        setState(() => _retired = true);
+        _guard?.cancel();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _guard?.cancel();
+    super.dispose();
   }
 
   @override
@@ -38,6 +60,13 @@ class _WorkspaceGitStashPreviewScreenState
       child: FutureBuilder<MobileGitStashPreview>(
         future: _preview,
         builder: (context, snapshot) {
+          if (!_current) {
+            return const Center(
+              child: Text(
+                'Repository scope changed. Return to Source Control.',
+              ),
+            );
+          }
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
           }
@@ -71,6 +100,12 @@ class _WorkspaceGitStashPreviewScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (widget.scopeLabel != null)
+                      Text(
+                        widget.scopeLabel!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     Text(
                       widget.item.message,
                       maxLines: 2,

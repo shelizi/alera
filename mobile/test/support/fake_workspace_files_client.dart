@@ -320,8 +320,9 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
 
   @override
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
-    String workspaceId,
-  ) async =>
+    String workspaceId, {
+    bool initial = false,
+  }) async =>
       throw UnsupportedError('Fake runtime does not advertise Git status.');
 
   @override

@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_vie
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_working_tree_patch_pane.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,6 +40,8 @@ class _GitRuntime implements MobileRuntimeClient {
   int statuses = 0;
   bool deferFirst = false;
   Completer<MobileWorkspaceFileDiff>? pending;
+  Completer<MobileWorkspaceFileDiff>? nextPatch;
+  Completer<MobileWorkspaceGitStatus>? nextStatus;
   final areas = <_AreaRequest>[];
   final comparisons = <(String, String?, String)>[];
   final revisions = <_RevisionRequest>[];
@@ -56,10 +59,14 @@ class _GitRuntime implements MobileRuntimeClient {
 
   @override
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
-    String workspaceId,
-  ) async {
+    String workspaceId, {
+    bool initial = false,
+  }) async {
     expect(workspaceId, 'workspace-1');
     statuses++;
+    final deferred = nextStatus;
+    nextStatus = null;
+    if (deferred != null) return deferred.future;
     return const MobileWorkspaceGitStatus(
       items: [
         MobileWorkspaceGitStatusEntry(
@@ -87,6 +94,9 @@ class _GitRuntime implements MobileRuntimeClient {
     bool fullContext = false,
   }) async {
     areas.add((workspaceId, relativePath, area, fullContext));
+    final deferred = nextPatch;
+    nextPatch = null;
+    if (deferred != null) return deferred.future;
     if (deferFirst && areas.length == 1) {
       return (pending = Completer<MobileWorkspaceFileDiff>()).future;
     }
@@ -231,6 +241,309 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets(
+    'same-scope patch refresh retains viewport and replacement client hides previous data',
+    (tester) async {
+      final host = _GitRuntime();
+      final patch =
+          '@@ -1,150 +1,150 @@\n${List.generate(150, (i) => ' context row $i').join('\n')}';
+      MobileWorkspaceFileDiff diff(String text) => MobileWorkspaceFileDiff(
+        relativePath: 'src/a.dart',
+        patch: text,
+        truncated: false,
+        area: 'unstaged',
+      );
+      host.nextPatch = Completer<MobileWorkspaceFileDiff>()
+        ..complete(diff(patch));
+      Future<void> mount(_GitRuntime client, int epoch) => tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: MobileWorkingTreePatchPane(
+                client: client,
+                hostId: 'host-1',
+                workspaceId: 'workspace-1',
+                relativePath: 'src/a.dart',
+                area: MobileGitDiffArea.unstaged,
+                fullContext: false,
+                refreshEpoch: epoch,
+                emptyMessage: 'Empty',
+                errorPrefix: 'Failed',
+              ),
+            ),
+          ),
+        ),
+      );
+      await mount(host, 0);
+      await tester.pumpAndSettle();
+      final view = find.byType(MobileGitPatchView);
+      final original = tester.state(view);
+      ScrollController controller() => tester
+          .widget<ListView>(
+            find.descendant(of: view, matching: find.byType(ListView)),
+          )
+          .controller!;
+      controller().jumpTo(650);
+      await tester.pumpAndSettle();
+      final before = controller().offset;
+      final pending = Completer<MobileWorkspaceFileDiff>();
+      host.nextPatch = pending;
+      await mount(host, 1);
+      await tester.pump();
+      expect(tester.state(view), same(original));
+      expect(controller().offset, before);
+      pending.complete(
+        diff(patch.replaceFirst('context row 149', 'context row changed')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.state(view), same(original));
+      expect(controller().offset, closeTo(before, 0.1));
+      expect(_patch(tester), contains('context row changed'));
+      final replacement = _GitRuntime();
+      final next = Completer<MobileWorkspaceFileDiff>();
+      replacement.nextPatch = next;
+      await mount(replacement, 1);
+      await tester.pump();
+      expect(view, findsNothing);
+      next.complete(diff('new Host patch'));
+      await tester.pumpAndSettle();
+      expect(_patch(tester), 'new Host patch');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'refresh retains exact selected area and mounted patch until validated',
+    (tester) async {
+      final runtime = _GitRuntime();
+      await _mount(tester, runtime, [
+        _tab('all', 'All Changes', {'gitDiffScope': 'all'}),
+      ]);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Next changed area'));
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Side by side'));
+      await tester.enterText(find.byType(TextField).last, 'staged');
+      await tester.pumpAndSettle();
+      final view = find.byType(MobileGitPatchView);
+      final copy = find.byWidgetPredicate(
+        (w) => w is IconButton && w.tooltip == 'Copy patch',
+      );
+      final state = tester.state(view);
+      final initial = tester.widget<MobileGitPatchView>(view).snapshot!;
+      final pendingCatalog = Completer<MobileWorkspaceGitStatus>();
+      final pendingPatch = Completer<MobileWorkspaceFileDiff>();
+      runtime.nextStatus = pendingCatalog;
+      runtime.nextPatch = pendingPatch;
+      await tester.tap(find.byTooltip('Refresh changed files'));
+      await tester.pump();
+      expect(
+        find.text('Showing cached changed files · Updating…'),
+        findsOneWidget,
+      );
+      expect(tester.widget<IconButton>(copy).onPressed, isNull);
+      expect(tester.state(view), same(state));
+      expect(_patch(tester), contains('staged src/a.dart'));
+      pendingCatalog.complete(
+        const MobileWorkspaceGitStatus(
+          items: [
+            MobileWorkspaceGitStatusEntry(
+              relativePath: 'src/new.dart',
+              status: 'added',
+              untracked: true,
+              unstaged: true,
+            ),
+            MobileWorkspaceGitStatusEntry(
+              relativePath: 'src/a.dart',
+              status: 'modified',
+              staged: true,
+            ),
+          ],
+          truncated: false,
+        ),
+      );
+      for (var i = 0; i < 10 && runtime.areas.length < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(runtime.areas.last, (
+        'workspace-1',
+        'src/a.dart',
+        MobileGitDiffArea.staged,
+        false,
+      ));
+      expect(find.text('Showing cached diff · Updating…'), findsOneWidget);
+      expect(tester.state(view), same(state));
+      expect(tester.widget<IconButton>(copy).onPressed, isNull);
+      pendingPatch.complete(initial);
+      await tester.pumpAndSettle();
+      expect(tester.state(view), same(state));
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Side by side'))
+            .selected,
+        isTrue,
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+        'staged',
+      );
+      expect(tester.widget<IconButton>(copy).onPressed, isNotNull);
+      expect(runtime.statuses, 2);
+      expect(runtime.areas, hasLength(3));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'return to Git tab shows cached exact patch before fresh Host receipt',
+    (tester) async {
+      final runtime = _GitRuntime();
+      await _mount(tester, runtime, [
+        _tab('all', 'All Changes', {'gitDiffScope': 'all'}),
+        fakeTab(id: 'term', title: 'Terminal'),
+      ]);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Next changed area'));
+      await _tap(tester, find.byTooltip('Show full file'));
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Side by side'));
+      await _tap(tester, find.widgetWithText(FilterChip, 'Changes only'));
+      await tester.enterText(find.byType(TextField).last, 'staged');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Terminal'));
+      final pending = Completer<MobileWorkspaceFileDiff>();
+      runtime.nextPatch = pending;
+      await tester.tap(find.text('All Changes'));
+      for (var i = 0; i < 20 && runtime.areas.length < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(runtime.areas, hasLength(4));
+      expect(runtime.areas.last, (
+        'workspace-1',
+        'src/a.dart',
+        MobileGitDiffArea.staged,
+        true,
+      ));
+      expect(find.text('Showing cached diff · Updating…'), findsOneWidget);
+      expect(_patch(tester), contains('staged src/a.dart'));
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Side by side'))
+            .selected,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(find.widgetWithText(FilterChip, 'Changes only'))
+            .selected,
+        isTrue,
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+        'staged',
+      );
+      pending.complete(
+        const MobileWorkspaceFileDiff(
+          relativePath: 'src/a.dart',
+          patch: 'wrong area',
+          area: 'unstaged',
+          fullContext: true,
+          truncated: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileGitPatchView), findsNothing);
+      expect(find.textContaining('Git patch does not match'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'remounted patch restores row and split offset without leaking to another tab',
+    (tester) async {
+      final runtime = _GitRuntime();
+      final text =
+          '@@ -1,180 +1,180 @@\n${List.generate(180, (i) => ' context row $i ${'wide text ' * 20}').join('\n')}';
+      final diff = MobileWorkspaceFileDiff(
+        relativePath: 'src/a.dart',
+        patch: text,
+        truncated: false,
+        area: 'unstaged',
+      );
+      final scope = ProviderContainer();
+      addTearDown(scope.dispose);
+      Future<void> mount(String? tab) async {
+        if (tab != null) {
+          runtime.nextPatch = Completer<MobileWorkspaceFileDiff>()
+            ..complete(diff);
+        }
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: scope,
+            child: MaterialApp(
+              home: Scaffold(
+                body: tab == null
+                    ? const Text('Away')
+                    : MobileWorkingTreePatchPane(
+                        key: ValueKey(tab),
+                        client: runtime,
+                        hostId: 'host-1',
+                        workspaceId: 'workspace-1',
+                        relativePath: 'src/a.dart',
+                        area: MobileGitDiffArea.unstaged,
+                        fullContext: false,
+                        refreshEpoch: 0,
+                        visitScope: tab,
+                        emptyMessage: 'Empty',
+                        errorPrefix: 'Failed',
+                      ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      ScrollController controller() => tester
+          .widget<ListView>(
+            find.descendant(
+              of: find.byType(MobileGitPatchView),
+              matching: find.byType(ListView),
+            ),
+          )
+          .controller!;
+      await mount('tab-a');
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Side by side'));
+      controller().jumpTo(780);
+      final slider = find.descendant(
+        of: find.byType(MobileGitPatchView),
+        matching: find.byType(Slider),
+      );
+      tester.widget<Slider>(slider).onChanged!(120);
+      await tester.pumpAndSettle();
+      final original = controller().offset;
+      await mount(null);
+      await mount('tab-b');
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Unified'))
+            .selected,
+        isTrue,
+      );
+      expect(controller().offset, 0);
+      await mount(null);
+      await mount('tab-a');
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Side by side'))
+            .selected,
+        isTrue,
+      );
+      expect(controller().offset, closeTo(original, 0.1));
+      expect(tester.widget<Slider>(slider).value, closeTo(120, 0.1));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'narrow Git Diff keeps filename navigation and actions reachable',
