@@ -59,8 +59,9 @@ class _GitRuntime implements MobileRuntimeClient {
 
   @override
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
-    String workspaceId,
-  ) async {
+    String workspaceId, {
+    bool initial = false,
+  }) async {
     expect(workspaceId, 'workspace-1');
     statuses++;
     final deferred = nextStatus;

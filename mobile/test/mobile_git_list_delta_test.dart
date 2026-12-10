@@ -417,6 +417,7 @@ void main() {
                   'mobileWorkspaceGitStatusV1',
                   'mobileWorkspaceGitBranchManageV1',
                   if (advertised) mobileGitListDeltaCapability,
+                  if (advertised) mobileWorkspaceGitStatusBatchCapability,
                 ],
               };
             } else if (type == 'mobile.workspaceGit.status') {
@@ -462,7 +463,7 @@ void main() {
         );
         addTearDown(client.dispose);
         await client.authenticate(deviceId: 'phone', deviceToken: 'token');
-        await client.loadWorkspaceGitStatus('ws');
+        await client.loadWorkspaceGitStatus('ws', initial: true);
         final changed = await client.loadWorkspaceGitStatus('ws');
         await client.loadWorkspaceGitBranches('ws');
         final catalog = await client.loadWorkspaceGitBranches('ws');
@@ -472,6 +473,8 @@ void main() {
           advertised ? 'c.dart' : 'b.dart',
         );
         expect(requests[0].containsKey('listDeltaV1'), advertised);
+        expect(requests[0]['initialStatusBatchV1'], advertised ? true : null);
+        expect(requests[1].containsKey('initialStatusBatchV1'), isFalse);
         expect(requests[1].containsKey('knownListSnapshot'), advertised);
         expect(requests[2].containsKey('knownListSnapshot'), isFalse);
         expect(requests[3].containsKey('knownListSnapshot'), advertised);

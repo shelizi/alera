@@ -369,7 +369,7 @@ class _DesktopWorkingTreeDiffState
     final status = await _cache.load<MobileWorkspaceGitStatus>(
       _statusKey,
       client,
-      () => client.loadWorkspaceGitStatus(workspace),
+      () => client.loadWorkspaceGitStatus(workspace, initial: initial),
       joinInitial: initial,
       discardOnError: true,
     );

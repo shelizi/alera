@@ -65,6 +65,8 @@ mod mobile_workspace_git_history_delta;
 mod mobile_workspace_git_list_delta;
 #[path = "mobile_workspace_git_status_preview.rs"]
 mod mobile_workspace_git_status_preview;
+#[path = "mobile_workspace_git_status_batch.rs"]
+mod mobile_workspace_git_status_batch;
 #[path = "mobile_workspace_git_diff_snapshot.rs"]
 mod mobile_workspace_git_diff_snapshot;
 #[path = "mobile_workspace_git_patch_budget.rs"]
@@ -1192,7 +1194,20 @@ async fn read_mobile_workspace_git_status(
     if preview_scope.is_some() && payload["listDeltaV1"] == true {
         return Err(HostError::format("Git status preview does not support list deltas."));
     }
-    spawn_blocking_workspace("Workspace Git status", move || {
+    // Only explicit initial reads may join a group. Fresh requests (including
+    // manual refresh and mutation review) bypass the admission window.
+    let batch_key = if preview_scope.is_none() && payload["initialStatusBatchV1"] == true {
+        Some(mobile_workspace_git_status_batch::Key::new(
+            workspace.id.clone(), workspace.project_id.clone(),
+            workspace.instance_id.clone(), workspace.path.clone(), known_roots.clone(),
+        ))
+    } else {
+        None
+    };
+    let workspace_id = workspace.id.clone();
+    let project_id = workspace.project_id.clone();
+    let instance_id = workspace.instance_id.clone();
+    let read = move || async move { spawn_blocking_workspace("Workspace Git status", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, known_roots)?;
         let repo = open_mobile_git_repository(root.canonical_path())?;
         let scope = json!(["status",workspace.id,workspace.project_id,workspace.instance_id,root.canonical_path()]).to_string();
@@ -1203,7 +1218,7 @@ async fn read_mobile_workspace_git_status(
             if let Some(mut result) = mobile_workspace_git_status_preview::lookup(&key) {
                 result["workspaceId"] = json!(workspace.id);
                 result["statusScope"] = json!("recent");
-                return Ok(result);
+                return Ok((result, scope));
             }
         }
         let scan_token = if preview_scope.is_none() {
@@ -1221,18 +1236,24 @@ async fn read_mobile_workspace_git_status(
         if preview_scope.is_some() {
             result["workspaceId"] = json!(workspace.id);
             result["statusScope"] = json!("index");
-            return Ok(result);
+            return Ok((result, scope));
         }
         mobile_workspace_git_status_preview::remember(key, scan_token, &result);
-        if payload["listDeltaV1"] == true {
-            result["workspaceId"] = json!(workspace.id);
-            result["projectId"] = json!(workspace.project_id);
-            result["instanceId"] = json!(workspace.instance_id);
-            return Ok(mobile_workspace_git_list_delta::response(scope, &payload, result, "relativePath"));
-        }
-        Ok(result)
-    })
-    .await
+        Ok((result, scope))
+    }).await };
+    let (mut result, scope) = if let Some(key) = batch_key {
+        mobile_workspace_git_status_batch::read(key, read).await?
+    } else {
+        read().await?
+    };
+    // Delta receipts are generated separately for each client and base.
+    if payload["listDeltaV1"] == true {
+        result["workspaceId"] = json!(workspace_id);
+        result["projectId"] = json!(project_id);
+        result["instanceId"] = json!(instance_id);
+        return Ok(mobile_workspace_git_list_delta::response(scope, &payload, result, "relativePath"));
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

@@ -31,6 +31,8 @@ const String mobileWorkspaceGitStatusPreviewCapability =
     'mobileWorkspaceGitStatusPreviewV1';
 const String mobileWorkspaceGitRecentPreviewCapability =
     'mobileWorkspaceGitRecentPreviewV1';
+const String mobileWorkspaceGitStatusBatchCapability =
+    'mobileWorkspaceGitStatusBatchV1';
 
 abstract interface class MobileWorkspaceGitStatusPreviewClient {
   bool get supportsWorkspaceGitStatusPreview;
@@ -745,7 +747,10 @@ abstract interface class MobileCodexWorkspaceClient {
     MobileWorkspaceDirectoryView? view,
   });
   bool get supportsWorkspaceGitStatus;
-  Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(String workspaceId);
+  Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
+    String workspaceId, {
+    bool initial = false,
+  });
   bool get supportsPromptFileUpload;
   bool get supportsPromptAttachmentRead;
   Future<MobileWorkspaceQuickOpenSession> startWorkspaceQuickOpen(

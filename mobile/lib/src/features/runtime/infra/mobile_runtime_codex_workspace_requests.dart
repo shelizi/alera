@@ -2939,22 +2939,29 @@ mixin MobileRuntimeCodexWorkspaceRequests
   }
 
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
-    String workspaceId,
-  ) async {
+    String workspaceId, {
+    bool initial = false,
+  }) async {
     if (!supportsWorkspaceGitStatus) {
       throw UnsupportedError('Update the runtime to view Git status.');
     }
+    final batch = initial &&
+        runtimeCapabilities.contains(mobileWorkspaceGitStatusBatchCapability);
     if (runtimeCapabilities.contains(mobileGitListDeltaCapability)) {
       return _gitListDelta.read(
         'status',
         workspaceId,
-        (payload) => requestMap('mobile.workspaceGit.status', payload),
+        (payload) => requestMap('mobile.workspaceGit.status', {
+          ...payload,
+          if (batch) 'initialStatusBatchV1': true,
+        }),
         MobileWorkspaceGitStatus.fromJson,
       );
     }
     return MobileWorkspaceGitStatus.fromJson(
       await requestMap('mobile.workspaceGit.status', <String, Object?>{
         'workspaceId': workspaceId,
+        if (batch) 'initialStatusBatchV1': true,
       }),
     );
   }

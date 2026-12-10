@@ -212,7 +212,10 @@ class _WorkspaceGitStatusScreenState
           client,
           () async => reuseMobileGitStatusRows(
             previous,
-            await client.loadWorkspaceGitStatus(widget.workspaceId),
+            await client.loadWorkspaceGitStatus(
+              widget.workspaceId,
+              initial: initial,
+            ),
           ),
           joinInitial: initial,
         );

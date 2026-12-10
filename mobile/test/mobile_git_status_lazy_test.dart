@@ -41,8 +41,9 @@ class _Host implements MobileRuntimeClient {
 
   @override
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
-    String workspaceId,
-  ) async {
+    String workspaceId, {
+    bool initial = false,
+  }) async {
     expect(workspaceId, 'workspace');
     loads++;
     return MobileWorkspaceGitStatus(
@@ -124,8 +125,9 @@ class _PreviewHost extends _Host {
 
   @override
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
-    String workspaceId,
-  ) {
+    String workspaceId, {
+    bool initial = false,
+  }) {
     expect(workspaceId, 'workspace');
     loads++;
     return pending.future;
