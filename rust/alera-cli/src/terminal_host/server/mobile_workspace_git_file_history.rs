@@ -1,7 +1,10 @@
 //! Exact, read-only single-path history over HEAD and local/remote branch tips.
 //! Keep real Git parents for diff selection rather than presenting rewritten
 //! graph ancestry as an actual commit parent.
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use alera_core::{runtime::RuntimeStore, workspace_files::is_protected_workspace_path};
 use git2::{Commit, ObjectType, Oid, Repository, Tree};
@@ -17,6 +20,8 @@ use super::{
 use crate::terminal_host::host_error::{HostError, HostResult};
 
 const MAX_SCANNED_COMMITS: usize = 20_000;
+const MAX_CACHED_ENTRIES: usize = 4096;
+type FileEntry = Option<(Oid, i32)>;
 
 pub(super) async fn read(runtime_store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
@@ -116,32 +121,103 @@ pub(super) fn file_entry<'repo>(
     Ok(None)
 }
 
+// One immutable repository/path per request. Never cache errors or share
+// entries across requests, repository identities, or different paths.
+struct FileHistoryEntries<'a> {
+    repo: &'a Repository,
+    path: &'a str,
+    commits: HashMap<Oid, FileEntry>,
+    trees: HashMap<Oid, FileEntry>,
+    #[cfg(test)]
+    tree_reads: usize,
+    #[cfg(test)]
+    parent_reads: usize,
+}
+
+fn remember_entry(cache: &mut HashMap<Oid, FileEntry>, id: Oid, entry: FileEntry) {
+    if cache.len() >= MAX_CACHED_ENTRIES {
+        cache.clear();
+    }
+    cache.insert(id, entry);
+}
+
+impl<'a> FileHistoryEntries<'a> {
+    fn new(repo: &'a Repository, path: &'a str) -> Self {
+        Self {
+            repo,
+            path,
+            commits: HashMap::new(),
+            trees: HashMap::new(),
+            #[cfg(test)]
+            tree_reads: 0,
+            #[cfg(test)]
+            parent_reads: 0,
+        }
+    }
+
+    fn for_commit(&mut self, commit: &Commit<'_>) -> HostResult<FileEntry> {
+        if let Some(entry) = self.commits.get(&commit.id()) {
+            return Ok(*entry);
+        }
+        let tree_id = commit.tree_id();
+        let entry = if let Some(entry) = self.trees.get(&tree_id) {
+            *entry
+        } else {
+            #[cfg(test)]
+            {
+                self.tree_reads += 1;
+            }
+            let entry = file_entry(self.repo, commit.tree().map_err(git_error)?, self.path)?;
+            remember_entry(&mut self.trees, tree_id, entry);
+            entry
+        };
+        remember_entry(&mut self.commits, commit.id(), entry);
+        Ok(entry)
+    }
+
+    fn for_parent(&mut self, id: Oid) -> HostResult<FileEntry> {
+        if let Some(entry) = self.commits.get(&id) {
+            return Ok(*entry);
+        }
+        #[cfg(test)]
+        {
+            self.parent_reads += 1;
+        }
+        let repo = self.repo;
+        let parent = repo.find_commit(id).map_err(git_error)?;
+        self.for_commit(&parent)
+    }
+
+    fn changed_parents(&mut self, commit: &Commit<'_>) -> HostResult<Vec<Option<String>>> {
+        if commit.parent_count() > MAX_MOBILE_GIT_GRAPH_PARENTS {
+            return Err(HostError::state(
+                "File history merge exceeds the mobile 64-parent limit.",
+            ));
+        }
+        let current = self.for_commit(commit)?;
+        if commit.parent_count() == 0 {
+            return Ok(if current.is_some() {
+                vec![None]
+            } else {
+                vec![]
+            });
+        }
+        let mut changes = Vec::new();
+        for id in commit.parent_ids() {
+            if self.for_parent(id)? != current {
+                changes.push(Some(id.to_string()));
+            }
+        }
+        Ok(changes)
+    }
+}
+
 pub(super) fn changed_parents(
     repo: &Repository,
     commit: &Commit<'_>,
     path: &str,
 ) -> HostResult<Vec<Option<String>>> {
-    if commit.parent_count() > MAX_MOBILE_GIT_GRAPH_PARENTS {
-        return Err(HostError::state(
-            "File history merge exceeds the mobile 64-parent limit.",
-        ));
-    }
-    let current = file_entry(repo, commit.tree().map_err(git_error)?, path)?;
-    if commit.parent_count() == 0 {
-        return Ok(if current.is_some() {
-            vec![None]
-        } else {
-            vec![]
-        });
-    }
-    let mut changes = Vec::new();
-    for id in commit.parent_ids() {
-        let parent = repo.find_commit(id).map_err(git_error)?;
-        if file_entry(repo, parent.tree().map_err(git_error)?, path)? != current {
-            changes.push(Some(id.to_string()));
-        }
-    }
-    Ok(changes)
+    FileHistoryEntries::new(repo, path).changed_parents(commit)
 }
 
 fn page(
@@ -184,6 +260,7 @@ fn page(
     let mut rows = Vec::new();
     let mut more = false;
     let mut scan_limited = false;
+    let mut entries = FileHistoryEntries::new(&repo, path);
     for (index, id) in walk.enumerate() {
         if index >= scan_cap {
             scan_limited = true;
@@ -191,7 +268,7 @@ fn page(
         }
         let id = id.map_err(git_error)?;
         let commit = repo.find_commit(id).map_err(git_error)?;
-        let changes = changed_parents(&repo, &commit, path)?;
+        let changes = entries.changed_parents(&commit)?;
         if changes.is_empty() {
             continue;
         }
@@ -246,6 +323,85 @@ fn page(
 mod tests {
     use super::super::workspace_git_revision_patch_scoped;
     use super::*;
+
+    #[test]
+    fn file_history_cache_reuses_immutable_trees_and_preserves_modes_and_absence() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        let blob = repo.blob(b"same contents").unwrap();
+        let mut builder = repo.treebuilder(None).unwrap();
+        builder.insert("target.txt", blob, 0o100644).unwrap();
+        let regular = builder.write().unwrap();
+        builder.insert("target.txt", blob, 0o100755).unwrap();
+        let executable = builder.write().unwrap();
+        builder.remove("target.txt").unwrap();
+        let absent = builder.write().unwrap();
+        let mut ids = Vec::new();
+        let mut trees = vec![regular; 128];
+        trees.extend([executable, absent, regular]);
+        for (i, tree) in trees.iter().enumerate() {
+            let tree = repo.find_tree(*tree).unwrap();
+            let parent = ids.last().map(|id| repo.find_commit(*id).unwrap());
+            let parents = parent.iter().collect::<Vec<_>>();
+            ids.push(
+                repo.commit(None, &sig, &sig, &format!("commit {i}"), &tree, &parents)
+                    .unwrap(),
+            );
+        }
+        let mut cache = FileHistoryEntries::new(&repo, "target.txt");
+        let mut matched = Vec::new();
+        let mut baseline_reads = 0;
+        for (i, id) in ids.iter().enumerate().rev() {
+            let commit = repo.find_commit(*id).unwrap();
+            let current = file_entry(&repo, commit.tree().unwrap(), "target.txt").unwrap();
+            baseline_reads += 1;
+            let expected = if i == 0 {
+                if current.is_some() {
+                    vec![None]
+                } else {
+                    vec![]
+                }
+            } else {
+                let parent = repo.find_commit(ids[i - 1]).unwrap();
+                baseline_reads += 1;
+                if current != file_entry(&repo, parent.tree().unwrap(), "target.txt").unwrap() {
+                    vec![Some(ids[i - 1].to_string())]
+                } else {
+                    vec![]
+                }
+            };
+            let changes = cache.changed_parents(&commit).unwrap();
+            assert_eq!(changes, expected);
+            if !changes.is_empty() {
+                matched.push(i);
+            }
+        }
+        assert_eq!(matched, vec![130, 129, 128, 0]);
+        assert_eq!(baseline_reads, 261);
+        assert_eq!(cache.tree_reads, 3);
+        assert_eq!(cache.parent_reads, 130);
+        let mut other = FileHistoryEntries::new(&repo, "missing.txt");
+        assert!(other
+            .changed_parents(&repo.find_commit(ids[0]).unwrap())
+            .unwrap()
+            .is_empty());
+        eprintln!(
+            "File history tree/path resolutions: {baseline_reads} -> {}",
+            cache.tree_reads
+        );
+    }
+
+    #[test]
+    fn file_history_cache_has_a_fixed_entry_bound() {
+        let mut cache = HashMap::new();
+        for i in 0..=MAX_CACHED_ENTRIES {
+            let id = Oid::from_str(&format!("{i:040x}")).unwrap();
+            remember_entry(&mut cache, id, None);
+            assert!(cache.len() <= MAX_CACHED_ENTRIES);
+        }
+        assert_eq!(cache.len(), 1);
+    }
 
     #[test]
     fn exact_history_pages_merge_parents_deletion_remote_and_stale_cursor() {
