@@ -22,6 +22,71 @@ Set<(int, int)> boundary(MobileGitGraphRow row, {required bool bottom}) => {
 };
 
 void main() {
+  test('direct graph paint traversal matches clipped edge objects in exact order', () {
+    final commits = [
+      for (var i = 0; i < 8; i++)
+        commit('merge$i', [
+          i == 7 ? 'chain0' : 'merge${i + 1}',
+          for (var j = 0; j < 63; j++) 'branch$i-$j',
+        ]),
+      for (var i = 0; i < 92; i++)
+        commit('chain$i', i == 91 ? ['tail'] : ['chain${i + 1}']),
+    ];
+    final builder = MobileGitGraphBuilder()..append(commits);
+    final layout = builder.snapshot();
+    expect(layout.valid, isTrue);
+    expect(layout.laneCount, 505);
+    var continuations = 0;
+    var callbacks = 0;
+    for (final row in layout.rows) {
+      for (final window in [
+        (0, 12),
+        (12, 12),
+        (200, 13),
+        (490, 15),
+        (505, 8),
+      ]) {
+        final expected = [
+          for (final edge in row.visibleSegments(window.$1, window.$2))
+            (edge.fromLane, edge.toLane, edge.fromY, edge.toY, edge.colorIndex),
+        ];
+        final actual = <(int, int, double, double, int)>[];
+        row.visitVisibleSegments(window.$1, window.$2, (a, b, y, z, c) {
+          actual.add((a, b, y, z, c));
+          callbacks++;
+          if (a == b && y == 0 && z == 1) continuations++;
+        });
+        expect(actual, expected);
+      }
+    }
+    // The linear-prepend boundary has explicit (not compact) segments.
+    expect(
+      builder.tryPrependLinearChain([
+        commit('new', ['merge0']),
+      ]),
+      isTrue,
+    );
+    final boundary = builder.snapshot().rows[1];
+    final actual = <(int, int, double, double, int)>[];
+    boundary.visitVisibleSegments(10, 12, (a, b, y, z, c) {
+      actual.add((a, b, y, z, c));
+    });
+    expect(actual, [
+      for (final edge in boundary.visibleSegments(10, 12))
+        (edge.fromLane, edge.toLane, edge.fromY, edge.toY, edge.colorIndex),
+    ]);
+    expect(actual, isNotEmpty); // Crossing edges from lane zero still paint.
+    boundary.visitVisibleSegments(
+      0,
+      0,
+      (_, _, _, _, _) => fail('empty window'),
+    );
+    expect(continuations, greaterThan(4000));
+    debugPrint(
+      'Graph paint parity: $callbacks visible edges; $continuations compact continuations visited without segment-object creation',
+    );
+  });
+
   test(
     'warm graph memo reuses complete rows and forks independent frontiers',
     () {

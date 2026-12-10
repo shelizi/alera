@@ -14,6 +14,14 @@ class const MobileGitGraphSegment({
   required final int colorIndex,
 });
 
+typedef MobileGitGraphEdgeVisitor = void Function(
+  int fromLane,
+  int toLane,
+  double fromY,
+  double toY,
+  int colorIndex,
+);
+
 class const MobileGitGraphRow({
   required final String commitId,
   required final int lane,
@@ -34,6 +42,35 @@ class const MobileGitGraphRow({
           math.max(edge.fromLane, edge.toLane) >= firstLane &&
           math.min(edge.fromLane, edge.toLane) < end,
     );
+  }
+
+  /// Paint directly from compact lane/color pairs. Unlike visibleSegments,
+  /// this does not allocate a segment object for each straight continuation.
+  /// Keep crossing edges and their original drawing order.
+  void visitVisibleSegments(
+    int firstLane,
+    int count,
+    MobileGitGraphEdgeVisitor visit,
+  ) {
+    if (count <= 0) return;
+    final end = firstLane + count;
+    final source = segments;
+    if (source is _CompactSegments) {
+      source.visitVisible(firstLane, end, visit);
+      return;
+    }
+    for (final edge in source) {
+      if (math.max(edge.fromLane, edge.toLane) >= firstLane &&
+          math.min(edge.fromLane, edge.toLane) < end) {
+        visit(
+          edge.fromLane,
+          edge.toLane,
+          edge.fromY,
+          edge.toY,
+          edge.colorIndex,
+        );
+      }
+    }
   }
 }
 
@@ -87,7 +124,7 @@ class _CompactSegments extends ListBase<MobileGitGraphSegment> {
   void operator []=(int index, MobileGitGraphSegment value) =>
       throw UnsupportedError('Immutable graph row');
 
-  Iterable<MobileGitGraphSegment> visible(int first, int end) sync* {
+  int _lowerBound(int first) {
     var low = 0;
     var high = _straight.length;
     while (low < high) {
@@ -98,7 +135,11 @@ class _CompactSegments extends ListBase<MobileGitGraphSegment> {
         high = mid;
       }
     }
-    for (var i = low; i < _straight.length; i++) {
+    return low;
+  }
+
+  Iterable<MobileGitGraphSegment> visible(int first, int end) sync* {
+    for (var i = _lowerBound(first); i < _straight.length; i++) {
       if ((_straight[i] & 1023) >= end) break;
       yield _straightAt(i);
     }
@@ -106,6 +147,27 @@ class _CompactSegments extends ListBase<MobileGitGraphSegment> {
       if (math.max(edge.fromLane, edge.toLane) >= first &&
           math.min(edge.fromLane, edge.toLane) < end) {
         yield edge;
+      }
+    }
+  }
+
+  void visitVisible(int first, int end, MobileGitGraphEdgeVisitor visit) {
+    for (var i = _lowerBound(first); i < _straight.length; i++) {
+      final encoded = _straight[i];
+      final lane = encoded & 1023;
+      if (lane >= end) break;
+      visit(lane, lane, 0.0, 1.0, encoded >> 10);
+    }
+    for (final edge in _edges) {
+      if (math.max(edge.fromLane, edge.toLane) >= first &&
+          math.min(edge.fromLane, edge.toLane) < end) {
+        visit(
+          edge.fromLane,
+          edge.toLane,
+          edge.fromY,
+          edge.toY,
+          edge.colorIndex,
+        );
       }
     }
   }

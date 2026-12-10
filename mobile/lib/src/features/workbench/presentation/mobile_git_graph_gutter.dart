@@ -65,11 +65,17 @@ class const _GitGraphPainter({
       ..strokeWidth = spacing < 8 ? 1.0 : 1.7
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
-    for (final segment in row.visibleSegments(firstLane, visibleLanes)) {
-      final start = Offset(x(segment.fromLane), size.height * segment.fromY);
-      final end = Offset(x(segment.toLane), size.height * segment.toY);
-      final paint = linePaint..color = color(segment.colorIndex);
-      if (segment.fromLane == segment.toLane) {
+    row.visitVisibleSegments(firstLane, visibleLanes, (
+      fromLane,
+      toLane,
+      fromY,
+      toY,
+      colorIndex,
+    ) {
+      final start = Offset(x(fromLane), size.height * fromY);
+      final end = Offset(x(toLane), size.height * toY);
+      final paint = linePaint..color = color(colorIndex);
+      if (fromLane == toLane) {
         canvas.drawLine(start, end, paint);
       } else {
         final midY = start.dy + (end.dy - start.dy) * 0.55;
@@ -78,7 +84,7 @@ class const _GitGraphPainter({
           ..cubicTo(start.dx, midY, end.dx, midY, end.dx, end.dy);
         canvas.drawPath(path, paint);
       }
-    }
+    });
 
     final center = Offset(x(row.lane), size.height / 2);
     if (row.lane >= firstLane && row.lane < firstLane + visibleLanes) {

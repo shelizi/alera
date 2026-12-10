@@ -26,6 +26,8 @@ class MobileGitHistoryList extends StatefulWidget {
   });
 
   final ScrollController controller;
+  // Immutable history generation. Replace the list on append, filtering,
+  // reorder or refresh instead of mutating it in place.
   final List<MobileWorkspaceGitCommit> commits;
   final List<Widget> headers;
   final List<Widget> footers;
@@ -46,6 +48,16 @@ class _MobileGitHistoryListState extends State<MobileGitHistoryList> {
   MobileGitHistoryAnchor? _pending;
   bool _scheduled = false;
   bool _restoring = false;
+  List<MobileWorkspaceGitCommit>? _indexedSource;
+  Map<String, int> _indexes = const {};
+
+  Map<String, int> _indexesFor(List<MobileWorkspaceGitCommit> commits) {
+    if (!identical(_indexedSource, commits)) {
+      _indexedSource = commits;
+      _indexes = {for (var i = 0; i < commits.length; i++) commits[i].id: i};
+    }
+    return _indexes;
+  }
 
   double? _height(GlobalKey key) {
     final render = key.currentContext?.findRenderObject();
@@ -105,8 +117,8 @@ class _MobileGitHistoryListState extends State<MobileGitHistoryList> {
       if (anchor != null &&
           anchor.commitId != null &&
           !identical(oldWidget.commits, widget.commits)) {
-        final ids = widget.commits.map((commit) => commit.id).toSet();
-        if (!ids.contains(anchor.commitId)) {
+        final ids = _indexesFor(widget.commits);
+        if (!ids.containsKey(anchor.commitId)) {
           // During a rewrite prefer the nearest surviving older row, then a
           // newer neighbor. Never fetch or display removed commits to restore.
           final old = oldWidget.commits;
@@ -118,11 +130,11 @@ class _MobileGitHistoryListState extends State<MobileGitHistoryList> {
             for (var distance = 1; distance < old.length; distance++) {
               final after = index + distance;
               final before = index - distance;
-              if (after < old.length && ids.contains(old[after].id)) {
+              if (after < old.length && ids.containsKey(old[after].id)) {
                 replacement = old[after].id;
                 break;
               }
-              if (before >= 0 && ids.contains(old[before].id)) {
+              if (before >= 0 && ids.containsKey(old[before].id)) {
                 replacement = old[before].id;
                 break;
               }
@@ -166,9 +178,7 @@ class _MobileGitHistoryListState extends State<MobileGitHistoryList> {
       if (anchor != null) {
         final index = anchor.commitId == null
             ? -1
-            : widget.commits.indexWhere(
-                (commit) => commit.id == anchor.commitId,
-              );
+            : _indexesFor(widget.commits)[anchor.commitId] ?? -1;
         final target = index >= 0
             ? header + (index + anchor.fraction) * extent!
             : anchor.commitId == null
@@ -198,9 +208,7 @@ class _MobileGitHistoryListState extends State<MobileGitHistoryList> {
     MediaQuery.sizeOf(context);
     MediaQuery.textScalerOf(context);
     Theme.of(context);
-    final indexes = <String, int>{
-      for (var i = 0; i < widget.commits.length; i++) widget.commits[i].id: i,
-    };
+    final indexes = _indexesFor(widget.commits);
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         if (_restoring) return false;
