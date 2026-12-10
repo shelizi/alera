@@ -26,6 +26,8 @@ pub use relocate_directory::{WorkspaceZipEntry, WorkspaceZipInventory, Workspace
 mod rename_regular;
 mod prompts;
 mod quick_open;
+mod filename_cursor;
+pub use filename_cursor::{WorkspaceFilenameSearchCursor, WorkspaceFilenameSearchPage};
 pub mod top_matches;
 mod trash;
 mod worktree_boundaries;
@@ -421,6 +423,28 @@ pub fn list_workspace_directory_view_from_root(
             "Invalid directory page size",
         ));
     }
+    let entries = collect_workspace_directory_entries(root, relative_directory, include_hidden, view)?;
+    if offset > entries.len() {
+        return Err(WorkspaceFileError::new(
+            WorkspaceFileErrorKind::InvalidPath,
+            "Directory page offset exceeds entry count",
+        ));
+    }
+    let has_more = entries.len().saturating_sub(offset) > limit;
+    Ok(WorkspaceDirectoryPage {
+        entries: entries.into_iter().skip(offset).take(limit).collect(),
+        has_more,
+    })
+}
+
+/// Shared bounded directory snapshot; both entry points use the same
+/// no-follow, protection, visibility and sorting rules.
+fn collect_workspace_directory_entries(
+    root: &WorkspaceFileRoot,
+    relative_directory: &str,
+    include_hidden: bool,
+    view: &WorkspaceDirectoryView,
+) -> Result<Vec<WorkspaceDirectoryEntry>, WorkspaceFileError> {
     let relative = Path::new(relative_directory);
     if relative.is_absolute()
         || relative
@@ -537,18 +561,7 @@ pub fn list_workspace_directory_view_from_root(
         let order = primary.then_with(|| an.cmp(bn)).then_with(|| a.name.cmp(&b.name));
         if view.descending { order.reverse() } else { order }
     });
-    let entries: Vec<_> = keyed.into_iter().map(|(entry, _, _)| entry).collect();
-    if offset > entries.len() {
-        return Err(WorkspaceFileError::new(
-            WorkspaceFileErrorKind::InvalidPath,
-            "Directory page offset exceeds entry count",
-        ));
-    }
-    let has_more = entries.len().saturating_sub(offset) > limit;
-    Ok(WorkspaceDirectoryPage {
-        entries: entries.into_iter().skip(offset).take(limit).collect(),
-        has_more,
-    })
+    Ok(keyed.into_iter().map(|(entry, _, _)| entry).collect())
 }
 
 /// Replace an existing small UTF-8 file only when its content still matches
