@@ -7,6 +7,7 @@ use alera_core::runtime::{RuntimeStore, Workspace, WorkspaceStatus};
 use git2::{Branch, BranchType, ErrorCode, Oid, Repository, RepositoryState};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use super::mobile_workspace_git_ref_scan::CommitPeels;
 
 const CAP: usize = 512;
 
@@ -152,6 +153,7 @@ fn catalog(repo: &Repository, registered: &HashSet<String>) -> HostResult<Value>
     let (head_name, head_oid) = current_head(repo)?;
     let checked_out = checked_out_branches(repo)?;
     let mut tips = HashSet::new();
+    let mut peels = CommitPeels::default();
     let mut items = Vec::new();
     let mut truncated = false;
     for item in repo.branches(Some(BranchType::Local)).map_err(git_error)? {
@@ -165,7 +167,7 @@ fn catalog(repo: &Repository, registered: &HashSet<String>) -> HostResult<Value>
             .map_err(git_error)?
             .ok_or_else(|| HostError::state("Branch name is not valid UTF-8"))?
             .to_owned();
-        let oid = branch.get().peel_to_commit().map_err(git_error)?.id();
+        let oid = peels.peel(branch.get()).map_err(git_error)?;
         let blocked = protected(&name, registered, &checked_out);
         tips.insert(oid);
         let upstream = branch
@@ -195,7 +197,7 @@ fn catalog(repo: &Repository, registered: &HashSet<String>) -> HostResult<Value>
             remote_truncated = true;
             break;
         }
-        let oid = branch.get().peel_to_commit().map_err(git_error)?.id();
+        let oid = peels.peel(branch.get()).map_err(git_error)?;
         tips.insert(oid);
         remote_items.push((
             oid,
@@ -407,21 +409,25 @@ fn mutate(repo: &Repository, registered: &HashSet<String>, payload: &Value) -> H
 // Catalog associations are hints from the active project registry. The open
 // request independently proves the branch, destination and common Git dir.
 fn append_workspace_targets(result: &mut Value, workspaces: &[Workspace]) {
+    // Build the registry join once. Duplicate active registrations stay
+    // ambiguous rather than choosing whichever workspace appeared first.
+    let mut by_branch = HashMap::<&str, Option<&Workspace>>::new();
+    for workspace in workspaces {
+        if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
+            continue;
+        }
+        if let Some(branch) = workspace.branch.as_deref() {
+            by_branch.entry(branch).and_modify(|item| *item = None).or_insert(Some(workspace));
+        }
+    }
     if let Some(rows) = result["items"].as_array_mut() {
         for row in rows {
             let Some(name) = row["name"].as_str() else {
                 continue;
             };
-            let mut matches = workspaces.iter().filter(|item| {
-                item.status == WorkspaceStatus::Active
-                    && item.archived_at.is_none()
-                    && item.branch.as_deref() == Some(name)
-            });
-            if let Some(workspace) = matches.next() {
-                if matches.next().is_none() {
-                    row["workspaceId"] = json!(workspace.id);
-                    row["workspaceName"] = json!(workspace.name);
-                }
+            if let Some(Some(workspace)) = by_branch.get(name) {
+                row["workspaceId"] = json!(workspace.id);
+                row["workspaceName"] = json!(workspace.name);
             }
         }
     }

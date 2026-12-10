@@ -38,6 +38,8 @@ mod mobile_workspace_directory_relocate;
 mod mobile_workspace_git_stash;
 #[path = "mobile_workspace_git_branches.rs"]
 mod mobile_workspace_git_branches;
+#[path = "mobile_workspace_git_ref_scan.rs"]
+mod mobile_workspace_git_ref_scan;
 #[path = "mobile_workspace_git_branch_remote.rs"]
 mod mobile_workspace_git_branch_remote;
 #[path = "mobile_workspace_git_remote_checkout.rs"]
@@ -63,6 +65,8 @@ mod mobile_workspace_git_history_delta;
 mod mobile_workspace_git_list_delta;
 #[path = "mobile_workspace_git_diff_snapshot.rs"]
 mod mobile_workspace_git_diff_snapshot;
+#[path = "mobile_workspace_git_patch_budget.rs"]
+mod mobile_workspace_git_patch_budget;
 #[path = "mobile_workspace_git_file_history.rs"]
 mod mobile_workspace_git_file_history;
 #[path = "mobile_workspace_git_file_compare.rs"]
@@ -1151,31 +1155,8 @@ fn workspace_git_patch_in_repository(
     }
     .map_err(|error| HostError::state(format!("Git diff failed: {error}")))?;
     validate_mobile_full_context_deltas(&diff, path, full_context || area.is_some())?;
-    let mut patch = Vec::new();
-    let mut truncated = false;
-    diff.print(DiffFormat::Patch, |delta, _hunk, line| {
-        if area == Some(MobileGitDiffArea::Untracked)
-            && delta.status() != git2::Delta::Untracked
-        {
-            return true;
-        }
-        // libgit2 provides the line bytes without the patch prefix. Preserve
-        // it explicitly for additions, removals and unchanged context lines.
-        let prefix = line.origin();
-        if matches!(prefix, '+' | '-' | ' ') {
-            if patch.len() < MAX_MOBILE_GIT_DIFF_BYTES {
-                patch.push(prefix as u8);
-            } else {
-                truncated = true;
-            }
-        }
-        let available = MAX_MOBILE_GIT_DIFF_BYTES.saturating_sub(patch.len());
-        let content = line.content();
-        patch.extend_from_slice(&content[..content.len().min(available)]);
-        if content.len() > available {
-            truncated = true;
-        }
-        true
+    let (patch, truncated) = mobile_workspace_git_patch_budget::print(&diff, MAX_MOBILE_GIT_DIFF_BYTES, |delta| {
+        area != Some(MobileGitDiffArea::Untracked) || delta.status() == git2::Delta::Untracked
     })
     .map_err(|error| HostError::state(format!("Git diff failed: {error}")))?;
     let mut response = json!({
@@ -1335,11 +1316,19 @@ fn mutate_mobile_git_stage_batch(root: &Path, paths: &[String], stage: bool) -> 
     // been validated. Compare the original index entries against a fresh read
     // before writing, to detect intervening external staging.
     let original = index.iter().map(|entry| (entry.path,entry.id,entry.mode,entry.flags,entry.flags_extended)).collect::<Vec<_>>();
-    let head = repo.head().ok().map(|head| (head.name().ok().map(str::to_owned),head.target()));
+    let observed_head = repo.head();
+    let head = observed_head.as_ref().ok().map(|head| (head.name().ok().map(str::to_owned),head.target()));
+    // Build the immutable HEAD index once, from the same observation that
+    // the final HEAD/index guard checks. Stage never needs this baseline.
+    let mut head_index = if stage || paths.is_empty() {
+        None
+    } else {
+        Some(mobile_git_head_index(observed_head)?)
+    };
     let mut seen = std::collections::HashSet::new();
     for relative_path in paths {
         if !seen.insert(relative_path) { return Err(HostError::format("Duplicate staged file selection")); }
-        apply_mobile_git_stage(root, &repo, &mut index, relative_path, stage)?;
+        apply_mobile_git_stage_with_head(root, &repo, &mut index, relative_path, stage, &mut head_index)?;
     }
     let fresh = open_mobile_git_repository(root)?;
     let mut current = fresh.index().map_err(|_| HostError::state("Git index unavailable"))?;
@@ -1352,7 +1341,32 @@ fn mutate_mobile_git_stage_batch(root: &Path, paths: &[String], stage: bool) -> 
     Ok(())
 }
 
+fn mobile_git_head_index(head: Result<git2::Reference<'_>, git2::Error>) -> HostResult<Index> {
+    let error = |error: git2::Error| HostError::state(format!("Git HEAD index failed: {error}"));
+    let tree = match head {
+        Ok(head) => Some(head.peel_to_tree().map_err(error)?),
+        Err(err) if err.code() == git2::ErrorCode::UnbornBranch => None,
+        Err(err) => return Err(error(err)),
+    };
+    let mut index = Index::new().map_err(error)?;
+    if let Some(tree) = tree.as_ref() {
+        index.read_tree(tree).map_err(error)?;
+    }
+    Ok(index)
+}
+
 fn apply_mobile_git_stage(root: &Path, repo: &Repository, index: &mut Index, relative_path: &str, stage: bool) -> HostResult<()> {
+    apply_mobile_git_stage_with_head(root, repo, index, relative_path, stage, &mut None)
+}
+
+fn apply_mobile_git_stage_with_head(
+    root: &Path,
+    repo: &Repository,
+    index: &mut Index,
+    relative_path: &str,
+    stage: bool,
+    head_index: &mut Option<Index>,
+) -> HostResult<()> {
     let path = Path::new(relative_path);
     if path.as_os_str().is_empty()
         || path
@@ -1408,15 +1422,10 @@ fn apply_mobile_git_stage(root: &Path, repo: &Repository, index: &mut Index, rel
         ) {
             return Err(HostError::state("There are no staged changes to unstage."));
         }
-        let head = repo.head().ok().and_then(|head| head.peel_to_tree().ok());
-        let mut head_index = Index::new()
-            .map_err(|error| HostError::state(format!("Git HEAD index failed: {error}")))?;
-        if let Some(tree) = head.as_ref() {
-            head_index
-                .read_tree(tree)
-                .map_err(|error| HostError::state(format!("Git HEAD index failed: {error}")))?;
+        if head_index.is_none() {
+            *head_index = Some(mobile_git_head_index(repo.head())?);
         }
-        if let Some(entry) = head_index.get_path(path, 0) {
+        if let Some(entry) = head_index.as_ref().expect("prepared HEAD index").get_path(path, 0) {
             index
                 .add(&entry)
                 .map_err(|error| HostError::state(format!("Git unstage failed: {error}")))?;
@@ -1515,20 +1524,8 @@ fn workspace_reviewed_staged_patch(
     if diff.deltas().len() == 0 {
         return Err(HostError::state("File has no changes in the reviewed staged tree."));
     }
-    let mut bytes = Vec::new();
-    let mut truncated = false;
-    let printed = diff.print(DiffFormat::Patch, |_,_,line| {
-        let prefix = matches!(line.origin(), '+' | '-' | ' ');
-        let needed = line.content().len().saturating_add(usize::from(prefix));
-        let available = MAX_MOBILE_GIT_DIFF_BYTES.saturating_sub(bytes.len());
-        if prefix && available > 0 { bytes.push(line.origin() as u8); }
-        let content_len = line.content().len().min(available.saturating_sub(usize::from(prefix)));
-        bytes.extend_from_slice(&line.content()[..content_len]);
-        if needed > available { truncated = true; false } else { true }
-    });
-    if let Err(error) = printed {
-        if !truncated { return Err(HostError::state(format!("Staged patch failed: {error}"))); }
-    }
+    let (bytes, truncated) = mobile_workspace_git_patch_budget::print(&diff, MAX_MOBILE_GIT_DIFF_BYTES, |_| true)
+        .map_err(|error| HostError::state(format!("Staged patch failed: {error}")))?;
     Ok(json!({"branch":branch,"headOid":head,"indexTreeOid":index,"relativePath":relative_path,
         "patch":String::from_utf8_lossy(&bytes),"truncated":truncated}))
 }
@@ -1745,6 +1742,7 @@ struct MobileGitBranchRef {
 /// Fail rather than silently discard part of a very wide reference inventory.
 fn mobile_git_branch_refs(repo: &Repository) -> HostResult<Vec<MobileGitBranchRef>> {
     let mut refs = Vec::new();
+    let mut peels = mobile_workspace_git_ref_scan::CommitPeels::default();
     for kind in [git2::BranchType::Local, git2::BranchType::Remote] {
         let branches = repo
             .branches(Some(kind))
@@ -1766,12 +1764,12 @@ fn mobile_git_branch_refs(repo: &Repository) -> HostResult<Vec<MobileGitBranchRe
                     "Git branch name is too long for mobile history.",
                 ));
             }
-            let commit = reference
-                .peel_to_commit()
+            let oid = peels
+                .peel(reference)
                 .map_err(|error| HostError::state(format!("Git branch tip failed: {error}")))?;
             refs.push(MobileGitBranchRef {
                 name: name.to_owned(),
-                oid: commit.id(),
+                oid,
                 remote: kind == git2::BranchType::Remote,
             });
             if refs.len() > MAX_MOBILE_GIT_BRANCH_REFS {
@@ -2291,27 +2289,8 @@ fn workspace_git_revision_patch_with_tag(
             "File has no changes between selected commits.",
         ));
     }
-    let mut patch = Vec::new();
-    let mut truncated = false;
-    diff.print(DiffFormat::Patch, |delta, _hunk, line| {
-        if delta.old_file().path() != Some(path) && delta.new_file().path() != Some(path) {
-            return true;
-        }
-        if patch.len() >= MAX_MOBILE_GIT_DIFF_BYTES {
-            truncated = true;
-            return true;
-        }
-        if matches!(line.origin(), '+' | '-' | ' ') {
-            patch.push(line.origin() as u8);
-        }
-        let available = MAX_MOBILE_GIT_DIFF_BYTES.saturating_sub(patch.len());
-        let content = line.content();
-        patch.extend_from_slice(&content[..content.len().min(available)]);
-        if content.len() > available {
-            truncated = true;
-            return true;
-        }
-        true
+    let (patch, truncated) = mobile_workspace_git_patch_budget::print(&diff, MAX_MOBILE_GIT_DIFF_BYTES, |delta| {
+        delta.old_file().path() == Some(path) || delta.new_file().path() == Some(path)
     })
     .map_err(|error| HostError::state(format!("Git revision patch failed: {error}")))?;
     Ok(json!({
@@ -3294,6 +3273,71 @@ mod tests {
         assert_eq!(alera_core::git::staged_commit_snapshot(&root).unwrap().staged_files,0);
         assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(),"edited\n");
         assert_eq!(std::fs::read_to_string(root.join("b.txt")).unwrap(),"edited\n");
+    }
+
+    #[test]
+    fn mobile_git_batch_unstage_reuses_head_tree_and_preserves_mixed_worktree() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        let repo = git2::Repository::init(&root).unwrap();
+        let mut index = repo.index().unwrap();
+        for i in 0..256 {
+            let name = format!("file-{i:03}.txt");
+            std::fs::write(root.join(&name), "initial\n").unwrap();
+            index.add_path(Path::new(&name)).unwrap();
+        }
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let signature = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        repo.commit(Some("HEAD"), &signature, &signature, "initial", &tree, &[]).unwrap();
+        let initial_tree = tree.id();
+        let mut paths = Vec::new();
+        for i in 0..120 {
+            let name = format!("file-{i:03}.txt");
+            std::fs::write(root.join(&name), "staged\n").unwrap();
+            index.add_path(Path::new(&name)).unwrap();
+            paths.push(name);
+        }
+        std::fs::remove_file(root.join("file-120.txt")).unwrap();
+        index.remove_path(Path::new("file-120.txt")).unwrap();
+        paths.push("file-120.txt".into());
+        std::fs::write(root.join("new.txt"), "new\n").unwrap();
+        index.add_path(Path::new("new.txt")).unwrap();
+        paths.push("new.txt".into());
+        index.write().unwrap();
+        let staged_tree = index.write_tree().unwrap();
+        std::fs::write(root.join("file-000.txt"), "worktree only\n").unwrap();
+        let mut invalid = paths.clone();
+        invalid.push("file-255.txt".into());
+        assert!(super::mutate_mobile_git_stage_batch(&root, &invalid, false).is_err());
+        let fresh = git2::Repository::open(&root).unwrap();
+        assert_eq!(fresh.index().unwrap().write_tree().unwrap(), staged_tree);
+        super::mutate_mobile_git_stage_batch(&root, &paths, false).unwrap();
+        let fresh = git2::Repository::open(&root).unwrap();
+        assert_eq!(fresh.index().unwrap().write_tree().unwrap(), initial_tree);
+        assert_eq!(std::fs::read_to_string(root.join("file-000.txt")).unwrap(), "worktree only\n");
+        assert_eq!(std::fs::read_to_string(root.join("file-119.txt")).unwrap(), "staged\n");
+        assert!(!root.join("file-120.txt").exists());
+        assert_eq!(std::fs::read_to_string(root.join("new.txt")).unwrap(), "new\n");
+        let status = workspace_git_status(&root).unwrap();
+        let rows = status["items"].as_array().unwrap();
+        assert_eq!(rows.len(), paths.len());
+        assert!(rows.iter().all(|row| row["staged"] == false && row["unstaged"] == true));
+        assert_eq!(status["truncated"], false);
+        eprintln!("Batch unstage: {} changed paths, {} HEAD tree entries; one shared baseline", paths.len(), 256);
+
+        let unborn_dir = tempfile::tempdir().unwrap();
+        let unborn_root = dunce::canonicalize(unborn_dir.path()).unwrap();
+        let unborn = git2::Repository::init(&unborn_root).unwrap();
+        let mut index = unborn.index().unwrap();
+        for name in ["a.txt", "b.txt"] {
+            std::fs::write(unborn_root.join(name), "new\n").unwrap();
+            index.add_path(Path::new(name)).unwrap();
+        }
+        index.write().unwrap();
+        super::mutate_mobile_git_stage_batch(&unborn_root, &["a.txt".into(), "b.txt".into()], false).unwrap();
+        assert!(git2::Repository::open(&unborn_root).unwrap().index().unwrap().is_empty());
+        assert!(unborn_root.join("a.txt").is_file() && unborn_root.join("b.txt").is_file());
     }
 
     #[test]
