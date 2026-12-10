@@ -85,6 +85,10 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
         Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error).context("create managed backup directory"),
     }
+    validate_private_directory(path)
+}
+
+fn validate_private_directory(path: &Path) -> anyhow::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     ensure!(
         metadata.file_type().is_dir(),
@@ -99,6 +103,85 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+fn managed_directory(source: &Path, root: &Path) -> anyhow::Result<(PathBuf, PathBuf)> {
+    ensure!(
+        source.is_file(),
+        "initialize the private SQLite database first"
+    );
+    let source = fs::canonicalize(source)?;
+    let root = fs::canonicalize(root)?;
+    validate_private_directory(&root)?;
+    let digest = hex::encode(Sha256::digest(source.as_os_str().as_encoded_bytes()));
+    let managed = root.join(format!("alera-scheduled-v1-{digest}"));
+    ensure!(
+        !source.starts_with(&managed),
+        "source cannot be inside the managed backup directory"
+    );
+    Ok((source, managed))
+}
+
+// Inventory never creates directories or competes with the scheduler's
+// exclusive lock. Completion records are not a fresh integrity check.
+pub(super) fn inventory_from_env(source: &Path) -> anyhow::Result<serde_json::Value> {
+    let Some(root) = super::optional_value("ALERA_SQLITE_BACKUP_DIR")? else {
+        return Ok(serde_json::json!({"configured":false,"snapshots":[]}));
+    };
+    inventory(source, Path::new(&root), Policy::from_env()?)
+}
+
+fn inventory(source: &Path, root: &Path, policy: Policy) -> anyhow::Result<serde_json::Value> {
+    let (_, managed) = managed_directory(source, root)?;
+    let snapshots = match fs::symlink_metadata(&managed) {
+        Ok(_) => {
+            validate_private_directory(&managed)?;
+            list_snapshots(&managed)?
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let bytes = snapshots.iter().try_fold(0u64, |sum, item| {
+        sum.checked_add(item.bytes)
+            .context("backup capacity overflow")
+    })?;
+    let latest = snapshots.last().map(|item| item.timestamp);
+    let rows: Vec<_> = snapshots
+        .iter()
+        .rev()
+        .map(|item| {
+            serde_json::json!({
+                "id":item.directory.file_name().and_then(|name|name.to_str()),
+                "createdAt":item.timestamp,
+                "bytes":item.bytes,
+                "file":item.directory.join(DATABASE),
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "configured":true,
+        "managedDirectory":managed,
+        "completedCount":rows.len(),
+        "completedBytes":bytes,
+        "latestCompletedAt":latest,
+        "verification":"completionRecordsOnly",
+        "intervalSeconds":policy.interval.as_secs(),
+        "keep":policy.keep,
+        "maxAgeSeconds":policy.max_age.as_secs(),
+        "maxBytes":policy.max_bytes,
+        "snapshots":rows,
+    }))
+}
+
+fn list_snapshots(managed: &Path) -> anyhow::Result<Vec<Snapshot>> {
+    let mut snapshots = Vec::new();
+    for entry in fs::read_dir(managed)? {
+        if let Some(snapshot) = completed(&entry?.path())? {
+            snapshots.push(snapshot);
+        }
+    }
+    snapshots.sort_by(|a, b| (a.timestamp, &a.directory).cmp(&(b.timestamp, &b.directory)));
+    Ok(snapshots)
 }
 
 fn snapshot_time(name: &str) -> Option<i64> {
@@ -169,27 +252,7 @@ impl Schedule {
     }
 
     fn new(source: &Path, root: &Path, policy: Policy) -> anyhow::Result<Self> {
-        ensure!(
-            source.is_file(),
-            "initialize the private SQLite database first"
-        );
-        ensure!(root.is_dir(), "scheduled backup root must already exist");
-        let source = fs::canonicalize(source)?;
-        let root = fs::canonicalize(root)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            ensure!(
-                fs::metadata(&root)?.permissions().mode() & 0o077 == 0,
-                "scheduled backup root must be private (0700)"
-            );
-        }
-        let digest = hex::encode(Sha256::digest(source.as_os_str().as_encoded_bytes()));
-        let managed = root.join(format!("alera-scheduled-v1-{digest}"));
-        ensure!(
-            !source.starts_with(&managed),
-            "source cannot be inside the managed backup directory"
-        );
+        let (source, managed) = managed_directory(source, root)?;
         private_directory(&managed)?;
         let lock_path = managed.join("owner.lock");
         match fs::symlink_metadata(&lock_path) {
@@ -222,14 +285,7 @@ impl Schedule {
     }
 
     fn snapshots(&self) -> anyhow::Result<Vec<Snapshot>> {
-        let mut snapshots = Vec::new();
-        for entry in fs::read_dir(&self.managed)? {
-            if let Some(snapshot) = completed(&entry?.path())? {
-                snapshots.push(snapshot);
-            }
-        }
-        snapshots.sort_by(|a, b| (a.timestamp, &a.directory).cmp(&(b.timestamp, &b.directory)));
-        Ok(snapshots)
+        list_snapshots(&self.managed)
     }
 
     async fn create(&self, now: i64) -> anyhow::Result<PathBuf> {

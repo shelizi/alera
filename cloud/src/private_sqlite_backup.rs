@@ -62,7 +62,7 @@ fn require_new_destination(path: &Path) -> anyhow::Result<&Path> {
     Ok(parent)
 }
 
-async fn open(path: &Path, read_only: bool) -> anyhow::Result<SqliteConnection> {
+pub(super) async fn open(path: &Path, read_only: bool) -> anyhow::Result<SqliteConnection> {
     ensure!(path.is_file(), "SQLite database file does not exist");
     let options = SqliteConnectOptions::new()
         .filename(path)
@@ -79,7 +79,7 @@ async fn open(path: &Path, read_only: bool) -> anyhow::Result<SqliteConnection> 
     Ok(connection)
 }
 
-async fn migration_version(connection: &mut SqliteConnection) -> anyhow::Result<i64> {
+pub(super) async fn migration_version(connection: &mut SqliteConnection) -> anyhow::Result<i64> {
     let applied: Vec<(i64, bool, Vec<u8>)> =
         sqlx::query_as("SELECT version,success,checksum FROM _sqlx_migrations ORDER BY version")
             .fetch_all(&mut *connection)

@@ -35,10 +35,15 @@ mod sqlite_backup;
 mod backup_schedule;
 #[path = "private_store.rs"]
 mod storage;
+#[path = "private_admin_console.rs"]
+mod admin_console;
 use storage::PrivateStore;
 
 const HELP: &str = "alera-cloud private init
 alera-cloud private serve
+alera-cloud private status
+alera-cloud private backups
+alera-cloud private manage (local interactive terminal)
 alera-cloud private account-add <email> <google|github> <provider-subject>
 alera-cloud private local-account-add <email> (password from stdin)
 alera-cloud private account-link <account-uuid> <google|github> <provider-subject>
@@ -350,6 +355,8 @@ async fn add_account<S: PrivateStore>(
 async fn admin<S: PrivateStore>(store: &S, args: &[String]) -> anyhow::Result<serde_json::Value> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
+        ["status"] => admin_console::status(store).await,
+        ["backups"] => admin_console::backups(store.driver()),
         ["account-add", email, provider, subject] => {
             Ok(json!({"accountId":add_account(store,email,provider,subject).await?}))
         }
@@ -420,6 +427,14 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     }
     let selection = StartupSelection::from_env(true)?;
     selection.require_supported()?;
+    if matches!(args.as_slice(), [command] if command == "status" || command == "backups") {
+        let report = read_only_report(selection.driver, &args[0]).await?;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    if matches!(args.as_slice(), [command] if command == "manage") {
+        admin_console::require_terminal()?;
+    }
     // Migration is deliberately an explicit operator command; never a side
     // effect of changing DATABASE_DRIVER. Both servers must be stopped.
     if matches!(
@@ -484,6 +499,34 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     }
 }
 
+async fn read_only_report(driver: DatabaseDriver, command: &str) -> anyhow::Result<serde_json::Value> {
+    let now = chrono::Utc::now().timestamp();
+    if command == "backups" {
+        return admin_console::backups(driver);
+    }
+    ensure!(command == "status", "invalid report command");
+    let overview = match driver {
+        DatabaseDriver::Sqlite => {
+            let mut connection = sqlite_backup::open(&database_path()?, true).await?;
+            sqlite_backup::migration_version(&mut connection).await?;
+            let report = storage::sqlite_overview(&mut connection, now).await;
+            connection.close().await?;
+            report?
+        }
+        DatabaseDriver::Postgres => {
+            ensure!(optional_value("ALERA_SQLITE_PATH")?.is_none(),
+                "unset ALERA_SQLITE_PATH when using PostgreSQL");
+            let url = configured_secret("DATABASE_URL")?
+                .context("DATABASE_URL or DATABASE_URL_FILE is required")?;
+            let store = PrivatePostgresStore::open_existing(&url).await?;
+            let report = store.overview(now).await;
+            store.close().await;
+            report?
+        }
+    };
+    admin_console::status_report(driver, overview, now).await
+}
+
 async fn migrate_storage(driver: DatabaseDriver, args: &[String]) -> anyhow::Result<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let dry_run=match args.last().copied(){
@@ -527,6 +570,8 @@ async fn run_with_store<S: PrivateStore>(
 ) -> anyhow::Result<()> {
     let result = if matches!(args,[command] if command=="serve") {
         serve(store.clone(), schedule).await
+    } else if matches!(args,[command] if command=="manage") {
+        admin_console::run(&store).await
     } else {
         admin(&store, args).await.and_then(|value| {
             println!("{}", serde_json::to_string_pretty(&value)?);

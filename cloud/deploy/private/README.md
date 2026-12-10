@@ -345,6 +345,49 @@ Use `device-policy ... off` to disable access without permanent revocation,
 or `device-revoke` to revoke the existing device identity. Do not choose
 staged MCP policy read/full for normal remote access.
 
+## Local operator console
+
+Use `alera-cloud private manage` in an interactive terminal on the trusted
+server. The console provides a status summary, account/device selection,
+registered key fingerprints, device Relay/MCP policy updates, account and
+device revocation, and the scheduled backup inventory. Account creation
+and password entry continue to use the dedicated operator CLI commands
+above. No administration route is exposed through the public Relay API.
+
+For a native installation:
+
+```sh
+alera-cloud private manage
+alera-cloud private status
+alera-cloud private backups
+```
+
+For the running Docker service, reuse the Compose files and environment
+from your deployment, including the optional backup overlay when enabled:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private manage
+docker compose --env-file .env.private -f docker-compose.private.yml exec -T cloud alera-cloud private status
+```
+
+The status and backups commands produce JSON for local automation without
+running migrations. SQLite status requires the schema to match the binary.
+The status probe checks only the configured loopback health endpoint with
+a bounded timeout and no redirects or proxy. An available health endpoint
+does not prove that it belongs to the same database. Login-family counts
+describe persisted, unexpired credentials, not active WebSocket connections;
+the live socket count is explicitly unavailable. Backup inventory reports
+completed records and sizes, not a fresh integrity verification; it may
+need to be retried if retention rotates a snapshot concurrently.
+
+Policy approval binds the reviewed device key, key version and previous
+policy to an atomic update. If they change before confirmation, refresh
+and review again. Full MCP requires the separate confirmation
+`APPROVE FULL`; mobile devices cannot receive MCP permissions. Device
+and account revocation require their own explicit confirmation and cannot
+be undone from the menu. Keep access to the operator console restricted
+to trusted server administrators; ordinary Relay accounts do not grant it.
+
 ## Stop, upgrade, backup
 
 ### Consistent SQLite backup and verified restore

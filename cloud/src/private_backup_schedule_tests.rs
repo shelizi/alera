@@ -207,6 +207,25 @@ fn retry_backoff_is_bounded_and_filename_parser_is_strict() {
     }
 }
 
+#[tokio::test]
+async fn inventory_is_read_only_and_available_while_scheduler_holds_lock() {
+    let (_dir, source, root, store) = fixture().await;
+    let empty = inventory(&source, &root, policy()).unwrap();
+    assert_eq!(empty["completedCount"], 0);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    let schedule = Schedule::new(&source, &root, policy()).unwrap();
+    schedule.run_once(1000).await.unwrap();
+    let previous = schedule.snapshots().unwrap();
+    let report = inventory(&source, &root, policy()).unwrap();
+    assert_eq!(report["completedCount"], 1);
+    assert_eq!(report["latestCompletedAt"], 1000);
+    assert_eq!(report["completedBytes"], previous[0].bytes);
+    assert_eq!(report["verification"], "completionRecordsOnly");
+    assert_eq!(report["snapshots"].as_array().unwrap().len(), 1);
+    assert_eq!(schedule.snapshots().unwrap(), previous);
+    store.close().await;
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn symlink_and_nonprivate_backup_directories_fail_closed() {

@@ -23,9 +23,71 @@ pub(super) type DeviceRow = (
     Option<i64>,
 );
 
+#[derive(Debug, serde::Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Overview {
+    pub schema_version: i64,
+    pub accounts: i64,
+    pub active_accounts: i64,
+    pub runtimes: i64,
+    pub mobiles: i64,
+    pub relay_enabled_devices: i64,
+    pub devices_without_key: i64,
+    pub devices_awaiting_approval_or_disabled: i64,
+    pub revoked_devices: i64,
+    pub mcp_read_runtimes: i64,
+    pub mcp_full_runtimes: i64,
+    pub live_login_families: i64,
+    pub configuration_revisions: i64,
+}
+
+// One statement gives a consistent persisted view, not a socket count.
+macro_rules! overview_sql {
+    ($clock:literal) => {
+        concat!(
+            "WITH clock(now) AS (VALUES (", $clock, ")), ",
+            "live_devices AS (SELECT d.* FROM relay_devices d JOIN accounts a ON a.id=d.account_id ",
+            "WHERE d.revoked_at IS NULL AND a.revoked_at IS NULL) ",
+            "SELECT ",
+            "(SELECT MAX(version) FROM _sqlx_migrations WHERE success) AS schema_version,",
+            "(SELECT COUNT(*) FROM accounts) AS accounts,",
+            "(SELECT COUNT(*) FROM accounts WHERE revoked_at IS NULL) AS active_accounts,",
+            "(SELECT COUNT(*) FROM live_devices WHERE kind='runtime') AS runtimes,",
+            "(SELECT COUNT(*) FROM live_devices WHERE kind='mobile') AS mobiles,",
+            "(SELECT COUNT(*) FROM live_devices WHERE relay_enabled) AS relay_enabled_devices,",
+            "(SELECT COUNT(*) FROM live_devices WHERE public_key IS NULL) AS devices_without_key,",
+            "(SELECT COUNT(*) FROM live_devices WHERE public_key IS NOT NULL AND NOT relay_enabled) AS devices_awaiting_approval_or_disabled,",
+            "(SELECT COUNT(*) FROM relay_devices d JOIN accounts a ON a.id=d.account_id WHERE d.revoked_at IS NOT NULL OR a.revoked_at IS NOT NULL) AS revoked_devices,",
+            "(SELECT COUNT(*) FROM live_devices WHERE kind='runtime' AND relay_enabled AND mcp_access='read') AS mcp_read_runtimes,",
+            "(SELECT COUNT(*) FROM live_devices WHERE kind='runtime' AND relay_enabled AND mcp_access='full') AS mcp_full_runtimes,",
+            "(SELECT COUNT(*) FROM refresh_token_families f JOIN live_devices d ON d.account_id=f.account_id AND d.kind=f.client_kind AND d.id=f.client_id CROSS JOIN clock ",
+            "WHERE f.revoked_at IS NULL AND f.absolute_expires_at>clock.now AND EXISTS(SELECT 1 FROM refresh_tokens t WHERE t.family_id=f.id AND t.used_at IS NULL AND t.inactivity_expires_at>clock.now)) AS live_login_families,",
+            "(SELECT COUNT(*) FROM configuration_revisions) AS configuration_revisions"
+        )
+    };
+}
+
+pub(super) async fn sqlite_overview(
+    connection: &mut sqlx::SqliteConnection,
+    now: i64,
+) -> anyhow::Result<Overview> {
+    Ok(sqlx::query_as(overview_sql!("?"))
+        .bind(now)
+        .fetch_one(connection)
+        .await?)
+}
+
 #[async_trait]
 pub(super) trait PrivateStore: CredentialRepository + Clone + Send + Sync + 'static {
     fn driver(&self) -> DatabaseDriver;
+    async fn overview(&self, now: i64) -> anyhow::Result<Overview>;
+    async fn set_reviewed_policy(
+        &self,
+        account: Uuid,
+        reviewed: &DeviceRow,
+        enabled: bool,
+        mcp: McpAccess,
+    ) -> anyhow::Result<()>;
     async fn add_identity_account(
         &self,
         id: Uuid,
@@ -69,10 +131,65 @@ fn kind(role: Role) -> &'static str {
     }
 }
 
+fn reviewed_policy(
+    reviewed: &DeviceRow,
+    enabled: bool,
+    mcp: McpAccess,
+) -> anyhow::Result<(&[u8], i32, &'static str)> {
+    let role = super::role(&reviewed.0)?;
+    anyhow::ensure!(
+        super::valid(&reviewed.1, 128) && reviewed.7.is_none(),
+        "device is unavailable"
+    );
+    anyhow::ensure!(
+        (role != Role::Mobile && enabled) || mcp == McpAccess::Off,
+        "invalid device policy"
+    );
+    let key = reviewed
+        .3
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("device has no registered key"))?;
+    let version = reviewed
+        .4
+        .ok_or_else(|| anyhow::anyhow!("device has no key version"))?;
+    anyhow::ensure!(key.len() == 32 && version > 0, "invalid device key");
+    let access = match mcp {
+        McpAccess::Off => "off",
+        McpAccess::Read => "read",
+        McpAccess::Full => "full",
+    };
+    Ok((key, version, access))
+}
+
 #[async_trait]
 impl PrivateStore for SqliteStore {
     fn driver(&self) -> DatabaseDriver {
         DatabaseDriver::Sqlite
+    }
+    async fn overview(&self, now: i64) -> anyhow::Result<Overview> {
+        Ok(sqlx::query_as(overview_sql!("?"))
+            .bind(now)
+            .fetch_one(self.pool())
+            .await?)
+    }
+    async fn set_reviewed_policy(
+        &self,
+        account: Uuid,
+        reviewed: &DeviceRow,
+        enabled: bool,
+        mcp: McpAccess,
+    ) -> anyhow::Result<()> {
+        let (key, version, access) = reviewed_policy(reviewed, enabled, mcp)?;
+        let result = sqlx::query("UPDATE relay_devices SET relay_enabled=?,mcp_access=?,updated_at=? WHERE account_id=? AND kind=? AND id=? AND revoked_at IS NULL AND public_key=? AND key_version=? AND relay_enabled=? AND mcp_access=? AND EXISTS(SELECT 1 FROM accounts WHERE id=relay_devices.account_id AND revoked_at IS NULL)")
+            .bind(enabled).bind(access).bind(chrono::Utc::now().timestamp())
+            .bind(account.to_string()).bind(&reviewed.0).bind(&reviewed.1)
+            .bind(key).bind(version).bind(reviewed.5).bind(&reviewed.6)
+            .execute(self.pool()).await?;
+        anyhow::ensure!(
+            result.rows_affected() == 1,
+            "device changed; refresh and review again"
+        );
+        Ok(())
     }
     async fn add_identity_account(
         &self,
@@ -176,6 +293,33 @@ impl PrivateStore for SqliteStore {
 impl PrivateStore for PrivatePostgresStore {
     fn driver(&self) -> DatabaseDriver {
         DatabaseDriver::Postgres
+    }
+    async fn overview(&self, now: i64) -> anyhow::Result<Overview> {
+        Ok(sqlx::query_as(overview_sql!("$1::BIGINT"))
+            .bind(now)
+            .fetch_one(self.pool())
+            .await?)
+    }
+    async fn set_reviewed_policy(
+        &self,
+        account: Uuid,
+        reviewed: &DeviceRow,
+        enabled: bool,
+        mcp: McpAccess,
+    ) -> anyhow::Result<()> {
+        let (key, version, access) = reviewed_policy(reviewed, enabled, mcp)?;
+        let mut tx = self.write().await?;
+        let result = sqlx::query("UPDATE relay_devices SET relay_enabled=$1,mcp_access=$2,updated_at=$3 WHERE account_id=$4 AND kind=$5 AND id=$6 AND revoked_at IS NULL AND public_key=$7 AND key_version=$8 AND relay_enabled=$9 AND mcp_access=$10 AND EXISTS(SELECT 1 FROM accounts WHERE id=relay_devices.account_id AND revoked_at IS NULL)")
+            .bind(enabled).bind(access).bind(chrono::Utc::now().timestamp())
+            .bind(account.to_string()).bind(&reviewed.0).bind(&reviewed.1)
+            .bind(key).bind(version).bind(reviewed.5).bind(&reviewed.6)
+            .execute(&mut *tx).await?;
+        anyhow::ensure!(
+            result.rows_affected() == 1,
+            "device changed; refresh and review again"
+        );
+        tx.commit().await?;
+        Ok(())
     }
     async fn add_identity_account(
         &self,
