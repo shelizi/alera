@@ -10,19 +10,37 @@ typedef WorkspaceFilenamePageReader =
       int limit,
     );
 
+typedef _PageRequest = (String directory, int offset);
+typedef _PageOutcome = (MobileWorkspaceDirectoryPage?, Object?, StackTrace?);
+
 /// A bounded, resumable traversal of the workspace directory tree. Each
 /// request uses the same verified entry metadata as the ordinary Explorer.
 class MobileWorkspaceFilenameSearch {
-  MobileWorkspaceFilenameSearch(String query, {required this.read, this.cache})
-    : _query = query.toLowerCase(),
-      _preferredDirectories = cache?.matchingDirectories(query) ?? const {};
+  MobileWorkspaceFilenameSearch(
+    String query, {
+    required this.read,
+    this.cache,
+    this.maxConcurrentReads = 4,
+  }) : _query = query.toLowerCase(),
+       _preferredDirectories = cache?.matchingDirectories(query) ?? const {} {
+    RangeError.checkValueInInterval(
+      maxConcurrentReads,
+      1,
+      4,
+      'maxConcurrentReads',
+    );
+  }
 
   final WorkspaceFilenamePageReader read;
   final MobileFilenameCacheSession? cache;
+  final int maxConcurrentReads;
   final String _query;
   final Set<String> _preferredDirectories;
   final Queue<(String, int)> _pending = Queue.of([('', 0)]);
   final Queue<(String, int)> _preferred = Queue();
+  // Retain a bounded window across lazy batches. Speculative failures are
+  // represented as values until the corresponding directory is consumed.
+  final _prefetched = <_PageRequest, Future<_PageOutcome>>{};
   final Queue<MobileWorkspaceDirectoryEntry> _matches = Queue();
   final Set<String> _seenInDirectory = {};
   List<MobileWorkspaceDirectoryEntry>? _directorySnapshot;
@@ -48,6 +66,24 @@ class MobileWorkspaceFilenameSearch {
     return _preferred.isNotEmpty ? _preferred : _pending;
   }
 
+  void _startPage(_PageRequest request, int pageSize) {
+    final (directory, offset) = request;
+    final future = Future<MobileWorkspaceDirectoryPage>.sync(
+      () =>
+          cache?.readPage(
+            directory,
+            offset,
+            pageSize,
+            () => read(directory, offset, pageSize),
+          ) ??
+          read(directory, offset, pageSize),
+    );
+    _prefetched[request] = future.then<_PageOutcome>(
+      (page) => (page, null, null),
+      onError: (Object error, StackTrace trace) => (null, error, trace),
+    );
+  }
+
   Future<List<MobileWorkspaceDirectoryEntry>> next({
     required bool Function() isCurrent,
     int resultLimit = 50,
@@ -60,18 +96,22 @@ class MobileWorkspaceFilenameSearch {
     _busy = true;
     try {
       const pageSize = 100;
-      var reads = 0;
+      var started = 0;
+      var processed = 0;
       var cached = 0;
       // Bound local traversal separately from the network page budget.
-      while (reads < pageBudget &&
+      while (processed < pageBudget &&
           cached < 64 &&
           _hasDirectories &&
           _matches.isEmpty &&
           isCurrent()) {
         final queue = _nextQueue;
-        final (directory, offset) = queue.first;
+        final request = queue.first;
+        final (directory, offset) = request;
         if (offset == 0) {
-          final hint = cache?.nonmatchingDirectory(directory, _query);
+          final hint = _prefetched.containsKey(request)
+              ? null
+              : cache?.nonmatchingDirectory(directory, _query);
           if (hint != null) {
             queue.removeFirst();
             for (final entry in hint) {
@@ -83,16 +123,37 @@ class MobileWorkspaceFilenameSearch {
           }
           _directorySnapshot = cache == null ? null : [];
         }
-        reads++;
-        final page =
-            await (cache?.readPage(
-                  directory,
-                  offset,
-                  pageSize,
-                  () => read(directory, offset, pageSize),
-                ) ??
-                read(directory, offset, pageSize));
-        if (!isCurrent()) return const [];
+        if (!_prefetched.containsKey(request)) {
+          if (started >= pageBudget) break;
+          _startPage(request, pageSize);
+          started++;
+        }
+        // Only speculate on independent, discovered first pages in this
+        // queue. Never bypass the priority queue or an active continuation.
+        if (offset == 0) {
+          for (final sibling in queue.take(maxConcurrentReads).skip(1)) {
+            if (started >= pageBudget ||
+                _prefetched.length >= maxConcurrentReads ||
+                !isCurrent()) {
+              break;
+            }
+            if (sibling.$2 != 0 ||
+                _prefetched.containsKey(sibling) ||
+                cache?.nonmatchingDirectory(sibling.$1, _query) != null) {
+              continue;
+            }
+            _startPage(sibling, pageSize);
+            started++;
+          }
+        }
+        final (received, error, trace) = await _prefetched.remove(request)!;
+        if (!isCurrent()) {
+          _prefetched.clear();
+          return const [];
+        }
+        if (error != null) Error.throwWithStackTrace(error, trace!);
+        final page = received!;
+        processed++;
         final prefix = directory.isEmpty ? '' : '$directory/';
         final paths = <String>{};
         if (page.items.length > pageSize ||

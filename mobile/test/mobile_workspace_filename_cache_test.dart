@@ -337,7 +337,11 @@ void main() {
         return _page(tree[path]!, offset, limit);
       }
 
-      final cold = MobileWorkspaceFilenameSearch('needle', read: read);
+      final cold = MobileWorkspaceFilenameSearch(
+        'needle',
+        read: read,
+        maxConcurrentReads: 1,
+      );
       var first = <MobileWorkspaceDirectoryEntry>[];
       while (first.isEmpty && cold.hasMore) {
         first = await cold.next(isCurrent: () => true);

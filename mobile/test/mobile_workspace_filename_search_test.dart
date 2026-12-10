@@ -144,6 +144,167 @@ void main() {
     },
   );
 
+  test(
+    'bounded concurrency reduces simulated network rounds without extra scans',
+    () async {
+      Future<(int, int, int, List<String>)> measure(int concurrency) async {
+        final pending = <(String, Completer<MobileWorkspaceDirectoryPage>)>[];
+        var calls = 0;
+        var peak = 0;
+        var rounds = 0;
+        final search = MobileWorkspaceFilenameSearch(
+          'needle',
+          maxConcurrentReads: concurrency,
+          read: (path, offset, limit) {
+            calls++;
+            expect(offset, 0);
+            final gate = Completer<MobileWorkspaceDirectoryPage>();
+            pending.add((path, gate));
+            if (pending.length > peak) peak = pending.length;
+            return gate.future;
+          },
+        );
+        final found = <String>[];
+        var done = false;
+        final drain = () async {
+          while (search.hasMore) {
+            found.addAll(
+              (await search.next(isCurrent: () => true))
+                  .map((entry) => entry.relativePath),
+            );
+          }
+          done = true;
+        }();
+        while (!done) {
+          await Future<void>.delayed(Duration.zero);
+          if (done) break;
+          expect(pending, isNotEmpty);
+          expect(rounds, lessThan(30));
+          rounds++;
+          final wave = pending.toList();
+          pending.clear();
+          for (final (path, gate) in wave) {
+            gate.complete(
+              _page(
+                path.isEmpty
+                    ? [
+                        for (var i = 0; i < 24; i++)
+                          _entry('dir$i', directory: true),
+                      ]
+                    : path == 'dir23'
+                    ? [_entry('dir23/needle.txt')]
+                    : [],
+                0,
+                100,
+              ),
+            );
+          }
+        }
+        await drain;
+        return (rounds, calls, peak, found);
+      }
+
+      final sequential = await measure(1);
+      final parallel = await measure(4);
+      expect(sequential.$1, 25);
+      expect(sequential.$2, 25);
+      expect(sequential.$3, 1);
+      expect(sequential.$4, ['dir23/needle.txt']);
+      expect(parallel.$1, 8);
+      expect(parallel.$2, 25);
+      expect(parallel.$3, 4);
+      expect(parallel.$4, sequential.$4);
+    },
+  );
+
+  test(
+    'first matching page returns while slower siblings remain in flight',
+    () async {
+      final reads = <String>[];
+      final gates = {
+        for (final path in ['a', 'b', 'c', 'd'])
+          path: Completer<MobileWorkspaceDirectoryPage>(),
+      };
+      final search = MobileWorkspaceFilenameSearch(
+        'needle',
+        read: (path, offset, limit) async {
+          reads.add(path);
+          if (path.isEmpty) {
+            return _page(
+              gates.keys.map((name) => _entry(name, directory: true)).toList(),
+              offset,
+              limit,
+            );
+          }
+          return gates[path]!.future;
+        },
+      );
+      var returned = false;
+      final first = search.next(isCurrent: () => true).then((items) {
+        returned = true;
+        return items;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(reads, ['', 'a', 'b', 'c', 'd']);
+      gates['a']!.complete(_page([_entry('a/needle.txt')], 0, 100));
+      await Future<void>.delayed(Duration.zero);
+      expect(returned, isTrue);
+      expect((await first).single.relativePath, 'a/needle.txt');
+      gates['b']!.complete(_page([_entry('b/needle.txt')], 0, 100));
+      gates['c']!.complete(_page([], 0, 100));
+      gates['d']!.complete(_page([_entry('d/needle.txt')], 0, 100));
+      final rest = <String>[];
+      while (search.hasMore) {
+        rest.addAll(
+          (await search.next(isCurrent: () => true)).map((e) => e.relativePath),
+        );
+      }
+      expect(rest, ['b/needle.txt', 'd/needle.txt']);
+      expect(reads, ['', 'a', 'b', 'c', 'd']);
+    },
+  );
+
+  test(
+    'stale parallel search ignores late failures and launches no further reads',
+    () async {
+      var current = true;
+      final reads = <String>[];
+      final gates = {
+        for (final path in ['a', 'b', 'c', 'd'])
+          path: Completer<MobileWorkspaceDirectoryPage>(),
+      };
+      final search = MobileWorkspaceFilenameSearch(
+        'needle',
+        read: (path, offset, limit) async {
+          reads.add(path);
+          if (path.isEmpty) {
+            return _page(
+              [
+                ...gates.keys.map((name) => _entry(name, directory: true)),
+                _entry('later', directory: true),
+              ],
+              offset,
+              limit,
+            );
+          }
+          return gates[path]!.future;
+        },
+      );
+      final result = search.next(isCurrent: () => current);
+      await Future<void>.delayed(Duration.zero);
+      expect(reads, ['', 'a', 'b', 'c', 'd']);
+      current = false;
+      gates['b']!.completeError(StateError('old Host disconnected'));
+      gates['a']!.complete(_page([_entry('a/needle.txt')], 0, 100));
+      expect(await result, isEmpty);
+      gates['c']!.completeError(StateError('stale request'));
+      gates['d']!.complete(_page([_entry('d/needle.txt')], 0, 100));
+      await Future<void>.delayed(Duration.zero);
+      expect(reads, ['', 'a', 'b', 'c', 'd']);
+      expect(await search.next(isCurrent: () => current), isEmpty);
+    },
+  );
+
   test('rejects a duplicate entry on a later directory page', () async {
     final search = MobileWorkspaceFilenameSearch(
       'needle',
