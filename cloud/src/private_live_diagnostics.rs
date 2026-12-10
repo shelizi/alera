@@ -19,6 +19,9 @@ use std::{
 use tokio::{sync::oneshot, task::JoinHandle};
 use uuid::Uuid;
 
+#[path = "private_diagnostics_history.rs"]
+mod history;
+
 const DIRECTORY: &str = "alera-live-v1";
 const RECORD: &str = "live.json";
 const LOCK: &str = "owner.lock";
@@ -92,7 +95,7 @@ fn ordinary(metadata: &fs::Metadata) -> bool {
     !metadata.file_type().is_symlink()
 }
 
-fn private_directory(path: &Path) -> anyhow::Result<()> {
+pub(super) fn private_directory(path: &Path) -> anyhow::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     ensure!(
         ordinary(&metadata) && metadata.is_dir(),
@@ -242,11 +245,28 @@ pub(super) fn read_from_env(driver: DatabaseDriver, bind: Option<SocketAddr>, no
     result.unwrap_or_else(|_: anyhow::Error| unavailable("unavailable"))
 }
 
+pub(super) fn history_from_env(driver: DatabaseDriver, now: i64) -> Value {
+    let result = (|| {
+        let Some(root) = super::optional_value("ALERA_PRIVATE_DIAGNOSTICS_DIR")? else {
+            return Ok(history::unavailable("disabled"));
+        };
+        let bind = super::optional_value("ALERA_BIND")?
+            .unwrap_or_else(|| "127.0.0.1:6769".into())
+            .parse()?;
+        let scope = Scope::from_env(driver, bind)?;
+        let root = Path::new(&root);
+        private_directory(root)?;
+        history::read(&root.join(DIRECTORY), &scope, now)
+    })();
+    result.unwrap_or_else(|_: anyhow::Error| history::unavailable("unavailable"))
+}
+
 pub(super) struct Writer {
     managed: PathBuf,
     scope: Scope,
     instance_id: Uuid,
     _lock: File,
+    history_policy: Option<history::Policy>,
 }
 
 impl Writer {
@@ -254,13 +274,17 @@ impl Writer {
         driver: DatabaseDriver,
         bind: SocketAddr,
     ) -> anyhow::Result<Option<Self>> {
+        let policy = history::Policy::from_env()?;
         let Some(root) = super::optional_value("ALERA_PRIVATE_DIAGNOSTICS_DIR")? else {
+            ensure!(
+                policy.is_none(),
+                "history requires ALERA_PRIVATE_DIAGNOSTICS_DIR"
+            );
             return Ok(None);
         };
-        Ok(Some(Self::new(
-            Path::new(&root),
-            Scope::from_env(driver, bind)?,
-        )?))
+        let mut writer = Self::new(Path::new(&root), Scope::from_env(driver, bind)?)?;
+        writer.history_policy = policy;
+        Ok(Some(writer))
     }
 
     fn new(root: &Path, scope: Scope) -> anyhow::Result<Self> {
@@ -303,6 +327,7 @@ impl Writer {
             scope,
             instance_id: Uuid::new_v4(),
             _lock: lock,
+            history_policy: None,
         };
         writer.check_destination()?;
         Ok(writer)
@@ -356,6 +381,7 @@ impl Writer {
         let task = tokio::spawn(async move {
             let mut interval = tokio::time::interval(INTERVAL);
             let mut previous: Option<TransportSnapshot> = None;
+            let mut last_history = None::<tokio::time::Instant>;
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tokio::select! {
@@ -371,8 +397,24 @@ impl Writer {
                     sample.rate = previous.as_ref().and_then(|last| sample.rate_since(last));
                     previous = Some(*sample);
                 }
+                let sampled_at = tokio::time::Instant::now();
+                let historical = writer.history_policy.zip(observation).filter(|_| {
+                    last_history.is_none_or(|last| {
+                        sampled_at.duration_since(last) >= history::SAMPLE_INTERVAL
+                    })
+                });
+                if historical.is_some() {
+                    last_history = Some(sampled_at);
+                }
                 let result = tokio::task::spawn_blocking(move || {
-                    writer.publish(chrono::Utc::now().timestamp(), true, observation)
+                    let now = chrono::Utc::now().timestamp();
+                    writer.publish(now, true, observation)?;
+                    if let Some((policy, relay)) = historical {
+                        if history::publish(&writer, policy, now, relay).is_err() {
+                            tracing::warn!("unable to publish local Relay history");
+                        }
+                    }
+                    Ok::<(), anyhow::Error>(())
                 })
                 .await;
                 if !matches!(result, Ok(Ok(()))) {

@@ -466,6 +466,68 @@ and reports their transport section as null. When downgrading to an older
 binary that does not recognize the newer optional transport field, use a
 new dedicated diagnostics directory rather than modifying the old record.
 
+### Optional local history and alert dashboard
+
+History is disabled by default, even when live diagnostics are enabled. Set
+`ALERA_PRIVATE_HISTORY_SAMPLES=1440` in the private server environment (or
+in .env.private when using the diagnostics Compose overlay). The supported
+range is 4 to 1440 samples; 0 disables sampling. Each sample is collected
+approximately once per minute. The latest 1440 samples cover about one
+day under uninterrupted operation; gaps and restarts are preserved, so
+this is a sample-count limit, not a guaranteed time-to-live. The dedicated
+history.json record is atomically replaced, capped at 2 MiB, and shares
+the existing exclusive writer lock and configuration scope. No manual
+files or another configuration's history are overwritten.
+
+Set optional alert thresholds before starting the server:
+
+| Environment variable | Default | Range |
+| --- | ---: | --- |
+| ALERA_PRIVATE_ALERT_SOCKET_PERCENT | 80 | 0 to 100 |
+| ALERA_PRIVATE_ALERT_QUEUE_PERCENT | 80 | 0 to 100 |
+| ALERA_PRIVATE_ALERT_REJECTED_PER_MINUTE | 10 | 0 to 1000000 |
+| ALERA_PRIVATE_ALERT_WRITE_FAILURES_PER_MINUTE | 3 | 0 to 1000000 |
+| ALERA_PRIVATE_ALERT_RENEWAL_FAILURES_PER_MINUTE | 3 | 0 to 1000000 |
+
+Zero disables the individual rule. An active alert requires three
+consecutive qualifying observations (capacity) or completed intervals
+(failure rate). Missing samples, process changes, counter resets and
+stale live status do not produce invented rates or active failure alerts.
+Rates use actual monotonic sample intervals. Existing history can still
+be inspected after the process stops; alert state then becomes unknown.
+Alerts are local report states, not push, email or webhook notifications.
+
+On a native installation, with the same driver, bind and diagnostics
+directory as the server:
+
+```sh
+alera-cloud private history
+alera-cloud private dashboard /srv/alera/diagnostics/relay-report.html
+```
+
+The interactive `private manage` menu also has a History and alerts
+summary. The JSON command and HTML export read only the protected local
+observations; they do not open or migrate the database. The HTML snapshot
+contains current aggregate counts, four history charts and alert states.
+Open it locally in a browser. It has no scripts, external assets, network
+requests, or administrative actions. Re-export to a new filename to
+refresh; existing files are never overwritten. The output parent must be
+an existing private directory (0700 on Unix, restricted ACL on Windows).
+Do not serve the exported snapshot through a web server.
+
+For Docker, enable history in .env.private and recreate the server and
+proxy with your deployment's Compose files (including the diagnostics
+overlay). Then use the same files to run, for example:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private-diagnostics.yml exec -T cloud alera-cloud private history
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private-diagnostics.yml exec -T cloud alera-cloud private dashboard /var/lib/alera-diagnostics/relay-report.html
+```
+
+The snapshot is then in the protected host private-diagnostics directory.
+Use local administrator access to review it; never relax the directory
+permissions to make a report publicly readable.
+
 ## Stop, upgrade, backup
 
 ### Consistent SQLite backup and verified restore

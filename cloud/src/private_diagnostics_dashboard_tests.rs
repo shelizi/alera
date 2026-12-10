@@ -1,0 +1,46 @@
+use super::*;
+use serde_json::json;
+
+#[test]
+fn renders_offline_charts_and_unknown_states_without_injected_text() {
+    let history = json!({"state":"stale","alerts":[{"rule":"<script>bad</script>","state":"<script>bad</script>","threshold":10}],
+    "samples":[
+        {"observedAt":100,"continuous":false,"runtimes":1,"socketPercent":20,"interval":null},
+        {"observedAt":160,"continuous":true,"runtimes":2,"socketPercent":40,"interval":{"receivedBytesPerSecond":1024}},
+        {"observedAt":340,"continuous":false,"runtimes":3,"socketPercent":60,"interval":null}
+    ]});
+    let html = render(
+        DatabaseDriver::Sqlite,
+        341,
+        &json!({"state":"stale","liveWebSocketCount":null}),
+        &history,
+    );
+    assert!(html.contains("Stale / historical only"));
+    assert!(html.contains("Unknown rule"));
+    assert!(html.contains("Content-Security-Policy"));
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("http://"));
+    assert!(!html.contains("https://"));
+    assert!(html.contains("M72.00,106.67 L224.50,63.33 M682.00,20.00"));
+    assert!(html.contains("Relay traffic"));
+}
+
+#[test]
+fn export_refuses_existing_file_and_non_html_destination() {
+    let root = tempfile::tempdir().unwrap();
+    let target = root.path().join("report.html");
+    write_new(&target, "<html>first</html>").unwrap();
+    assert!(write_new(&target, "<html>second</html>").is_err());
+    assert_eq!(fs::read_to_string(&target).unwrap(), "<html>first</html>");
+    assert!(write_new(&root.path().join("report.json"), "bad").is_err());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o077,
+            0
+        );
+        std::os::unix::fs::symlink(&target, root.path().join("link.html")).unwrap();
+        assert!(write_new(&root.path().join("link.html"), "bad").is_err());
+    }
+}

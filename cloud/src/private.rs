@@ -39,11 +39,15 @@ mod storage;
 mod admin_console;
 #[path = "private_live_diagnostics.rs"]
 mod live_diagnostics;
+#[path = "private_diagnostics_dashboard.rs"]
+mod diagnostics_dashboard;
 use storage::PrivateStore;
 
 const HELP: &str = "alera-cloud private init
 alera-cloud private serve
 alera-cloud private status
+alera-cloud private history
+alera-cloud private dashboard <new-html-path>
 alera-cloud private backups
 alera-cloud private manage (local interactive terminal)
 alera-cloud private account-add <email> <google|github> <provider-subject>
@@ -437,6 +441,19 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     }
     let selection = StartupSelection::from_env(true)?;
     selection.require_supported()?;
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["history"] => {
+            let report = live_diagnostics::history_from_env(selection.driver, chrono::Utc::now().timestamp());
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+        ["dashboard", destination] => {
+            diagnostics_dashboard::export(selection.driver, Path::new(destination), chrono::Utc::now().timestamp())?;
+            println!("Private Relay dashboard exported (offline snapshot).");
+            return Ok(());
+        }
+        _ => {}
+    }
     if matches!(args.as_slice(), [command] if command == "status" || command == "backups") {
         let report = read_only_report(selection.driver, &args[0]).await?;
         println!("{}", serde_json::to_string_pretty(&report)?);

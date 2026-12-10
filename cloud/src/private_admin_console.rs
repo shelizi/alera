@@ -87,6 +87,17 @@ pub(super) fn backups(driver: DatabaseDriver) -> anyhow::Result<Value> {
     }
 }
 
+fn history_summary(driver: DatabaseDriver) -> Value {
+    let report = super::live_diagnostics::history_from_env(driver, chrono::Utc::now().timestamp());
+    json!({
+        "state":report["state"],
+        "sampleCount":report["samples"].as_array().map_or(0, Vec::len),
+        "lastSampleAt":report["lastSampleAt"],
+        "retentionSamples":report["retentionSamples"],
+        "alerts":report["alerts"],
+    })
+}
+
 fn prompt<R: BufRead, W: Write>(
     reader: &mut R,
     output: &mut W,
@@ -321,7 +332,7 @@ async fn console<S: PrivateStore, R: BufRead, W: Write>(
         )?;
         writeln!(
             output,
-            "1. Status   2. Accounts and devices   3. Scheduled backups   0. Exit"
+            "1. Status   2. Accounts and devices   3. Scheduled backups   4. History and alerts   0. Exit"
         )?;
         let Some(choice) = prompt(reader, output, "Select: ")? else {
             return Ok(());
@@ -333,6 +344,7 @@ async fn console<S: PrivateStore, R: BufRead, W: Write>(
                 .await
                 .context("read account/device view")?,
             "3" => print_json(output, backups(store.driver()))?,
+            "4" => print_json(output, Ok(history_summary(store.driver())))?,
             _ => writeln!(output, "Invalid selection.")?,
         }
     }
