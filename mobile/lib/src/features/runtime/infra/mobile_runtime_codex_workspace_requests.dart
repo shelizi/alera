@@ -2894,7 +2894,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
       runtimeCapabilities.contains(mobileWorkspaceGitStatusPreviewCapability);
 
   @override
-  Future<MobileWorkspaceGitStatus> loadWorkspaceGitIndexPreview(
+  Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatusPreview(
     String workspaceId,
   ) async {
     if (!supportsWorkspaceGitStatusPreview) {
@@ -2902,12 +2902,16 @@ mixin MobileRuntimeCodexWorkspaceRequests
         'Update the paired runtime for Git status preview.',
       );
     }
+    final allowRecent = runtimeCapabilities.contains(
+      mobileWorkspaceGitRecentPreviewCapability,
+    );
     final payload = await requestMap('mobile.workspaceGit.status', {
       'workspaceId': workspaceId,
-      'statusScope': 'index',
+      'statusScope': allowRecent ? 'preview' : 'index',
     }, const Duration(seconds: 3));
+    final recent = allowRecent && payload['statusScope'] == 'recent';
     if (payload['workspaceId'] != workspaceId ||
-        payload['statusScope'] != 'index' ||
+        (!recent && payload['statusScope'] != 'index') ||
         payload['items'] is! List ||
         (payload['items'] as List).length > 200 ||
         payload['truncated'] is! bool) {
@@ -2915,14 +2919,23 @@ mixin MobileRuntimeCodexWorkspaceRequests
     }
     final result = MobileWorkspaceGitStatus.fromJson(payload);
     if (result.items.length != (payload['items'] as List).length ||
-        result.items.any(
-          (row) => row.untracked || (!row.staged && row.status != 'conflict'),
-        ) ||
+        (!recent &&
+            result.items.any(
+              (row) => row.untracked || (!row.staged && row.status != 'conflict'),
+            )) ||
         result.items.map((row) => row.relativePath).toSet().length !=
             result.items.length) {
       throw const FormatException('Invalid Git index preview rows.');
     }
-    return result;
+    return recent
+        ? MobileWorkspaceGitStatus(
+            items: result.items,
+            truncated: result.truncated,
+            detachedHead: result.detachedHead,
+            checkoutSupported: result.checkoutSupported,
+            recentPreview: true,
+          )
+        : result;
   }
 
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(

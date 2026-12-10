@@ -29,10 +29,12 @@ const String mobileWorkspaceBranchSwitchCapability =
 /// receipt and must not authorize writes or populate the complete-list cache.
 const String mobileWorkspaceGitStatusPreviewCapability =
     'mobileWorkspaceGitStatusPreviewV1';
+const String mobileWorkspaceGitRecentPreviewCapability =
+    'mobileWorkspaceGitRecentPreviewV1';
 
 abstract interface class MobileWorkspaceGitStatusPreviewClient {
   bool get supportsWorkspaceGitStatusPreview;
-  Future<MobileWorkspaceGitStatus> loadWorkspaceGitIndexPreview(
+  Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatusPreview(
     String workspaceId,
   );
 }

@@ -208,6 +208,7 @@ fn broadcast_hints(root: &Path, keys: &[Key], broad: bool) {
 /// The persistent index still verifies the current handle's file identity and
 /// change time on every lookup, including when no cursor was subscribed.
 pub(super) fn note_written_path(root: &Path, relative: &str) {
+    super::mobile_workspace_git_status_preview::invalidate_root(root);
     if let Some(key) = relative_key(Path::new(relative)) {
         broadcast_hints(root, &[key], false);
     } else {

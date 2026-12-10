@@ -1548,6 +1548,7 @@ class const MobileWorkspaceGitStatus({
   required final bool truncated,
   final bool detachedHead = false,
   final bool checkoutSupported = false,
+  final bool recentPreview = false,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitStatus(
     detachedHead: json['detachedHead'] == true,
