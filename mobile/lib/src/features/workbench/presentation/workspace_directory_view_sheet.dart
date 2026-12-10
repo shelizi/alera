@@ -147,7 +147,7 @@ class _WorkspaceDirectoryViewSheetState extends State<WorkspaceDirectoryViewShee
               Text('Use a valid filename fragment and extension without a leading dot.',
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
             const SizedBox(height: 8),
-            const Text('Applies to every item in this folder before paging. Find file searches the whole workspace.'),
+            const Text('Applies to every item in this folder before paging. The Explorer search field searches filenames across the whole workspace.'),
           ] else
             const Padding(
               padding: EdgeInsets.only(top: 12),

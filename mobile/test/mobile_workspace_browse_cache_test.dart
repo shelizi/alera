@@ -37,6 +37,8 @@ MobileWorkspaceDirectoryPage _page(
 
 class _Client implements MobileRuntimeClient {
   @override
+  bool get supportsWorkspaceDirectoryBrowse => true;
+  @override
   bool get supportsWorkspaceUpload => false;
   @override
   bool get supportsWorkspaceZip => false;
@@ -881,7 +883,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.folderReads.map((r) => r.$1), ['', 'src', 'src/deep', '']);
     expect(scroll.offset, closeTo(650, 1));
-    expect(find.byTooltip('Quick Open File'), findsOneWidget);
+    expect(find.byKey(const ValueKey('directory-inline-name-filter')), findsOneWidget);
+    expect(find.byTooltip('Quick Open File'), findsNothing);
     expect(find.byTooltip('Folder actions'), findsOneWidget);
     await tester.tap(find.byTooltip('Folder actions'));
     await tester.pumpAndSettle();

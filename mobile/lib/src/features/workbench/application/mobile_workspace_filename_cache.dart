@@ -1,0 +1,262 @@
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+
+typedef MobileFilenameScope = (String host, String workspace, bool showHidden);
+typedef _DirectoryKey = (MobileFilenameScope, String);
+typedef _PageKey = (MobileFilenameScope, String, int, int);
+
+class _DirectorySnapshot {
+  _DirectorySnapshot(this.source, this.entries, this.at, this.cost);
+  final WeakReference<Object> source;
+  final List<MobileWorkspaceDirectoryEntry> entries;
+  final Duration at;
+  final int cost;
+}
+
+class _PendingPage {
+  _PendingPage(this.source, this.future);
+  final WeakReference<Object> source;
+  final Future<MobileWorkspaceDirectoryPage> future;
+}
+
+/// Query-independent, memory-only directory index. Cached entries are hints,
+/// never authority for file actions. Only complete listings may skip a scan.
+class MobileWorkspaceFilenameCache {
+  MobileWorkspaceFilenameCache({Duration Function()? now})
+    : _now = now ?? _monotonicClock();
+
+  static Duration Function() _monotonicClock() {
+    final clock = Stopwatch()..start();
+    return () => clock.elapsed;
+  }
+
+  static const ttl = Duration(seconds: 20);
+  static const maxDirectories = 128;
+  static const maxEntries = 6000;
+  static const maxDirectoryEntries = 1000;
+  static const maxCodeUnits = 1024 * 1024;
+  static const maxPendingPages = 32;
+
+  final Duration Function() _now;
+  final _directories = <_DirectoryKey, _DirectorySnapshot>{};
+  final _pending = <_PageKey, _PendingPage>{};
+  int _entries = 0;
+  int _cost = 0;
+  int _revision = 0;
+
+  int get revision => _revision;
+  int get directoryCount => _directories.length;
+  int get entryCount => _entries;
+  int get codeUnits => _cost;
+
+  MobileFilenameCacheSession session(
+    MobileFilenameScope scope,
+    Object source,
+  ) => MobileFilenameCacheSession._(this, scope, source, _revision);
+
+  bool _fresh(_DirectorySnapshot item, Object source) =>
+      identical(item.source.target, source) && _now() - item.at < ttl;
+
+  void _remove(_DirectoryKey key) {
+    final item = _directories.remove(key);
+    if (item != null) {
+      _entries -= item.entries.length;
+      _cost -= item.cost;
+    }
+  }
+
+  _DirectorySnapshot? _get(
+    MobileFilenameScope scope,
+    Object source,
+    String directory,
+  ) {
+    final key = (scope, directory);
+    final item = _directories[key];
+    if (item == null) return null;
+    if (!_fresh(item, source)) {
+      _remove(key);
+      return null;
+    }
+    _directories.remove(key);
+    _directories[key] = item;
+    return item;
+  }
+
+  List<MobileWorkspaceDirectoryEntry> preview(
+    MobileFilenameScope scope,
+    Object source,
+    String query, {
+    int limit = 50,
+  }) {
+    if (query.isEmpty || limit <= 0) return const [];
+    final needle = query.toLowerCase();
+    final results = <MobileWorkspaceDirectoryEntry>[];
+    for (final key in _directories.keys.toList().reversed) {
+      if (key.$1 != scope) continue;
+      final item = _get(scope, source, key.$2);
+      if (item == null) continue;
+      for (final entry in item.entries) {
+        if (entry.name.toLowerCase().contains(needle)) {
+          results.add(entry);
+          if (results.length >= limit) return results;
+        }
+      }
+    }
+    return results;
+  }
+
+  /// A match must be read from the Host again before it becomes actionable.
+  List<MobileWorkspaceDirectoryEntry>? nonmatchingDirectory(
+    MobileFilenameScope scope,
+    Object source,
+    String directory,
+    String query, {
+    required int revision,
+  }) {
+    if (revision != _revision) return null;
+    final item = _get(scope, source, directory);
+    if (item == null ||
+        item.entries.any((entry) => entry.name.toLowerCase().contains(query))) {
+      return null;
+    }
+    return item.entries;
+  }
+
+  void record(
+    MobileFilenameScope scope,
+    Object source,
+    String directory,
+    List<MobileWorkspaceDirectoryEntry> entries, {
+    required int revision,
+  }) {
+    if (revision != _revision) return;
+    final key = (scope, directory);
+    _remove(key);
+    if (scope.$1.isEmpty ||
+        scope.$1.length > 512 ||
+        scope.$2.isEmpty ||
+        scope.$2.length > 512 ||
+        directory.length > 4096 ||
+        entries.length > maxDirectoryEntries) {
+      return;
+    }
+    final prefix = directory.isEmpty ? '' : '$directory/';
+    final paths = <String>{};
+    var cost = directory.length + 128;
+    for (final entry in entries) {
+      if (entry.name.isEmpty ||
+          entry.name == '.' ||
+          entry.name == '..' ||
+          entry.name.contains('/') ||
+          entry.name.contains('\\') ||
+          entry.name.contains(':') ||
+          entry.name.contains('\u0000') ||
+          entry.relativePath != '$prefix${entry.name}' ||
+          entry.relativePath.length > 4096 ||
+          entry.sizeBytes < 0 ||
+          !paths.add(entry.relativePath)) {
+        return;
+      }
+      cost += entry.name.length + entry.relativePath.length + 64;
+      if (cost > maxCodeUnits) return;
+    }
+    _directories[key] = _DirectorySnapshot(
+      WeakReference(source),
+      List.unmodifiable(entries),
+      _now(),
+      cost,
+    );
+    _entries += entries.length;
+    _cost += cost;
+    while (_directories.length > maxDirectories ||
+        _entries > maxEntries ||
+        _cost > maxCodeUnits) {
+      _remove(_directories.keys.first);
+    }
+  }
+
+  /// Coalesce overlapping reads when a user changes the query during an RPC.
+  /// Invalidation detaches pending requests so old replies cannot seed a cache.
+  Future<MobileWorkspaceDirectoryPage> readPage(
+    MobileFilenameScope scope,
+    Object source,
+    String directory,
+    int offset,
+    int limit, {
+    required int revision,
+    required Future<MobileWorkspaceDirectoryPage> Function() read,
+  }) {
+    if (revision != _revision) return Future.sync(read);
+    final key = (scope, directory, offset, limit);
+    final existing = _pending[key];
+    if (existing != null && identical(existing.source.target, source)) {
+      return existing.future;
+    }
+    if (_pending.length >= maxPendingPages) return Future.sync(read);
+    final future = Future<MobileWorkspaceDirectoryPage>.sync(read);
+    final item = _PendingPage(WeakReference(source), future);
+    _pending[key] = item;
+    return future.whenComplete(() {
+      if (identical(_pending[key], item)) _pending.remove(key);
+    });
+  }
+
+  void invalidateWorkspace(String host, String workspace) {
+    _revision++;
+    for (final key in _directories.keys.toList()) {
+      if (key.$1.$1 == host && key.$1.$2 == workspace) _remove(key);
+    }
+    // Any session holding an older revision can no longer write to the index.
+    _pending.clear();
+  }
+
+  void clear() {
+    _revision++;
+    _directories.clear();
+    _pending.clear();
+    _entries = 0;
+    _cost = 0;
+  }
+}
+
+class MobileFilenameCacheSession {
+  MobileFilenameCacheSession._(
+    this._cache,
+    this._scope,
+    this._source,
+    this._revision,
+  );
+
+  final MobileWorkspaceFilenameCache _cache;
+  final MobileFilenameScope _scope;
+  final Object _source;
+  final int _revision;
+
+  List<MobileWorkspaceDirectoryEntry>? nonmatchingDirectory(
+    String directory,
+    String query,
+  ) => _cache.nonmatchingDirectory(
+    _scope,
+    _source,
+    directory,
+    query,
+    revision: _revision,
+  );
+
+  void record(String directory, List<MobileWorkspaceDirectoryEntry> entries) =>
+      _cache.record(_scope, _source, directory, entries, revision: _revision);
+
+  Future<MobileWorkspaceDirectoryPage> readPage(
+    String directory,
+    int offset,
+    int limit,
+    Future<MobileWorkspaceDirectoryPage> Function() read,
+  ) => _cache.readPage(
+    _scope,
+    _source,
+    directory,
+    offset,
+    limit,
+    revision: _revision,
+    read: read,
+  );
+}
