@@ -891,6 +891,25 @@ opaque test public keys and binary payloads, not an implementation of
 the native clients' encrypted application protocol. Actual native
 client encryption, automatic backoff, external TLS/VPN, and physical
 phone connectivity remain separate acceptance checks.
+The cross-process native fixture is driven by
+`tool/testing/private_relay_integration.mjs` with the exact compiled
+Cloud library test executable, Runtime CLI test executable and Flutter
+SDK. Its private SQLite Cloud uses a test-only loopback TCP proxy with
+the Flutter test emitting a ready marker after compilation, before Cloud
+and Runtime start. This avoids spending enrollment deadlines compiling
+the mobile test on a slow build machine. The proxy preserves
+the same signed/advertised origin throughout the run. After real
+Flutter/Rust encrypted authentication, a three-second transport outage
+closes both clients' TCP streams. The native Runtime worker and the
+production Flutter Host connection controller must recover without a
+manual reconnect, complete a fresh authenticated RPC, and retain the
+same account and configuration revision. Local mobile gateway access
+is enabled through a disposable loopback listener rather than removing
+the production prerequisite. Use the optional 125-second renewal phase
+to cross the real grant lifetime and check server renewal acknowledgements.
+The test substitutes only the OAuth provider exchange and local platform
+repositories; it does not validate a physical phone, Internet TLS,
+terminal PTY restoration or an entire Runtime process restart.
 The script removes only its unique fixture containers and volumes,
 retaining the built images. A failed startup retains its container log
 until cleanup, so the migration or configuration error remains visible.

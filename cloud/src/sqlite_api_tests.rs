@@ -17,6 +17,8 @@ use tokio_tungstenite::{
     connect_async,
     tungstenite::{client::IntoClientRequest, Error, Message},
 };
+#[path = "private_relay_fault_fixture.rs"]
+mod fault_fixture;
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -27,6 +29,8 @@ struct Fixture {
     base: String,
     client: reqwest::Client,
     server: JoinHandle<()>,
+    fault: Option<fault_fixture::FaultProxy>,
+    monitor: RelayMonitor,
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -38,6 +42,13 @@ impl Fixture {
         Self::start_with_limits(PrivateAdmission::new(), 64).await
     }
     async fn start_with_limits(admission: PrivateAdmission, socket_limit: usize) -> Self {
+        Self::start_with_transport(admission, socket_limit, false).await
+    }
+    async fn start_with_transport(
+        admission: PrivateAdmission,
+        socket_limit: usize,
+        interruptible: bool,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = SqliteStore::open(&dir.path().join("private.sqlite"))
             .await
@@ -52,7 +63,13 @@ impl Fixture {
             .await
             .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
+        let upstream = listener.local_addr().unwrap();
+        let fault = if interruptible {
+            Some(fault_fixture::FaultProxy::start(upstream).await)
+        } else {
+            None
+        };
+        let address = fault.as_ref().map_or(upstream, |proxy| proxy.address);
         let tokens = TokenService::new(
             Arc::new(
                 LocalEd25519Signer::from_seed_b64url(
@@ -73,13 +90,14 @@ impl Fixture {
                 email_verified: true,
             },
         ))]);
+        let monitor = RelayMonitor::new(socket_limit);
         let app = router_with_limits(
             store.clone(),
             tokens.clone(),
             oauth.clone(),
             Url::parse(&format!("ws://{address}/v1/relay")).unwrap(),
             admission,
-            RelayMonitor::new(socket_limit),
+            monitor.clone(),
         )
         .unwrap();
         let server = tokio::spawn(async move {
@@ -103,6 +121,8 @@ impl Fixture {
             base: format!("http://{address}"),
             client: reqwest::Client::new(),
             server,
+            fault,
+            monitor,
         }
     }
     fn post(&self, path: &str, body: Value, token: Option<&str>) -> reqwest::RequestBuilder {
@@ -214,7 +234,7 @@ async fn private_cloud_server_interop_fixture() {
         Uuid::parse_str(&std::env::var("ALERA_PRIVATE_RELAY_FIXTURE_RUNTIME_ID").unwrap())
             .unwrap()
             .to_string();
-    let f = Fixture::start().await;
+    let f = Fixture::start_with_transport(PrivateAdmission::new(), 64, true).await;
     write_marker(
         &dir,
         "cloud.json",
@@ -238,7 +258,28 @@ async fn private_cloud_server_interop_fixture() {
         .await
         .unwrap();
     write_marker(&dir, "mobile-approved.json", &json!({}));
-    wait_marker(&dir, "host-done.json", 200).await;
+    wait_marker(&dir, "mobile-drop-request.json", 215).await;
+    let fault = f.fault.as_ref().unwrap();
+    fault.set_available(false);
+    // Actual TCP loss on both clients; no lifecycle events, replacement
+    // grants or manual reconnect are injected by the test harness.
+    sleep(Duration::from_secs(3)).await;
+    fault.set_available(true);
+    write_marker(&dir, "network-restored.json", &json!({}));
+    wait_marker(&dir, "host-done.json", 65).await;
+    let totals = f.monitor.observe().unwrap().transport.unwrap().totals;
+    assert!(totals.admitted_runtimes >= 2);
+    assert!(totals.admitted_mobiles >= 4);
+    let renewal_seconds = std::env::var("ALERA_PRIVATE_RELAY_RENEWAL_SECONDS")
+        .unwrap_or_default()
+        .parse::<u64>()
+        .unwrap_or(0);
+    if renewal_seconds >= 121 {
+        assert!(totals.renewal_acknowledged >= 2);
+        assert_eq!(totals.renewal_failed, 0);
+    }
+    println!("PRIVATE_RELAY_CLOUD_TRANSPORT_OK: {} runtime admissions, {} mobile admissions, {} renewed leases",
+        totals.admitted_runtimes, totals.admitted_mobiles, totals.renewal_acknowledged);
     let revisions:Vec<(i64,String)>=sqlx::query_as(
         "SELECT revision,document FROM configuration_revisions WHERE account_id=? ORDER BY revision"
     ).bind(f.account.to_string()).fetch_all(f.store.pool()).await.unwrap();
