@@ -741,12 +741,32 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     final actionId = receipt['actionId'] as String;
     final turnId = receipt['turnId'] as String;
     final kind = action['kind'];
-    final known = ['settings', 'openTerminal', 'resumeSession'].contains(kind);
+    final targetDetails = managementJson(action['target']);
+    final completeMessage =
+        kind != 'agentMessage' ||
+        (action['text'] is String &&
+            (action['text'] as String).isNotEmpty &&
+            utf8.encode(action['text'] as String).length <= 4096 &&
+            targetDetails['sessionId'] is String &&
+            targetDetails['tabId'] is String &&
+            targetDetails['sessionInstanceId'] is int &&
+            targetDetails['conversationId'] is String &&
+            targetDetails['stateStartedAt'] is String &&
+            targetDetails['provider'] is String);
+    final known =
+        [
+          'settings',
+          'openTerminal',
+          'resumeSession',
+          'agentMessage',
+        ].contains(kind) &&
+        completeMessage;
     final children = <Widget>[
       Text(switch (kind) {
         'settings' => 'Review settings changes',
         'openTerminal' => 'Open Terminal',
         'resumeSession' => 'Resume Agent session',
+        'agentMessage' => 'Review Agent instruction',
         _ => 'Management action',
       }, style: const TextStyle(fontWeight: FontWeight.w600)),
     ];
@@ -771,7 +791,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         );
       }
     } else if (known) {
-      final target = kind == 'resumeSession'
+      final target = kind == 'resumeSession' || kind == 'agentMessage'
           ? managementJson(action['target'])
           : action;
       final workspace = managementJson(target['workspace']);
@@ -781,10 +801,22 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       if (kind == 'resumeSession') {
         children.add(
           SelectableText(
-            '${target['provider']} / ${target['accountId']}\n${target['profileName']}\n${target['providerSessionId']}',
+            '${target['provider']} / ${target['accountLabel'] ?? target['accountId']}\n${target['profileName']}\n${target['providerSessionId']}\nAccount ID: ${target['accountId']}',
           ),
         );
       }
+    }
+    if (known && kind == 'agentMessage') {
+      children.addAll([
+        SelectableText(
+          '${targetDetails['provider']} · ${targetDetails['tabId']}\nSession: ${targetDetails['sessionId']}\nPTY instance: ${targetDetails['sessionInstanceId']}\nConversation: ${targetDetails['conversationId']}\nIdle since: ${targetDetails['stateStartedAt']}',
+        ),
+        const Text('Exact instruction (submit once):'),
+        SelectableText(action['text'] as String),
+        const Text(
+          'A delivered receipt does not confirm Agent task completion.',
+        ),
+      ]);
     }
     if (!known)
       children.add(
@@ -1247,12 +1279,56 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         ? managementItems(_status['permissions'])
         : <ManagementJson>[];
     final turn = _turn;
+    final savedReceipts = _fresh
+        ? managementItems(_view['recentActionReceipts'])
+              .where(
+                (saved) =>
+                    saved['taskStatus'] is String ||
+                    !actions.any(
+                      (live) =>
+                          live['actionId'] == saved['actionId'] &&
+                          live['status'] == saved['status'],
+                    ),
+              )
+              .toList()
+        : <ManagementJson>[];
     final reviewWidgets = <Widget>[
       if (scope != null)
         for (final receipt in actions.reversed) _reviewCard(receipt, scope),
       if (scope != null && turn != null)
         for (final permission in permissions)
           _permissionCard(permission, scope, turn),
+      if (savedReceipts.isNotEmpty)
+        ExpansionTile(
+          key: ValueKey('management-receipts-$id'),
+          title: Text('Saved action receipts (${savedReceipts.length})'),
+          children: [
+            for (final receipt in savedReceipts)
+              ListTile(
+                dense: true,
+                title: Text("${receipt['actionKind']} · ${receipt['status']}"),
+                subtitle: SelectableText(
+                  [
+                    receipt['updatedAt'],
+                    receipt['actionId'],
+                    receipt['note'],
+                    switch (receipt['taskStatus']) {
+                      'startObserved' =>
+                        'Matching native turn started; end not confirmed.',
+                      'turnEnded' => 'Matching native turn ended; work success is not verified.',
+                      'interrupted' => 'Matching native turn was interrupted.',
+                      'notObserved' => 'Agent turn not verified.',
+                      _ => null,
+                    },
+                    if (receipt['reportAvailable'] == true) 'A bounded Agent report is available to the management conversation.',
+                  ].whereType<String>().join('\n'),
+                ),
+                trailing: receipt['verifyBeforeRetry'] == true
+                    ? const Icon(Icons.warning_amber, size: 18)
+                    : null,
+              ),
+          ],
+        ),
     ];
     final earlier = cache.hasOlder;
     final topCount = earlier ? 1 : 0;

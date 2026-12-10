@@ -10,6 +10,7 @@ use std::{
 };
 
 const TTL: Duration = Duration::from_secs(300);
+const DELIVERY_TTL: Duration = Duration::from_secs(60);
 const MAX_RECORDS: usize = 32;
 const MAX_PENDING: usize = 8;
 
@@ -54,11 +55,27 @@ impl WorkspaceTarget {
 pub(crate) struct ResumeTarget {
     pub workspace: WorkspaceTarget,
     pub provider: String,
+    #[serde(skip_serializing)]
     pub account_id: String,
+    #[serde(rename = "accountId")]
+    pub account_key: String,
+    pub account_label: String,
     pub provider_session_id: String,
     pub profile_id: String,
     pub profile_revision: i64,
     pub profile_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AgentInputTarget {
+    pub workspace: WorkspaceTarget,
+    pub session_id: String,
+    pub tab_id: String,
+    pub session_instance_id: u64,
+    pub provider: String,
+    pub conversation_id: String,
+    pub state_started_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -68,15 +85,27 @@ pub(crate) struct ResumeTarget {
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum ManagementAction {
-    Settings { changes: Vec<ReviewedChange> },
-    OpenTerminal { workspace: WorkspaceTarget },
-    ResumeSession { target: ResumeTarget },
+    Settings {
+        changes: Vec<ReviewedChange>,
+    },
+    OpenTerminal {
+        workspace: WorkspaceTarget,
+    },
+    ResumeSession {
+        target: ResumeTarget,
+    },
+    AgentMessage {
+        target: AgentInputTarget,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Pending,
     Applying,
+    Queued,
+    Delivered,
     Applied,
     Declined,
     Expired,
@@ -88,6 +117,8 @@ impl Phase {
         match self {
             Self::Pending => "pendingApproval",
             Self::Applying => "applying",
+            Self::Queued => "queued",
+            Self::Delivered => "delivered",
             Self::Applied => "applied",
             Self::Declined => "declined",
             Self::Expired => "expired",
@@ -96,7 +127,7 @@ impl Phase {
         }
     }
     fn active(self) -> bool {
-        matches!(self, Self::Pending | Self::Applying)
+        matches!(self, Self::Pending | Self::Applying | Self::Queued)
     }
 }
 
@@ -106,20 +137,36 @@ struct Entry {
     turn: String,
     action: ManagementAction,
     created: Instant,
+    queued_at: Option<Instant>,
     phase: Phase,
     result: Option<Value>,
 }
 
 impl Entry {
+    fn delivery_timed_out(&self) -> bool {
+        self.phase == Phase::Queued
+            && self
+                .queued_at
+                .is_some_and(|at| at.elapsed() >= DELIVERY_TTL)
+    }
     fn wire(&self) -> Value {
         let phase = if self.phase == Phase::Pending && self.created.elapsed() >= TTL {
             Phase::Expired
+        } else if self.delivery_timed_out() {
+            Phase::Uncertain
         } else {
             self.phase
         };
+        let result = if self.delivery_timed_out() {
+            Some(
+                json!({"message":"PTY write acknowledgment timed out; delivery may have occurred. Inspect before retrying.","verifyBeforeRetry":true,"agentCompleted":false}),
+            )
+        } else {
+            self.result.clone()
+        };
         json!({"actionId":self.id,"turnId":self.turn,"status":phase.as_str(),"action":self.action,
             "expiresInSeconds":if phase==Phase::Pending{TTL.saturating_sub(self.created.elapsed()).as_secs()}else{0},
-            "result":self.result,"requiresDesktopApproval":true})
+            "result":result,"requiresDesktopApproval":true})
     }
 }
 
@@ -134,6 +181,8 @@ pub(crate) enum Decision {
 }
 pub(crate) enum Outcome {
     Applied(Value),
+    Queued(Value),
+    Delivered(Value),
     Failed(Value),
     Uncertain(Value),
 }
@@ -143,6 +192,12 @@ impl ActionBook {
         for e in &mut self.entries {
             if e.phase == Phase::Pending && e.created.elapsed() >= TTL {
                 e.phase = Phase::Expired;
+            }
+            if e.delivery_timed_out() {
+                e.phase = Phase::Uncertain;
+                e.result = Some(
+                    json!({"message":"PTY delivery acknowledgment timed out; inspect the target before retrying.","verifyBeforeRetry":true,"agentCompleted":false}),
+                );
             }
         }
     }
@@ -189,6 +244,7 @@ impl ActionBook {
             turn: turn.to_owned(),
             action,
             created: Instant::now(),
+            queued_at: None,
             phase: Phase::Pending,
             result: None,
         };
@@ -225,15 +281,29 @@ impl ActionBook {
             .iter_mut()
             .find(|e| e.id == id)
             .ok_or("Unknown management action")?;
-        if e.phase != Phase::Applying {
+        let valid = match &outcome {
+            Outcome::Queued(_) => {
+                e.phase == Phase::Applying
+                    && matches!(&e.action, ManagementAction::AgentMessage { .. })
+            }
+            Outcome::Delivered(_) => e.phase == Phase::Queued,
+            Outcome::Uncertain(_) => matches!(e.phase, Phase::Applying | Phase::Queued),
+            _ => e.phase == Phase::Applying,
+        };
+        if !valid {
             return Err("Management action was not claimed");
         }
         let (phase, result) = match outcome {
             Outcome::Applied(v) => (Phase::Applied, v),
+            Outcome::Queued(v) => (Phase::Queued, v),
+            Outcome::Delivered(v) => (Phase::Delivered, v),
             Outcome::Failed(v) => (Phase::Failed, v),
             Outcome::Uncertain(v) => (Phase::Uncertain, v),
         };
         e.phase = phase;
+        if phase == Phase::Queued {
+            e.queued_at = Some(Instant::now());
+        }
         e.result = Some(result);
         Ok(e.wire())
     }

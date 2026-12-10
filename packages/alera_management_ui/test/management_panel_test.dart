@@ -41,14 +41,32 @@ ManagementJson view() => {
 };
 
 class Fixture {
+  ManagementJson? action;
+  List<ManagementJson> savedReceipts = [];
+  bool stopped = false;
+  ManagementJson currentView() {
+    final v = view();
+    final state = managementJson(v['live']);
+    if (action != null) {
+      state['actions'] = [action!];
+    }
+    if (stopped) {
+      state['phase'] = 'stopped';
+      state.remove('generation');
+    }
+    v['live'] = state;
+    v['recentActionReceipts'] = savedReceipts;
+    return v;
+  }
+
   final requests = <(String, ManagementJson)>[];
   late final client = ManagementAgentClient.mobile((method, payload, _) async {
     requests.add((method, payload));
     return switch (method) {
       'mobile.management.sessions' => {
-        'items': [view()],
+        'items': [currentView()],
       },
-      'mobile.management.sessionStatus' => view(),
+      'mobile.management.sessionStatus' => currentView(),
       'mobile.management.sessionHistory' => {
         'managementSessionId': session,
         'items': [],
@@ -60,6 +78,14 @@ class Fixture {
         'hasMore': false,
       },
       'mobile.management.prompt' => {'accepted': true, 'turnId': turn},
+      'mobile.management.actionDecision' => action = {
+        ...action!,
+        'status': 'queued',
+        'result': {
+          'note': 'Waiting for PTY acknowledgment.',
+          'agentCompleted': false,
+        },
+      },
       _ => throw StateError('Unexpected request: $method'),
     };
   });
@@ -106,6 +132,181 @@ Future<void> disposePanel(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('delivery and native turn observation remain distinct', (
+    tester,
+  ) async {
+    final f = Fixture()
+      ..action = {
+        'actionId': 'action',
+        'turnId': turn,
+        'status': 'delivered',
+        'action': {
+          'kind': 'agentMessage',
+          'text': 'Build it',
+          'target': {
+            'workspace': {'name': 'Fixture', 'path': 'fixture'},
+            'sessionId': 'pty',
+            'tabId': 'tab',
+            'sessionInstanceId': 42,
+            'provider': 'codex',
+            'conversationId': 'activation',
+            'stateStartedAt': '2026-12-10T09:00:00Z',
+          },
+        },
+      }
+      ..savedReceipts = [
+        {
+          'actionId': 'action',
+          'actionKind': 'agentMessage',
+          'status': 'delivered',
+          'taskStatus': 'turnEnded',
+          'reportAvailable': true,
+          'taskSuccessVerified': false,
+        },
+      ];
+    tester.view.physicalSize = const Size(1024, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      panel(
+        f,
+        policy: {...access, 'mode': 'review', 'canReview': true},
+        expanded: true,
+      ),
+    );
+    await settle(tester);
+    final summary = find.text('Saved action receipts (1)');
+    expect(summary, findsOneWidget);
+    await tester.ensureVisible(summary);
+    await tester.tap(summary);
+    await tester.pumpAndSettle();
+    expect(find.text('agentMessage · delivered'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'Matching native turn ended; work success is not verified.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('A bounded Agent report is available'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(FilledButton, 'Approve'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+  testWidgets(
+    'saved uncertain receipt remains visible after Host restart without approval controls',
+    (tester) async {
+      final f = Fixture()
+        ..stopped = true
+        ..savedReceipts = [
+          {
+            'actionKind': 'agentMessage',
+            'actionId': 'historical-action',
+            'status': 'uncertain',
+            'note': 'Inspect before retrying. No replay.',
+            'verifyBeforeRetry': true,
+            'updatedAt': '2026-12-10T09:00:00Z',
+          },
+        ];
+      tester.view.physicalSize = const Size(1024, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        panel(
+          f,
+          policy: {...access, 'mode': 'review', 'canReview': true},
+          expanded: true,
+        ),
+      );
+      await settle(tester);
+      final summary = find.text('Saved action receipts (1)');
+      expect(summary, findsOneWidget);
+      await tester.ensureVisible(summary);
+      await tester.tap(summary);
+      await tester.pumpAndSettle();
+      expect(find.text('agentMessage · uncertain'), findsOneWidget);
+      expect(
+        find.textContaining('Inspect before retrying. No replay.'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(FilledButton, 'Approve'), findsNothing);
+      expect(
+        f.requests.where((r) => r.$1 == 'mobile.management.actionDecision'),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
+    'review renders full Agent instruction and submits exact action identity',
+    (tester) async {
+      const id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+      const instruction = 'Review this build\nDo not modify unrelated files.';
+      final f = Fixture()
+        ..action = {
+          'actionId': id,
+          'turnId': turn,
+          'status': 'pendingApproval',
+          'expiresInSeconds': 299,
+          'action': {
+            'kind': 'agentMessage',
+            'target': {
+              'workspace': {'name': 'Main', 'path': 'fixture/repo'},
+              'sessionId': 'target-terminal',
+              'tabId': 'target-tab',
+              'sessionInstanceId': 42,
+              'provider': 'claude',
+              'conversationId': 'target-conversation',
+              'stateStartedAt': '2026-12-10T09:00:00Z',
+            },
+            'text': instruction,
+          },
+        };
+      tester.view.physicalSize = const Size(1024, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        panel(
+          f,
+          policy: {...access, 'mode': 'review', 'canReview': true},
+          expanded: true,
+        ),
+      );
+      await settle(tester);
+      expect(find.text('Review Agent instruction'), findsOneWidget);
+      expect(find.text(instruction), findsOneWidget);
+      expect(
+        find.text(
+          'A delivered receipt does not confirm Agent task completion.',
+        ),
+        findsOneWidget,
+      );
+      final approve = find.widgetWithText(FilledButton, 'Approve');
+      await tester.ensureVisible(approve);
+      await tester.tap(approve);
+      await settle(tester);
+      final decisions = f.requests
+          .where((r) => r.$1 == 'mobile.management.actionDecision')
+          .toList();
+      expect(decisions.single.$2, {
+        'managementSessionId': session,
+        'generation': generation,
+        'turnId': turn,
+        'actionId': id,
+        'approved': true,
+      });
+      expect(find.text('queued'), findsOneWidget);
+      expect(find.text('Waiting for PTY acknowledgment.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
   testWidgets(
     'read-only mobile policy cannot mutate and hides desktop settings',
     (tester) async {

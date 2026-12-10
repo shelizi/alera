@@ -1,4 +1,9 @@
 use std::collections::HashMap;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::{Duration, Instant};
 
 use super::agent_context::AgentContextOverview;
 use chrono::{DateTime, Utc};
@@ -75,6 +80,39 @@ impl AgentPresence {
 pub struct AgentPresenceRegistry {
     entries: HashMap<String, AgentPresence>,
     mobile_steer_receipts: HashMap<String, (String, DateTime<Utc>)>,
+    management_input_permits: HashMap<String, ManagementInputPermit>,
+    pub(crate) management_tasks: super::management_task_observer::ManagementTaskObserver,
+}
+
+/// Revocable one-shot admission fence shared with the blocking PTY writer.
+/// No lock is held across PTY I/O; check before paste and again before submit.
+/// This fences observed Host state changes, not unreported external changes.
+#[derive(Debug, Clone)]
+pub(crate) struct ManagementInputPermit {
+    active: Arc<AtomicBool>,
+    submit_started: Arc<AtomicBool>,
+    deadline: Instant,
+}
+impl ManagementInputPermit {
+    pub(crate) fn new() -> Self {
+        Self {
+            active: Arc::new(AtomicBool::new(true)),
+            submit_started: Arc::new(AtomicBool::new(false)),
+            deadline: Instant::now() + Duration::from_secs(15),
+        }
+    }
+    pub(crate) fn is_valid(&self) -> bool {
+        self.active.load(Ordering::Acquire) && Instant::now() < self.deadline
+    }
+    pub(crate) fn revoke(&self) {
+        self.active.store(false, Ordering::Release);
+    }
+    pub(crate) fn mark_submit_started(&self) {
+        self.submit_started.store(true, Ordering::Release);
+    }
+    pub(crate) fn submit_started(&self) -> bool {
+        self.submit_started.load(Ordering::Acquire)
+    }
 }
 
 impl AgentPresenceRegistry {
@@ -94,6 +132,7 @@ impl AgentPresenceRegistry {
         state: AgentPresenceState,
         state_started_at: DateTime<Utc>,
     ) -> bool {
+        self.revoke_management_input(handle);
         let was_ready = self
             .entries
             .get(handle)
@@ -119,6 +158,23 @@ impl AgentPresenceRegistry {
     }
 
     pub fn update_full(&mut self, handle: &str, presence: AgentPresence) -> bool {
+        if self.entries.get(handle).is_some_and(|old| {
+            old.agent_type != presence.agent_type || old.conversation_id != presence.conversation_id
+        }) || presence.interrupted == Some(true)
+        {
+            self.management_tasks.invalidate(handle);
+        }
+        let same_idle_epoch = self.entries.get(handle).is_some_and(|old| {
+            old.agent_type == presence.agent_type
+                && old.conversation_id == presence.conversation_id
+                && old.state_started_at == presence.state_started_at
+                && old.state.accepts_injection()
+                && presence.state.accepts_injection()
+                && presence.interrupted != Some(true)
+        });
+        if !same_idle_epoch {
+            self.revoke_management_input(handle);
+        }
         let was_ready = self
             .entries
             .get(handle)
@@ -131,10 +187,22 @@ impl AgentPresenceRegistry {
     pub fn retain_enabled(&mut self, enabled_agents: &[&str]) {
         self.entries
             .retain(|_, entry| enabled_agents.contains(&entry.agent_type.as_str()));
-        self.mobile_steer_receipts.retain(|handle, _| self.entries.contains_key(handle));
+        self.mobile_steer_receipts
+            .retain(|handle, _| self.entries.contains_key(handle));
+        self.management_tasks
+            .retain(|handle| self.entries.contains_key(handle));
+        self.management_input_permits.retain(|handle, permit| {
+            let keep = self.entries.contains_key(handle) && permit.is_valid();
+            if !keep {
+                permit.revoke();
+            }
+            keep
+        });
     }
 
     pub fn remove(&mut self, handle: &str) -> bool {
+        self.management_tasks.remove(handle);
+        self.revoke_management_input(handle);
         self.mobile_steer_receipts.remove(handle);
         self.entries.remove(handle).is_some()
     }
@@ -146,17 +214,51 @@ impl AgentPresenceRegistry {
     /// One remote instruction per verified idle epoch. A lost acknowledgement
     /// must not cause another paste/Enter into the same Agent.
     pub fn mobile_steer_available(&self, handle: &str) -> bool {
-        let Some(entry) = self.entries.get(handle) else { return false };
-        let Some(conversation) = entry.conversation_id.as_deref().filter(|id| !id.trim().is_empty()) else { return false };
+        let Some(entry) = self.entries.get(handle) else {
+            return false;
+        };
+        let Some(conversation) = entry
+            .conversation_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+        else {
+            return false;
+        };
         entry.state.accepts_injection()
             && entry.interrupted != Some(true)
-            && !self.mobile_steer_receipts.get(handle).is_some_and(|(id, at)| {
-                id == conversation && *at == entry.state_started_at
-            })
+            && !self
+                .mobile_steer_receipts
+                .get(handle)
+                .is_some_and(|(id, at)| id == conversation && *at == entry.state_started_at)
     }
 
     pub fn record_mobile_steer(&mut self, handle: &str, conversation: String, at: DateTime<Utc>) {
-        self.mobile_steer_receipts.insert(handle.to_string(), (conversation, at));
+        self.mobile_steer_receipts
+            .insert(handle.to_string(), (conversation, at));
+    }
+
+    pub(crate) fn management_input_permit(
+        &mut self,
+        handle: &str,
+    ) -> Option<ManagementInputPermit> {
+        if !self.mobile_steer_available(handle) {
+            return None;
+        }
+        self.revoke_management_input(handle);
+        let permit = ManagementInputPermit::new();
+        self.management_input_permits
+            .insert(handle.to_owned(), permit.clone());
+        Some(permit)
+    }
+
+    pub(crate) fn revoke_management_input(&mut self, handle: &str) {
+        if let Some(permit) = self.management_input_permits.remove(handle) {
+            permit.revoke();
+        }
+    }
+    pub(crate) fn invalidate_management_input(&mut self, handle: &str) {
+        self.revoke_management_input(handle);
+        self.management_tasks.invalidate(handle);
     }
 
     pub fn is_injection_ready(&self, handle: &str) -> bool {
@@ -170,6 +272,14 @@ impl AgentPresenceRegistry {
         self.entries
             .get(handle)
             .map(|entry| entry.agent_type.as_str())
+    }
+}
+
+impl Drop for AgentPresenceRegistry {
+    fn drop(&mut self) {
+        for permit in self.management_input_permits.values() {
+            permit.revoke();
+        }
     }
 }
 

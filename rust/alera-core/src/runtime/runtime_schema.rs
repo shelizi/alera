@@ -47,6 +47,17 @@ pub(super) const RUNTIME_SCHEMA: &[&str] = &[
         UNIQUE(sessionId,generation,cursor)
     );",
     "CREATE INDEX IF NOT EXISTS managementSessionHistoryPageIdx ON managementSessionHistory(sessionId,sequence);",
+    "CREATE TABLE IF NOT EXISTS managementActionReceipts (
+        actionId TEXT PRIMARY KEY,
+        sessionId TEXT NOT NULL,
+        generation TEXT NOT NULL,
+        turnId TEXT NOT NULL,
+        status TEXT NOT NULL,
+        receiptJson TEXT NOT NULL,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL
+    );",
+    "CREATE INDEX IF NOT EXISTS managementActionReceiptSessionIdx ON managementActionReceipts(sessionId,updatedAt,actionId);",
     "CREATE TABLE IF NOT EXISTS projectConfigs (
         projectId TEXT PRIMARY KEY,
         dataJson TEXT NOT NULL,

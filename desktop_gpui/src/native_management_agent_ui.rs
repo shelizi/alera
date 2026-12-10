@@ -847,7 +847,7 @@ impl NativeManagementPanel {
                 let status = field(item, "status");
                 let known = matches!(
                     item["action"]["kind"].as_str(),
-                    Some("settings" | "openTerminal" | "resumeSession")
+                    Some("settings" | "openTerminal" | "resumeSession" | "agentMessage")
                 );
                 let details = review_text(&item["action"]);
                 let can_approve = known && details.is_some();
@@ -1146,6 +1146,61 @@ impl NativeManagementPanel {
         }
         if let Some(scope) = scope.as_ref() {
             messages = messages.children(self.reviews(scope, cx));
+        }
+        if let Some(saved) = self.view["recentActionReceipts"].as_array() {
+            let recent = saved
+                .iter()
+                .filter(|receipt| {
+                    receipt["taskStatus"].is_string()
+                        || !live["actions"].as_array().is_some_and(|rows| {
+                            rows.iter().any(|row| {
+                                row["actionId"] == receipt["actionId"]
+                                    && row["status"] == receipt["status"]
+                            })
+                        })
+                })
+                .take(16)
+                .collect::<Vec<_>>();
+            if !recent.is_empty() {
+                messages = messages.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child("Saved action receipts"),
+                );
+                for receipt in recent {
+                    let task_note = match receipt["taskStatus"].as_str() {
+                        Some("startObserved") => "Matching native turn started; end not confirmed.",
+                        Some("turnEnded") => {
+                            "Matching native turn ended; work success is not verified."
+                        }
+                        Some("interrupted") => "Matching native turn was interrupted.",
+                        Some("notObserved") => "Agent turn not verified.",
+                        _ => "",
+                    };
+                    messages = messages.child(
+                        div()
+                            .rounded_md()
+                            .bg(rgb(ELEVATED))
+                            .p_2()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(format!(
+                                "{} - {}",
+                                field(receipt, "actionKind"),
+                                field(receipt, "status")
+                            ))
+                            .child(div().text_xs().child(format!(
+                                "{}\n{}\n{}\n{}",
+                                field(receipt, "updatedAt"),
+                                field(receipt, "actionId"),
+                                field(receipt, "note"),
+                                task_note
+                            ))),
+                    );
+                }
+            }
         }
         let mut composer = div()
             .flex()

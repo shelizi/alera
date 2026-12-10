@@ -1,13 +1,42 @@
 use super::*;
 
 impl Session {
+    /// Capture the exact admitted completion and bytes in a test without
+    /// launching an external PTY or fabricating its correlation identifiers.
+    pub fn capture_test_write_receipts(
+        &mut self,
+    ) -> Box<dyn FnMut() -> Option<(PtyWriteCompletion, Vec<u8>, Vec<u8>)>> {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(super::INPUT_QUEUE_CAPACITY);
+        self.input_tx = Some(sender);
+        Box::new(move || {
+            receiver.try_recv().ok().map(|write| {
+                (
+                    write.completion,
+                    write.bytes,
+                    write
+                        .deferred
+                        .map(|deferred| deferred.bytes)
+                        .unwrap_or_default(),
+                )
+            })
+        })
+    }
+
     /// Capture actual queue admission without starting an external process.
     pub fn capture_test_input(&mut self) -> Box<dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>> {
         let (sender, receiver) = std::sync::mpsc::sync_channel(super::INPUT_QUEUE_CAPACITY);
         self.input_tx = Some(sender);
-        Box::new(move || receiver.try_recv().ok().map(|write| {
-            (write.bytes, write.deferred.map(|deferred| deferred.bytes).unwrap_or_default())
-        }))
+        Box::new(move || {
+            receiver.try_recv().ok().map(|write| {
+                (
+                    write.bytes,
+                    write
+                        .deferred
+                        .map(|deferred| deferred.bytes)
+                        .unwrap_or_default(),
+                )
+            })
+        })
     }
 
     /// In-memory running session without a PTY, for driver/viewport tests:

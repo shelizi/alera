@@ -176,7 +176,42 @@ impl ServerActor {
                     .await
                     .map_err(|_| HostError::state("Management session unavailable."))?
                     .ok_or_else(|| HostError::state("Management session not found."))?;
-                Ok(view(&record, self.management_agent.named_status(id), false))
+                let live = self.management_agent.named_status(id);
+                let live_generation = live
+                    .as_ref()
+                    .filter(|v| {
+                        matches!(
+                            v["phase"].as_str(),
+                            Some("starting" | "ready" | "queued" | "running" | "cancelling")
+                        )
+                    })
+                    .and_then(|v| v["generation"].as_str());
+                let mut receipts = self
+                    .runtime_store
+                    .recent_management_action_receipts(id, live_generation)
+                    .await
+                    .map_err(|_| HostError::state("Management action receipts unavailable."))?;
+                if let Some(actions) = live.as_ref().and_then(|v| v["actions"].as_array()) {
+                    for receipt in &mut receipts {
+                        if matches!(receipt["status"].as_str(), Some("applying" | "queued"))
+                            && actions.iter().any(|a| {
+                                a["actionId"] == receipt["actionId"]
+                                    && matches!(
+                                        a["status"].as_str(),
+                                        Some("applied" | "delivered" | "failed" | "uncertain")
+                                    )
+                            })
+                        {
+                            receipt["previousStatus"] = receipt["status"].clone();
+                            receipt["status"] = json!("uncertain");
+                            receipt["verifyBeforeRetry"] = json!(true);
+                            receipt["note"]=json!("A final live result is not present in durable storage. Inspect the target before retrying.");
+                        }
+                    }
+                }
+                let mut result = view(&record, live, false);
+                result["recentActionReceipts"] = json!(receipts);
+                Ok(result)
             }
             "managementAgent.sessionHistory" => {
                 fields(

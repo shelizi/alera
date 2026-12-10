@@ -117,12 +117,40 @@ Settings and reviewed actions:
 - alera.propose_open_terminal accepts an exact registered active workspace;
   the Host snapshots its identity and uses existing default-shell creation
   only after approval and scope revalidation.
-- alera.propose_resume_session accepts exact Claude/Codex account, project,
+- alera.propose_resume_session accepts the opaque Claude/Codex accountId
+  returned by management history search, plus exact project,
   workspace, profile and canonical provider session UUID. Approval verifies
   the original native source and profile revision, reuses the existing
   history-resume path and avoids duplicate existing tabs. A running new PTY
   does not prove the Agent has finished resuming, and no prompt is injected.
 - alera.get_action_status reads the exact generation-bound action receipt.
+- alera.propose_agent_message proposes 1-4096 bytes of text for an exact
+  running Agent Terminal (workspace, tab and handle). The Host captures
+  the PTY instance, verified provider, conversation activation ID and idle
+  epoch; approval rechecks all of them and workspace mutation admission.
+  It rejects waiting, working, transferred or unverified Agents, and shares
+  the existing mobile one-instruction-per-idle-epoch guard. The Host queues
+  one bracketed paste with its adjacent deferred submit. It never accepts
+  raw terminal control sequences or direct arbitrary shell input.
+  A queued receipt is not delivery. Only the original PTY writer's exact
+  acknowledgment changes it to delivered, which is not Agent task completion.
+  Failed writes, replaced PTYs or missing acknowledgment (60 seconds) leave
+  an uncertain result; no automatic replay. Review cards display the exact
+  target and full text, including on explicitly authorized mobile Review
+  devices. Mobile durable and incremental transcript events retain action
+  status only; complete review details are confined to the live review
+  surface. Added Host queue/receipt and Flutter review regression coverage.
+  The preceding focused Host/core suite passed 35+14 tests, including
+  history lookup, cross-device review, writer revocation and durable
+  receipt restart. Updated native GPUI acceptance remains pending.
+  A revocable 15-second writer permit now checks the observed idle epoch
+  immediately before paste and again before the delayed submit. Agent
+  presence changes, competing normal input/interrupts/pulses, orchestration
+  writes and worktree transfer revoke the permit. Revocation does not poison
+  the underlying PTY writer. If paste has already occurred, its contents
+  may remain in the target; never automatically clear or submit them.
+  This fences observed Host events, not an external Agent state change
+  that has not been reported to the Host.
 - alera.search_agent_sessions searches existing bounded Claude/Codex
   history through the local FTS index (up to 20 matches; optional project,
   worktree, provider and account filters). Desktop users must explicitly
@@ -133,12 +161,62 @@ Settings and reviewed actions:
   actor. Consent revision and the exact live generation/turn are rechecked
   before delivery, and changed worktree identities are excluded. Resume
   still requires a separate reviewed action and native source verification.
+  Both search and resume use provider-bound opaque account IDs with a
+  configured display label; the Host resolves an ID to exactly one
+  configured native account. Raw configuration directory identifiers
+  remain internal and are excluded from serialized review receipts.
+  Ambiguous or missing accounts fail closed. The new on-disk fixture tests
+  search against isolated Codex histories, FTS reuse, foreign account/CWD
+  exclusion, original-source lookup and removal, and consent revocation.
+  The preceding focused Rust suite passed the scoped native-history
+  index, account exclusion, source verification and removal fixture.
 
-The action ledger is bounded and currently in memory. Proposal creation is
-not execution; MCP cannot approve its own requests via the management route.
+Pending proposals remain in a bounded in-memory ledger. Named management
+sessions now require a committed SQLite action claim before admitting any
+approved effect. The durable ledger retains up to 128 receipts per session
+with a 32 KiB maximum individual record. The exact generation, turn, action
+and immutable reviewed payload are checked on settlement. Historical queued
+or applying records without the original live generation are presented as
+uncertain, never restored as approvals or replayed. The original writer may
+still settle its own late acknowledgment. Status queries expose up to 16
+read-only recent summaries without raw reviewed content; all three panels
+display these separately from current approval cards. The interim unscoped
+test path has no named receipt persistence. The preceding Rust receipt
+store and writer regressions passed; the shared Flutter analysis and six
+Widget tests pass, including restart
+summary rendering without stale approvals. Proposal creation is not
+execution; MCP cannot approve its own requests via the management route.
 The local OS user remains the trust boundary; these checks are not a sandbox
 for a local provider executable. If an operation has an uncertain receipt,
 inspect the actual state before creating another proposal.
+
+### Native turn observations (Codex first)
+
+Delivery and task observations are independent. For a reviewed Codex
+message, the Host requires an actual writer submit marker, an exact
+matching UserPromptSubmit within 45 seconds, the same live PTY, workspace,
+tab and conversation activation, verified native session and turn UUIDs,
+and the same physical rollout source. A successful writer acknowledgment
+must also be recorded; hooks received before acknowledgment are buffered.
+A matching Stop must identify that exact turn and source. Competing input,
+ownership changes or unrelated prompts invalidate correlation. The observer
+remembers 32 recent native turns per terminal and bounds the observation
+window to 24 hours. It is not reconstructed or replayed after restart.
+A Stop indicates that a turn ended, not that the requested work succeeded.
+Providers or hooks lacking the required identity remain delivery-only;
+unreported external input can still prevent causal verification.
+
+Native evidence is appended to the exact delivered SQLite receipt without
+changing its delivery status. A final observation cannot be replaced by
+a different turn or report. Only the matched Stop's own last_agent_message
+can supply a bounded 4 KiB untrusted report excerpt. The current management
+generation may read that exact observation using alera.get_action_status.
+Historical summaries contain observation status, times and report
+availability, not the report text or native paths. Classic, GPUI and
+mobile distinguish start observed, turn ended, interrupted and not
+observed. The new shared Flutter UI passed six tests and static analysis;
+current-source Rust tests for the observer, native Hook fixture and SQLite
+evidence are pending.
 
 ## Multi-session backend and client contract
 

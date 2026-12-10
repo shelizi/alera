@@ -153,6 +153,13 @@ fn project_events(page: &mut Value) {
             // shared cache can validate contiguous incremental pages.
             row["event"] = crate::management_agent::history_event(&row["event"])
                 .unwrap_or_else(|| json!({"kind":"remoteOmitted"}));
+            if row["event"]["kind"] == "managementActionResult" {
+                // Full review payloads are only exposed in live Review-mode
+                // status, never the cached remote transcript. Apply this
+                // projection identically to durable and incremental events.
+                row["event"] = json!({"kind":"managementActionResult",
+                    "actionId":row["event"]["actionId"],"status":row["event"]["status"]});
+            }
         }
     }
 }
@@ -249,7 +256,7 @@ impl ServerActor {
             "sessionStatus" | "createSession" | "updateSession" => {
                 project_status(&mut result, review)
             }
-            "events" => project_events(&mut result),
+            "events" | "sessionHistory" => project_events(&mut result),
             "startSession" | "stop" | "flushHistory" => {
                 if let Some(obj) = result.as_object_mut() {
                     obj.remove("sessionId");
@@ -276,6 +283,22 @@ mod tests {
     use std::collections::HashMap;
     fn uuid() -> String {
         uuid::Uuid::new_v4().to_string()
+    }
+    #[test]
+    fn management_mobile_cached_action_events_exclude_full_review_payload() {
+        let event = json!({"kind":"managementActionResult","actionId":"action","status":"delivered",
+            "receipt":{"action":{"kind":"agentMessage","text":"private reviewed instruction","target":{"conversationId":"internal"}}}});
+        let mut live = json!({"items":[{"cursor":7,"event":event}]});
+        let mut stored = json!({"items":[{"sequence":22,"cursor":7,"event":event}]});
+        project_events(&mut live);
+        project_events(&mut stored);
+        assert_eq!(live["items"][0]["event"], stored["items"][0]["event"]);
+        assert_eq!(
+            live["items"][0]["event"],
+            json!({"kind":"managementActionResult","actionId":"action","status":"delivered"})
+        );
+        assert_eq!(stored["items"][0]["sequence"], 22);
+        assert!(!stored.to_string().contains("private reviewed instruction"));
     }
     #[tokio::test]
     async fn management_mobile_desktop_share_one_exact_action_decision() {
@@ -315,6 +338,31 @@ mod tests {
         }
         let (generation, token) = actor.management_agent.test_named_capability(&id);
         let (other_generation, _) = actor.management_agent.test_named_capability(&other);
+        actor
+            .runtime_store
+            .begin_management_native_open(&id, &generation, None)
+            .await
+            .unwrap();
+        actor
+            .runtime_store
+            .bind_management_native_session(&id, &generation, "mobile-fixture-native", true)
+            .await
+            .unwrap();
+        actor
+            .runtime_store
+            .begin_management_native_open(&other, &other_generation, None)
+            .await
+            .unwrap();
+        actor
+            .runtime_store
+            .bind_management_native_session(
+                &other,
+                &other_generation,
+                "mobile-other-fixture-native",
+                true,
+            )
+            .await
+            .unwrap();
         let turn = actor.management_agent.test_begin_action_turn(&generation);
         actor
             .management_agent
@@ -408,6 +456,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(receipt["status"], "applied");
+        assert_eq!(receipt["durableReceiptStored"], true);
+        let durable = actor
+            .runtime_store
+            .recent_management_action_receipts(&id, None)
+            .await
+            .unwrap();
+        assert_eq!(durable[0]["status"], "applied");
+        assert_eq!(durable[0]["actionId"], proposal["actionId"]);
         assert_eq!(
             actor
                 .runtime_store

@@ -16,6 +16,26 @@ impl ServerActor {
             self.handle_pty_event(session_id, event).await;
         } else if let PtyEvent::InputWritten {
             completion:
+                PtyWriteCompletion::ManagementAgentMessage {
+                    generation,
+                    action_id,
+                    session_instance_id,
+                    permit,
+                },
+            ..
+        } = &event
+        {
+            permit.revoke();
+            self.finish_management_agent_message(
+                &session_id,
+                *session_instance_id,
+                generation,
+                action_id,
+                Some("Original PTY changed before acknowledgment.".into()),
+            )
+            .await;
+        } else if let PtyEvent::InputWritten {
+            completion:
                 PtyWriteCompletion::ClientRequest {
                     client_id,
                     request_id,
@@ -150,6 +170,22 @@ impl ServerActor {
         error: Option<String>,
     ) {
         match completion {
+            PtyWriteCompletion::ManagementAgentMessage {
+                generation,
+                action_id,
+                session_instance_id,
+                permit,
+            } => {
+                permit.revoke();
+                self.finish_management_agent_message(
+                    &session_id,
+                    session_instance_id,
+                    &generation,
+                    &action_id,
+                    error,
+                )
+                .await;
+            }
             PtyWriteCompletion::ClientRequest {
                 client_id,
                 request_id,
