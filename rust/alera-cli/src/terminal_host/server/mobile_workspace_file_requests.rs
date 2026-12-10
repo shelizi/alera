@@ -1868,8 +1868,15 @@ struct MobileGitBranchRef {
 /// Never resolve a mobile-provided ref, tag, reflog entry or arbitrary object.
 /// Fail rather than silently discard part of a very wide reference inventory.
 fn mobile_git_branch_refs(repo: &Repository) -> HostResult<Vec<MobileGitBranchRef>> {
-    let mut refs = Vec::new();
     let mut peels = mobile_workspace_git_ref_scan::CommitPeels::default();
+    mobile_git_branch_refs_with_peels(repo, &mut peels)
+}
+
+fn mobile_git_branch_refs_with_peels(
+    repo: &Repository,
+    peels: &mut mobile_workspace_git_ref_scan::CommitPeels,
+) -> HostResult<Vec<MobileGitBranchRef>> {
+    let mut refs = Vec::new();
     for kind in [git2::BranchType::Local, git2::BranchType::Remote] {
         let branches = repo
             .branches(Some(kind))
@@ -2014,14 +2021,12 @@ fn workspace_git_history_page_in_repository(
         .head()
         .map_err(|_| HostError::state("Workspace has no Git commits."))?;
     let branch = reference.shorthand().unwrap_or("HEAD").to_string();
-    let mut walk = repo
-        .revwalk()
-        .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+    let mut peels = mobile_workspace_git_ref_scan::CommitPeels::default();
     let tag_tip = page.selected_tag.as_ref().map(|tag| resolve_mobile_git_tag(repo, tag)).transpose()?;
     let refs = if scope == MobileGitBranchScope::Head || tag_tip.is_some() {
         Vec::new()
     } else {
-        mobile_git_branch_refs(repo)?
+        mobile_git_branch_refs_with_peels(repo, &mut peels)?
     };
     let selected = refs
         .iter()
@@ -2053,29 +2058,11 @@ fn workspace_git_history_page_in_repository(
             MobileGitBranchScope::Head | MobileGitBranchScope::All
         );
     let head_oid = if include_head {
-        let oid = reference
-            .peel_to_commit()
-            .map_err(|error| HostError::state(format!("Git HEAD failed: {error}")))?
-            .id();
-        walk.push(oid)
-            .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
-        Some(oid)
+        Some(peels.peel(&reference)
+            .map_err(|error| HostError::state(format!("Git HEAD failed: {error}")))?)
     } else {
         None
     };
-    let mut tips = std::collections::HashSet::new();
-    if let Some(oid) = head_oid {
-        tips.insert(oid);
-    }
-    for reference in &selected {
-        if tips.insert(reference.oid) {
-            walk.push(reference.oid)
-                .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
-        }
-    }
-    if let Some(tip) = tag_tip {
-        walk.push(tip).map_err(|_| HostError::state("Tag history is unavailable"))?;
-    }
     let mut refs_json = selected
         .iter()
         .map(|reference| {
@@ -2116,8 +2103,6 @@ fn workspace_git_history_page_in_repository(
         }
         return Ok(response);
     }
-    walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME)
-        .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
     let offset = page.cursor.as_ref().map_or(0, |cursor| cursor.offset);
     let limit = if page.enabled {
         limit.min(MAX_MOBILE_GIT_HISTORY_TOTAL - offset)
@@ -2150,7 +2135,8 @@ fn workspace_git_history_page_in_repository(
         if known.is_some() || previous.is_some() { None } else { cache_key },
         required,
         offset > 0,
-        walk,
+        || mobile_workspace_git_history_cache::build_walk(
+            repo, head_oid, selected.iter().map(|reference| reference.oid), tag_tip),
     )?;
     if let Some(known) = known {
         if ids.len() >= known.count {

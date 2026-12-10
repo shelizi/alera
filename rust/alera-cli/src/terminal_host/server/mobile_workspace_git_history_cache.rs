@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use git2::{Oid, Repository};
+use git2::{Oid, Repository, Revwalk};
 
 use crate::terminal_host::host_error::{HostError, HostResult};
 
@@ -109,14 +109,40 @@ fn collect(
     Ok(Prefix { ids: Arc::from(ids), complete, created: Instant::now() })
 }
 
+/// Construct the actual Git traversal only if a validated prefix is not
+/// available. Tip order and sorting must match the legacy eager walk.
+pub(super) fn build_walk(
+    repo: &Repository,
+    head: Option<Oid>,
+    branches: impl Iterator<Item = Oid>,
+    tag: Option<Oid>,
+) -> HostResult<Revwalk<'_>> {
+    let error = |error| HostError::state(format!("Git history failed: {error}"));
+    let mut walk = repo.revwalk().map_err(error)?;
+    let mut tips = std::collections::HashSet::new();
+    for id in head.into_iter().chain(branches) {
+        if tips.insert(id) {
+            walk.push(id).map_err(error)?;
+        }
+    }
+    if let Some(id) = tag {
+        walk.push(id).map_err(|_| HostError::state("Tag history is unavailable"))?;
+    }
+    walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME).map_err(error)?;
+    Ok(walk)
+}
+
 /// The digest is computed from freshly resolved traversal roots, not from a
 /// client-supplied cursor. No network or Git IO happens under the cache lock.
-pub(super) fn history_ids(
+pub(super) fn history_ids<I>(
     key: Option<Key>,
     required: usize,
     extending: bool,
-    walk: impl Iterator<Item = Result<Oid, git2::Error>>,
-) -> HostResult<Arc<[Oid]>> {
+    make_walk: impl FnOnce() -> HostResult<I>,
+) -> HostResult<Arc<[Oid]>>
+where
+    I: Iterator<Item = Result<Oid, git2::Error>>,
+{
     if let Some(key) = key {
         if let Some(prefix) = cache().lock().ok().and_then(|mut cache| cache.get(key, required, Instant::now())) {
             return Ok(prefix.ids);
@@ -125,7 +151,7 @@ pub(super) fn history_ids(
     // Do not expand the first cold request. On the second page amortize
     // additional walks by collecting the bounded remaining OID prefix.
     let target = if extending && key.is_some() { MAX_IDS.max(required) } else { required };
-    let prefix = collect(walk, required, target)?;
+    let prefix = collect(make_walk()?, required, target)?;
     let ids = prefix.ids.clone();
     if let Some(key) = key {
         if let Ok(mut cache) = cache().lock() {
@@ -152,21 +178,21 @@ mod tests {
             count.set(count.get() + 1);
             Ok(oid(n))
         });
-        let first = history_ids(Some(key), 61, false, walk()).unwrap();
+        let first = history_ids(Some(key), 61, false, || Ok(walk())).unwrap();
         assert_eq!(first.len(), 61);
-        let all = history_ids(Some(key), 161, true, walk()).unwrap();
+        let all = history_ids(Some(key), 161, true, || Ok(walk())).unwrap();
         assert_eq!(all.len(), 1001);
         assert_eq!(&all[..61], first.as_ref());
         for offset in (160..1000).step_by(100) {
-            let prefix = history_ids(Some(key), (offset + 101).min(1001), true, walk()).unwrap();
+            let prefix = history_ids(Some(key), (offset + 101).min(1001), true, || Ok(walk())).unwrap();
             assert!(Arc::ptr_eq(&prefix, &all));
         }
         assert_eq!(count.get(), 1062);
-        let warm = history_ids(Some(key), 61, false, walk()).unwrap();
+        let warm = history_ids(Some(key), 61, false, || Ok(walk())).unwrap();
         assert!(Arc::ptr_eq(&warm, &all));
         assert_eq!(count.get(), 1062);
         // Different current tips must never hit the prior prefix.
-        let different = history_ids(Some([43; 32]), 61, false, (2000..2061).map(|n| Ok(oid(n)))).unwrap();
+        let different = history_ids(Some([43; 32]), 61, false, || Ok((2000..2061).map(|n| Ok(oid(n))))).unwrap();
         assert_eq!(different[0], oid(2000));
         eprintln!("mobile Git history OID visits: cached=1062; previous=6111 (60 + subsequent 100-commit pages through 1000)");
     }
@@ -187,6 +213,70 @@ mod tests {
         assert!(cache.get([1; 32], 100, now).is_some());
         assert!(cache.get([1; 32], 100, now + TTL).is_none());
         assert!(cache.entries.is_empty());
+    }
+
+    #[test]
+    fn mobile_git_history_cache_skips_real_revwalk_setup_on_warm_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+        let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        let mut tips = Vec::new();
+        for i in 0..256 {
+            let parent = tips.last().map(|id| repo.find_commit(*id).unwrap());
+            let parents = parent.iter().collect::<Vec<_>>();
+            let id = repo.commit(None, &sig, &sig, &format!("commit {i}"), &tree, &parents).unwrap();
+            repo.reference(&format!("refs/heads/topic/{i:03}"), id, false, "fixture").unwrap();
+            tips.push(id);
+        }
+        let head = *tips.last().unwrap();
+        repo.reference("refs/heads/main", head, true, "fixture").unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        let key = [86; 32];
+        let make_walk = || build_walk(&repo, Some(head), tips.iter().copied(), None);
+        let first = history_ids(Some(key), 41, false, make_walk).unwrap();
+        let cached = history_ids(Some(key), 101, true, make_walk).unwrap();
+        let direct = history_ids(None, 257, false, make_walk).unwrap();
+        assert_eq!(cached.as_ref(), direct.as_ref());
+        assert_eq!(first.as_ref(), &direct[..41]);
+        assert_eq!(cached.len(), 256);
+
+        // Isolate setup cost with the same warm repository and validated
+        // prefix. The old path creates and pushes the walk before cache lookup.
+        let builds = Cell::new(0);
+        let mut eager_time = Duration::ZERO;
+        let mut lazy_time = Duration::ZERO;
+        const ROUNDS: usize = 12;
+        for round in 0..ROUNDS {
+            for lazy in [round % 2 == 0, round % 2 != 0] {
+                let start = Instant::now();
+                let ids = if lazy {
+                    let ids = history_ids(Some(key), 201, true, || {
+                        builds.set(builds.get() + 1);
+                        make_walk()
+                    }).unwrap();
+                    lazy_time += start.elapsed();
+                    ids
+                } else {
+                    let walk = make_walk().unwrap();
+                    let ids = history_ids(Some(key), 201, true, || Ok(walk)).unwrap();
+                    eager_time += start.elapsed();
+                    ids
+                };
+                assert!(Arc::ptr_eq(&ids, &cached));
+            }
+        }
+        assert_eq!(builds.get(), 0);
+        // A proof revalidation or non-cacheable request must still run the
+        // factory and surface setup failures, even with a warm prior prefix.
+        let failed = history_ids::<Revwalk<'_>>(None, 201, true, || {
+            builds.set(builds.get() + 1);
+            Err(HostError::state("fixture setup failed"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(builds.get(), 1);
+        eprintln!("Git history warm prefix setup (256 distinct tips, {ROUNDS} paired rounds): eager {:?}, lazy {:?}; warm walk builds {ROUNDS} -> 0",
+            eager_time / ROUNDS as u32, lazy_time / ROUNDS as u32);
     }
 
     #[test]
