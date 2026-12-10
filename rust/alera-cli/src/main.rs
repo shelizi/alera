@@ -33,8 +33,12 @@ mod host_tools;
 mod hosted_review_retention;
 mod login_shell_environment;
 mod managed_workspace;
+#[cfg(test)]
+#[path = "management_acp_acceptance.rs"]
+mod acp_live_acceptance;
 mod management_acp_transport;
 mod management_agent;
+mod management_permission_review;
 mod management_actions;
 mod management_settings;
 mod management_mcp;

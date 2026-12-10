@@ -42,19 +42,31 @@ ManagementJson view() => {
 
 class Fixture {
   ManagementJson? action;
+  ManagementJson? permission;
   bool receiptArchive = false;
   List<ManagementJson> savedReceipts = [];
   bool stopped = false;
+  String? phaseOverride;
+  String? shutdownOutcome;
+  String? failureStage;
   ManagementJson currentView() {
     final v = view();
     final state = managementJson(v['live']);
     if (action != null) {
       state['actions'] = [action!];
     }
+    if (permission != null) {
+      state['phase'] = 'running';
+      state['turnId'] = turn;
+      state['permissions'] = [permission!];
+    }
     if (stopped) {
       state['phase'] = 'stopped';
       state.remove('generation');
     }
+    if (phaseOverride != null) state['phase'] = phaseOverride;
+    if (shutdownOutcome != null) state['shutdownOutcome'] = shutdownOutcome;
+    if (failureStage != null) state['failureStage'] = failureStage;
     v['live'] = state;
     v['recentActionReceipts'] = savedReceipts;
     if (receiptArchive) v['receiptArchiveVersion'] = 1;
@@ -108,6 +120,21 @@ class Fixture {
         'hasMore': false,
       },
       'mobile.management.prompt' => {'accepted': true, 'turnId': turn},
+      'mobile.management.stop' => {
+        'phase': phaseOverride = 'stopping',
+        'shutdownOutcome': shutdownOutcome = 'pending',
+      },
+      'mobile.management.startSession' => {'phase': phaseOverride = 'starting'},
+      'mobile.management.events' => {
+        'generation': generation,
+        'items': [],
+        'historyGap': false,
+        'firstCursor': 1,
+        'nextCursor': 0,
+        'latestCursor': 0,
+        'hasMore': false,
+      },
+      'mobile.management.permission' => {'accepted': true},
       'mobile.management.actionDecision' => action = {
         ...action!,
         'status': 'queued',
@@ -162,11 +189,179 @@ Future<void> disposePanel(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('Stop preserves original identity and reports forced exit', (
+    tester,
+  ) async {
+    final f = Fixture();
+    tester.view.physicalSize = const Size(1024, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(panel(f, policy: access, expanded: true));
+    await settle(tester);
+    final stop = find.widgetWithText(TextButton, 'Stop');
+    await tester.ensureVisible(stop);
+    await tester.tap(stop);
+    await settle(tester);
+    expect(
+      f.requests.where((r) => r.$1 == 'mobile.management.stop').single.$2,
+      {'managementSessionId': session, 'generation': generation},
+    );
+    expect(
+      find.text('Closing adapter and preserving the original conversation…'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Stopping…'))
+          .onPressed,
+      isNull,
+    );
+    f.stopped = true;
+    f.phaseOverride = 'stopped';
+    f.shutdownOutcome = 'forced';
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(
+      find.textContaining(
+        'Adapter exit was not confirmed graceful: forced termination',
+      ),
+      findsOneWidget,
+    );
+    final resume = find.widgetWithText(FilledButton, 'Resume');
+    await tester.ensureVisible(resume);
+    await tester.tap(resume);
+    await settle(tester);
+    expect(
+      f.requests
+          .where((r) => r.$1 == 'mobile.management.startSession')
+          .single
+          .$2,
+      {'managementSessionId': session},
+    );
+    expect(
+      f.requests.where((r) => r.$1 == 'mobile.management.createSession'),
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+  testWidgets('failed native load retains history and retries exact session', (
+    tester,
+  ) async {
+    final f = Fixture()
+      ..phaseOverride = 'failed'
+      ..failureStage = 'sessionLoad'
+      ..shutdownOutcome = 'exitedWithError';
+    await tester.pumpWidget(panel(f, policy: access, expanded: true));
+    await settle(tester);
+    expect(
+      find.textContaining('Original session could not be loaded.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('nonzero exit'), findsOneWidget);
+    final resume = find.widgetWithText(FilledButton, 'Resume');
+    await tester.ensureVisible(resume);
+    await tester.tap(resume);
+    await settle(tester);
+    expect(
+      f.requests
+          .where((r) => r.$1 == 'mobile.management.startSession')
+          .single
+          .$2,
+      {'managementSessionId': session},
+    );
+    expect(
+      f.requests.where((r) => r.$1 == 'mobile.management.createSession'),
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+  testWidgets('correlated permission allows only exact one-time decision', (
+    tester,
+  ) async {
+    final f = Fixture()
+      ..permission = {
+        'key': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        'params': {
+          'toolCall': {'toolCallId': 'call'},
+          'options': [
+            {'optionId': 'once', 'name': 'Allow once', 'kind': 'allow_once'},
+            {
+              'optionId': 'always',
+              'name': 'Always allow',
+              'kind': 'allow_always',
+            },
+            {'optionId': 'deny', 'name': 'Reject once', 'kind': 'reject_once'},
+          ],
+        },
+        'review': {
+          'toolCall': {
+            'toolCallId': 'call',
+            'title': 'diagnostic_ping',
+            'rawInput': <String, Object?>{},
+          },
+          'source': 'sameTurnToolUpdate',
+          'reason': 'ready',
+          'selectableOptionIds': ['once', 'deny'],
+        },
+        'submitted': false,
+      };
+    tester.view.physicalSize = const Size(1024, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      panel(
+        f,
+        policy: {...access, 'mode': 'review', 'canReview': true},
+        expanded: true,
+      ),
+    );
+    await settle(tester);
+    expect(find.text('diagnostic_ping'), findsOneWidget);
+    expect(find.textContaining('Details matched to this turn'), findsOneWidget);
+    final once = find.widgetWithText(OutlinedButton, 'Allow once (allow_once)');
+    final always = find.widgetWithText(
+      OutlinedButton,
+      'Always allow (allow_always)',
+    );
+    expect(tester.widget<OutlinedButton>(always).onPressed, isNull);
+    expect(tester.widget<OutlinedButton>(once).onPressed, isNotNull);
+    await tester.ensureVisible(once);
+    await tester.tap(once);
+    await settle(tester);
+    expect(
+      f.requests.where((r) => r.$1 == 'mobile.management.permission').single.$2,
+      {
+        'managementSessionId': session,
+        'generation': generation,
+        'turnId': turn,
+        'permissionKey': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        'optionId': 'once',
+      },
+    );
+    f.permission!['review'] = {
+      'reason': 'toolEvidenceChanged',
+      'selectableOptionIds': [],
+    };
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(tester.widget<OutlinedButton>(once).onPressed, isNull);
+    expect(
+      find.text('Incomplete or changed review. Cancel this permission.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
   testWidgets(
     'desktop ACP diagnostic is explicit and uses saved revision only',
     (tester) async {
       final calls = <(String, ManagementJson)>[];
       var savedRevision = 7;
+      var adapterAvailable = false;
       var probe = <String, Object?>{
         'status': 'notTested',
         'handshakeVerified': false,
@@ -186,7 +381,16 @@ void main() {
           'managementAgent.providers' => {
             'preferencesRevision': savedRevision,
             'items': [
-              {'provider': 'codex', 'available': true, 'probe': probe},
+              {
+                'provider': 'codex',
+                'available': adapterAvailable,
+                'discovery': {
+                  'status': adapterAvailable ? 'available' : 'cliOnly',
+                  'cliAvailable': true,
+                  'adapterPackage': '@agentclientprotocol/codex-acp',
+                },
+                'probe': probe,
+              },
             ],
           },
           'managementAgent.probeProvider' => probe = {
@@ -230,6 +434,28 @@ void main() {
         'Test ACP connection',
       );
       expect(testButton, findsOneWidget);
+      expect(
+        find.text('CLI found, but its separate ACP adapter is missing.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('@agentclientprotocol/codex-acp'),
+        findsOneWidget,
+      );
+      expect(tester.widget<OutlinedButton>(testButton).onPressed, isNull);
+      adapterAvailable = true;
+      final refreshAdapter = find.widgetWithText(
+        TextButton,
+        'Refresh test result',
+      );
+      await tester.ensureVisible(refreshAdapter);
+      await tester.tap(refreshAdapter);
+      await settle(tester);
+      expect(
+        find.text('CLI found, but its separate ACP adapter is missing.'),
+        findsNothing,
+      );
+      expect(tester.widget<OutlinedButton>(testButton).onPressed, isNotNull);
       await tester.ensureVisible(testButton);
       await tester.tap(testButton);
       await settle(tester);
@@ -240,8 +466,9 @@ void main() {
       expect(find.text('ACP initialize: checking'), findsOneWidget);
       expect(tester.widget<OutlinedButton>(testButton).onPressed, isNull);
       probe = {
-        'status': 'initialized',
+        'status': 'initializedWithExitWarning',
         'handshakeVerified': true,
+        'shutdownOutcome': 'forced',
         'protocolVersion': 1,
         'loadSession': true,
         'sessionVerified': false,
@@ -255,7 +482,11 @@ void main() {
       await tester.enterText(path, 'unsaved-adapter-path');
       await tester.pump(const Duration(seconds: 2));
       await settle(tester);
-      expect(find.text('ACP initialize: initialized'), findsOneWidget);
+      expect(
+        find.text('ACP initialize: initializedWithExitWarning'),
+        findsOneWidget,
+      );
+      expect(find.text('Adapter exit: forced termination'), findsOneWidget);
       expect(find.textContaining('Resume: supported'), findsOneWidget);
       expect(
         tester.widget<TextField>(path).controller!.text,

@@ -276,6 +276,15 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         Ok(())
     }
 
+    /// Cancel an in-flight prompt, if any, before closing stdin. Never
+    /// approve a pending permission while shutting down.
+    pub async fn prepare_shutdown(&mut self) -> Result<(), AcpError> {
+        if !self.failed && self.prompt_id.is_some() {
+            self.cancel().await?;
+        }
+        Ok(())
+    }
+
     /// Read only; safe to cancel in the Host's select! while waiting.
     pub async fn receive_message(&mut self) -> Result<Incoming, AcpError> {
         if self.failed {
@@ -423,6 +432,22 @@ pub struct AcpProcess {
     child: Child,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShutdownOutcome {
+    Graceful,
+    ExitedWithError,
+    Forced,
+}
+impl ShutdownOutcome {
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Graceful => "graceful",
+            Self::ExitedWithError => "exitedWithError",
+            Self::Forced => "forced",
+        }
+    }
+}
+
 impl AcpProcess {
     pub async fn spawn(
         provider: ManagementProvider,
@@ -464,11 +489,55 @@ impl AcpProcess {
         Ok(Self { session, child })
     }
 
-    pub async fn shutdown(mut self) -> Result<(), AcpError> {
-        if self.child.try_wait()?.is_none() {
-            self.child.kill().await?;
+    /// EOF gives the adapter time to persist its native conversation. Drain
+    /// stdout while waiting so a full pipe cannot prevent exit. Neither
+    /// replay nor RPCs are accepted after this point.
+    pub async fn shutdown_gracefully(self, grace: Duration) -> Result<ShutdownOutcome, AcpError> {
+        let Self { session, mut child } = self;
+        let AcpSession { wire, .. } = session;
+        let AcpWire {
+            mut reader, writer, ..
+        } = wire;
+        drop(writer);
+        if let Some(status) = child.try_wait()? {
+            return Ok(if status.success() {
+                ShutdownOutcome::Graceful
+            } else {
+                ShutdownOutcome::ExitedWithError
+            });
         }
-        Ok(())
+        let waited = timeout(grace, async {
+            let drain = async {
+                let _ = tokio::io::copy(&mut reader, &mut tokio::io::sink()).await;
+                std::future::pending::<()>().await;
+            };
+            tokio::select! {
+                status = child.wait() => status,
+                _ = drain => unreachable!(),
+            }
+        })
+        .await;
+        match waited {
+            Ok(status) => Ok(if status?.success() {
+                ShutdownOutcome::Graceful
+            } else {
+                ShutdownOutcome::ExitedWithError
+            }),
+            Err(_) => {
+                timeout(Duration::from_secs(2), child.kill())
+                    .await
+                    .map_err(|_| AcpError::Timeout)??;
+                Ok(ShutdownOutcome::Forced)
+            }
+        }
+    }
+}
+
+fn probe_cleanup(outcome: Result<ShutdownOutcome, AcpError>) -> (&'static str, bool, &'static str) {
+    match outcome {
+        Ok(ShutdownOutcome::Graceful) => ("initialized", true, "graceful"),
+        Ok(outcome) => ("initializedWithExitWarning", true, outcome.wire()),
+        Err(_) => ("cleanupUnconfirmed", false, "unconfirmed"),
     }
 }
 
@@ -483,14 +552,14 @@ pub(crate) async fn probe_initialized_adapter(
     match AcpProcess::spawn(provider, executable, cwd, env!("CARGO_PKG_VERSION")).await {
         Ok(process) => {
             let caps = process.session.capabilities.clone();
-            let cleanup = matches!(
-                timeout(Duration::from_secs(3), process.shutdown()).await,
-                Ok(Ok(()))
+            let (status, cleanup, outcome) = probe_cleanup(
+                process.shutdown_gracefully(Duration::from_secs(10)).await,
             );
-            json!({"status":if cleanup{"initialized"}else{"cleanupUnconfirmed"},
+            json!({"status":status,
                 "handshakeVerified":true,"protocolVersion":acp::ACP_VERSION,
                 "loadSession":caps.load_session,"mcpHttp":caps.mcp_http,"mcpSse":caps.mcp_sse,
-                "sessionVerified":false,"promptVerified":false,"cleanupConfirmed":cleanup})
+                "sessionVerified":false,"promptVerified":false,"cleanupConfirmed":cleanup,
+                "shutdownOutcome":outcome})
         }
         Err(error) => {
             let (status, code) = match error {
@@ -513,6 +582,14 @@ pub(crate) async fn probe_initialized_adapter(
 mod tests {
     use super::*;
     use tokio::io::{duplex, split, AsyncBufReadExt, AsyncWriteExt};
+
+    #[test]
+    fn management_probe_distinguishes_cleanup_from_graceful_exit() {
+        assert_eq!(probe_cleanup(Ok(ShutdownOutcome::Graceful)), ("initialized", true, "graceful"));
+        assert_eq!(probe_cleanup(Ok(ShutdownOutcome::ExitedWithError)), ("initializedWithExitWarning", true, "exitedWithError"));
+        assert_eq!(probe_cleanup(Ok(ShutdownOutcome::Forced)), ("initializedWithExitWarning", true, "forced"));
+        assert_eq!(probe_cleanup(Err(AcpError::Timeout)), ("cleanupUnconfirmed", false, "unconfirmed"));
+    }
 
     async fn read_request<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Value {
         let mut line = String::new();
@@ -576,7 +653,8 @@ mod tests {
             client.next_event().await.unwrap(),
             AcpEvent::Permission { .. }
         ));
-        client.cancel().await.unwrap();
+        client.prepare_shutdown().await.unwrap();
+        client.prepare_shutdown().await.unwrap();
         assert_eq!(
             client.next_event().await.unwrap(),
             AcpEvent::PromptFinished {
@@ -584,6 +662,65 @@ mod tests {
             }
         );
         mock.await.unwrap();
+    }
+
+    // A real subprocess, with no provider or project data. Opt-in because
+    // the test host must have Node installed.
+    async fn shutdown_fixture(on_end: &str) -> AcpProcess {
+        let script = format!(
+            r#"let line='';process.stdin.setEncoding('utf8');
+            process.stdin.on('data',chunk=>{{line+=chunk;const pos=line.indexOf('\n');
+            if(pos<0)return;const req=JSON.parse(line.slice(0,pos));line=line.slice(pos+1);
+            process.stdout.write(JSON.stringify({{jsonrpc:'2.0',id:req.id,result:{{protocolVersion:1}}}})+'\n');}});
+            process.stdin.on('end',()=>{{{on_end}}});"#
+        );
+        let mut command = Command::new("node");
+        command
+            .args(["-e", &script])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
+        let mut child = command.spawn().expect("Node fixture executable");
+        let stdout = child.stdout.take().unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let session = AcpSession::initialize(AcpWire::new(stdout, stdin), "test")
+            .await
+            .unwrap();
+        AcpProcess { session, child }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires installed Node for local child-process fixture"]
+    async fn management_shutdown_eof_drains_output_and_reports_exit() {
+        let process =
+            shutdown_fixture("process.stdout.write('x'.repeat(1024*1024));process.exitCode=0;")
+                .await;
+        assert_eq!(
+            process
+                .shutdown_gracefully(Duration::from_secs(5))
+                .await
+                .unwrap(),
+            ShutdownOutcome::Graceful
+        );
+        let process = shutdown_fixture("process.exitCode=7;").await;
+        assert_eq!(
+            process
+                .shutdown_gracefully(Duration::from_secs(5))
+                .await
+                .unwrap(),
+            ShutdownOutcome::ExitedWithError
+        );
+        let process = shutdown_fixture("setInterval(()=>{},1000);").await;
+        assert_eq!(
+            process
+                .shutdown_gracefully(Duration::from_millis(100))
+                .await
+                .unwrap(),
+            ShutdownOutcome::Forced
+        );
     }
 
     #[tokio::test]

@@ -1,5 +1,5 @@
 //! Desktop-owned management conversation RPC, separate from Terminal MCP.
-use crate::management_agent::{resolve_preset, AdapterFileStamp, ManagerError};
+use crate::management_agent::{adapter_discovery_details, resolve_preset, AdapterFileStamp, ManagerError};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::ManagementPreferences;
@@ -149,7 +149,8 @@ impl ServerActor {
                                 json!({"provider":provider,"executableName":preset.executable,
                         "arguments":preset.arguments,"primary":preset.primary,
                         "configuredPath":configured,"resolvedPath":resolved,
-                        "available":resolved.is_some(),"handshakeVerified":false}),
+                        "available":resolved.is_some(),"handshakeVerified":false,
+                        "discovery":adapter_discovery_details(provider, configured.is_some(), resolved.is_some())}),
                             )
                         })
                         .collect::<Vec<_>>()
@@ -385,6 +386,10 @@ mod tests {
             .iter()
             .all(|p| p["handshakeVerified"] == false));
         assert_eq!(providers["probeVersion"], 1);
+        let rows = providers["items"].as_array().unwrap();
+        assert_eq!(rows.iter().find(|p| p["provider"] == "claude").unwrap()["discovery"]["adapterPackage"], "@agentclientprotocol/claude-agent-acp");
+        assert_eq!(rows.iter().find(|p| p["provider"] == "codex").unwrap()["discovery"]["adapterPackage"], "@agentclientprotocol/codex-acp");
+        assert!(rows.iter().find(|p| p["provider"] == "devin").unwrap()["discovery"]["adapterPackage"].is_null());
         assert!(providers["items"]
             .as_array()
             .unwrap()

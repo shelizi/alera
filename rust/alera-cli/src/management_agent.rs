@@ -2,6 +2,7 @@
 //! process owners. No Terminal handle or Workspace identity is manufactured.
 use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession};
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
+use crate::management_permission_review::{self, ToolReviewCache};
 use alera_core::management_acp::{self as acp, ManagementProvider};
 use alera_core::runtime::{ManagementSessionRecord, ManagementStoredEvent, RuntimeStore};
 use serde_json::{json, Value};
@@ -26,6 +27,8 @@ const MAX_PAGE_BYTES: usize = 256 * 1024;
 const MAX_PERMISSION_BYTES: usize = 16 * 1024;
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(30);
+const ACP_SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
+const HOST_SHUTDOWN_GRACE: Duration = Duration::from_secs(15);
 const MAX_RUNNING_SESSIONS: usize = 4;
 const MAX_RESIDENT_SESSIONS: usize = 8;
 const CHECKPOINT_INTERVAL: Duration = Duration::from_millis(750);
@@ -84,6 +87,7 @@ struct Permission {
     key: String,
     id: Value,
     params: Value,
+    review: Value,
     claimed: bool,
 }
 
@@ -101,7 +105,11 @@ struct State {
     mcp_discovered: bool,
     turn: Option<String>,
     error: Option<String>,
+    stage: &'static str,
+    remote_error_code: Option<i64>,
+    shutdown_outcome: Option<&'static str>,
     pending: Vec<Permission>,
+    tool_reviews: ToolReviewCache,
     actions: ActionBook,
     events: VecDeque<RetainedEvent>,
     event_bytes: usize,
@@ -124,7 +132,11 @@ impl State {
             mcp_discovered: false,
             turn: None,
             error: None,
+            stage: "adapterInitialize",
+            remote_error_code: None,
+            shutdown_outcome: None,
             pending: Vec::new(),
+            tool_reviews: ToolReviewCache::default(),
             actions: ActionBook::default(),
             events: VecDeque::new(),
             event_bytes: 0,
@@ -160,10 +172,11 @@ impl State {
             "historyError": self.history_error,
             "phase": self.phase.wire(), "sessionId": self.native_session_id,
             "loadSession": self.load_session, "turnId": self.turn,
-            "error": self.error, "latestCursor": self.cursor,
+            "error": self.error, "failureStage": if self.phase == Phase::Failed { Some(self.stage) } else { None },
+            "remoteErrorCode": self.remote_error_code, "shutdownOutcome": self.shutdown_outcome, "latestCursor": self.cursor,
             "firstCursor": self.events.front().map_or(self.cursor+1, |e| e.cursor),
             "permissions": self.pending.iter().map(|p| json!({
-                "key": p.key, "params": p.params, "submitted": p.claimed
+                "key": p.key, "params": p.params, "review": p.review, "submitted": p.claimed
             })).collect::<Vec<_>>(),
             "actions": self.actions.all(),
             "mcpEnabled": self.mcp_token.is_some(),
@@ -205,6 +218,48 @@ impl State {
         }
         self.turn = None;
         self.pending.clear();
+        self.tool_reviews.clear();
+    }
+
+    fn queued_permission_choice(
+        &self,
+        turn: &str,
+        key: &str,
+        id: &Value,
+        option: Option<&str>,
+    ) -> Option<Option<String>> {
+        if self.turn.as_deref() != Some(turn) {
+            return None;
+        }
+        let pending = self
+            .pending
+            .iter()
+            .find(|p| p.key == key && &p.id == id && p.claimed)?;
+        Some(
+            option
+                .filter(|id| {
+                    self.phase == Phase::Running
+                        && management_permission_review::permits(&pending.review, id)
+                })
+                .map(str::to_owned),
+        )
+    }
+
+    fn observe_tool_review(&mut self, update: &Value) {
+        if self.phase != Phase::Running
+            || self.turn.is_none()
+            || self.tool_reviews.observe(update).is_none()
+        {
+            return;
+        }
+        for pending in &mut self.pending {
+            if pending.review["reason"] == "ready"
+                && self.tool_reviews.review(&pending.params) != pending.review
+            {
+                pending.review["reason"] = json!("toolEvidenceChanged");
+                pending.review["selectableOptionIds"] = json!([]);
+            }
+        }
     }
 }
 
@@ -234,6 +289,7 @@ impl ManagementSearchLease {
 }
 
 enum Command {
+    Stop,
     Prompt {
         turn: String,
         text: String,
@@ -261,6 +317,29 @@ struct SessionPersistence {
     store: RuntimeStore,
     id: String,
     gate: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Run {
+    fn request_stop(&self) {
+        let mut s = state(&self.shared);
+        if !s.phase.active() || s.phase == Phase::Stopping {
+            return;
+        }
+        let setup = s.phase == Phase::Starting;
+        s.phase = Phase::Stopping;
+        revoke_run_admission(&mut s);
+        s.shutdown_outcome = Some("pending");
+        // During uncertain session setup no live command consumer exists.
+        // Abort that generation, preserving the durable creation fence.
+        if setup || self.commands.try_send(Command::Stop).is_err() {
+            s.shutdown_outcome = Some(if setup {
+                "forcedDuringSetup"
+            } else {
+                "forcedQueueUnavailable"
+            });
+            self.task.abort();
+        }
+    }
 }
 
 impl Drop for Run {
@@ -810,6 +889,7 @@ impl ManagementAgent {
             })
             .map_err(|_| ManagerError::Queue)?;
         s.turn = Some(turn.clone());
+        s.tool_reviews.clear();
         s.phase = Phase::Queued;
         s.actions.invalidate_pending();
         s.push(json!({"kind":"userPrompt","turnId":turn,"text":text}));
@@ -861,6 +941,12 @@ impl ManagementAgent {
         if pending.claimed {
             return Err(ManagerError::State);
         }
+        if option
+            .as_deref()
+            .is_some_and(|id| !management_permission_review::permits(&pending.review, id))
+        {
+            return Err(ManagerError::Input);
+        }
         acp::permission_response(&pending.id, &pending.params, option.as_deref())
             .map_err(|_| ManagerError::Input)?;
         run.commands
@@ -877,19 +963,7 @@ impl ManagementAgent {
 
     pub fn stop(&mut self, generation: &str) -> Result<Value, ManagerError> {
         let run = self.exact(generation)?;
-        {
-            let mut s = state(&run.shared);
-            if s.phase.active() && s.phase != Phase::Stopping {
-                if let Some(turn) = s.turn.take() {
-                    s.push(json!({"kind":"turnInterrupted","turnId":turn,"outcome":"unknown"}));
-                }
-                s.phase = Phase::Stopping;
-                s.actions.invalidate_pending();
-                s.mcp_token = None;
-                s.mcp_discovered = false;
-                run.task.abort();
-            }
-        }
+        run.request_stop();
         Ok(state(&run.shared).status())
     }
 
@@ -911,22 +985,22 @@ impl ManagementAgent {
         runs.extend(self.run.take());
         // Revoke every generation before awaiting any child or database I/O.
         for run in &runs {
-            {
-                let mut s = state(&run.shared);
-                if s.phase.active() {
-                    if let Some(turn) = s.turn.take() {
-                        s.push(json!({"kind":"turnInterrupted","turnId":turn,"outcome":"unknown"}));
-                    }
-                    s.phase = Phase::Stopping;
-                }
-                s.actions.invalidate_pending();
-                s.mcp_token = None;
-                s.mcp_discovered = false;
-            }
-            run.task.abort();
+            run.request_stop();
         }
+        let deadline = tokio::time::Instant::now() + HOST_SHUTDOWN_GRACE;
         for mut run in runs {
-            if !run.task.is_finished() {
+            if !run.task.is_finished()
+                && tokio::time::timeout_at(deadline, &mut run.task)
+                    .await
+                    .is_err()
+            {
+                {
+                    let mut s = state(&run.shared);
+                    if s.shutdown_outcome == Some("pending") {
+                        s.shutdown_outcome = Some("forcedHostDeadline");
+                    }
+                }
+                run.task.abort();
                 let _ = timeout(Duration::from_secs(2), &mut run.task).await;
             }
             if let Some(p) = &run.persistence {
@@ -951,9 +1025,13 @@ pub(crate) fn resolve_preset(
             Err(AcpError::InvalidLaunch)
         };
     }
-    let name = provider.launch_preset().executable;
     let path = std::env::var_os("PATH").ok_or(AcpError::InvalidLaunch)?;
-    for dir in std::env::split_paths(&path).filter(|p| p.is_absolute()) {
+    find_installed_program(provider.launch_preset().executable, &path)
+        .ok_or(AcpError::InvalidLaunch)
+}
+
+fn find_installed_program(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+    for dir in std::env::split_paths(path).filter(|p| p.is_absolute()) {
         #[cfg(windows)]
         let names = [
             format!("{name}.exe"),
@@ -965,11 +1043,49 @@ pub(crate) fn resolve_preset(
         for candidate in names {
             let file = dir.join(candidate);
             if file.is_file() {
-                return Ok(file);
+                return Some(file);
             }
         }
     }
-    Err(AcpError::InvalidLaunch)
+    None
+}
+
+/// Informational discovery only. A terminal CLI is never a fallback ACP
+/// executable, and no installation or authentication is triggered here.
+pub(crate) fn adapter_discovery_details(
+    provider: ManagementProvider,
+    configured: bool,
+    available: bool,
+) -> Value {
+    let cli = match provider {
+        ManagementProvider::Claude => Some(("claude", "@agentclientprotocol/claude-agent-acp")),
+        ManagementProvider::Codex => Some(("codex", "@agentclientprotocol/codex-acp")),
+        _ => None,
+    };
+    let path = std::env::var_os("PATH");
+    let cli_available = cli.map(|(name, _)| {
+        path.as_deref()
+            .is_some_and(|path| find_installed_program(name, path).is_some())
+    });
+    discovery_details(configured, available, cli_available, cli.map(|(_, package)| package))
+}
+
+fn discovery_details(
+    configured: bool,
+    available: bool,
+    cli_available: Option<bool>,
+    package: Option<&str>,
+) -> Value {
+    let status = if available {
+        "available"
+    } else if configured {
+        "configuredPathUnavailable"
+    } else if cli_available == Some(true) {
+        "cliOnly"
+    } else {
+        "adapterMissing"
+    };
+    json!({"status":status,"cliAvailable":cli_available,"adapterPackage":package})
 }
 
 struct FinishGuard {
@@ -990,12 +1106,11 @@ impl Drop for FinishGuard {
                 if s.phase == Phase::Failed && s.error.is_none() {
                     s.error = Some("Management agent stopped unexpectedly".into());
                 }
-                s.turn = None;
-                s.pending.clear();
+                if s.shutdown_outcome == Some("pending") {
+                    s.shutdown_outcome = Some("unconfirmed");
+                }
             }
-            s.actions.invalidate_pending();
-            s.mcp_token = None;
-            s.mcp_discovered = false;
+            revoke_run_admission(&mut s);
         }
         if let Some(notify) = self.notify.take() {
             notify();
@@ -1024,58 +1139,75 @@ async fn run_process(
         .map_err(|_| AcpError::Failed)??;
         let mut process =
             AcpProcess::spawn(provider, &executable, &cwd, env!("CARGO_PKG_VERSION")).await?;
-        let generation = state(&shared).generation.clone();
-        let servers = management_mcp_servers(&shared, &cwd)?;
-        if let Some(p) = &persistence {
-            if resume.is_some() && !process.session.capabilities.load_session {
-                return Err(acp::ProtocolError::LoadUnsupported.into());
+        let result = async {
+            let generation = state(&shared).generation.clone();
+            let servers = management_mcp_servers(&shared, &cwd)?;
+            state(&shared).stage = if resume.is_some() { "sessionLoad" } else { "sessionNew" };
+            if let Some(p) = &persistence {
+                if resume.is_some() && !process.session.capabilities.load_session {
+                    return Err(acp::ProtocolError::LoadUnsupported.into());
+                }
+                state(&shared).stage = "historyBind";
+                p.store
+                    .begin_management_native_open(&p.id, &generation, resume.as_deref())
+                    .await
+                    .map_err(|_| AcpError::Storage)?;
             }
-            p.store
-                .begin_management_native_open(&p.id, &generation, resume.as_deref())
-                .await
-                .map_err(|_| AcpError::Storage)?;
-        }
-        let replay = process
-            .session
-            .open(&cwd, &servers, resume.as_deref())
-            .await?;
-        if let Some(p) = &persistence {
-            let native = process
+            state(&shared).stage = if resume.is_some() { "sessionLoad" } else { "sessionNew" };
+            let replay = process
                 .session
-                .session_id()
-                .ok_or(AcpError::UnexpectedResponse)?;
-            p.store
-                .bind_management_native_session(
-                    &p.id,
-                    &generation,
-                    native,
-                    process.session.capabilities.load_session,
-                )
-                .await
-                .map_err(|_| AcpError::Storage)?;
+                .open(&cwd, &servers, resume.as_deref())
+                .await?;
+            if let Some(p) = &persistence {
+                state(&shared).stage = "historyBind";
+                let native = process
+                    .session
+                    .session_id()
+                    .ok_or(AcpError::UnexpectedResponse)?;
+                p.store
+                    .bind_management_native_session(
+                        &p.id,
+                        &generation,
+                        native,
+                        process.session.capabilities.load_session,
+                    )
+                    .await
+                    .map_err(|_| AcpError::Storage)?;
+            }
+            {
+                let mut s = state(&shared);
+                if s.phase == Phase::Stopping {
+                    return Err(AcpError::Failed);
+                }
+                s.native_session_id = process.session.session_id().map(str::to_owned);
+                s.native_bound = persistence.is_some();
+                s.load_session = process.session.capabilities.load_session;
+                for update in replay {
+                    s.push(json!({"kind":"update","replay":true,"update":update}));
+                }
+                s.stage = "conversation";
+                s.phase = Phase::Ready;
+            }
+            drive(
+                &shared,
+                &mut process.session,
+                receiver,
+                persistence.as_ref(),
+            )
+            .await
         }
+        .await;
+        // Explicit Stop remains stopping until cleanup completes. An
+        // unexpected failure closes admission immediately as before.
+        if state(&shared).phase != Phase::Stopping {
+            close_run_admission(&shared, &result);
+        }
+        let _ = timeout(Duration::from_secs(2), process.session.prepare_shutdown()).await;
+        let outcome = process.shutdown_gracefully(ACP_SHUTDOWN_GRACE).await;
         {
             let mut s = state(&shared);
-            if s.phase == Phase::Stopping {
-                return Err(AcpError::Failed);
-            }
-            s.native_session_id = process.session.session_id().map(str::to_owned);
-            s.native_bound = persistence.is_some();
-            s.load_session = process.session.capabilities.load_session;
-            for update in replay {
-                s.push(json!({"kind":"update","replay":true,"update":update}));
-            }
-            s.phase = Phase::Ready;
+            s.shutdown_outcome = Some(outcome.map_or("unconfirmed", |outcome| outcome.wire()));
         }
-        let result = drive(
-            &shared,
-            &mut process.session,
-            receiver,
-            persistence.as_ref(),
-        )
-        .await;
-        close_run_admission(&shared, &result);
-        let _ = timeout(Duration::from_secs(2), process.shutdown()).await;
         result
     }
     .await;
@@ -1085,25 +1217,34 @@ async fn run_process(
     }
 }
 
-fn close_run_admission(shared: &Shared, result: &Result<(), AcpError>) {
-    let mut s = state(shared);
+fn revoke_run_admission(s: &mut State) {
     if let Some(turn) = s.turn.take() {
         s.push(json!({"kind":"turnInterrupted","turnId":turn,"outcome":"unknown"}));
     }
+    s.pending.clear();
+    s.tool_reviews.clear();
+    s.actions.invalidate_pending();
+    s.mcp_token = None;
+    s.mcp_discovered = false;
+}
+
+fn close_run_admission(shared: &Shared, result: &Result<(), AcpError>) {
+    let mut s = state(shared);
+    revoke_run_admission(&mut s);
     if s.phase == Phase::Stopping {
         s.phase = Phase::Stopped;
     } else if s.phase.active() {
         if let Err(error) = result {
             s.error = Some(error.to_string());
+            s.remote_error_code = match error {
+                AcpError::Remote(code) => Some(*code),
+                _ => None,
+            };
             s.phase = Phase::Failed;
         } else {
             s.phase = Phase::Stopped;
         }
     }
-    s.pending.clear();
-    s.actions.invalidate_pending();
-    s.mcp_token = None;
-    s.mcp_discovered = false;
 }
 
 fn management_mcp_servers(
@@ -1242,6 +1383,9 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     let mut checkpoint = tokio::time::interval(CHECKPOINT_INTERVAL);
     checkpoint.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        if state(shared).phase == Phase::Stopping {
+            return Ok(());
+        }
         tokio::select! {
             _=checkpoint.tick(), if persistence.is_some()=>{
                 if let Some(p)=persistence {let _=checkpoint_history(shared,p).await;}
@@ -1249,6 +1393,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             action=commands.recv()=>{
                 let Some(action)=action else{return Ok(())};
                 match action {
+                    Command::Stop=>return Ok(()),
                     Command::Prompt{turn,text}=>{
                         if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
                         timeout(WRITE_TIMEOUT,session.start_prompt(&text)).await.map_err(|_|AcpError::Timeout)??;
@@ -1262,11 +1407,19 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         cancelling_until=Some(tokio::time::Instant::now()+CANCEL_TIMEOUT);
                     }
                     Command::Permission{turn,key,id,option}=>{
-                        if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
-                        timeout(WRITE_TIMEOUT,session.answer_permission(&id,option.as_deref())).await.map_err(|_|AcpError::Timeout)??;
+                        let selected={
+                            let s=state(shared);
+                            let Some(selected)=s.queued_permission_choice(&turn,&key,&id,option.as_deref()) else{continue};
+                            selected
+                        };
+                        timeout(WRITE_TIMEOUT,session.answer_permission(&id,selected.as_deref())).await.map_err(|_|AcpError::Timeout)??;
                         let mut s=state(shared);
                         s.pending.retain(|p|p.key!=key);
-                        s.push(json!({"kind":"permissionAnswered","key":key}));
+                        if option.is_some()&&selected.is_none(){
+                            s.push(json!({"kind":"permissionCancelled","key":key,"reason":"reviewChangedOrCancelled"}));
+                        }else{
+                            s.push(json!({"kind":"permissionAnswered","key":key}));
+                        }
                     }
                 }
             }
@@ -1275,19 +1428,31 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 // Finish response writes outside the select branch futures.
                 let Some(event)=timeout(WRITE_TIMEOUT,session.handle_message(message)).await.map_err(|_|AcpError::Timeout)?? else{continue};
                 match event {
-                    AcpEvent::Update(update)=>{state(shared).push(json!({"kind":"update","update":update}));}
+                    AcpEvent::Update(update)=>{
+                        let mut s=state(shared);
+                        s.observe_tool_review(&update);
+                        s.push(json!({"kind":"update","update":update}));
+                    }
                     AcpEvent::Permission{id,params}=>{
                         let bytes=serde_json::to_vec(&params).map_or(usize::MAX,|v|v.len());
-                        let cancelling=state(shared).phase==Phase::Cancelling;
-                        if bytes>MAX_PERMISSION_BYTES || cancelling {
+                        let cancel_reason={
+                            let mut s=state(shared);
+                            if s.phase!=Phase::Running || s.turn.is_none(){
+                                Some("cancelledTurn")
+                            }else if bytes>MAX_PERMISSION_BYTES{
+                                Some("oversizedRequest")
+                            }else{
+                                let key=uuid::Uuid::new_v4().to_string();
+                                let review=s.tool_reviews.review(&params);
+                                s.push(json!({"kind":"permission","key":key}));
+                                s.pending.push(Permission{key,id:id.clone(),params,review,claimed:false});
+                                None
+                            }
+                        };
+                        if let Some(reason)=cancel_reason{
                             timeout(WRITE_TIMEOUT,session.answer_permission(&id,None)).await.map_err(|_|AcpError::Timeout)??;
-                            state(shared).push(json!({"kind":"permissionCancelled","reason":if cancelling{"cancelledTurn"}else{"oversizedRequest"}}));
-                            continue
+                            state(shared).push(json!({"kind":"permissionCancelled","reason":reason}));
                         }
-                        let key=uuid::Uuid::new_v4().to_string();
-                        let mut s=state(shared);
-                        s.push(json!({"kind":"permission","key":key}));
-                        s.pending.push(Permission{key,id,params,claimed:false});
                     }
                     AcpEvent::PromptFinished{stop_reason}=>{
                         cancelling_until=None;
@@ -1320,6 +1485,45 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn management_adapter_discovery_distinguishes_cli_from_adapter() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = dir.path().join(if cfg!(windows) { "codex.cmd" } else { "codex" });
+        let adapter = dir.path().join(if cfg!(windows) { "codex-acp.cmd" } else { "codex-acp" });
+        std::fs::write(&cli, b"not executed").unwrap();
+        let path = std::env::join_paths([dir.path()]).unwrap();
+        assert_eq!(find_installed_program("codex", &path), Some(cli));
+        assert!(find_installed_program("codex-acp", &path).is_none());
+        let package = Some("@agentclientprotocol/codex-acp");
+        assert_eq!(discovery_details(false, false, Some(true), package)["status"], "cliOnly");
+        assert_eq!(discovery_details(true, false, Some(true), package)["status"], "configuredPathUnavailable");
+        assert_eq!(discovery_details(false, false, Some(false), package)["status"], "adapterMissing");
+        std::fs::write(&adapter, b"not executed").unwrap();
+        assert_eq!(find_installed_program("codex-acp", &path), Some(adapter));
+        assert_eq!(discovery_details(false, true, Some(true), package)["status"], "available");
+        assert!(discovery_details(false, false, None, None)["adapterPackage"].is_null());
+    }
+
+    #[test]
+    fn management_failure_stage_preserves_exact_load_diagnostic() {
+        let mut initial = State::new(ManagementProvider::Devin);
+        initial.stage = "sessionLoad";
+        let shared = Arc::new(Mutex::new(initial));
+        assert!(state(&shared).status()["failureStage"].is_null());
+        close_run_admission(&shared, &Err(AcpError::Remote(-32016)));
+        let status = state(&shared).status();
+        assert_eq!(status["phase"], "failed");
+        assert_eq!(status["failureStage"], "sessionLoad");
+        assert_eq!(status["remoteErrorCode"], -32016);
+        // An unsuccessful native load must not be reported as a new binding.
+        assert!(status["sessionId"].is_null());
+        close_run_admission(&shared, &Err(AcpError::Failed));
+        assert_eq!(state(&shared).status()["remoteErrorCode"], -32016);
+        let next = State::new(ManagementProvider::Devin);
+        assert!(next.status()["remoteErrorCode"].is_null());
+        assert!(next.status()["failureStage"].is_null());
+    }
 
     #[tokio::test]
     async fn management_adapter_probe_invalidates_changed_file_and_finishes_before_callback() {
@@ -1458,8 +1662,10 @@ mod tests {
                     } else {
                         None
                     };
-                    let closed = timeout(Duration::from_secs(3), process.shutdown()).await;
-                    result["cleanupConfirmed"] = json!(matches!(closed, Ok(Ok(()))));
+                    let closed = process.shutdown_gracefully(ACP_SHUTDOWN_GRACE).await;
+                    result["cleanupConfirmed"] = json!(closed.is_ok());
+                    result["firstShutdownOutcome"] =
+                        json!(closed.map_or("unconfirmed", |outcome| outcome.wire()));
                     opened?;
                     let native = native.ok_or(AcpError::UnexpectedResponse)?;
                     result["sessionVerified"] = json!(true);
@@ -1476,8 +1682,10 @@ mod tests {
                     result["stage"] = json!("sessionLoad");
                     let loaded = resumed.session.open(&cwd, &[], Some(&native)).await;
                     let same = resumed.session.session_id() == Some(native.as_str());
-                    let closed = timeout(Duration::from_secs(3), resumed.shutdown()).await;
-                    result["cleanupConfirmed"] = json!(matches!(closed, Ok(Ok(()))));
+                    let closed = resumed.shutdown_gracefully(ACP_SHUTDOWN_GRACE).await;
+                    result["cleanupConfirmed"] = json!(closed.is_ok());
+                    result["secondShutdownOutcome"] =
+                        json!(closed.map_or("unconfirmed", |outcome| outcome.wire()));
                     let replay = loaded?;
                     if !same {
                         return Err(AcpError::UnexpectedResponse);
@@ -1504,6 +1712,137 @@ mod tests {
                 json!({"provider":provider,"result":result})
             );
         }
+    }
+
+    /// Explicit live test: creates a synthetic conversation in a private
+    /// directory and database. Recreates the Host's management owner and
+    /// opens the database again; never grants ACP permission or enables MCP.
+    #[tokio::test]
+    #[ignore = "uses installed Devin account for isolated prompt and persisted Host owner restart acceptance"]
+    async fn acp_live_devin_persisted_owner_restart() {
+        async fn ready(owner: &ManagementAgent, id: &str) -> Value {
+            timeout(Duration::from_secs(90), async {
+                loop {
+                    let status = owner.named_status(id).expect("missing management run");
+                    let phase = status["phase"].as_str().unwrap_or_default();
+                    assert!(!matches!(phase, "failed" | "stopped"), "adapter did not become ready");
+                    if phase == "ready" {
+                        return status;
+                    }
+                    assert_eq!(status["permissions"].as_array().map(Vec::len), Some(0),
+                        "diagnostic requested unexpected permission");
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }).await.expect("management run readiness deadline")
+        }
+
+        fn text_chunks(owner: &ManagementAgent, generation: &str, replay: bool, kind: &str) -> String {
+            let run = owner.exact(generation).expect("missing management generation");
+            let s = state(&run.shared);
+            let mut text = String::new();
+            for item in &s.events {
+                let event = &item.value;
+                if event["kind"] == "update"
+                    && (event["replay"] == true) == replay
+                    && event["update"]["sessionUpdate"] == kind
+                    && event["update"]["content"]["type"] == "text"
+                {
+                    if let Some(chunk) = event["update"]["content"]["text"].as_str() {
+                        text.push_str(chunk);
+                        assert!(text.len() <= 16 * 1024, "diagnostic reply exceeded bound");
+                    }
+                }
+            }
+            text
+        }
+
+        fn completed(owner: &ManagementAgent, generation: &str, turn: &str) -> bool {
+            let run = owner.exact(generation).expect("missing management generation");
+            state(&run.shared).events.iter().any(|item| {
+                item.value["kind"] == "promptFinished"
+                    && item.value["turnId"] == turn
+                    && item.value["stopReason"] == "end_turn"
+            })
+        }
+
+        async fn shutdown(owner: &mut ManagementAgent, generation: &str) {
+            let shared = owner.exact(generation).unwrap().shared.clone();
+            owner.shutdown().await;
+            let s = state(&shared);
+            assert_eq!(s.phase, Phase::Stopped);
+            assert_eq!(s.shutdown_outcome, Some("graceful"));
+            assert!(!s.history_error);
+            assert_eq!(s.saved_cursor, s.cursor);
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let db = root.path().join("runtime");
+        let cwd = root.path().join("adapter");
+        std::fs::create_dir(&cwd).unwrap();
+        let provider = ManagementProvider::Devin;
+        let executable = resolve_preset(provider, None).expect("Devin adapter unavailable");
+        let id = uuid::Uuid::new_v4().to_string();
+        let nonce = format!("ALERA-DIAGNOSTIC-{}", uuid::Uuid::new_v4().simple());
+
+        let store = RuntimeStore::open(&db).await.unwrap();
+        let record = store.create_management_session(&id, provider, "Restart diagnostic", false)
+            .await.unwrap();
+        let mut first = ManagementAgent::default();
+        first.start_named(&record, store.clone(), Some(executable.clone()), cwd.clone(), || {})
+            .unwrap();
+        let status = ready(&first, &id).await;
+        let first_generation = status["generation"].as_str().unwrap().to_owned();
+        let native_id = status["sessionId"].as_str().unwrap().to_owned();
+        assert!(status["loadSession"] == true);
+        let turn = first.prompt(&first_generation, format!(
+            "This is an isolated memory diagnostic. Remember the exact token {nonce}. Use no tools. Reply only with the token, without explanation."
+        )).unwrap()["turnId"].as_str().unwrap().to_owned();
+        ready(&first, &id).await;
+        assert!(completed(&first, &first_generation, &turn), "first prompt did not complete");
+        assert!(text_chunks(&first, &first_generation, false, "agent_message_chunk").trim() == nonce,
+            "initial reply did not match diagnostic token");
+        shutdown(&mut first, &first_generation).await;
+        drop(first);
+        drop(store);
+
+        let reopened = RuntimeStore::open(&db).await.unwrap();
+        let saved = reopened.management_session(&id).await.unwrap().expect("missing saved session");
+        assert!(saved.native_session_id.as_deref() == Some(native_id.as_str()));
+        assert!(saved.last_generation.as_deref() == Some(first_generation.as_str()));
+        let history = reopened.management_history_page(&id, 0, 128).await.unwrap();
+        assert!(history["items"].as_array().unwrap().iter().any(|item| {
+            item["event"]["kind"] == "userPrompt"
+                && item["event"]["text"].as_str().is_some_and(|text| text.contains(&nonce))
+        }), "missing persisted first prompt");
+        println!("MANAGEMENT_ACP_RESTART firstPrompt=true firstGraceful=true historyPersisted=true");
+
+        let mut second = ManagementAgent::default();
+        second.start_named(&saved, reopened.clone(), Some(executable), cwd, || {}).unwrap();
+        let status = ready(&second, &id).await;
+        let generation = status["generation"].as_str().unwrap().to_owned();
+        assert!(generation != first_generation);
+        assert!(status["sessionId"].as_str() == Some(native_id.as_str()));
+        assert!(second.prompt(&first_generation, "stale".into()).is_err());
+        assert!(text_chunks(&second, &generation, true, "user_message_chunk").contains(&nonce),
+            "original prompt not replayed");
+        assert!(text_chunks(&second, &generation, true, "agent_message_chunk").contains(&nonce),
+            "original reply not replayed");
+        let turn = second.prompt(&generation,
+            "Return only the exact token from my previous diagnostic message. Use no tools and no explanation.".into()
+        ).unwrap()["turnId"].as_str().unwrap().to_owned();
+        ready(&second, &id).await;
+        assert!(completed(&second, &generation, &turn), "recall prompt did not complete");
+        assert!(text_chunks(&second, &generation, false, "agent_message_chunk").trim() == nonce,
+            "resumed reply did not recall the token");
+        shutdown(&mut second, &generation).await;
+        let records = reopened.list_management_sessions(true).await.unwrap();
+        assert_eq!(records.len(), 1);
+        assert!(records[0].native_session_id.as_deref() == Some(native_id.as_str()));
+        let page = reopened.management_history_page(&id, 0, 128).await.unwrap();
+        let items = page["items"].as_array().unwrap();
+        assert_eq!(items.iter().filter(|item| item["event"]["kind"] == "userPrompt").count(), 2);
+        assert!(!items.iter().any(|item| item["event"]["replay"] == true));
+        println!("MANAGEMENT_ACP_RESTART sameNativeId=true newGeneration=true replayVerified=true recallExact=true secondGraceful=true replayNotDuplicated=true");
     }
 
     #[tokio::test]
@@ -1704,6 +2043,204 @@ mod tests {
         assert!(rx.try_recv().is_err());
     }
 
+    #[test]
+    fn management_permission_queued_selection_is_invalidated_before_write() {
+        let mut s = State::new(ManagementProvider::Devin);
+        s.phase = Phase::Running;
+        s.turn = Some("turn".into());
+        s.observe_tool_review(&json!({"sessionUpdate":"tool_call","toolCallId":"call","title":"diagnostic_ping","rawInput":{},"status":"pending"}));
+        let params = json!({"toolCall":{"toolCallId":"call"},"options":[{"optionId":"once","name":"Allow once","kind":"allow_once"}]});
+        let review = s.tool_reviews.review(&params);
+        s.pending.push(Permission {
+            key: "key".into(),
+            id: json!("request"),
+            params,
+            review,
+            claimed: true,
+        });
+        assert_eq!(
+            s.queued_permission_choice("turn", "key", &json!("request"), Some("once")),
+            Some(Some("once".into()))
+        );
+        assert_eq!(
+            s.queued_permission_choice("other", "key", &json!("request"), Some("once")),
+            None
+        );
+        s.observe_tool_review(&json!({"sessionUpdate":"tool_call_update","toolCallId":"call","rawInput":{"changed":true}}));
+        assert_eq!(s.pending[0].review["reason"], "toolEvidenceChanged");
+        assert_eq!(
+            s.queued_permission_choice("turn", "key", &json!("request"), Some("once")),
+            Some(None)
+        );
+        s.finish_turn();
+        assert_eq!(
+            s.queued_permission_choice("turn", "key", &json!("request"), Some("once")),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn management_stop_revokes_immediately_and_queues_graceful_stop_once() {
+        let mut s = State::new(ManagementProvider::Devin);
+        s.phase = Phase::Ready;
+        s.mcp_token = Some(zeroize::Zeroizing::new("a".repeat(64)));
+        let shared = Arc::new(Mutex::new(s));
+        let (commands, mut rx) = mpsc::channel(2);
+        let run = Run {
+            shared: shared.clone(),
+            commands,
+            task: tokio::spawn(std::future::pending()),
+            persistence: None,
+        };
+        run.request_stop();
+        run.request_stop();
+        assert!(matches!(rx.recv().await.unwrap(), Command::Stop));
+        assert!(rx.try_recv().is_err());
+        let s = state(&shared);
+        assert_eq!(s.phase, Phase::Stopping);
+        assert_eq!(s.shutdown_outcome, Some("pending"));
+        assert!(s.mcp_token.is_none());
+        assert!(!run.task.is_finished());
+    }
+
+    #[tokio::test]
+    async fn management_permission_review_roundtrips_exact_acp_response() {
+        use crate::management_acp_transport::AcpWire;
+        use tokio::io::{duplex, split, AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        async fn read_rpc<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Value {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).await.unwrap() > 0);
+            serde_json::from_str(&line).unwrap()
+        }
+
+        async fn write_rpc<W: AsyncWrite + Unpin>(writer: &mut W, message: Value) {
+            writer
+                .write_all(format!("{}\n", message).as_bytes())
+                .await
+                .unwrap();
+        }
+
+        timeout(Duration::from_secs(15), async {
+            let (client, adapter) = duplex(65536);
+            let (read, write) = split(client);
+            let (adapter_read, mut adapter_write) = split(adapter);
+            let mut adapter_read = BufReader::new(adapter_read);
+            let mock = tokio::spawn(async move {
+                let init = read_rpc(&mut adapter_read).await;
+                assert_eq!(init["method"], "initialize");
+                write_rpc(&mut adapter_write, json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}})).await;
+                let new = read_rpc(&mut adapter_read).await;
+                assert_eq!(new["method"], "session/new");
+                write_rpc(&mut adapter_write, json!({"jsonrpc":"2.0","id":new["id"],"result":{"sessionId":"native-test"}})).await;
+
+                // Reuse the same toolCallId across two turns, as real ACP
+                // adapters may do. The second review must use new evidence.
+                for changed in [false, true] {
+                    let prompt = read_rpc(&mut adapter_read).await;
+                    assert_eq!(prompt["method"], "session/prompt");
+                    let request_id = if changed { 12 } else { 11 };
+                    write_rpc(&mut adapter_write, json!({
+                        "jsonrpc":"2.0","method":"session/update","params":{
+                            "sessionId":"native-test","update":{
+                                "sessionUpdate":"tool_call","toolCallId":"call",
+                                "title":"diagnostic_ping","rawInput":{"turn":request_id}
+                            }
+                        }
+                    })).await;
+                    write_rpc(&mut adapter_write, json!({
+                        "jsonrpc":"2.0","id":request_id,"method":"session/request_permission",
+                        "params":{"sessionId":"native-test","toolCall":{"toolCallId":"call"},
+                            "options":[
+                                {"optionId":"once","kind":"allow_once","name":"Allow once"},
+                                {"optionId":"always","kind":"allow_always","name":"Always allow"}
+                            ]}
+                    })).await;
+                    if changed {
+                        write_rpc(&mut adapter_write, json!({
+                            "jsonrpc":"2.0","method":"session/update","params":{
+                                "sessionId":"native-test","update":{
+                                    "sessionUpdate":"tool_call_update","toolCallId":"call",
+                                    "rawInput":{"turn":99}
+                                }
+                            }
+                        })).await;
+                    }
+                    let reply = read_rpc(&mut adapter_read).await;
+                    assert_eq!(reply, json!({
+                        "jsonrpc":"2.0","id":request_id,"result":{"outcome":
+                            if changed { json!({"outcome":"cancelled"}) }
+                            else { json!({"outcome":"selected","optionId":"once"}) }
+                        }
+                    }));
+                    write_rpc(&mut adapter_write, json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":"end_turn"}})).await;
+                }
+                let mut line = String::new();
+                assert_eq!(adapter_read.read_line(&mut line).await.unwrap(), 0);
+            });
+
+            let mut session = AcpSession::initialize(AcpWire::new(read, write), "test")
+                .await
+                .unwrap();
+            session
+                .open(&std::env::current_dir().unwrap(), &[], None)
+                .await
+                .unwrap();
+            let mut initial = State::new(ManagementProvider::Devin);
+            initial.phase = Phase::Ready;
+            let generation = initial.generation.clone();
+            let shared = Arc::new(Mutex::new(initial));
+            let driver_shared = shared.clone();
+            let (commands, receiver) = mpsc::channel(4);
+            let task = tokio::spawn(async move {
+                drive(&driver_shared, &mut session, receiver, None).await.unwrap();
+            });
+            let mut manager = ManagementAgent {
+                run: Some(Run { shared, commands, task, persistence: None }),
+                ..Default::default()
+            };
+
+            let mut previous_turn: Option<String> = None;
+            for changed in [false, true] {
+                let turn = manager.prompt(&generation, "diagnostic".into()).unwrap()["turnId"]
+                    .as_str().unwrap().to_owned();
+                let review = loop {
+                    let status = manager.status();
+                    let pending = &status["permissions"][0];
+                    let reason = if changed { "toolEvidenceChanged" } else { "ready" };
+                    if pending["review"]["reason"] == reason {
+                        break pending.clone();
+                    }
+                    tokio::task::yield_now().await;
+                };
+                let key = review["key"].as_str().unwrap();
+                assert_eq!(review["review"]["toolCall"]["title"], "diagnostic_ping");
+                assert_eq!(review["review"]["toolCall"]["rawInput"]["turn"],
+                    if changed { 12 } else { 11 });
+                if let Some(old) = &previous_turn {
+                    assert_eq!(manager.permission(&generation, old, key, None), Err(ManagerError::Stale));
+                }
+                assert_eq!(manager.permission(&generation, &turn, key, Some("always".into())), Err(ManagerError::Input));
+                if changed {
+                    assert_eq!(manager.permission(&generation, &turn, key, Some("once".into())), Err(ManagerError::Input));
+                    manager.permission(&generation, &turn, key, None).unwrap();
+                } else {
+                    assert_eq!(review["review"]["selectableOptionIds"], json!(["once"]));
+                    manager.permission(&generation, &turn, key, Some("once".into())).unwrap();
+                }
+                while manager.status()["phase"] != "ready" {
+                    tokio::task::yield_now().await;
+                }
+                assert_eq!(manager.status()["permissions"], json!([]));
+                previous_turn = Some(turn);
+            }
+            manager.stop(&generation).unwrap();
+            let mut run = manager.run.take().unwrap();
+            (&mut run.task).await.unwrap();
+            mock.await.unwrap();
+        }).await.expect("bounded ACP permission roundtrip");
+    }
+
     #[tokio::test]
     async fn permissions_are_one_time_and_bound_to_exact_turn_and_option() {
         let shared = Arc::new(Mutex::new(State::new(ManagementProvider::Claude)));
@@ -1711,10 +2248,13 @@ mod tests {
             let mut s = state(&shared);
             s.phase = Phase::Running;
             s.turn = Some("turn".into());
+            let params = json!({"toolCall":{"toolCallId":"call","title":"Tool","rawInput":{}},"options":[{"optionId":"deny","name":"Reject once","kind":"reject_once"},{"optionId":"always","name":"Always allow","kind":"allow_always"}]});
+            let review = s.tool_reviews.review(&params);
             s.pending.push(Permission {
                 key: "permission".into(),
                 id: json!(7),
-                params: json!({"options":[{"optionId":"deny"}]}),
+                params,
+                review,
                 claimed: false,
             });
         }
@@ -1735,6 +2275,10 @@ mod tests {
         );
         assert_eq!(
             manager.permission(&generation, "turn", "permission", Some("allow".into())),
+            Err(ManagerError::Input)
+        );
+        assert_eq!(
+            manager.permission(&generation, "turn", "permission", Some("always".into())),
             Err(ManagerError::Input)
         );
         manager

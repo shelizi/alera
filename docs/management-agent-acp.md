@@ -314,6 +314,202 @@ session/load in a new process, without registering MCP or sending a
 prompt. Latest Rust metadata/lifecycle regression, live session
 roundtrip, and updated GPUI compile results are pending.
 
+### Opt-in live prompt and MCP acceptance
+
+Checkpoint 40f3a316c records the attention and diagnostic implementation.
+Its latest native compile/session roundtrip checks are still required
+before release. The next acceptance layer is deliberately a test-only
+module, acp_live_acceptance, with an isolated stdio MCP fixture and an
+explicitly ignored acp_live_prompt_mcp_acceptance test. It requires an
+installed Node executable and provider adapter, and may consume provider
+model quota and create diagnostic conversations. The fixture exposes only
+diagnostic_ping, accepts empty arguments, and returns a random test token.
+No real Alera runtime, inventory, settings, mutation capability or proof
+token is connected. ACP permission requests are cancelled rather than
+approved. An exact text reply on end_turn, ordered local initialize,
+initialized, tools/list and tools/call evidence, and direct-child cleanup
+are all required for acceptancePassed. The fixture negotiates a supported
+MCP version, rejects tool requests before initialized, validates empty
+tool arguments and counts actual UTF-8 bytes against a 64 KiB frame limit.
+The marker is integration evidence, not an attestation against a
+malicious local adapter. Raw replies, native session IDs and the nonce
+are not printed. The prompt deadline is 90 seconds; reply collection is
+bounded to 16 KiB. This test is intentionally outside the existing
+management_ include-ignored filter: run acp_live_prompt_mcp_acceptance
+explicitly with --ignored when the prior session acceptance is resolved.
+
+The standalone Node fixture now passes 11/11 subprocess regression
+tests covering negotiation, initialization order, malformed requests,
+wrong tool/arguments, exact token, deduplication, invalid UTF-8, oversized
+or incomplete frames and out-of-order evidence. The Rust consumer
+requires exact ordered markers and rejects foreign or restarted evidence.
+
+Independent temporary Node ACP diagnostics in the ignored build directory
+verified all three installed adapters (agy, Devin, Grok): each initialized
+ACP, created a session, completed a prompt with end_turn, discovered the
+fixture MCP tool, and confirmed direct-child cleanup. Antigravity also
+called the tool and returned its exact random token. Grok called the tool
+but its final reply did not match the exact token contract. Devin asked
+for permission once; the diagnostic refused it, and the provider reported
+TOOL_UNAVAILABLE without calling the tool. No permission was granted.
+These are independent provider-side observations, not acceptance of the
+current Alera Host, full process-tree cleanup, session restoration, or
+real management MCP authorization. The Rust acceptance runner now
+distinguishes tool execution evidence and exact final-response shape
+without logging raw replies.
+
+The previous focused Rust compilation/session roundtrip reached its
+30-minute deadline without running the tests. The host had severe
+E-drive I/O contention. The queued GPUI cargo check later completed
+successfully; it predates the following permission-review changes.
+
+Independent ACP cross-process restoration diagnostics created a fresh
+session, asked it to remember a synthetic token, closed the first
+adapter process, loaded the original native ID in another process, and
+asked for the token without supplying it again. Antigravity and Grok
+both replayed the original prompt and reply, then recalled the exact
+token. Devin accepted the first prompt and advertised loadSession, but
+session/load returned error -32015 after the diagnostic forcibly closed
+the first adapter. A subsequent independent Devin diagnostic closed
+stdin normally and let the process exit before opening a fresh process.
+It then successfully loaded the exact original ID, replayed 11 updates
+including the synthetic prompt and answer, and returned the exact
+remembered token without receiving it again. Both processes exited
+normally and the first load succeeded without retry. This establishes
+that graceful exit can avoid the observed failure, not that all -32015
+responses have the same cause. No replacement conversation was created.
+
+### Graceful ACP shutdown and exact resume
+
+Established runs now revoke MCP admission, pending permission review
+and the current turn immediately on Stop, but queue one Stop command
+instead of aborting a running adapter. The driver cancels an active
+prompt, closes the ACP stdin pipe, drains stdout without retaining
+additional output, and permits up to ten seconds for normal child exit.
+Timeout falls back to bounded direct-child termination. The Host
+exposes graceful, exitedWithError, forced, or unconfirmed shutdown
+outcomes and keeps explicit Stop in the stopping phase until cleanup.
+An interrupted turn is still recorded with unknown outcome; no new
+prompt or permission is admitted while closing. Uncertain setup and
+unavailable control queues retain forced-stop behavior and the existing
+durable creation fence. Host shutdown signals all runs before waiting,
+with a shared 15-second grace deadline, then bounded history flushes.
+This is direct-child handling, not a verified Windows process-tree
+shutdown or a guarantee of provider-side persistence.
+
+The shared Classic/mobile and native GPUI panels show the closing
+state, disable repeated Stop, and warn when a graceful exit was not
+confirmed. Resume always addresses the exact original saved session.
+An independent Rust test harness compiled the actual ACP protocol and
+transport source against cached dependencies; all 12 tests passed,
+including a real local Node subprocess which writes 1 MiB on EOF,
+nonzero exit, a bounded forced-stop case, and cancellation of pending
+permissions. The shared Flutter suite passed 12/12 including the exact
+Stop/Resume identity and forced-exit warning. Earlier Host cargo check
+including test sources passed before the graceful-stop changes; current
+integrated Host and GPUI verification is still required.
+
+### Turn-local native permission review
+
+Actual Devin permission diagnostics showed a request with toolCallId
+but without title or rawInput, and five allow_always options. An earlier
+tool_call notification for that exact live call supplied both the title
+and rawInput. All diagnostic permission requests were cancelled.
+
+The Host now retains a bounded per-turn tool-call review cache (64
+identities, 16 KiB per call, 256 KiB total). It uses only the current
+native prompt's tool_call / tool_call_update events. Missing permission
+details may be filled from the observed matching call; explicit
+conflicts, orphan updates, duplicate creation, oversized data and cache
+overflow fail closed. The original request options remain authoritative
+for the ACP response. The review snapshot exposes only explicit valid
+one-time options, never persistent approval or rejection. A changed
+snapshot invalidates the presented choice rather than silently replacing
+the details, and the Host rechecks the review and turn before sending a
+queued selection. Cancel remains available even if review is incomplete.
+Classic, GPUI and mobile display the correlated details and disable
+unreviewable or persistent options. Missing review metadata does not
+authorize any option.
+
+The review helper passed four independent Rust tests against its actual
+source using the existing serde_json build dependency. The shared
+Flutter suite passed 12/12, including exact scoped one-time submission,
+disabled persistent options and changed-review rejection. Host and GPUI
+cargo checks passed. The Host management_ regression passed 48 tests
+(three opt-in tests skipped), including the in-memory ACP roundtrip
+for exact once-only approval, turn isolation, changed-evidence
+cancellation, and stop/EOF. The opt-in Node EOF fixture also passed.
+
+Live empty-session loading passed for Antigravity and Grok. Devin
+returned -32016 after graceful shutdown; Claude and Codex adapters were
+unavailable. This is not evidence that nonempty sessions fail to load.
+Never replace the original session silently. The new opt-in
+acp_live_devin_persisted_owner_restart covers a synthetic prompt,
+graceful shutdown, SQLite reopen, new management owner and generation,
+exact session identity, replay, recall, and replay deduplication. MCP
+is disabled; this is not a full separate Host executable restart.
+The actual Devin persisted-owner test passed in 22.38 seconds:
+the first prompt completed with an exact synthetic token, shutdown
+was graceful, history survived reopening SQLite, a new generation
+loaded the same native session, both original messages replayed,
+the second prompt recalled the exact token without resupplying it,
+and the second graceful shutdown retained exactly two user prompts
+without duplicating replay.
+
+The full CLI test relink exceeded its 15-minute job deadline.
+A focused rustc harness compiled the same management modules against
+the existing real alera_core runtime library, with Windows import
+library paths taken from the Cargo build outputs. That harness passed
+25 ordinary tests and the explicit Node EOF fixture, plus the live
+Devin persisted-owner test. This verifies the management modules and
+real SQLite integration; it does not replace a fresh full CLI build.
+
+The focused harness also ran the opt-in real-provider MCP diagnostic.
+Antigravity passed initialization, discovery, exactly one fixture call
+and exact reply. Grok called the fixture and returned its token with
+additional text, so the strict reply contract remains unverified.
+Devin initialized and listed the fixture but requested permission;
+the diagnostic cancelled it and no fixture call occurred. Claude and
+Codex CLI executables exist on the test host, but their ACP adapter
+executables were not found on PATH. The successful diagnostic test
+harness exit does not mean every provider passed. No live permission
+was granted.
+
+Adapter probes now distinguish a verified initialize handshake from
+graceful, nonzero, forced and unconfirmed shutdown outcomes. Successful
+handshake with abnormal exit is an explicit warning, not a normal
+initialize result. The strict live MCP acceptance also requires a
+graceful exit. Generation-scoped failureStage and remoteErrorCode
+identify failed native loads without guessing the meaning of provider
+codes or manufacturing replacement sessions. Classic, GPUI and mobile
+show the actual exit reason and retained-history/identical-session retry
+guidance. The focused native suite passed 27 ordinary tests and the
+Node EOF fixture; Flutter passed 13/13 and analysis reported no issues.
+Host and GPUI integrated cargo checks passed before the final probe
+grace-period adjustment. A live initialize-only diagnostic first
+observed Devin's forced exit with a one-second grace period; increasing
+the bounded grace period to ten seconds (matching session shutdown)
+and recompiling the focused harness yielded graceful exit for all
+three installed ACP adapters: Antigravity, Devin and Grok. No prompt
+or session creation was performed by that probe.
+
+Desktop provider discovery distinguishes an unavailable configured path,
+an installed CLI without its separate ACP adapter, and a missing adapter.
+Settings identify the upstream Claude and Codex ACP packages and retain
+explicit saved-path, refresh and probe controls. Alera does not install
+or authenticate adapters automatically.
+Pinned @agentclientprotocol/claude-agent-acp 0.116.0 and
+@agentclientprotocol/codex-acp 2.13.0 were installed only in the ignored
+branch test directory with npm --ignore-scripts. Codex reported its
+version; Claude's --version timed out. With the existing focused
+transport binary and process-local npm PATH, both new adapters reached
+the initialize timeout. Antigravity, Devin and Grok initialized and
+exited gracefully. Do not equate installed packages with working ACP.
+Flutter 13/13 and analysis passed; GPUI cargo check passed. The latest
+focused native rebuild and full Host cargo check reached their
+deadlines; the new discovery Rust tests need verification.
+No new production build or publication is claimed.
+
 ## Multi-session backend and client contract
 
 The named-session backend now has persistent local SQLite metadata and a

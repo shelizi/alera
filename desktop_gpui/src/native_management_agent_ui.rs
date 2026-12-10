@@ -78,6 +78,15 @@ impl gpui::EventEmitter<ManagementAttentionChanged> for NativeManagementPanel {}
 fn field(value: &Value, key: &str) -> String {
     value[key].as_str().unwrap_or_default().to_owned()
 }
+fn adapter_exit_label(outcome: &Value) -> &'static str {
+    match outcome.as_str() {
+        Some("graceful") => "normal exit",
+        Some("exitedWithError") => "nonzero exit",
+        Some("forced") => "forced termination",
+        Some("forcedHostDeadline") => "Host shutdown deadline",
+        _ => "cleanup unconfirmed",
+    }
+}
 fn phase_active(phase: &str) -> bool {
     matches!(
         phase,
@@ -1139,6 +1148,19 @@ impl NativeManagementPanel {
                 .iter()
                 .find(|p| p["provider"].as_str() == self.provider.as_deref())
             {
+                if provider["available"] == false {
+                    let discovery = &provider["discovery"];
+                    form = form.child(div().text_xs().child(match discovery["status"].as_str() {
+                        Some("cliOnly") => "CLI found, but its separate ACP adapter is missing.",
+                        Some("configuredPathUnavailable") => "The saved ACP adapter path is unavailable. Correct it or clear it to use PATH.",
+                        _ => "ACP adapter not found. Install it separately or enter an existing adapter path.",
+                    }));
+                    if let Some(package) = discovery["adapterPackage"].as_str() {
+                        form = form.child(div().text_xs().child(format!(
+                            "ACP package: {package}. Install separately, then refresh or save its absolute adapter path."
+                        )));
+                    }
+                }
                 let probe = &provider["probe"];
                 if probe.is_object() {
                     let status = field(probe, "status");
@@ -1153,6 +1175,12 @@ impl NativeManagementPanel {
                         .unwrap_or("");
                     let same = self.adapter.read(cx).query().trim() == stored_path;
                     form = form.child(format!("ACP initialize: {status}"));
+                    if probe["shutdownOutcome"].is_string() {
+                        form = form.child(format!(
+                            "Adapter exit: {}",
+                            adapter_exit_label(&probe["shutdownOutcome"])
+                        ));
+                    }
                     if probe["handshakeVerified"] == true {
                         form = form.child(format!(
                             "Protocol {} - Resume: {}",
@@ -1396,8 +1424,9 @@ impl NativeManagementPanel {
             for item in permissions {
                 let params = &item["params"];
                 let key = field(item, "key");
-                let details = review_text(&params["toolCall"]);
-                let complete = details.is_some();
+                let review = &item["review"];
+                let details = review_text(&review["toolCall"]);
+                let complete = details.is_some() && review["reason"] == "ready";
                 let enabled = !self.busy && item["submitted"] != true;
                 let mut card =
                     div()
@@ -1411,6 +1440,13 @@ impl NativeManagementPanel {
                         .child(div().text_xs().child(details.unwrap_or_else(|| {
                             "Incomplete request; cancel this permission.".into()
                         })));
+                if review["source"] == "sameTurnToolUpdate" {
+                    card = card.child("Details matched to this turn's tool call.");
+                }
+                if !complete {
+                    card = card.child("Incomplete or changed review. Cancel this permission.");
+                }
+                card = card.child("Only one-time decisions are available.");
                 if let Some(options) = params["options"].as_array() {
                     for option in options {
                         let option_id = field(option, "optionId");
@@ -1425,7 +1461,18 @@ impl NativeManagementPanel {
                                     "management-permission-{key}-{option_id}"
                                 )),
                                 label,
-                                enabled && complete,
+                                enabled
+                                    && complete
+                                    && matches!(
+                                        option["kind"].as_str(),
+                                        Some("allow_once" | "reject_once")
+                                    )
+                                    && review["selectableOptionIds"].as_array().is_some_and(
+                                        |ids| {
+                                            ids.iter()
+                                                .any(|id| id.as_str() == Some(option_id.as_str()))
+                                        },
+                                    ),
                             )
                             .on_click(cx.listener(
                                 move |panel, _, _, cx| {
@@ -1500,11 +1547,20 @@ impl NativeManagementPanel {
                 )));
         if phase_active(phase) {
             if let Some(scope) = scope.clone() {
-                header = header.child(action("management-stop", "Stop", enabled).on_click(
-                    cx.listener(move |panel, _, _, cx| {
+                header = header.child(
+                    action(
+                        "management-stop",
+                        if phase == "stopping" {
+                            "Stopping…"
+                        } else {
+                            "Stop"
+                        },
+                        enabled && phase != "stopping",
+                    )
+                    .on_click(cx.listener(move |panel, _, _, cx| {
                         panel.scoped(scope.clone(), "stop", json!({}), cx)
-                    }),
-                ));
+                    })),
+                );
             }
         } else {
             let target = id.clone();
@@ -1783,6 +1839,34 @@ impl NativeManagementPanel {
                     .text_xs()
                     .child("Adapter cannot resume the original conversation."),
             );
+        }
+        if phase == "stopping" {
+            chat = chat.child(
+                div()
+                    .text_xs()
+                    .child("Closing adapter and preserving the original conversation…"),
+            );
+        }
+        if !phase_active(phase)
+            && live["shutdownOutcome"].is_string()
+            && live["shutdownOutcome"] != "graceful"
+        {
+            chat = chat.child(div().text_xs().child(format!(
+                "Adapter exit was not confirmed graceful: {}. Native history may be incomplete; Resume uses the original session only.",
+                adapter_exit_label(&live["shutdownOutcome"])
+            )));
+        }
+        if phase == "failed"
+            && record["nativeSessionId"].is_string()
+            && self.view["canResume"] == true
+        {
+            chat = chat.child(div().text_xs().child(
+                if live["failureStage"] == "sessionLoad" {
+                    "Original session could not be loaded. Saved history is retained; Resume retries only that conversation."
+                } else {
+                    "The original session is retained. Resume retries only that conversation."
+                }
+            ));
         }
         if let Some(error) = live["error"].as_str() {
             chat = chat.child(div().text_xs().child(error.to_owned()));

@@ -5,6 +5,14 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+String _adapterExitLabel(Object? outcome) => switch (outcome) {
+  'graceful' => 'normal exit',
+  'exitedWithError' => 'nonzero exit',
+  'forced' => 'forced termination',
+  'forcedHostDeadline' => 'Host shutdown deadline',
+  _ => 'cleanup unconfirmed',
+};
+
 /// Small foreground-only dock monitor. Its read request carries no session
 /// transcript or approval payload. Reconnection errors hide stale counts.
 class ManagementAttentionButton extends StatefulWidget {
@@ -1030,6 +1038,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           );
     final savedPath = savedPaths[_prefProvider]?.toString() ?? '';
     final probeStatus = probe['status']?.toString() ?? 'notTested';
+    final discovery = provider?['discovery'] is Map
+        ? managementJson(provider!['discovery'])
+        : <String, Object?>{};
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -1070,8 +1081,23 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             isDense: true,
           ),
         ),
+        if (provider?['available'] == false) ...[
+          Text(switch (discovery['status']) {
+            'cliOnly' => 'CLI found, but its separate ACP adapter is missing.',
+            'configuredPathUnavailable' => 'The saved ACP adapter path is unavailable. Correct it or clear it to use PATH.',
+            _ => 'ACP adapter not found. Install it separately or enter an existing adapter path.',
+          }),
+          if (discovery['adapterPackage'] is String)
+            Text(
+              "ACP package: ${discovery['adapterPackage']}. Install separately, then refresh or save its absolute adapter path.",
+            ),
+        ],
         if (provider != null && probe.isNotEmpty) ...[
           Text('ACP initialize: $probeStatus'),
+          if (probe['shutdownOutcome'] is String)
+            Text(
+              "Adapter exit: ${_adapterExitLabel(probe['shutdownOutcome'])}",
+            ),
           if (probe['handshakeVerified'] == true)
             Text(
               "Protocol ${probe['protocolVersion']} · Resume: ${probe['loadSession'] == true ? 'supported' : 'not advertised'}",
@@ -1370,12 +1396,21 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   ) {
     final params = managementJson(permission['params']);
     final key = permission['key'] as String;
-    final call = params['toolCall'];
+    final review = permission['review'] is Map
+        ? managementJson(permission['review'])
+        : <String, Object?>{};
+    final call = review['toolCall'];
+    final selectable = review['selectableOptionIds'] is List
+        ? (review['selectableOptionIds'] as List).whereType<String>().toSet()
+        : <String>{};
     final details = call == null
         ? ''
         : const JsonEncoder.withIndent('  ').convert(call);
     final complete =
-        call is Map && details.isNotEmpty && details.length <= 16384;
+        review['reason'] == 'ready' &&
+        call is Map &&
+        details.isNotEmpty &&
+        details.length <= 16384;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(10),
@@ -1388,6 +1423,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             ),
             if (call is Map)
               SelectableText(call['title']?.toString() ?? 'Tool operation'),
+            if (review['source'] == 'sameTurnToolUpdate')
+              const Text('Details matched to this turn’s tool call.'),
+            if (!complete)
+              const Text(
+                'Incomplete or changed review. Cancel this permission.',
+              ),
+            const Text('Only one-time decisions are available.'),
             if (details.isNotEmpty)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
@@ -1399,7 +1441,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                 ),
                 children: [
                   SelectableText(
-                    complete ? details : details.substring(0, 16384),
+                    details.length <= 16384
+                        ? details
+                        : details.substring(0, 16384),
                   ),
                 ],
               ),
@@ -1407,13 +1451,22 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
               spacing: 6,
               runSpacing: 4,
               children: [
-                for (final option in managementItems(params['options']))
+                for (final rawOption
+                    in (params['options'] is List
+                            ? params['options'] as List
+                            : const [])
+                        .whereType<Map>())
                   OutlinedButton(
                     onPressed:
                         _busy ||
                             !_fresh ||
                             !_canReview ||
                             !complete ||
+                            !selectable.contains(rawOption['optionId']) ||
+                            !const [
+                              'allow_once',
+                              'reject_once',
+                            ].contains(rawOption['kind']) ||
                             permission['submitted'] == true
                         ? null
                         : () => unawaited(
@@ -1422,11 +1475,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                                 scope,
                                 turn,
                                 key,
-                                option['optionId'] as String,
+                                rawOption['optionId'] as String,
                               );
                             }),
                           ),
-                    child: Text('${option['name']} (${option['kind']})'),
+                    child: Text('${rawOption['name']} (${rawOption['kind']})'),
                   ),
                 TextButton(
                   onPressed:
@@ -1835,14 +1888,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                 ),
               if (_active)
                 TextButton(
-                  onPressed: _busy || !_fresh || !_canControl || scope == null
+                  onPressed:
+                      _busy ||
+                          !_fresh ||
+                          !_canControl ||
+                          scope == null ||
+                          _phase == 'stopping'
                       ? null
                       : () => unawaited(
                           _run(() async {
                             await widget.client.stop(scope);
                           }),
                         ),
-                  child: const Text('Stop'),
+                  child: Text(_phase == 'stopping' ? 'Stopping…' : 'Stop'),
                 )
               else
                 FilledButton(
@@ -1909,6 +1967,31 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                   child: const Text('Dismiss warning'),
                 ),
             ],
+          ),
+        if (_phase == 'stopping')
+          const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text(
+              'Closing adapter and preserving the original conversation…',
+            ),
+          ),
+        if (!_active &&
+            _status['shutdownOutcome'] is String &&
+            _status['shutdownOutcome'] != 'graceful')
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text(
+              "Adapter exit was not confirmed graceful: ${_adapterExitLabel(_status['shutdownOutcome'])}. Native history may be incomplete; Resume uses the original session only.",
+            ),
+          ),
+        if (_phase == 'failed' && native && canResume)
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text(
+              _status['failureStage'] == 'sessionLoad'
+                  ? 'Original session could not be loaded. Saved history is retained; Resume retries only that conversation.'
+                  : 'The original session is retained. Resume retries only that conversation.',
+            ),
           ),
         if (_status['error'] is String)
           Padding(
