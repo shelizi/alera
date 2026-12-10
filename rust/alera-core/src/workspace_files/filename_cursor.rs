@@ -1,11 +1,12 @@
 //! Bounded pull-based filename traversal using the same directory snapshots
 //! and visibility policy as the ordinary mobile Explorer.
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{
     collect_workspace_directory_entries, WorkspaceDirectoryEntry, WorkspaceDirectoryView,
-    WorkspaceFileError, WorkspaceFileErrorKind, WorkspaceFileRoot,
+    WorkspaceFileError, WorkspaceFileErrorKind, WorkspaceFileRoot, WorkspaceFilenameSnapshotCache,
     MAX_REMOTE_DIRECTORY_PAGE_ENTRIES,
 };
 
@@ -22,6 +23,7 @@ pub struct WorkspaceFilenameSearchPage {
     /// Cumulative counts for progress reporting and regression tests.
     pub scanned_directories: u64,
     pub scanned_entries: u64,
+    pub cached_directories: u64,
 }
 
 /// One search owns one validated root and one fixed visibility/query scope.
@@ -30,6 +32,8 @@ pub struct WorkspaceFilenameSearchCursor {
     root: WorkspaceFileRoot,
     traversal: Traversal,
     include_hidden: bool,
+    cache: Option<Arc<WorkspaceFilenameSnapshotCache>>,
+    cached_directories: u64,
 }
 
 impl WorkspaceFilenameSearchCursor {
@@ -42,7 +46,14 @@ impl WorkspaceFilenameSearchCursor {
             root,
             traversal: Traversal::new(query)?,
             include_hidden,
+            cache: None,
+            cached_directories: 0,
         })
+    }
+
+    pub fn with_snapshot_cache(mut self, cache: Arc<WorkspaceFilenameSnapshotCache>) -> Self {
+        self.cache = Some(cache);
+        self
     }
 
     pub fn next_page(
@@ -51,14 +62,26 @@ impl WorkspaceFilenameSearchCursor {
     ) -> Result<WorkspaceFilenameSearchPage, WorkspaceFileError> {
         let root = &self.root;
         let include_hidden = self.include_hidden;
-        self.traversal.next_page(limit, |directory| {
+        let cache = &self.cache;
+        let query = self.traversal.query.clone();
+        let hits = &mut self.cached_directories;
+        let mut page = self.traversal.next_page(limit, |directory| {
+            if let Some(cache) = cache {
+                let (entries, hit) = cache.read(root, directory, include_hidden, &query)?;
+                if hit {
+                    *hits += 1;
+                }
+                return Ok(entries);
+            }
             collect_workspace_directory_entries(
                 root,
                 directory,
                 include_hidden,
                 &WorkspaceDirectoryView::default(),
             )
-        })
+        })?;
+        page.cached_directories = self.cached_directories;
+        Ok(page)
     }
 }
 
@@ -214,6 +237,7 @@ impl Traversal {
             has_more: !self.pending.is_empty() || !self.matches.is_empty(),
             scanned_directories: self.scanned_directories,
             scanned_entries: self.scanned_entries,
+            cached_directories: 0,
         })
     }
 }

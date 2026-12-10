@@ -28,6 +28,8 @@ mod prompts;
 mod quick_open;
 mod filename_cursor;
 pub use filename_cursor::{WorkspaceFilenameSearchCursor, WorkspaceFilenameSearchPage};
+mod filename_snapshot_cache;
+pub use filename_snapshot_cache::WorkspaceFilenameSnapshotCache;
 pub mod top_matches;
 mod trash;
 mod worktree_boundaries;
@@ -445,6 +447,14 @@ fn collect_workspace_directory_entries(
     include_hidden: bool,
     view: &WorkspaceDirectoryView,
 ) -> Result<Vec<WorkspaceDirectoryEntry>, WorkspaceFileError> {
+    let directory = open_workspace_directory_from_root(root, relative_directory)?;
+    collect_workspace_directory_entries_from_dir(&directory, relative_directory, include_hidden, view)
+}
+
+fn open_workspace_directory_from_root(
+    root: &WorkspaceFileRoot,
+    relative_directory: &str,
+) -> Result<Dir, WorkspaceFileError> {
     let relative = Path::new(relative_directory);
     if relative.is_absolute()
         || relative
@@ -469,6 +479,16 @@ fn collect_workspace_directory_entries(
                 .map_err(|err| WorkspaceFileError::from_io(err, relative_directory))?;
         }
     }
+    Ok(directory)
+}
+
+fn collect_workspace_directory_entries_from_dir(
+    directory: &Dir,
+    relative_directory: &str,
+    include_hidden: bool,
+    view: &WorkspaceDirectoryView,
+) -> Result<Vec<WorkspaceDirectoryEntry>, WorkspaceFileError> {
+    let relative = Path::new(relative_directory);
     let mut entries = Vec::new();
     let mut scanned = 0usize;
     let name_filter = view.name_contains.to_lowercase();

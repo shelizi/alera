@@ -1,14 +1,16 @@
 //! Connection-owned filename search sessions. The caller validates the
 //! workspace and authentication before starting or advancing a cursor.
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
-    Mutex, MutexGuard, OnceLock,
+    Arc, Mutex, MutexGuard, OnceLock,
 };
 use std::time::{Duration, Instant};
 
 use alera_core::workspace_files::{
     WorkspaceFileError, WorkspaceFileRoot, WorkspaceFilenameSearchCursor,
+    WorkspaceFilenameSnapshotCache,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -49,6 +51,7 @@ struct Session {
 pub(super) struct FilenameSessions {
     sessions: Mutex<HashMap<String, Session>>,
     active: AtomicUsize,
+    cache: Arc<WorkspaceFilenameSnapshotCache>,
 }
 
 static SESSIONS: OnceLock<FilenameSessions> = OnceLock::new();
@@ -66,6 +69,14 @@ impl Drop for ActivePage<'_> {
 }
 
 impl FilenameSessions {
+    pub(super) fn invalidate_path(&self, path: &Path) {
+        self.cache.invalidate_path(path);
+    }
+
+    pub(super) fn invalidate_root(&self, root: &Path) {
+        self.cache.invalidate_root(root);
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, HashMap<String, Session>>> {
         self.sessions
             .lock()
@@ -96,7 +107,8 @@ impl FilenameSessions {
         query: &str,
         show_hidden: bool,
     ) -> Result<Value> {
-        let cursor = WorkspaceFilenameSearchCursor::new(root, query, show_hidden)?;
+        let cursor = WorkspaceFilenameSearchCursor::new(root, query, show_hidden)?
+            .with_snapshot_cache(Arc::clone(&self.cache));
         let id = Uuid::new_v4().to_string();
         {
             let mut sessions = self.lock()?;
@@ -198,6 +210,8 @@ impl FilenameSessions {
             "hasMore": result.has_more,
             "scannedDirectories": result.scanned_directories,
             "scannedEntries": result.scanned_entries,
+            "cachedDirectories": result.cached_directories,
+            "filesystemDirectories": result.scanned_directories - result.cached_directories,
             "items": result.entries.into_iter().map(|entry| json!({
                 "name": entry.name,
                 "relativePath": entry.relative_path,
@@ -261,6 +275,34 @@ mod tests {
                 false,
             )
             .unwrap()
+    }
+
+    #[test]
+    fn filename_sessions_share_cache_and_receive_guarded_write_invalidation() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = open_workspace_file_root(dir.path().to_str().unwrap()).unwrap();
+        let canonical = root.canonical_path().to_owned();
+        fs::write(dir.path().join("alpha.txt"), b"a").unwrap();
+        fs::write(dir.path().join("beta.txt"), b"b").unwrap();
+        let sessions = registry();
+        let owner = 987654321;
+        let search = |query: &str| {
+            let path = dir.path().to_str().unwrap().to_owned();
+            sessions.start(owner, "filename-cache-fixture".into(), path.clone(),
+                open_workspace_file_root(&path).unwrap(), query, false).unwrap()
+        };
+        let cold = search("alpha");
+        assert_eq!(cold["filesystemDirectories"], 1);
+        let warm = search("beta");
+        assert_eq!(warm["cachedDirectories"], 1);
+        assert_eq!(warm["filesystemDirectories"], 0);
+        fs::write(dir.path().join("beta-new.txt"), b"new").unwrap();
+        super::super::mobile_workspace_content_index::note_written_path(&canonical, "beta-new.txt");
+        let changed = search("beta");
+        assert_eq!(changed["filesystemDirectories"], 1);
+        assert_eq!(changed["items"].as_array().unwrap().len(), 2);
+        sessions.disconnect(owner);
+        sessions.invalidate_root(&canonical);
     }
 
     #[test]
