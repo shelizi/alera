@@ -1963,6 +1963,10 @@ mixin MobileRuntimeCodexWorkspaceRequests
       supportsWorkspaceGitHistoryPaging &&
       runtimeCapabilities.contains(mobileWorkspaceGitSavedBranchHistoryCapability);
 
+  bool get supportsWorkspaceGitSavedBranchRefresh =>
+      supportsWorkspaceGitSavedBranchHistory &&
+      runtimeCapabilities.contains(mobileWorkspaceGitSavedBranchRefreshCapability);
+
   bool get supportsWorkspaceGitTagHistory =>
       supportsWorkspaceGitHistoryPaging &&
       supportsWorkspaceGitBranchHistory &&
@@ -2390,6 +2394,24 @@ mixin MobileRuntimeCodexWorkspaceRequests
     String workspaceId,
     String savedRef, {
     int limit = 60,
+  }) => _loadWorkspaceGitSavedBranchHistory(workspaceId, savedRef, limit);
+
+  /// Re-resolve the saved name, then confirm/reconstruct the previously
+  /// loaded prefix in one request. A changed selection gets a full new page.
+  Future<MobileWorkspaceGitHistory> refreshWorkspaceGitSavedBranchHistory(
+    String workspaceId,
+    String savedRef, {
+    required MobileWorkspaceGitHistory previous,
+    int limit = 60,
+  }) => _loadWorkspaceGitSavedBranchHistory(
+    workspaceId, savedRef, limit, previous: previous,
+  );
+
+  Future<MobileWorkspaceGitHistory> _loadWorkspaceGitSavedBranchHistory(
+    String workspaceId,
+    String savedRef,
+    int limit, {
+    MobileWorkspaceGitHistory? previous,
   }) async {
     if (!supportsWorkspaceGitSavedBranchHistory) {
       throw UnsupportedError('Update the Host for saved branch history.');
@@ -2401,23 +2423,56 @@ mixin MobileRuntimeCodexWorkspaceRequests
         savedRef.codeUnits.any((unit) => unit < 32 || unit == 127)) {
       throw ArgumentError.value(savedRef, 'savedRef');
     }
-    final result = MobileWorkspaceGitHistory.fromJson(
-      await requestMap('mobile.workspaceGit.history', {
-        'workspaceId': workspaceId,
-        'limit': limit,
-        'branchScope': 'all',
-        'paged': true,
-        'savedBranchRef': savedRef,
-        if (runtimeCapabilities.contains(mobileGitHistoryDeltaCapability))
-          'historyDeltaV1': true,
-      }),
-    );
+    bool matchesSaved(MobileGitSelectedBranch? branch) =>
+        branch != null &&
+        branch.name.isNotEmpty &&
+        (savedRef == branch.name ||
+            savedRef ==
+                '${branch.remote ? 'refs/remotes/' : 'refs/heads/'}${branch.name}');
+    final known = previous?.snapshot;
+    if (previous != null &&
+        (!supportsWorkspaceGitSavedBranchRefresh ||
+            known == null ||
+            known.count != previous.commits.length ||
+            !previous.paged ||
+            previous.unchanged ||
+            previous.branchScope != 'all' ||
+            previous.selectedTag != null ||
+            !matchesSaved(previous.selectedBranch))) {
+      throw ArgumentError('Invalid saved Git branch refresh snapshot.');
+    }
+    final deltaEnabled = runtimeCapabilities.contains(mobileGitHistoryDeltaCapability);
+    final response = await requestMap('mobile.workspaceGit.history', {
+      'workspaceId': workspaceId,
+      'limit': limit,
+      'branchScope': 'all',
+      'paged': true,
+      'savedBranchRef': savedRef,
+      if (deltaEnabled) 'historyDeltaV1': true,
+      if (known != null) 'knownSnapshot': known.toJson(),
+    });
+    final MobileWorkspaceGitHistory result;
+    if (response.containsKey('historyDelta')) {
+      if (!deltaEnabled || previous == null) {
+        throw StateError('Unnegotiated saved Git history delta.');
+      }
+      result = applyMobileGitHistoryDelta(previous, response, limit: limit);
+    } else {
+      final receipt = MobileWorkspaceGitHistory.fromJson(response);
+      if (receipt.unchanged) {
+        if (previous == null) {
+          throw StateError('Unrequested saved Git history confirmation.');
+        }
+        result = confirmMobileGitHistorySnapshot(previous, receipt);
+      } else {
+        result = _validateGitHistoryPage(
+          receipt, MobileGitBranchScope.all, receipt.selectedBranch, null, limit,
+        );
+      }
+    }
     final branch = result.selectedBranch;
     if (branch == null ||
-        branch.name.isEmpty ||
-        (savedRef != branch.name &&
-            savedRef !=
-                '${branch.remote ? 'refs/remotes/' : 'refs/heads/'}${branch.name}') ||
+        !matchesSaved(branch) ||
         result.refs.length != 1 ||
         result.refs.single.name != branch.name ||
         result.refs.single.remote != branch.remote ||
@@ -2425,9 +2480,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         result.commits.first.id != result.refs.single.commitId) {
       throw StateError('Host did not confirm the saved Git branch.');
     }
-    return _validateGitHistoryPage(
-      result, MobileGitBranchScope.all, branch, null, limit,
-    );
+    return result;
   }
 
   MobileWorkspaceGitHistory _validateGitHistoryPage(

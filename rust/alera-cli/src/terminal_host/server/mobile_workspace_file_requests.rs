@@ -1848,13 +1848,15 @@ impl MobileGitHistoryPage {
             return Err(HostError::format("Invalid Git history snapshot"));
         }
         // Resolve only against the same bounded direct branch inventory used
-        // for ordinary history. This is an exclusive first-page selection,
-        // never an arbitrary revparse or an alternative paging cursor.
+        // for ordinary history. This is an exclusive initial/refresh
+        // selection, never an arbitrary revparse or an alternative cursor.
+        // A known snapshot is checked only AFTER resolving this name into
+        // the exact current local/remote branch and ordinary scope identity.
         let saved_branch_ref = match payload.get("savedBranchRef") {
             None => None,
             Some(Value::String(name)) if enabled
                 && scope == MobileGitBranchScope::All
-                && cursor.is_none() && known_snapshot.is_none()
+                && cursor.is_none()
                 && selected_branch.is_none() && selected_tag.is_none()
                 && !name.is_empty() && name != "HEAD"
                 && name.len() <= 1037
