@@ -1,18 +1,90 @@
 //! One Rust owner for Classic/GPUI Git branch favorites.
 //! Identity is a validated (Host project ID, optional POSIX relative Git
 //! root), never a Native absolute worktree path or a guessed Git remote.
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{Project, ProjectKind, RuntimeStore};
+use sqlx::Row;
+use super::{ProjectKind, RuntimeStore};
 
 const KEY: &str = "git.favorites.scopes.v1";
 const MAX_SCOPES: usize = 512;
 const MAX_BRANCHES: usize = 80;
+const MAX_SCOPE_PROJECTS: usize = 512;
+const MAX_SCOPE_WORKSPACES: usize = 4096;
+
+struct ScopeProject {
+    id: String,
+    path: String,
+    kind: ProjectKind,
+}
+
+struct ScopeWorkspace {
+    project_id: String,
+    path: String,
+}
+
+// Read both registry projections from one SQLite snapshot, then release
+// the connection before inspecting paths. Keep all active registrations:
+// raw string equality alone cannot detect aliases or junctions.
+async fn scope_registry(store: &RuntimeStore) -> Result<(Vec<ScopeProject>, Vec<ScopeWorkspace>)> {
+    let mut tx = store.pool().begin().await?;
+    let projects = sqlx::query("SELECT id, repoPath, kind FROM projects LIMIT ?")
+        .bind((MAX_SCOPE_PROJECTS + 1) as i64)
+        .fetch_all(&mut *tx).await?;
+    ensure!(projects.len() <= MAX_SCOPE_PROJECTS, "Too many Host projects to resolve safely");
+    let workspaces = sqlx::query("SELECT projectId, path FROM workspaces WHERE status = 'active' LIMIT ?")
+        .bind((MAX_SCOPE_WORKSPACES + 1) as i64)
+        .fetch_all(&mut *tx).await?;
+    ensure!(workspaces.len() <= MAX_SCOPE_WORKSPACES, "Too many Host workspaces to resolve safely");
+    tx.commit().await?;
+    let projects = projects.into_iter().map(|row| -> Result<ScopeProject> {
+        Ok(ScopeProject {
+            id: row.try_get("id")?,
+            path: row.try_get("repoPath")?,
+            kind: ProjectKind::from_db(row.try_get::<String, _>("kind")?.as_str()),
+        })
+    }).collect::<Result<Vec<_>>>()?;
+    let workspaces = workspaces.into_iter().map(|row| -> Result<ScopeWorkspace> {
+        Ok(ScopeWorkspace { project_id: row.try_get("projectId")?, path: row.try_get("path")? })
+    }).collect::<Result<Vec<_>>>()?;
+    Ok((projects, workspaces))
+}
+
+// Reuse observations only within this resolution. Distinct strings,
+// including aliases, are all canonicalized; no result survives a call.
+fn matching_scope_project<'a>(
+    canonical: &Path,
+    projects: &'a [ScopeProject],
+    workspaces: &'a [ScopeWorkspace],
+    scoped_directory: bool,
+) -> Result<&'a ScopeProject> {
+    let mut matches_by_path = HashMap::<&str, bool>::new();
+    let mut matches = |path: &'a str| {
+        *matches_by_path.entry(path).or_insert_with(|| {
+            dunce::canonicalize(path).ok().is_some_and(|registered| same_path(&registered, canonical))
+        })
+    };
+    let mut ids = HashSet::<&str>::new();
+    for project in projects {
+        if (scoped_directory || project.kind == ProjectKind::GitRepository) && matches(&project.path) {
+            ids.insert(&project.id);
+        }
+    }
+    for workspace in workspaces {
+        if matches(&workspace.path) {
+            ids.insert(&workspace.project_id);
+        }
+    }
+    ensure!(ids.len() == 1, "Workspace path is unregistered or ambiguous in Runtime Host");
+    let id = ids.into_iter().next().unwrap();
+    projects.iter().find(|project| project.id == id)
+        .context("Workspace refers to a missing Host project")
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -273,44 +345,16 @@ impl RuntimeStore {
             !root.is_empty() && root.len() <= 4096,
             "Invalid Native workspace path"
         );
+        let root = root.to_owned();
+        let directory = directory.map(str::to_owned);
+        let (projects, workspaces) = scope_registry(self).await?;
+        tokio::task::spawn_blocking(move || -> Result<String> {
         let canonical =
             dunce::canonicalize(root).context("Native workspace directory unavailable")?;
         ensure!(canonical.is_dir(), "Native workspace must be a directory");
-        let projects = self.list_projects().await?;
-        ensure!(
-            projects.len() <= 512,
-            "Too many Host projects to resolve safely"
-        );
-        let workspaces = self.list_all_workspaces().await?;
-        ensure!(
-            workspaces.len() <= 4096,
-            "Too many Host workspaces to resolve safely"
-        );
-        let ids: HashSet<String> = projects
-            .iter()
-            .filter(|p| directory.is_some() || p.kind == ProjectKind::GitRepository)
-            .filter_map(|p| {
-                dunce::canonicalize(&p.repo_path)
-                    .ok()
-                    .filter(|registered| same_path(registered, &canonical))
-                    .map(|_| p.id.clone())
-            })
-            .chain(workspaces.iter().filter_map(|w| {
-                dunce::canonicalize(&w.path)
-                    .ok()
-                    .filter(|registered| same_path(registered, &canonical))
-                    .map(|_| w.project_id.clone())
-            }))
-            .collect();
-        ensure!(
-            ids.len() == 1,
-            "Workspace path is unregistered or ambiguous in Runtime Host"
-        );
-        let id = ids.into_iter().next().unwrap();
-        let project: &Project = projects
-            .iter()
-            .find(|p| p.id == id)
-            .context("Workspace refers to a missing Host project")?;
+        let directory = directory.as_deref();
+        let project = matching_scope_project(&canonical, &projects, &workspaces, directory.is_some())?;
+        let id = &project.id;
         let relative=if let Some(directory)=directory{
             // Reuse the canonical Classic scope syntax validation for the
             // input path before touching the filesystem.
@@ -330,6 +374,7 @@ impl RuntimeStore {
         let key=serde_json::to_string(&(id,relative))?;
         parse_scope(&key)?;
         Ok(key)
+        }).await.context("Git favorites scope resolution failed")?
     }
 
     pub async fn git_favorites_for_workspace(&self, root: &str) -> Result<Value> {
