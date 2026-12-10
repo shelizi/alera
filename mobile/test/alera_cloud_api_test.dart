@@ -8,6 +8,21 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('Legacy explicit origin survives migration, conflicting origins do not', () {
+    final saved = Map<String, Object?>.of(_session().toJson());
+    saved.remove('cloudOrigin');
+    saved['cloudBaseUrl'] = 'https://api.example';
+    final restored = CloudAccountSession.fromJson(saved);
+    expect(restored.cloudOrigin, 'https://api.example');
+    expect(CloudAccountSession.fromJson(restored.toJson()).cloudOrigin,
+        'https://api.example');
+    saved['cloudOrigin'] = 'https://other.example/';
+    expect(CloudAccountSession.fromJson(saved).cloudOrigin, isNull);
+    saved['cloudOrigin'] = 'https://api.example/';
+    expect(CloudAccountSession.fromJson(saved).cloudOrigin,
+        'https://api.example/');
+  });
+
   test('Private configuration requests never contact hosted origins or send excluded fields', () async {
     var requests = 0;
     final transport = MockClient((request) async {
