@@ -28,11 +28,81 @@ class _DesktopGitHistoryTab extends ConsumerStatefulWidget {
 
 class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
   late Future<_GraphPerspective> _perspective;
+  _GraphPerspective? _preview;
+  Future<MobileGitInitialHistory?>? _previewRevalidation;
 
   @override
   void initState() {
     super.initState();
-    _perspective = _resolve();
+    _beginResolve();
+  }
+
+  MobileGitReadKey _savedBranchKey(String savedRef) => (
+    host: widget.hostId,
+    workspace: widget.workspace.id,
+    view: 'history',
+    perspective: ('savedBranch', savedRef, 60),
+  );
+
+  _GraphPerspective? _cachedPerspective() {
+    final payload = widget.tab.payload;
+    final root = payload['gitDiffRoot'];
+    final file = payload['gitHistoryFilePath'];
+    final savedRef = payload['gitHistorySelectedRef'];
+    if ((root != null && root != '' && root != '.') ||
+        (file != null && file != '') ||
+        payload['gitHistoryAllBranches'] != false ||
+        payload['gitHistoryFavoritesOnly'] == true ||
+        savedRef is! String ||
+        savedRef.isEmpty ||
+        savedRef == 'HEAD') {
+      return null;
+    }
+    final client = ref.read(
+      hostConnectionControllerProvider(widget.hostId),
+    ).asData?.value;
+    if (client == null || !client.supportsWorkspaceGitSavedBranchHistory) {
+      return null;
+    }
+    final key = _savedBranchKey(savedRef);
+    final history = ref.read(mobileGitReadCacheProvider)
+        .peek<MobileWorkspaceGitHistory>(key, client);
+    final branch = history?.selectedBranch;
+    if (history == null || branch == null || !history.paged ||
+        history.unchanged || history.branchScope != 'all' ||
+        history.selectedTag != null ||
+        (savedRef != branch.name &&
+            savedRef != '${branch.remote ? 'refs/remotes/' : 'refs/heads/'}${branch.name}')) {
+      return null;
+    }
+    final mergedFilter = payload['gitHistoryMergedBranchVisibility'];
+    return (
+      scope: MobileGitBranchScope.all,
+      branch: branch,
+      notice: mergedFilter != null && mergedFilter != 'showAll'
+          ? 'The desktop merged-branch filter is not available on mobile.'
+          : null,
+      initialHistory: (key: key, source: client, history: history),
+    );
+  }
+
+  void _beginResolve() {
+    _preview = _cachedPerspective();
+    final future = _resolve();
+    _perspective = future;
+    // Only the matching cache entry can paint while this request is pending.
+    // The child waits on the same resolver, not a second Host read.
+    // Map errors to null for the child; the parent shows the original error.
+    _previewRevalidation = _preview == null ? null : future.then<MobileGitInitialHistory?>(
+      (result) {
+        if (identical(_perspective, future)) _preview = null;
+        return result.initialHistory;
+      },
+      onError: (Object error, StackTrace trace) {
+        if (identical(_perspective, future)) _preview = null;
+        return null;
+      },
+    );
   }
 
   Future<_GraphPerspective> _resolve() async {
@@ -76,21 +146,21 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
         throw StateError('Update the Host to open a saved branch perspective.');
       }
       if (client.supportsWorkspaceGitSavedBranchHistory) {
-        final MobileGitReadKey key = (
-          host: widget.hostId,
-          workspace: widget.workspace.id,
-          view: 'history',
-          perspective: ('savedBranch', selectedRef, 60),
-        );
+        final key = _savedBranchKey(selectedRef);
         final cache = ref.read(mobileGitReadCacheProvider);
+        final previous = cache.peek<MobileWorkspaceGitHistory>(key, client);
         final history = await cache.load<MobileWorkspaceGitHistory>(
           key,
           client,
-          () => client.loadWorkspaceGitSavedBranchHistory(
-            key.workspace,
-            selectedRef,
+          () async => reuseMobileGitHistoryRows(
+            previous,
+            await client.loadWorkspaceGitSavedBranchHistory(
+              key.workspace,
+              selectedRef,
+            ),
           ),
           joinInitial: true,
+          discardOnError: true,
         );
         if (!mounted ||
             widget.hostId != key.host ||
@@ -147,14 +217,19 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
   Widget build(BuildContext context) {
     // The resolver may outlive the transition from another tab. Keep the
     // auto-disposed connection alive until the history child takes over.
-    ref.watch(hostConnectionControllerProvider(widget.hostId));
+    final client = ref.watch(
+      hostConnectionControllerProvider(widget.hostId),
+    ).asData?.value;
     return FutureBuilder<_GraphPerspective>(
       future: _perspective,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
+        final waiting = snapshot.connectionState != ConnectionState.done;
+        final preview = _preview;
+        if (waiting && (preview == null ||
+            !identical(preview.initialHistory?.source, client))) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) {
+        if (!waiting && snapshot.hasError) {
           return Center(
             child: Padding(
               padding: AleraTokens.contentPadding,
@@ -170,24 +245,40 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
                   TextButton.icon(
                     icon: const Icon(Icons.refresh),
                     label: const Text('Retry'),
-                    onPressed: () => setState(() => _perspective = _resolve()),
+                    onPressed: () => setState(_beginResolve),
                   ),
                 ],
               ),
             ),
           );
         }
-        final perspective = snapshot.requireData;
-        return WorkspaceGitHistoryScreen(
-          hostId: widget.hostId,
-          workspaceId: widget.workspace.id,
-          workspaceName: widget.workspace.name,
-          embedded: true,
-          initialScope: perspective.scope,
-          initialBranch: perspective.branch,
-          initialHistory: perspective.initialHistory,
-          scopeNotice: perspective.notice,
-          visitScope: widget.tab.id,
+        final perspective = waiting ? preview! : snapshot.requireData;
+        // A changed resolution (e.g. local branch removed, remote now
+        // unique) gets a new child instead of relabelling cached commits.
+        // While verifying, the cached child is presentation-only.
+        return ExcludeFocus(
+          excluding: waiting,
+          child: IgnorePointer(
+            ignoring: waiting,
+            child: WorkspaceGitHistoryScreen(
+              key: ValueKey((
+                perspective.scope,
+                perspective.branch?.name,
+                perspective.branch?.remote,
+                perspective.initialHistory?.source,
+              )),
+              hostId: widget.hostId,
+              workspaceId: widget.workspace.id,
+              workspaceName: widget.workspace.name,
+              embedded: true,
+              initialScope: perspective.scope,
+              initialBranch: perspective.branch,
+              initialHistory: perspective.initialHistory,
+              initialRevalidation: waiting ? _previewRevalidation : null,
+              scopeNotice: perspective.notice,
+              visitScope: widget.tab.id,
+            ),
+          ),
         );
       },
     );

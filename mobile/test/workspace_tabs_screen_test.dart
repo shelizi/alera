@@ -15,6 +15,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_se
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -65,6 +66,7 @@ class _GraphTabClient extends FakeTerminalClient {
 class _GraphRuntime implements MobileRuntimeClient {
   _GraphRuntime({this.savedBranchSupported = false});
   final bool savedBranchSupported;
+  Completer<MobileWorkspaceGitHistory>? nextSaved;
   final requests = <(String, MobileGitBranchScope, String?, int)>[];
   @override
   bool get supportsWorkspaceGitHistory => true;
@@ -100,6 +102,9 @@ class _GraphRuntime implements MobileRuntimeClient {
     expect(savedBranchSupported, isTrue);
     expect(savedRef, 'feature/topic');
     requests.add((workspaceId, MobileGitBranchScope.all, 'saved:$savedRef', limit));
+    final pending = nextSaved;
+    nextSaved = null;
+    if (pending != null) return pending.future;
     return _page(
       MobileGitBranchScope.all,
       const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
@@ -140,10 +145,12 @@ class _GraphRuntime implements MobileRuntimeClient {
 }
 
 class _GraphConnection extends HostConnectionController {
-  _GraphConnection(this.client);
+  _GraphConnection(this.client, {this.currentClient});
   final MobileRuntimeClient client;
+  final MobileRuntimeClient Function()? currentClient;
   @override
-  Future<MobileRuntimeClient> build(String hostId) async => client;
+  Future<MobileRuntimeClient> build(String hostId) async =>
+      currentClient?.call() ?? client;
 }
 
 void main() {
@@ -864,6 +871,199 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  }
+
+  for (final outcome in [
+    'same branch',
+    'changed branch',
+    'missing',
+    'expired',
+    'connection replaced before revisit',
+    'connection replaced during revisit',
+  ]) {
+    testWidgets('saved graph revisit revalidates once ($outcome)', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var now = DateTime(2026, 12, 10);
+      final cache = MobileGitReadCache(now: () => now);
+      final runtime = _GraphRuntime(savedBranchSupported: true);
+      var activeRuntime = runtime;
+      final client = _GraphTabClient()
+        ..tabs = [
+          const WorkspaceTabSummary(
+            id: 'graph', workspaceId: 'workspace-1', kind: 'gitHistory',
+            title: 'All Graph', payload: {},
+          ),
+          const WorkspaceTabSummary(
+            id: 'branch', workspaceId: 'workspace-1', kind: 'gitHistory',
+            title: 'Saved branch',
+            payload: {
+              'gitHistoryAllBranches': false,
+              'gitHistorySelectedRef': 'feature/topic',
+            },
+          ),
+        ];
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-1').overrideWith((ref) async => client),
+            workspaceClientProvider('host-1').overrideWith((ref) async => client),
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _GraphConnection(runtime, currentClient: () => activeRuntime),
+            ),
+            mobileGitReadCacheProvider.overrideWithValue(cache),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceTabsScreen(
+              hostId: 'host-1', initialTabId: 'branch', selectFallbackTab: false,
+              workspace: WorkspaceSummary(
+                id: 'workspace-1', projectId: 'project-1',
+                name: 'Workspace', path: '/repo',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(runtime.requests, [
+        ('workspace-1', MobileGitBranchScope.all, 'saved:feature/topic', 60),
+      ]);
+      expect(find.text('A real commit'), findsOneWidget);
+      await tester.tap(find.text('All Graph'));
+      await tester.pumpAndSettle();
+      expect(runtime.requests.length, 2);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceTabsScreen)),
+      );
+      void replaceConnection() {
+        activeRuntime = _GraphRuntime(savedBranchSupported: true);
+        container.invalidate(hostConnectionControllerProvider('host-1'));
+      }
+      if (outcome == 'connection replaced before revisit') {
+        replaceConnection();
+        await tester.pumpAndSettle();
+      }
+      final pending = Completer<MobileWorkspaceGitHistory>();
+      final requestRuntime = activeRuntime;
+      final expectedRequests = requestRuntime.requests.length + 1;
+      requestRuntime.nextSaved = pending;
+      if (outcome == 'expired') {
+        now = now.add(const Duration(minutes: 6));
+      }
+      await tester.tap(find.text('Saved branch'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(requestRuntime.requests.length, expectedRequests);
+      expect(requestRuntime.requests.last, (
+        'workspace-1', MobileGitBranchScope.all, 'saved:feature/topic', 60,
+      ));
+      final screen = find.byType(WorkspaceGitHistoryScreen);
+      State? previewState;
+      if (outcome == 'expired' ||
+          outcome == 'connection replaced before revisit') {
+        expect(screen, findsNothing);
+        expect(find.text('A real commit'), findsNothing);
+      } else {
+        expect(screen, findsOneWidget);
+        expect(find.text('A real commit'), findsOneWidget);
+        expect(find.text('Showing previous history · Updating…'), findsOneWidget);
+        previewState = tester.state(screen);
+        expect(
+          tester.widgetList<IgnorePointer>(
+            find.ancestor(of: screen, matching: find.byType(IgnorePointer)),
+          ).any((widget) => widget.ignoring),
+          isTrue,
+        );
+        await tester.tap(find.byTooltip('Refresh Git History'), warnIfMissed: false);
+        await tester.pump();
+        expect(requestRuntime.requests.length, expectedRequests);
+      }
+      if (outcome == 'connection replaced during revisit') {
+        replaceConnection();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(screen, findsNothing);
+        expect(find.text('A real commit'), findsNothing);
+        pending.complete(requestRuntime._page(
+          MobileGitBranchScope.all,
+          const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('connection changed'), findsOneWidget);
+        expect(screen, findsNothing);
+        expect(find.text('A real commit'), findsNothing);
+        final retry = Completer<MobileWorkspaceGitHistory>();
+        activeRuntime.nextSaved = retry;
+        final beforeRetry = activeRuntime.requests.length;
+        await tester.tap(find.text('Retry'));
+        await tester.pump();
+        expect(screen, findsNothing);
+        expect(activeRuntime.requests.length, beforeRetry + 1);
+        retry.complete(activeRuntime._page(
+          MobileGitBranchScope.all,
+          const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
+        ));
+        await tester.pumpAndSettle();
+        expect(screen, findsOneWidget);
+        expect(find.text('A real commit'), findsOneWidget);
+        expect(activeRuntime.requests.length, beforeRetry + 1);
+        expect(requestRuntime.requests.length, expectedRequests);
+      } else if (outcome == 'missing') {
+        pending.completeError(StateError('Saved Git branch is missing or ambiguous.'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('missing or ambiguous'), findsOneWidget);
+        expect(find.text('A real commit'), findsNothing);
+        expect(screen, findsNothing);
+        final retry = Completer<MobileWorkspaceGitHistory>();
+        runtime.nextSaved = retry;
+        await tester.tap(find.text('Retry'));
+        await tester.pump();
+        expect(screen, findsNothing, reason: 'invalid branch cache is discarded');
+        expect(runtime.requests.length, 4);
+        retry.complete(runtime._page(
+          MobileGitBranchScope.all,
+          const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.text('A real commit'), findsOneWidget);
+      } else {
+        final remote = outcome == 'changed branch';
+        pending.complete(MobileWorkspaceGitHistory(
+          branch: 'main', branchScope: 'all', paged: true, truncated: false,
+          selectedBranch: MobileGitSelectedBranch(name: 'feature/topic', remote: remote),
+          refs: [
+            MobileWorkspaceGitRef(name: 'feature/topic', commitId: 'def', remote: remote),
+          ],
+          commits: const [
+            MobileWorkspaceGitCommit(
+              id: 'def', summary: 'New verified commit', message: 'New verified commit',
+              author: 'Author', timestamp: 11, parents: [],
+            ),
+          ],
+        ));
+        await tester.pumpAndSettle();
+        expect(find.text('New verified commit'), findsOneWidget);
+        expect(find.text('A real commit'), findsNothing);
+        expect(find.text('Showing previous history · Updating…'), findsNothing);
+        expect(tester.widget<WorkspaceGitHistoryScreen>(screen).initialBranch!.remote, remote);
+        if (previewState != null) {
+          expect(identical(tester.state(screen), previewState), !remote);
+        }
+        expect(
+          tester.widgetList<IgnorePointer>(
+            find.ancestor(of: screen, matching: find.byType(IgnorePointer)),
+          ).any((widget) => widget.ignoring),
+          isFalse,
+        );
+        expect(requestRuntime.requests.length, expectedRequests);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('Renders a commit graph tab chip without a terminal body', (

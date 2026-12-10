@@ -42,7 +42,7 @@ enum _GitHistoryAction {
   checkout,
 }
 
-/// A fresh, connection-bound first page from the saved-branch resolver.
+/// A connection-bound first page or presentation-only saved-branch preview.
 /// Its shared cache key was reserved before the Host request started.
 typedef MobileGitInitialHistory = ({
   MobileGitReadKey key,
@@ -63,6 +63,7 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
     this.initialBranch,
     this.initialTag,
     this.initialHistory,
+    this.initialRevalidation,
     this.scopeNotice,
     this.visitScope,
   });
@@ -75,6 +76,9 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
   final MobileGitSelectedBranch? initialBranch;
   final MobileGitSelectedTag? initialTag;
   final MobileGitInitialHistory? initialHistory;
+  /// When supplied, initialHistory is only a preview until this same saved
+  /// ref resolver confirms its exact selection and current history.
+  final Future<MobileGitInitialHistory?>? initialRevalidation;
   final String? scopeNotice;
   final String? visitScope;
 
@@ -453,7 +457,8 @@ class _WorkspaceGitHistoryScreenState
     final selectedTag = _selectedTag;
     final key = _cacheKey;
     final generation = _generation;
-    final seed = initial && generation == 0 ? widget.initialHistory : null;
+    var seed = initial && generation == 0 ? widget.initialHistory : null;
+    final revalidation = seed == null ? null : widget.initialRevalidation;
     final knownSource = ref
         .read(hostConnectionControllerProvider(widget.hostId))
         .asData
@@ -481,6 +486,12 @@ class _WorkspaceGitHistoryScreenState
       final previous = _displayHistory;
       // The resolver already completed this first page under the shared
       // cache token. Do not start a second read or publish its result again.
+      if (revalidation != null) {
+        seed = await revalidation;
+        if (seed == null) {
+          throw StateError('Saved Git branch could not be revalidated.');
+        }
+      }
       if (seed != null &&
           (seed.key != key ||
               !identical(seed.source, client) ||
