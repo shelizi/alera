@@ -1194,8 +1194,8 @@ async fn read_mobile_workspace_git_status(
     let payload = payload.clone();
     spawn_blocking_workspace("Workspace Git status", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, known_roots)?;
-        let mut result=workspace_git_status(root.canonical_path())?;
-        let repo=open_mobile_git_repository(root.canonical_path())?;
+        let repo = open_mobile_git_repository(root.canonical_path())?;
+        let mut result = workspace_git_status_in_repository(&repo, false)?;
         result["detachedHead"]=json!(repo.head_detached().unwrap_or(false));
         result["checkoutSupported"]=json!(true);
         if payload["listDeltaV1"] == true {
@@ -1210,18 +1210,9 @@ async fn read_mobile_workspace_git_status(
     .await
 }
 
+#[cfg(test)]
 fn workspace_git_status(root: &Path) -> HostResult<Value> {
-    let repo = Repository::open(root)
-        .map_err(|_| HostError::state("Workspace is not a Git repository."))?;
-    let workdir = repo
-        .workdir()
-        .and_then(|directory| dunce::canonicalize(directory).ok())
-        .ok_or_else(|| HostError::state("Workspace Git worktree is unavailable."))?;
-    if workdir != root {
-        return Err(HostError::state(
-            "Workspace Git root is not the selected workspace.",
-        ));
-    }
+    let repo = open_mobile_git_repository(root)?;
     workspace_git_status_in_repository(&repo, false)
 }
 

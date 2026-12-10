@@ -1097,160 +1097,170 @@ class _WorkspaceGitStatusScreenState
                         canDiffArea: canDiffArea,
                       );
                     }
+                    // Header controls are small and stable; file rows are built
+                    // only when the viewport asks for them.
+                    final headers = <Widget>[
+                      if (!fresh) ...[
+                        if (!snapshot.hasError) const LinearProgressIndicator(),
+                        Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Text(
+                            snapshot.hasError
+                                ? 'Previous changes · Refresh to enable actions.'
+                                : 'Showing previous changes · Updating…',
+                          ),
+                        ),
+                      ],
+                      if (status.detachedHead)
+                        ListTile(
+                          leading: const Icon(Icons.commit),
+                          title: const Text('Detached HEAD'),
+                          subtitle: Text(
+                            'Registered branch: ${workspace?.branch ?? "Original branch"}',
+                          ),
+                          trailing: status.checkoutSupported
+                              ? TextButton(
+                                  onPressed: _busy ? null : _restoreCheckout,
+                                  child: const Text('Restore'),
+                                )
+                              : null,
+                        ),
+                      if (!status.detachedHead && workspace?.branch != null)
+                        ListTile(
+                          leading: const Icon(Icons.account_tree_outlined),
+                          title: Text(workspace!.branch!),
+                          subtitle: const Text('Current branch'),
+                          trailing: canSwitch
+                              ? TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _switchBranch(workspace),
+                                  child: const Text('Switch'),
+                                )
+                              : null,
+                        ),
+                      if (!status.detachedHead &&
+                          (canSync ||
+                              canStash ||
+                              canManageBranches ||
+                              canIntegrate))
+                        Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (canManageBranches)
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _openBranches,
+                                  icon: const Icon(Icons.account_tree_outlined),
+                                  label: const Text('Manage branches'),
+                                ),
+                              if (canCommitActions)
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _openGitTags,
+                                  icon: const Icon(Icons.sell_outlined),
+                                  label: const Text('Git tags'),
+                                ),
+                              if (canIntegrate)
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _openIntegration,
+                                  icon: const Icon(Icons.merge_type),
+                                  label: const Text('Merge / conflicts'),
+                                ),
+                              if (canSync)
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _openSync,
+                                  icon: const Icon(Icons.sync),
+                                  label: const Text('Remote Sync'),
+                                ),
+                              if (canStash)
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _openStash,
+                                  icon: const Icon(Icons.inventory_2_outlined),
+                                  label: const Text('Git Stash'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (_mutating && !_confirmingIgnore)
+                        const LinearProgressIndicator(),
+                      if (canCommit && !status.detachedHead)
+                        Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: FilledButton.icon(
+                            onPressed:
+                                _busy ||
+                                    (!status.truncated &&
+                                        !status.items.any(
+                                          (item) => item.staged,
+                                        ))
+                                ? null
+                                : _openCommit,
+                            icon: const Icon(Icons.check),
+                            label: const Text('Review & Commit Staged'),
+                          ),
+                        ),
+                      if (!canDiffArea && status.items.isNotEmpty)
+                        const Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Text(
+                            'This Host shows combined changes. Update it for separate staged and unstaged diffs.',
+                          ),
+                        ),
+                      if (status.truncated)
+                        const Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Text('Showing the first 200 changed files.'),
+                        ),
+                      if (status.items.isEmpty)
+                        const ListTile(
+                          leading: Icon(Icons.check_circle_outline),
+                          title: Text('Working tree clean'),
+                          subtitle: Text('No uncommitted changes.'),
+                        ),
+                    ];
+                    final groups = [
+                      (
+                        title: 'Staged Changes',
+                        items: staged,
+                        batch: batchUnstage,
+                        stage: false,
+                      ),
+                      (
+                        title: 'Changes',
+                        items: unstaged,
+                        batch: batchStage,
+                        stage: true,
+                      ),
+                    ].where((group) => group.items.isNotEmpty).toList();
+                    final indices = <Key, int>{};
+                    var rowCount = headers.length;
+                    for (final group in groups) {
+                      rowCount++; // group header
+                      for (final item in group.items) {
+                        indices[ValueKey((
+                              group.stage ? 'changes' : 'staged',
+                              item.relativePath,
+                            ))] =
+                            rowCount++;
+                      }
+                    }
                     return RefreshIndicator(
                       onRefresh: () async {
                         if (!_mutating && !_refreshing) await _refresh();
                       },
-                      child: ListView(
+                      child: ListView.builder(
                         key: PageStorageKey('git-status-${widget.workspaceId}'),
                         physics: const AlwaysScrollableScrollPhysics(),
-                        children: <Widget>[
-                          if (!fresh) ...[
-                            if (!snapshot.hasError)
-                              const LinearProgressIndicator(),
-                            Padding(
-                              padding: AleraTokens.contentPadding,
-                              child: Text(
-                                snapshot.hasError
-                                    ? 'Previous changes · Refresh to enable actions.'
-                                    : 'Showing previous changes · Updating…',
-                              ),
-                            ),
-                          ],
-                          if (status.detachedHead)
-                            ListTile(
-                              leading: const Icon(Icons.commit),
-                              title: const Text('Detached HEAD'),
-                              subtitle: Text(
-                                'Registered branch: ${workspace?.branch ?? "Original branch"}',
-                              ),
-                              trailing: status.checkoutSupported
-                                  ? TextButton(
-                                      onPressed: _busy
-                                          ? null
-                                          : _restoreCheckout,
-                                      child: const Text('Restore'),
-                                    )
-                                  : null,
-                            ),
-                          if (!status.detachedHead && workspace?.branch != null)
-                            ListTile(
-                              leading: const Icon(Icons.account_tree_outlined),
-                              title: Text(workspace!.branch!),
-                              subtitle: const Text('Current branch'),
-                              trailing: canSwitch
-                                  ? TextButton(
-                                      onPressed: _busy
-                                          ? null
-                                          : () => _switchBranch(workspace),
-                                      child: const Text('Switch'),
-                                    )
-                                  : null,
-                            ),
-                          if (!status.detachedHead &&
-                              (canSync ||
-                                  canStash ||
-                                  canManageBranches ||
-                                  canIntegrate))
-                            Padding(
-                              padding: AleraTokens.contentPadding,
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  if (canManageBranches)
-                                    OutlinedButton.icon(
-                                      onPressed: _busy ? null : _openBranches,
-                                      icon: const Icon(
-                                        Icons.account_tree_outlined,
-                                      ),
-                                      label: const Text('Manage branches'),
-                                    ),
-                                  if (canCommitActions)
-                                    OutlinedButton.icon(
-                                      onPressed: _busy ? null : _openGitTags,
-                                      icon: const Icon(Icons.sell_outlined),
-                                      label: const Text('Git tags'),
-                                    ),
-                                  if (canIntegrate)
-                                    OutlinedButton.icon(
-                                      onPressed: _busy
-                                          ? null
-                                          : _openIntegration,
-                                      icon: const Icon(Icons.merge_type),
-                                      label: const Text('Merge / conflicts'),
-                                    ),
-                                  if (canSync)
-                                    OutlinedButton.icon(
-                                      onPressed: _busy ? null : _openSync,
-                                      icon: const Icon(Icons.sync),
-                                      label: const Text('Remote Sync'),
-                                    ),
-                                  if (canStash)
-                                    OutlinedButton.icon(
-                                      onPressed: _busy ? null : _openStash,
-                                      icon: const Icon(
-                                        Icons.inventory_2_outlined,
-                                      ),
-                                      label: const Text('Git Stash'),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          if (_mutating && !_confirmingIgnore)
-                            const LinearProgressIndicator(),
-                          if (canCommit && !status.detachedHead)
-                            Padding(
-                              padding: AleraTokens.contentPadding,
-                              child: FilledButton.icon(
-                                onPressed:
-                                    _busy ||
-                                        (!status.truncated &&
-                                            !status.items.any(
-                                              (item) => item.staged,
-                                            ))
-                                    ? null
-                                    : _openCommit,
-                                icon: const Icon(Icons.check),
-                                label: const Text('Review & Commit Staged'),
-                              ),
-                            ),
-                          if (!canDiffArea && status.items.isNotEmpty)
-                            const Padding(
-                              padding: AleraTokens.contentPadding,
-                              child: Text(
-                                'This Host shows combined changes. Update it for separate staged and unstaged diffs.',
-                              ),
-                            ),
-                          if (status.truncated)
-                            const Padding(
-                              padding: AleraTokens.contentPadding,
-                              child: Text(
-                                'Showing the first 200 changed files.',
-                              ),
-                            ),
-                          if (status.items.isEmpty)
-                            const ListTile(
-                              leading: Icon(Icons.check_circle_outline),
-                              title: Text('Working tree clean'),
-                              subtitle: Text('No uncommitted changes.'),
-                            ),
-                          for (final group in [
-                            (
-                              title: 'Staged Changes',
-                              items: staged,
-                              batch: batchUnstage,
-                              stage: false,
-                            ),
-                            (
-                              title: 'Changes',
-                              items: unstaged,
-                              batch: batchStage,
-                              stage: true,
-                            ),
-                          ]) ...[
-                            if (group.items.isNotEmpty)
-                              ListTile(
+                        itemCount: rowCount,
+                        findChildIndexCallback: (key) => indices[key],
+                        itemBuilder: (context, index) {
+                          if (index < headers.length) return headers[index];
+                          var offset = index - headers.length;
+                          for (final group in groups) {
+                            if (offset == 0) {
+                              return ListTile(
                                 title: Text(
                                   '${group.title} (${group.items.length})',
                                   style: Theme.of(context).textTheme.titleSmall,
@@ -1267,9 +1277,12 @@ class _WorkspaceGitStatusScreenState
                                                   _beginSelection(group.stage),
                                       )
                                     : null,
-                              ),
-                            for (final item in group.items)
-                              ListTile(
+                              );
+                            }
+                            offset--;
+                            if (offset < group.items.length) {
+                              final item = group.items[offset];
+                              return ListTile(
                                 key: ValueKey((
                                   group.stage ? 'changes' : 'staged',
                                   item.relativePath,
@@ -1360,9 +1373,12 @@ class _WorkspaceGitStatusScreenState
                                         stagedGroup: !group.stage,
                                         scoped: canDiffArea,
                                       ),
-                              ),
-                          ],
-                        ],
+                              );
+                            }
+                            offset -= group.items.length;
+                          }
+                          return null;
+                        },
                       ),
                     );
                   },
