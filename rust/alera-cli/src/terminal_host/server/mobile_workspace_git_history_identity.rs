@@ -217,4 +217,137 @@ mod tests {
         }
         eprintln!("Git history identity + ref response (512 refs, 30 paired rounds): legacy {:?}, narrow {:?}",old_time/30,new_time/30);
     }
+
+    // Keep the full native history path in the benchmark: real loose Git
+    // objects, branch validation, traversal, commit projection and JSON
+    // encoding. This is a diagnostic, not a machine-dependent time gate.
+    #[test]
+    fn mobile_git_history_real_repository_load_profile() {
+        use super::super::{
+            mobile_git_branch_refs, workspace_git_history_page_in_repository,
+        };
+        use git2::{Repository, Signature, Time};
+        use std::time::{Duration, Instant};
+
+        const COMMITS: usize = 1024;
+        const ROUNDS: usize = 5;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let repo = Repository::init(&root).unwrap();
+        let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+        let mut ids = Vec::with_capacity(COMMITS);
+        for i in 0..COMMITS {
+            let sig = Signature::new("Fixture", "fixture@example.invalid",
+                &Time::new(1_700_000_000 + i as i64, 0)).unwrap();
+            let parent = ids.last().map(|id| repo.find_commit(*id).unwrap());
+            let parents = parent.iter().collect::<Vec<_>>();
+            let message = format!("commit {i:04}\n\n{}", "Implementation note for history profile. ".repeat(12));
+            ids.push(repo.commit(None, &sig, &sig, &message, &tree, &parents).unwrap());
+        }
+        repo.reference("refs/heads/main", ids[COMMITS - 1], false, "fixture").unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        for i in 0..255 {
+            let tip = ids[COMMITS - 1 - (i % 128) * 3];
+            repo.reference(&format!("refs/heads/bench-{i:03}"), tip, false, "fixture").unwrap();
+        }
+        for i in 0..256 {
+            let tip = ids[COMMITS - 1 - (i % 128) * 3];
+            repo.reference(&format!("refs/remotes/origin/bench-{i:03}"), tip, false, "fixture").unwrap();
+        }
+        drop(tree);
+        drop(repo);
+
+        // Open on each read just as the mobile Host does, so the figures
+        // do not depend on a persistent libgit2 Repository handle.
+        let run = |scope, payload: &Value, limit| {
+            let repo = Repository::open(&root).unwrap();
+            let page = MobileGitHistoryPage::from_payload(payload, scope).unwrap();
+            workspace_git_history_page_in_repository(&repo, &root, limit, scope, &[], &page).unwrap()
+        };
+        let all = MobileGitBranchScope::All;
+        let head = MobileGitBranchScope::Head;
+        let first = json!({"paged":true});
+        let selected = json!({"paged":true,"selectedBranch":{"name":"bench-000","remote":false}});
+        let saved = json!({"paged":true,"savedBranchRef":"refs/heads/bench-000"});
+        let cold_start = Instant::now();
+        let all_page = run(all, &first, 60);
+        let cold_all = cold_start.elapsed();
+        assert_eq!(all_page["refs"].as_array().unwrap().len(), 512);
+        assert_eq!(all_page["commits"].as_array().unwrap().len(), 60);
+        let selected_page = run(all, &selected, 60);
+        assert_eq!(run(all, &saved, 60), selected_page);
+        assert_eq!(selected_page["commits"], all_page["commits"]);
+        assert_eq!(run(head, &first, 60)["commits"], all_page["commits"]);
+
+        let refresh = json!({"paged":true,"selectedBranch":selected["selectedBranch"],
+            "knownSnapshot":selected_page["snapshot"]});
+        let unchanged = run(all, &refresh, 60);
+        assert_eq!(unchanged["unchanged"], true);
+        assert_eq!(unchanged["commits"], json!([]));
+        assert_eq!(unchanged["snapshot"], selected_page["snapshot"]);
+
+        let mut cursor = selected_page["nextCursor"].clone();
+        while cursor["offset"].as_u64().unwrap() < 760 {
+            let page = run(all, &json!({"paged":true,
+                "selectedBranch":selected["selectedBranch"],"cursor":cursor}), 100);
+            cursor = page["nextCursor"].clone();
+        }
+        assert_eq!(cursor["offset"], 760);
+        let deep = json!({"paged":true,"selectedBranch":selected["selectedBranch"],"cursor":cursor});
+        let deep_page = run(all, &deep, 100);
+        assert_eq!(deep_page["commits"].as_array().unwrap().len(), 100);
+        assert_eq!(deep_page["commits"][0]["id"], ids[COMMITS - 1 - 760].to_string());
+        let catalog = run(all, &first, 1);
+        assert_eq!(catalog["refs"].as_array().unwrap().len(), 512);
+
+        fn median(samples: &mut Vec<Duration>) -> Duration {
+            samples.sort_unstable();
+            samples[samples.len() / 2]
+        }
+
+        let cases = [
+            ("HEAD 60", head, &first, 60, run(head, &first, 60)),
+            ("All 60", all, &first, 60, all_page),
+            ("Catalog 1", all, &first, 1, catalog),
+            ("Selected 60", all, &selected, 60, selected_page.clone()),
+            ("Saved 60", all, &saved, 60, selected_page),
+            ("Unchanged 60", all, &refresh, 60, unchanged),
+            ("Deep 760 + 100", all, &deep, 100, deep_page),
+        ];
+        let mut native = vec![Vec::new(); cases.len()];
+        let mut encode = vec![Vec::new(); cases.len()];
+        let mut scan = Vec::new();
+        let mut open = Vec::new();
+        for round in 0..ROUNDS {
+            let start = Instant::now();
+            let repo = Repository::open(&root).unwrap();
+            open.push(start.elapsed());
+            let start = Instant::now();
+            let refs = mobile_git_branch_refs(&repo).unwrap();
+            scan.push(start.elapsed());
+            assert_eq!(refs.len(), 512);
+            drop(repo);
+            // Rotate the ordering to reduce systematic warm-cache bias.
+            for step in 0..cases.len() {
+                let i = (round + step) % cases.len();
+                let (_, scope, request, limit, expected) = &cases[i];
+                let start = Instant::now();
+                let response = run(*scope, request, *limit);
+                native[i].push(start.elapsed());
+                assert_eq!(&response, expected);
+                let start = Instant::now();
+                let bytes = serde_json::to_vec(&response).unwrap();
+                encode[i].push(start.elapsed());
+                assert!(!bytes.is_empty());
+            }
+        }
+        eprintln!("Git history real repo profile: {COMMITS} loose commits, 512 refs, 128 distinct tips, {ROUNDS} rotated warm rounds");
+        eprintln!("first All 60 {:?}; repository open median {:?}; branch scan median {:?}",
+            cold_all, median(&mut open), median(&mut scan));
+        for (i, (name, _, _, _, response)) in cases.iter().enumerate() {
+            eprintln!("{name}: native median {:?}, encode median {:?}, {} bytes",
+                median(&mut native[i]), median(&mut encode[i]),
+                serde_json::to_vec(response).unwrap().len());
+        }
+    }
 }
