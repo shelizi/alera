@@ -10,6 +10,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename_search.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename_cursor_search.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_duplicate.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
@@ -222,6 +223,7 @@ class _WorkspaceDirectoryBrowserScreenState
   bool _searchPageLoading = false;
   String _searchQuery = '';
   MobileWorkspaceFilenameSearch? _filenameSearch;
+  MobileWorkspaceFilenameCursorSearch? _remoteFilenameSearch;
   List<MobileWorkspaceDirectoryEntry> _filenamePreview = const [];
   bool get _projectSearchActive => _searchQuery.isNotEmpty;
   MobileFilenameScope get _filenameScope =>
@@ -247,12 +249,19 @@ class _WorkspaceDirectoryBrowserScreenState
       utf8.encode(query).length <= 256 &&
       !RegExp(r'[\x00-\x1f\x7f-\x9f/\\]').hasMatch(query);
 
+  void _dropFilenameSearch() {
+    final remote = _remoteFilenameSearch;
+    _remoteFilenameSearch = null;
+    _filenameSearch = null;
+    if (remote != null) unawaited(remote.close());
+  }
+
   void _clearProjectSearch() {
     _nameFilterTimer?.cancel();
     _nameFilterPending = false;
     _searchPageLoading = false;
     _searchQuery = '';
-    _filenameSearch = null;
+    _dropFilenameSearch();
     _filenamePreview = const [];
     _nameFilter.clear();
   }
@@ -271,7 +280,7 @@ class _WorkspaceDirectoryBrowserScreenState
     final preview = _cachedFilenames(name, source);
     setState(() {
       _searchQuery = name;
-      _filenameSearch = null;
+      _dropFilenameSearch();
       _filenamePreview = preview;
       if (name.isNotEmpty) _source = source;
       _nameFilterPending = name.isNotEmpty;
@@ -372,6 +381,7 @@ class _WorkspaceDirectoryBrowserScreenState
   void dispose() {
     _generation++;
     _nameFilterTimer?.cancel();
+    _dropFilenameSearch();
     _nameFilter.dispose();
     _thumbnails?.dispose();
     _scroll.removeListener(_onScroll);
@@ -2546,7 +2556,7 @@ class _WorkspaceDirectoryBrowserScreenState
       _error = null;
       _requiresFullRefresh = false;
       if (reset) {
-        _filenameSearch = null;
+        _dropFilenameSearch();
         _thumbnails?.dispose();
         _thumbnails = null;
         _source = _currentSource();
@@ -2569,21 +2579,33 @@ class _WorkspaceDirectoryBrowserScreenState
         return;
       }
       _source = client;
-      final search = _filenameSearch ??= MobileWorkspaceFilenameSearch(
-        query,
-        cache: _cache.filenames.session(_filenameScope, client),
-        read: (directory, offset, limit) => client.listWorkspaceDirectory(
-          workspaceId: widget.workspaceId, relativePath: directory,
-          offset: offset, limit: limit, showHidden: hidden,
-        ),
-      );
       bool current() => active() && identical(client, _currentSource());
-      final page = await search.next(isCurrent: current);
+      final List<MobileWorkspaceDirectoryEntry> page;
+      final bool more;
+      if (client.supportsWorkspaceFilenameCursor) {
+        final search = _remoteFilenameSearch ??= MobileWorkspaceFilenameCursorSearch(
+          client: client, workspaceId: widget.workspaceId,
+          query: query, showHidden: hidden,
+        );
+        page = await search.next(isCurrent: current);
+        more = search.hasMore;
+      } else {
+        final search = _filenameSearch ??= MobileWorkspaceFilenameSearch(
+          query,
+          cache: _cache.filenames.session(_filenameScope, client),
+          read: (directory, offset, limit) => client.listWorkspaceDirectory(
+            workspaceId: widget.workspaceId, relativePath: directory,
+            offset: offset, limit: limit, showHidden: hidden,
+          ),
+        );
+        page = await search.next(isCurrent: current);
+        more = search.hasMore;
+      }
       if (!current()) return;
       setState(() {
         _items = [..._items, ...page];
         _verified = true;
-        _hasMore = search.hasMore;
+        _hasMore = more;
         if (_items.isNotEmpty || !_hasMore) _filenamePreview = const [];
       });
     } on Object catch (error, trace) {
@@ -2593,7 +2615,7 @@ class _WorkspaceDirectoryBrowserScreenState
         setState(() {
           _error = error.toString();
           _requiresFullRefresh = true;
-          _hasMore = _filenameSearch?.hasMore ?? false;
+          _hasMore = _remoteFilenameSearch?.hasMore ?? _filenameSearch?.hasMore ?? false;
         });
       }
     } finally {
@@ -3468,7 +3490,7 @@ class _WorkspaceDirectoryBrowserScreenState
       }
       if (!identical(nextClient, _source)) {
         _invalidateFilenameCache();
-        _filenameSearch = null;
+        _dropFilenameSearch();
         _selecting = false;
         _selectedPaths.clear();
       }

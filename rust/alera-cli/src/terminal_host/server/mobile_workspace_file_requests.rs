@@ -73,6 +73,8 @@ mod mobile_workspace_git_scope;
 mod mobile_workspace_content_search;
 #[path = "mobile_workspace_content_cursor.rs"]
 mod mobile_workspace_content_cursor;
+#[path = "mobile_workspace_filename_cursor.rs"]
+mod mobile_workspace_filename_cursor;
 #[path = "mobile_workspace_content_options.rs"]
 mod mobile_workspace_content_options;
 #[path = "mobile_workspace_content_index.rs"]
@@ -163,8 +165,23 @@ impl ServerActor {
 
     pub(super) fn disconnect_mobile_workspace_content(&self, client_id: u64) {
         mobile_workspace_content_cursor::disconnect(client_id);
+        mobile_workspace_filename_cursor::registry().disconnect(client_id);
         mobile_workspace_git_archive::disconnect(client_id);
         mobile_workspace_upload::disconnect(client_id);
+    }
+
+    pub(super) fn cancel_mobile_workspace_filename(&self, client_id: u64, payload: &Value) -> HostResult<Value> {
+        self.require_auth(client_id)?;
+        let id = require_string_key(payload, "sessionId")?;
+        mobile_workspace_filename_cursor::registry().cancel(client_id, &id).map_err(filename_cursor_error)
+    }
+}
+
+fn filename_cursor_error(error: mobile_workspace_filename_cursor::FilenameCursorError) -> HostError {
+    use mobile_workspace_filename_cursor::FilenameCursorError;
+    match error {
+        FilenameCursorError::Workspace(error) => workspace_file_error(error),
+        FilenameCursorError::State(message) => HostError::state(message),
     }
 }
 
@@ -261,6 +278,34 @@ async fn handle_mobile_workspace_file_request(
                 .map_err(|_| HostError::state("A workspace content search is already running; retry shortly"))?;
             spawn_blocking_workspace("Workspace content page", move || {
                 mobile_workspace_content_cursor::next(client_id, &workspace.id, &workspace.path, &id, page)
+            }).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceFilenameStart => {
+            let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
+            let query = require_string_key(payload, "query")?;
+            let show_hidden = match payload.get("showHidden") {
+                None => false,
+                Some(Value::Bool(value)) => *value,
+                _ => return Err(HostError::format("showHidden must be a boolean")),
+            };
+            let roots = known_workspace_paths(&runtime_store).await?;
+            spawn_blocking_workspace("Workspace filename search", move || {
+                let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+                mobile_workspace_filename_cursor::registry().start(
+                    client_id, workspace.id, workspace.path, root, &query, show_hidden,
+                ).map_err(filename_cursor_error)
+            }).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceFilenameNext => {
+            let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
+            let id = require_string_key(payload, "sessionId")?;
+            let page = payload.get("page").and_then(Value::as_u64)
+                .and_then(|page| u32::try_from(page).ok())
+                .ok_or_else(|| HostError::format("Invalid filename search page"))?;
+            spawn_blocking_workspace("Workspace filename page", move || {
+                mobile_workspace_filename_cursor::registry().next(
+                    client_id, &workspace.id, &workspace.path, &id, page,
+                ).map_err(filename_cursor_error)
             }).await
         }
         MobileWorkspaceFileOperation::WorkspaceDirectoryList => {
@@ -447,6 +492,13 @@ fn cleanup_orphaned_workspace_file_result(
         MobileWorkspaceFileOperation::WorkspaceContentNext) {
         if let Some(id) = result.as_ref().ok().and_then(|value| value.get("sessionId")).and_then(Value::as_str) {
             let _ = mobile_workspace_content_cursor::cancel(client_id, id);
+        }
+        return;
+    }
+    if matches!(operation, MobileWorkspaceFileOperation::WorkspaceFilenameStart |
+        MobileWorkspaceFileOperation::WorkspaceFilenameNext) {
+        if let Some(id) = result.as_ref().ok().and_then(|value| value.get("sessionId")).and_then(Value::as_str) {
+            let _ = mobile_workspace_filename_cursor::registry().cancel(client_id, id);
         }
         return;
     }

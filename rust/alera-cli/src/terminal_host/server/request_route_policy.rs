@@ -172,6 +172,8 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceContentSearch,
     WorkspaceContentStart,
     WorkspaceContentNext,
+    WorkspaceFilenameStart,
+    WorkspaceFilenameNext,
     WorkspaceDirectoryList,
     WorkspaceEntryDetails,
     WorkspaceDirectoryCreate,
@@ -455,6 +457,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceContent.next" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceContentNext),
+        ),
+        "mobile.workspaceFilename.start" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFilenameStart),
+        ),
+        "mobile.workspaceFilename.next" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFilenameNext),
         ),
         "mobile.workspaceFile.imagePreview" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceImagePreview),
@@ -947,6 +955,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.gitFavorites.get"
         | "mobile.workspaceQuickOpen.stop"
         | "mobile.workspaceContent.cancel"
+        | "mobile.workspaceFilename.cancel"
         | "project.clone.cancel"
         | "project.clone.list"
         | "project.clone.start"
@@ -1313,6 +1322,14 @@ mod tests {
             (
                 "mobile.workspaceContent.next",
                 MobileWorkspaceFileOperation::WorkspaceContentNext,
+            ),
+            (
+                "mobile.workspaceFilename.start",
+                MobileWorkspaceFileOperation::WorkspaceFilenameStart,
+            ),
+            (
+                "mobile.workspaceFilename.next",
+                MobileWorkspaceFileOperation::WorkspaceFilenameNext,
             ),
             (
                 "mobile.workspaceFile.read",

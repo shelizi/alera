@@ -41,6 +41,8 @@ class _PanelHost extends FakeTerminalClient implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceDirectoryBrowse => true;
   @override
+  bool get supportsWorkspaceFilenameCursor => false;
+  @override
   bool get supportsWorkspaceGitStatus => true;
   @override
   bool get supportsWorkspaceContentSearch => true;

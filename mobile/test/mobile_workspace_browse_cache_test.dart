@@ -39,6 +39,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceDirectoryBrowse => true;
   @override
+  bool get supportsWorkspaceFilenameCursor => false;
+  @override
   bool get supportsWorkspaceUpload => false;
   @override
   bool get supportsWorkspaceZip => false;
@@ -365,6 +367,44 @@ class _NestedGitClient extends _DetailsClient {
       'relativePath': path, 'area': area.name, 'fullContext': false, 'truncated': false,
       'patch': '@@ -1 +1 @@\n-old\n+inner\n',
     }, scope, path, area);
+  }
+}
+
+class _FilenameCursorClient extends _Client {
+  final filenameCalls = <String>[];
+  static const _session = '12345678-1234-1234-1234-123456789abc';
+  @override
+  bool get supportsWorkspaceFilenameCursor => true;
+
+  MobileWorkspaceFilenameCursorPage _filenamePage(int page, String query) =>
+      MobileWorkspaceFilenameCursorPage(
+        sessionId: _session, workspaceId: 'workspace', query: query,
+        showHidden: false, page: page, hasMore: page == 0,
+        scannedDirectories: page + 1, scannedEntries: (page + 1) * 10,
+        items: [_entry(page == 0 ? 'src/needle.txt' : 'other/needle2.txt')],
+      );
+
+  @override
+  Future<MobileWorkspaceFilenameCursorPage> startWorkspaceFilenameCursor({
+    required String workspaceId, required String query, required bool showHidden,
+  }) async {
+    expect(workspaceId, 'workspace');
+    expect(showHidden, false);
+    filenameCalls.add('start:$query');
+    return _filenamePage(0, query);
+  }
+
+  @override
+  Future<MobileWorkspaceFilenameCursorPage> nextWorkspaceFilenameCursor(
+    MobileWorkspaceFilenameCursorPage previous,
+  ) async {
+    filenameCalls.add('next:${previous.page + 1}');
+    return _filenamePage(previous.page + 1, previous.query);
+  }
+
+  @override
+  Future<void> cancelWorkspaceFilenameCursor(String sessionId) async {
+    filenameCalls.add('cancel:$sessionId');
   }
 }
 
@@ -884,6 +924,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Copy relative path'), findsOneWidget);
     expect(client.fileReads, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('capable Host uses filename cursor pages without directory scans', (tester) async {
+    final client = _FilenameCursorClient();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
+        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    final before = client.folderReads.length;
+    await tester.enterText(find.byKey(const ValueKey('directory-inline-name-filter')), 'needle');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(client.filenameCalls, ['start:needle', 'next:1']);
+    expect(client.folderReads.length, before);
+    final first = find.byKey(const ValueKey('src/needle.txt'));
+    expect(first, findsOneWidget);
+    expect(find.byKey(const ValueKey('other/needle2.txt')), findsOneWidget);
+    expect(tester.widget<ListTile>(first).onLongPress, isNotNull);
+    await tester.longPress(first);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy relative path'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
