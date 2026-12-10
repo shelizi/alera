@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
+    io::{self, BufWriter, Write},
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -11,6 +12,7 @@ use std::{
 const MAX_ENTRIES: usize = 16;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_AGE: Duration = Duration::from_secs(300);
+const FINGERPRINT_BUFFER_BYTES: usize = 8 * 1024;
 
 struct Entry {
     scope: String,
@@ -22,43 +24,72 @@ struct Entry {
 
 static CACHE: OnceLock<Mutex<VecDeque<Entry>>> = OnceLock::new();
 
-fn canonical(value: &Value, out: &mut String) {
+#[cfg(test)]
+thread_local! {
+    static CACHE_LOCK_TIMING: std::cell::Cell<(Duration, Duration)> = const {
+        std::cell::Cell::new((Duration::ZERO, Duration::ZERO))
+    };
+}
+
+fn canonical(value: &Value, out: &mut impl Write) -> io::Result<()> {
     match value {
         Value::Object(map) => {
-            out.push('{');
+            out.write_all(b"{")?;
             let mut keys: Vec<_> = map.keys().collect();
             keys.sort_unstable();
             for (i, key) in keys.into_iter().enumerate() {
                 if i != 0 {
-                    out.push(',');
+                    out.write_all(b",")?;
                 }
-                out.push_str(&serde_json::to_string(key).expect("string JSON"));
-                out.push(':');
-                canonical(&map[key], out);
+                serde_json::to_writer(&mut *out, key).map_err(io::Error::other)?;
+                out.write_all(b":")?;
+                canonical(&map[key], out)?;
             }
-            out.push('}');
+            out.write_all(b"}")?;
         }
         Value::Array(rows) => {
-            out.push('[');
+            out.write_all(b"[")?;
             for (i, row) in rows.iter().enumerate() {
                 if i != 0 {
-                    out.push(',');
+                    out.write_all(b",")?;
                 }
-                canonical(row, out);
+                canonical(row, out)?;
             }
-            out.push(']');
+            out.write_all(b"]")?;
         }
-        _ => out.push_str(&value.to_string()),
+        _ => serde_json::to_writer(&mut *out, value).map_err(io::Error::other)?,
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct DigestWriter {
+    digest: Sha256,
+    bytes: usize,
+}
+
+impl Write for DigestWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.digest.update(bytes);
+        self.bytes += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
 fn fingerprint(value: &Value) -> (String, usize) {
-    let mut encoded = String::new();
-    canonical(value, &mut encoded);
-    (
-        hex::encode(Sha256::digest(encoded.as_bytes())),
-        encoded.len(),
-    )
+    // Batch tiny JSON writes without materializing the complete catalog.
+    // Canonical ordering and escaping remain identical to the original wire hash.
+    let mut writer = BufWriter::with_capacity(FINGERPRINT_BUFFER_BYTES, DigestWriter::default());
+    canonical(value, &mut writer).expect("in-memory JSON fingerprint");
+    let sink = writer
+        .into_inner()
+        .ok()
+        .expect("in-memory fingerprint flush");
+    (hex::encode(sink.digest.finalize()), sink.bytes)
 }
 
 /// Each array contains either a fresh row or [old_start, length].
@@ -236,10 +267,18 @@ fn encode(
         .and_then(Value::as_str)
         .filter(|token| token.len() == 64);
     let current = Arc::new(current);
+    #[cfg(test)]
+    let lock_started = Instant::now();
+    #[cfg(test)]
+    let lock_acquired;
     let (previous, retired) = {
         let Ok(mut cache) = cache.lock() else {
             return Arc::try_unwrap(current).expect("snapshot not shared yet");
         };
+        #[cfg(test)]
+        {
+            lock_acquired = Instant::now();
+        }
         exchange(
             &mut cache,
             known,
@@ -252,6 +291,13 @@ fn encode(
             },
         )
     };
+    #[cfg(test)]
+    CACHE_LOCK_TIMING.with(|timing| {
+        timing.set((
+            lock_acquired.duration_since(lock_started),
+            lock_acquired.elapsed(),
+        ))
+    });
     drop(retired);
     render(
         &current,
@@ -278,6 +324,212 @@ pub(super) fn response(scope: String, request: &Value, current: Value, identity:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Keep the pre-streaming implementation as an independent compatibility
+    // oracle. Snapshot tokens already held by clients must not change.
+    fn legacy_canonical(value: &Value, out: &mut String) {
+        match value {
+            Value::Object(map) => {
+                out.push('{');
+                let mut keys: Vec<_> = map.keys().collect();
+                keys.sort_unstable();
+                for (i, key) in keys.into_iter().enumerate() {
+                    if i != 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&serde_json::to_string(key).unwrap());
+                    out.push(':');
+                    legacy_canonical(&map[key], out);
+                }
+                out.push('}');
+            }
+            Value::Array(rows) => {
+                out.push('[');
+                for (i, row) in rows.iter().enumerate() {
+                    if i != 0 {
+                        out.push(',');
+                    }
+                    legacy_canonical(row, out);
+                }
+                out.push(']');
+            }
+            _ => out.push_str(&value.to_string()),
+        }
+    }
+
+    fn legacy_fingerprint(value: &Value) -> (String, usize) {
+        let mut encoded = String::new();
+        legacy_canonical(value, &mut encoded);
+        (
+            hex::encode(Sha256::digest(encoded.as_bytes())),
+            encoded.len(),
+        )
+    }
+
+    fn large_branches() -> Value {
+        let rows = |prefix: &str| {
+            (0..1000)
+                .map(|i| {
+                    json!({
+                        "name":format!("{prefix}/feature/{i}/檔案"),
+                        "oid":format!("{i:040x}"),"merged":false,
+                        "current":false,"favorite":i % 8 == 0
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        json!({"items":rows("local"),"remoteItems":rows("origin"),"head":"main"})
+    }
+
+    #[test]
+    fn list_delta_streamed_fingerprint_matches_legacy_bytes() {
+        let large = large_branches();
+        for value in [
+            json!({}),
+            json!([]),
+            json!(null),
+            sample(),
+            json!({"z":[true,null,123,-1.5,1e100,0.000001,-0.0],"a":"檔案😀\n\t\"\\\u{0000}","nested":{"z":false,"a":18446744073709551615u64}}),
+            json!({"long":"\\\"檔案".repeat(FINGERPRINT_BUFFER_BYTES)}),
+            large.clone(),
+        ] {
+            let expected = legacy_fingerprint(&value);
+            assert_eq!(fingerprint(&value), expected);
+            let mut bytes = Vec::new();
+            canonical(&value, &mut bytes).unwrap();
+            assert_eq!(bytes.len(), expected.1);
+            assert_eq!(hex::encode(Sha256::digest(&bytes)), expected.0);
+        }
+        let mut original = String::new();
+        legacy_canonical(&large, &mut original);
+        let mut writer =
+            BufWriter::with_capacity(FINGERPRINT_BUFFER_BYTES, DigestWriter::default());
+        canonical(&large, &mut writer).unwrap();
+        assert_eq!(writer.capacity(), FINGERPRINT_BUFFER_BYTES);
+        let sink = writer.into_inner().ok().unwrap();
+        assert_eq!(sink.bytes, original.len());
+        assert_eq!(
+            hex::encode(sink.digest.finalize()),
+            hex::encode(Sha256::digest(original.as_bytes()))
+        );
+        eprintln!("2000 branch rows: fingerprint JSON bytes={}, legacy buffer capacity={}, streamed buffer capacity={}", original.len(), original.capacity(), FINGERPRINT_BUFFER_BYTES);
+    }
+
+    // Reconstruct the old broad mutex boundary, using the same current
+    // renderer and cache bookkeeping for a conservative comparison. This is
+    // an encoder benchmark, not Git I/O, network or phone latency.
+    fn broad_lock_baseline(
+        cache: &Mutex<VecDeque<Entry>>,
+        current: Value,
+        known: &str,
+    ) -> (Value, Duration, Duration) {
+        let started = Instant::now();
+        let mut cache = cache.lock().unwrap();
+        let acquired = Instant::now();
+        let (token, bytes) = legacy_fingerprint(&current);
+        let current = Arc::new(current);
+        let (base, retired) = exchange(
+            &mut cache,
+            Some(known),
+            Entry {
+                scope: "bench-branches".into(),
+                token: token.clone(),
+                bytes,
+                value: Arc::clone(&current),
+                at: Instant::now(),
+            },
+        );
+        drop(retired);
+        let response = render(
+            &current,
+            &token,
+            bytes,
+            Some(known).zip(base.as_deref()),
+            "name",
+        );
+        drop(cache);
+        (
+            response,
+            acquired.duration_since(started),
+            acquired.elapsed(),
+        )
+    }
+
+    #[test]
+    fn list_delta_concurrent_encoder_lock_timings() {
+        let old = large_branches();
+        let (known, bytes) = fingerprint(&old);
+        let request = json!({"listDeltaV1":true,"knownListSnapshot":known});
+        let run = |broad: bool| {
+            let cache = Mutex::new(VecDeque::new());
+            exchange(
+                &mut cache.lock().unwrap(),
+                None,
+                entry("bench-branches", old.clone(), Instant::now()),
+            );
+            let barrier = std::sync::Barrier::new(4);
+            let mut samples = std::thread::scope(|threads| {
+                let handles = (0..4)
+                    .map(|i| {
+                        let (cache, barrier, old, request, known) =
+                            (&cache, &barrier, &old, &request, &known);
+                        threads.spawn(move || {
+                            let mut current = old.clone();
+                            current["items"][i]["merged"] = json!(true);
+                            current["remoteItems"][999 - i]["favorite"] = json!(true);
+                            let expected = legacy_fingerprint(&current).0;
+                            let mut samples = Vec::new();
+                            for _ in 0..6 {
+                                let input = current.clone();
+                                barrier.wait();
+                                let started = Instant::now();
+                                let (response, wait, held) = if broad {
+                                    broad_lock_baseline(cache, input, known)
+                                } else {
+                                    let response = encode(
+                                        cache,
+                                        "bench-branches".into(),
+                                        request,
+                                        input,
+                                        "name",
+                                    );
+                                    let (wait, held) =
+                                        CACHE_LOCK_TIMING.with(|timing| timing.get());
+                                    (response, wait, held)
+                                };
+                                samples.push((started.elapsed(), wait, held));
+                                assert_eq!(response["listSnapshot"], expected);
+                                assert_eq!(response["listDelta"]["base"], *known);
+                                assert!(serialized_len(&response).unwrap() < bytes / 5);
+                            }
+                            samples
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                handles
+                    .into_iter()
+                    .flat_map(|handle| handle.join().unwrap())
+                    .collect::<Vec<_>>()
+            });
+            samples.sort_unstable_by_key(|sample| sample.0);
+            let p95 = |mut times: Vec<Duration>| {
+                times.sort_unstable();
+                times[(times.len() * 95).div_ceil(100) - 1].as_micros()
+            };
+            (
+                samples.len(),
+                p95(samples.iter().map(|s| s.0).collect()),
+                p95(samples.iter().map(|s| s.1).collect()),
+                p95(samples.iter().map(|s| s.2).collect()),
+            )
+        };
+        let broad = run(true);
+        let narrow = run(false);
+        eprintln!("4 concurrent readers x 6 requests, 2000 branch rows, {} JSON bytes: broad vs narrow lock (p95 microseconds): response {} -> {}, wait {} -> {}, held {} -> {}; samples={} each", bytes, broad.1,narrow.1,broad.2,narrow.2,broad.3,narrow.3,broad.0);
+        assert_eq!(broad.0, 24);
+        assert_eq!(narrow.0, 24);
+    }
+
     fn sample() -> Value {
         json!({"workspaceId":"w","projectId":"p","instanceId":"i",
             "items":(0..100).map(|i| json!({"relativePath":format!("src/檔案{i}.rs"),
