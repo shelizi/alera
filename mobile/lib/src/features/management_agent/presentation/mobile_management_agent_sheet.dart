@@ -218,6 +218,7 @@ class _MobileManagementAgentSheetState
       'sessions',
       'sessionStatus',
       'sessionHistory',
+      'actionReceipts',
       'events',
     }.contains(method)) {
       return true;

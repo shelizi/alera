@@ -38,6 +38,8 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
     let (allowed, session, live): (&[&str], bool, bool) = match method {
         "sessions" => (&["includeArchived"], false, false),
         "preferences" | "providers" => (&[], false, false),
+        "probeProvider" => (&["provider", "expectedRevision"], false, false),
+        "attention" => (&[], false, false),
         "setPreferences" => (&["expectedRevision", "preferences"], false, false),
         "createSession" => (
             &["managementSessionId", "provider", "title", "mcpEnabled"],

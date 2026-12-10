@@ -1,7 +1,8 @@
 //! App-global native ACP management panel. Host owns all processes and grants.
 use super::*;
 use alera_gpui_desktop::management_center::{
-    self, ManagementCache, ManagementCaches, ManagementMessage, ManagementScope,
+    self, ManagementAttention, ManagementCache, ManagementCaches, ManagementMessage,
+    ManagementScope,
 };
 use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
 use serde_json::{json, Value};
@@ -29,6 +30,9 @@ struct Creation {
 }
 pub(super) struct NativeManagementPanel {
     relay: ManagementRelay,
+    attention: ManagementAttention,
+    attention_polling: bool,
+    last_attention: Option<Instant>,
     open: bool,
     expanded: bool,
     mode: Mode,
@@ -57,6 +61,8 @@ pub(super) struct NativeManagementPanel {
     receipt_searching: bool,
     preferences: Option<Value>,
     providers: Vec<Value>,
+    probe_polls: u8,
+    last_probe_poll: Option<Instant>,
     provider: Option<String>,
     mcp: bool,
     mobile_access: String,
@@ -67,6 +73,8 @@ pub(super) struct NativeManagementPanel {
     follow: bool,
     prepend: Option<(String, gpui::Pixels, gpui::Pixels)>,
 }
+struct ManagementAttentionChanged;
+impl gpui::EventEmitter<ManagementAttentionChanged> for NativeManagementPanel {}
 fn field(value: &Value, key: &str) -> String {
     value[key].as_str().unwrap_or_default().to_owned()
 }
@@ -112,13 +120,22 @@ impl NativeManagementPanel {
             cx.background_executor()
                 .timer(Duration::from_millis(650))
                 .await;
-            if owner.update(cx, |panel, cx| panel.refresh(cx)).is_err() {
+            if owner
+                .update(cx, |panel, cx| {
+                    panel.refresh_attention(cx);
+                    panel.refresh(cx);
+                })
+                .is_err()
+            {
                 break;
             }
         })
         .detach();
         Self {
             relay,
+            attention: ManagementAttention::default(),
+            attention_polling: false,
+            last_attention: None,
             open: false,
             expanded: false,
             mode: Mode::Chat,
@@ -147,6 +164,8 @@ impl NativeManagementPanel {
             receipt_searching: false,
             preferences: None,
             providers: vec![],
+            probe_polls: 0,
+            last_probe_poll: None,
             provider: None,
             mcp: true,
             mobile_access: "disabled".into(),
@@ -173,6 +192,11 @@ impl NativeManagementPanel {
         if self.open {
             self.list_due = true;
             self.history_due = true;
+            if let Some(target) = self.attention.target() {
+                self.attention.acknowledge(&target);
+                self.select(Some(target), cx);
+                cx.emit(ManagementAttentionChanged);
+            }
             self.refresh(cx);
         }
         cx.notify();
@@ -222,8 +246,105 @@ impl NativeManagementPanel {
         cx.notify();
         self.refresh(cx);
     }
+    fn refresh_attention(&mut self, cx: &mut Context<Self>) {
+        if self.busy
+            || self.polling
+            || self.attention_polling
+            || self
+                .last_attention
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(3))
+        {
+            return;
+        }
+        self.attention_polling = true;
+        let relay = self.relay.clone();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { relay.request("attention", json!({})) })
+                .await;
+            let _ = owner.update(cx, |panel, cx| {
+                panel.attention_polling = false;
+                panel.last_attention = Some(Instant::now());
+                let previous = (panel.attention.counts(), panel.attention.target());
+                if result
+                    .as_ref()
+                    .ok()
+                    .is_none_or(|v| panel.attention.update(v).is_err())
+                {
+                    panel.attention.invalidate();
+                }
+                if previous != (panel.attention.counts(), panel.attention.target()) {
+                    cx.emit(ManagementAttentionChanged);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn apply_provider_snapshot(&mut self, value: Value) {
+        if let Some(revision) = value["preferencesRevision"].as_u64() {
+            if self
+                .preferences
+                .as_ref()
+                .and_then(|p| p["revision"].as_u64())
+                != Some(revision)
+            {
+                for row in &mut self.providers {
+                    row["probe"] = json!({"status":"notTested","handshakeVerified":false});
+                    row["handshakeVerified"] = json!(false);
+                }
+                self.preferences = None;
+                self.error =
+                    Some("Saved adapter settings changed. Reopen Settings before testing.".into());
+                return;
+            }
+        }
+        if let Some(rows) = value["items"].as_array() {
+            self.providers = rows.clone();
+        }
+    }
+    fn refresh_probe(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.mode != Mode::Settings
+            || self.probe_polls >= 30
+            || !self
+                .providers
+                .iter()
+                .any(|p| p["probe"]["status"] == "checking")
+            || self
+                .last_probe_poll
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+        {
+            return false;
+        }
+        self.probe_polls += 1;
+        self.last_probe_poll = Some(Instant::now());
+        self.polling = true;
+        let epoch = self.epoch;
+        let relay = self.relay.clone();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { relay.request("providers", json!({})) })
+                .await;
+            let _ = owner.update(cx, |panel, cx| {
+                panel.polling = false;
+                if !panel.open || panel.mode != Mode::Settings || panel.epoch != epoch || panel.busy
+                {
+                    return;
+                }
+                if let Ok(value) = result {
+                    panel.apply_provider_snapshot(value);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        true
+    }
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        if !self.open || self.busy || self.polling {
+        if !self.open || self.busy || self.polling || self.attention_polling {
+            return;
+        }
+        if self.refresh_probe(cx) {
             return;
         }
         let list = self.list_due
@@ -379,6 +500,8 @@ impl NativeManagementPanel {
             return;
         }
         self.mode = mode;
+        self.probe_polls = 0;
+        self.last_probe_poll = None;
         if mode == Mode::Create && self.creation.is_some() {
             cx.notify();
             return;
@@ -398,6 +521,13 @@ impl NativeManagementPanel {
                 .background_spawn(async move {
                     let prefs = relay.request("preferences", json!({}))?;
                     let result = relay.request("providers", json!({}))?;
+                    if result["preferencesRevision"].as_u64().is_some()
+                        && result["preferencesRevision"] != prefs["revision"]
+                    {
+                        return Err(std::io::Error::other(
+                            "Adapter settings changed during discovery",
+                        ));
+                    }
                     let items = result["items"]
                         .as_array()
                         .cloned()
@@ -1004,6 +1134,135 @@ impl NativeManagementPanel {
             );
         }
         if !create {
+            if let Some(provider) = self
+                .providers
+                .iter()
+                .find(|p| p["provider"].as_str() == self.provider.as_deref())
+            {
+                let probe = &provider["probe"];
+                if probe.is_object() {
+                    let status = field(probe, "status");
+                    let stored_path = self
+                        .provider
+                        .as_deref()
+                        .and_then(|id| {
+                            self.preferences
+                                .as_ref()
+                                .and_then(|p| p["preferences"]["adapterPaths"][id].as_str())
+                        })
+                        .unwrap_or("");
+                    let same = self.adapter.read(cx).query().trim() == stored_path;
+                    form = form.child(format!("ACP initialize: {status}"));
+                    if probe["handshakeVerified"] == true {
+                        form = form.child(format!(
+                            "Protocol {} - Resume: {}",
+                            probe["protocolVersion"],
+                            if probe["loadSession"] == true {
+                                "supported"
+                            } else {
+                                "not advertised"
+                            }
+                        ));
+                    }
+                    if probe["handshakeVerified"] == true {
+                        form = form.child(format!(
+                            "MCP HTTP: {} - SSE: {}",
+                            if probe["mcpHttp"] == true {
+                                "supported"
+                            } else {
+                                "not advertised"
+                            },
+                            if probe["mcpSse"] == true {
+                                "supported"
+                            } else {
+                                "not advertised"
+                            }
+                        ));
+                    }
+                    if let Some(at) = probe["checkedAt"].as_str() {
+                        form = form.child(format!("Last checked: {at}"));
+                    }
+                    if let Some(code) = probe["remoteCode"].as_i64() {
+                        form = form.child(format!("Adapter error code: {code}"));
+                    }
+                    form=form.child(div().text_xs().child("Tests saved adapter only; login, conversation creation and prompt are not verified."));
+                    if !same {
+                        form = form.child("Save adapter path before testing.");
+                    }
+                    form = form.child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .child(
+                                action(
+                                    "management-probe-provider",
+                                    "Test ACP connection",
+                                    !self.busy
+                                        && same
+                                        && status != "checking"
+                                        && provider["available"] == true
+                                        && self.preferences.is_some(),
+                                )
+                                .on_click(cx.listener(
+                                    |panel, _, _, cx| {
+                                        let Some(provider) = panel.provider.clone() else {
+                                            return;
+                                        };
+                                        let Some(revision) = panel
+                                            .preferences
+                                            .as_ref()
+                                            .and_then(|p| p["revision"].as_u64())
+                                        else {
+                                            return;
+                                        };
+                                        panel.request(
+                                        "probeProvider",
+                                        json!({"provider":provider,"expectedRevision":revision}),
+                                        move |panel, result, _| {
+                                            if let Ok(probe) = result {
+                                                if let Some(row) =
+                                                    panel.providers.iter_mut().find(|p| {
+                                                        p["provider"].as_str()
+                                                            == Some(provider.as_str())
+                                                    })
+                                                {
+                                                    row["probe"] = probe;
+                                                }
+                                                panel.probe_polls=0;
+                                                panel.last_probe_poll=None;
+                                            }
+                                        },
+                                        cx,
+                                    );
+                                    },
+                                )),
+                            )
+                            .child(
+                                action(
+                                    "management-probe-refresh",
+                                    "Refresh test result",
+                                    !self.busy,
+                                )
+                                .on_click(cx.listener(
+                                    |panel, _, _, cx| {
+                                        panel.request(
+                                            "providers",
+                                            json!({}),
+                                            |panel, result, _| {
+                                                if let Ok(value) = result {
+                                                    panel.apply_provider_snapshot(value);
+                                                    panel.probe_polls = 0;
+                                                    panel.last_probe_poll = None;
+                                                }
+                                            },
+                                            cx,
+                                        );
+                                    },
+                                )),
+                            ),
+                    );
+                }
+            }
             form =
                 form.child("Local ACP adapter path (optional)")
                     .child(self.adapter.clone())
@@ -1746,11 +2005,9 @@ impl Render for NativeManagementPanel {
     }
 }
 impl Workbench {
-    pub(super) fn toggle_management_panel(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn ensure_management_panel(&mut self, cx: &mut Context<Self>) {
         let Some(bridge) = self.runtime_bridge.clone() else {
-            self.model
-                .set_status("Management Agent requires a running Runtime Host".to_owned());
-            cx.notify();
+            self.management_panel = None;
             return;
         };
         if self
@@ -1758,9 +2015,50 @@ impl Workbench {
             .as_ref()
             .is_none_or(|panel| !bridge.owns_management_relay(&panel.read(cx).relay))
         {
-            self.management_panel =
-                Some(cx.new(|cx| NativeManagementPanel::new(bridge.management_relay(), cx)));
+            let panel = cx.new(|cx| NativeManagementPanel::new(bridge.management_relay(), cx));
+            cx.subscribe(&panel, |_, _, _: &ManagementAttentionChanged, cx| {
+                cx.notify()
+            })
+            .detach();
+            self.management_panel = Some(panel);
         }
+    }
+    pub(super) fn render_management_entry(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let (pending, unread) = self
+            .management_panel
+            .as_ref()
+            .map(|panel| panel.read(cx).attention.counts())
+            .unwrap_or_default();
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                icon_button(
+                    "native-management-agent-dock",
+                    UiIcon::Bot,
+                    "Management Agent",
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.toggle_management_panel(cx))),
+            )
+            .when(pending > 0, |d| {
+                d.child(div().text_xs().child(format!("P{pending}")))
+            })
+            .when(unread > 0, |d| {
+                d.child(div().text_xs().child(format!("R{unread}")))
+            })
+            .into_any_element()
+    }
+    pub(super) fn toggle_management_panel(&mut self, cx: &mut Context<Self>) {
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            self.model
+                .set_status("Management Agent requires a running Runtime Host".to_owned());
+            cx.notify();
+            return;
+        };
+        let _ = bridge;
+        self.ensure_management_panel(cx);
         if let Some(panel) = &self.management_panel {
             panel.update(cx, |panel, cx| panel.toggle(cx));
         }

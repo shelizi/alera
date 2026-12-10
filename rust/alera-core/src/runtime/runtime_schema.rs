@@ -59,6 +59,7 @@ pub(super) const RUNTIME_SCHEMA: &[&str] = &[
     );",
     "CREATE INDEX IF NOT EXISTS managementActionReceiptSessionIdx ON managementActionReceipts(sessionId,updatedAt,actionId);",
     "CREATE INDEX IF NOT EXISTS managementActionReceiptArchiveIdx ON managementActionReceipts(sessionId,createdAt,actionId);",
+    "CREATE INDEX IF NOT EXISTS managementActionReceiptAttentionIdx ON managementActionReceipts(updatedAt DESC,actionId DESC);",
     "CREATE TABLE IF NOT EXISTS projectConfigs (
         projectId TEXT PRIMARY KEY,
         dataJson TEXT NOT NULL,

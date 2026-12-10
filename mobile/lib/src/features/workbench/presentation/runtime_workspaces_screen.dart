@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -142,6 +143,19 @@ class _RuntimeWorkspacesScreenState
       _managementMemory = ManagementSessionMemory();
       _managementIdentity = managementIdentity;
     }
+    final managementConnection=ref.watch(hostConnectionControllerProvider(host.id));
+    final managementClient=managementConnection.value;
+    final attentionAvailable=!managementConnection.isLoading&&!managementConnection.hasError&&managementClient!=null&&
+        managementClient.isConnectionUsable&&managementClient.runtimeCapabilities.contains('mobileManagementAttentionV1');
+    bool attentionScopeMatches(){
+      if(!mounted)return false;
+      final profiles=ref.read(pairedHostsControllerProvider);
+      final current=profiles.value?.where((p)=>p.id==host.id).firstOrNull;
+      final state=ref.read(hostConnectionControllerProvider(host.id));
+      return !profiles.hasError&&current!=null&&mobileManagementIdentity(current)==managementIdentity&&
+          !state.isLoading&&!state.hasError&&identical(state.value,managementClient)&&
+          managementClient!=null&&managementClient.isConnectionUsable;
+    }
     return Scaffold(
       body: WorkspaceTabSwipeRegion(
         canStart: () => MediaQuery.viewInsetsOf(context).bottom == 0,
@@ -164,12 +178,19 @@ class _RuntimeWorkspacesScreenState
             Expanded(
               child: _HostSectionBar(selected: _selected, onSelected: _select),
             ),
-            IconButton(
-              key: const Key('mobile-management-agent'),
-              tooltip: 'Management Agent',
-              icon: const Icon(Icons.smart_toy_outlined),
-              onPressed: () {
+            ManagementAttentionButton(
+              key: ValueKey(('mobile-management-agent',managementIdentity)),
+              connectionIdentity: managementClient,
+              active: attentionAvailable&&ModalRoute.of(context)?.isCurrent==true,
+              load: () async {
+                if(!attentionScopeMatches())throw StateError('Management Host changed');
+                final result=await managementClient!.request('mobile.management.attention',const {},const Duration(seconds:10));
+                if(!attentionScopeMatches())throw StateError('Management Host changed');
+                return managementJson(result);
+              },
+              onTap: (target) {
                 if (ModalRoute.of(context)?.isCurrent != true) return;
+                if(target!=null&&attentionScopeMatches())_managementMemory.selectedId=target;
                 unawaited(
                   showMobileManagementAgent(context, host, _managementMemory),
                 );

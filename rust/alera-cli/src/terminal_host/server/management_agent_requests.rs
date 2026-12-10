@@ -1,5 +1,5 @@
 //! Desktop-owned management conversation RPC, separate from Terminal MCP.
-use crate::management_agent::{resolve_preset, ManagerError};
+use crate::management_agent::{resolve_preset, AdapterFileStamp, ManagerError};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::ManagementPreferences;
@@ -129,7 +129,8 @@ impl ServerActor {
                     .map_err(|_| HostError::state("Management preferences unavailable."))?;
                 // Discovery only inspects executable paths, never runs an
                 // adapter, installer or login flow. PATH can be slow on Windows.
-                let entries = tokio::task::spawn_blocking(move || {
+                let revision = stored.revision;
+                let discovered = tokio::task::spawn_blocking(move || {
                     ManagementProvider::ALL
                         .into_iter()
                         .map(|provider| {
@@ -140,16 +141,81 @@ impl ServerActor {
                                 .get(&provider)
                                 .map(PathBuf::from);
                             let resolved = resolve_preset(provider, configured.clone()).ok();
-                            json!({"provider":provider,"executableName":preset.executable,
+                            let stamp = resolved.as_deref().and_then(AdapterFileStamp::read);
+                            (
+                                provider,
+                                configured.clone(),
+                                stamp,
+                                json!({"provider":provider,"executableName":preset.executable,
                         "arguments":preset.arguments,"primary":preset.primary,
                         "configuredPath":configured,"resolvedPath":resolved,
-                        "available":resolved.is_some(),"handshakeVerified":false})
+                        "available":resolved.is_some(),"handshakeVerified":false}),
+                            )
                         })
                         .collect::<Vec<_>>()
                 })
                 .await
                 .map_err(|_| HostError::state("ACP adapter discovery failed."))?;
-                return Ok(json!({"items":entries}));
+                let mut entries = Vec::with_capacity(discovered.len());
+                for (provider, configured, stamp, mut entry) in discovered {
+                    let probe = self.management_agent.probe_status(
+                        provider,
+                        revision,
+                        configured.as_deref(),
+                        stamp.as_ref(),
+                    );
+                    entry["handshakeVerified"] = probe["handshakeVerified"].clone();
+                    entry["probe"] = probe;
+                    entries.push(entry);
+                }
+                return Ok(
+                    json!({"items":entries,"probeVersion":1,"preferencesRevision":revision}),
+                );
+            }
+            "managementAgent.probeProvider" => {
+                let fields = payload
+                    .as_object()
+                    .ok_or_else(|| HostError::format("Invalid ACP probe request."))?;
+                if fields.len() != 2
+                    || fields
+                        .keys()
+                        .any(|k| !matches!(k.as_str(), "provider" | "expectedRevision"))
+                {
+                    return Err(HostError::format(
+                        "Only an exact saved provider configuration can be tested.",
+                    ));
+                }
+                let provider: ManagementProvider =
+                    serde_json::from_value(payload["provider"].clone())
+                        .map_err(|_| HostError::format("Unknown management Agent."))?;
+                let revision = payload["expectedRevision"]
+                    .as_u64()
+                    .ok_or_else(|| HostError::format("Expected saved preference revision."))?;
+                let stored = self
+                    .runtime_store
+                    .management_preferences()
+                    .await
+                    .map_err(|_| HostError::state("Management preferences unavailable."))?;
+                if revision != stored.revision {
+                    return Err(HostError::state(
+                        "Saved adapter settings changed. Refresh before testing.",
+                    ));
+                }
+                let configured = stored
+                    .preferences
+                    .adapter_paths
+                    .get(&provider)
+                    .map(PathBuf::from);
+                let cwd = self.runtime_dir.join("management-agent-probe");
+                let inbox = self.inbox.clone();
+                let result = self
+                    .management_agent
+                    .start_adapter_probe(provider, revision, configured, cwd, move || {
+                        let _ = inbox.send(ServerCommand::ManagementAgentFinished);
+                    })
+                    .map_err(manager_error)?;
+                self.cancel_shutdown_timer();
+                return Ok(result);
             }
             "managementAgent.start" => {
                 let stored = self
@@ -318,6 +384,26 @@ mod tests {
             .unwrap()
             .iter()
             .all(|p| p["handshakeVerified"] == false));
+        assert_eq!(providers["probeVersion"], 1);
+        assert!(providers["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["probe"]["status"] == "notTested"));
+        for (client, payload) in [
+            (2, json!({"provider":"agy","expectedRevision":1})),
+            (1, json!({"provider":"agy","expectedRevision":0})),
+            (
+                1,
+                json!({"provider":"agy","expectedRevision":1,"executable":"other"}),
+            ),
+            (1, json!({"provider":"unknown","expectedRevision":1})),
+        ] {
+            assert!(actor
+                .handle_management_agent_request(client, "managementAgent.probeProvider", &payload)
+                .await
+                .is_err());
+        }
         assert!(!actor.management_agent.is_active());
     }
 

@@ -72,6 +72,7 @@ pub(super) fn is_session_request(method: &str) -> bool {
             | "managementAgent.updateSession"
             | "managementAgent.sessionStatus"
             | "managementAgent.actionReceipts"
+            | "managementAgent.attention"
             | "managementAgent.sessionHistory"
             | "managementAgent.startSession"
             | "managementAgent.flushHistory"
@@ -85,6 +86,35 @@ impl ServerActor {
         payload: &Value,
     ) -> HostResult<Value> {
         match method {
+            "managementAgent.attention" => {
+                fields(payload, &[])?;
+                let records = self
+                    .runtime_store
+                    .list_management_sessions(false)
+                    .await
+                    .map_err(|_| HostError::state("Management attention unavailable."))?;
+                let mut pending = Vec::new();
+                let mut total = 0u64;
+                for record in records {
+                    if let Some(live) = self.management_agent.named_status(&record.id) {
+                        let count = view(&record, Some(live), true)["live"]["pendingApprovals"]
+                            .as_u64()
+                            .unwrap_or(0);
+                        if count > 0 {
+                            total += count;
+                            pending.push(json!({"managementSessionId":record.id,"count":count}));
+                        }
+                    }
+                }
+                let results = self
+                    .runtime_store
+                    .management_attention_results()
+                    .await
+                    .map_err(|_| HostError::state("Management attention unavailable."))?;
+                Ok(
+                    json!({"version":1,"pendingCount":total,"pendingSessions":pending,"results":results}),
+                )
+            }
             "managementAgent.sessions" => {
                 fields(payload, &["includeArchived"])?;
                 let include = flag(payload, "includeArchived", Some(false))?;

@@ -472,6 +472,43 @@ impl AcpProcess {
     }
 }
 
+/// Initialize-only capability check. Never create/load a conversation,
+/// authenticate, register MCP servers or send a model prompt. Raw adapter
+/// messages and stderr are not returned to the settings surface.
+pub(crate) async fn probe_initialized_adapter(
+    provider: ManagementProvider,
+    executable: &Path,
+    cwd: &Path,
+) -> Value {
+    match AcpProcess::spawn(provider, executable, cwd, env!("CARGO_PKG_VERSION")).await {
+        Ok(process) => {
+            let caps = process.session.capabilities.clone();
+            let cleanup = matches!(
+                timeout(Duration::from_secs(3), process.shutdown()).await,
+                Ok(Ok(()))
+            );
+            json!({"status":if cleanup{"initialized"}else{"cleanupUnconfirmed"},
+                "handshakeVerified":true,"protocolVersion":acp::ACP_VERSION,
+                "loadSession":caps.load_session,"mcpHttp":caps.mcp_http,"mcpSse":caps.mcp_sse,
+                "sessionVerified":false,"promptVerified":false,"cleanupConfirmed":cleanup})
+        }
+        Err(error) => {
+            let (status, code) = match error {
+                AcpError::InvalidLaunch => ("adapterUnavailable", None),
+                AcpError::Timeout => ("timeout", None),
+                AcpError::Remote(code) => ("remoteError", Some(code)),
+                AcpError::Protocol(acp::ProtocolError::UnsupportedVersion) => {
+                    ("unsupportedProtocol", None)
+                }
+                AcpError::Protocol(_) | AcpError::UnexpectedResponse => ("invalidProtocol", None),
+                AcpError::Closed => ("closed", None),
+                _ => ("launchFailed", None),
+            };
+            json!({"status":status,"handshakeVerified":false,"remoteCode":code,"sessionVerified":false,"promptVerified":false})
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

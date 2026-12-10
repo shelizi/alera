@@ -318,6 +318,26 @@ impl RuntimeStore {
 }
 
 impl RuntimeStore {
+    /// Compact global feed; no instructions, reports or native IDs.
+    pub async fn management_attention_results(&self) -> Result<Vec<Value>> {
+        let rows=sqlx::query("SELECT r.sessionId,r.actionId,r.status,r.updatedAt,json_extract(r.receiptJson,'$.taskObservation.status') AS taskStatus FROM managementActionReceipts r JOIN managementSessions s ON s.id=r.sessionId WHERE s.archived=0 AND r.status IN ('applied','failed','uncertain','delivered') ORDER BY r.updatedAt DESC,r.actionId DESC LIMIT 32")
+            .fetch_all(self.pool()).await?;
+        rows.into_iter()
+            .map(|r| {
+                let session: String = r.try_get("sessionId")?;
+                let action: String = r.try_get("actionId")?;
+                let status: String = r.try_get("status")?;
+                let updated: String = r.try_get("updatedAt")?;
+                let task: Option<String> = r.try_get("taskStatus")?;
+                let task = task.filter(|s| matches!(s.as_str(), "turnEnded" | "interrupted"));
+                Ok(
+                    json!({"managementSessionId":session,"actionId":action,"status":status,
+                "taskStatus":task,"updatedAt":updated,"taskSuccessVerified":false}),
+                )
+            })
+            .collect()
+    }
+
     /// Stable historical archive ordered by immutable creation time.
     /// The cursor is an exact action ID scoped to the named session.
     pub async fn management_action_receipt_page(
@@ -626,6 +646,15 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(stored["taskObservation"], evidence);
+        let feed = reopened.management_attention_results().await.unwrap();
+        assert_eq!(feed.len(), 1);
+        assert_eq!(feed[0]["managementSessionId"], session);
+        assert_eq!(feed[0]["actionId"], action);
+        assert_eq!(feed[0]["status"], "delivered");
+        assert_eq!(feed[0]["taskStatus"], "turnEnded");
+        assert_eq!(feed[0]["taskSuccessVerified"], false);
+        assert!(feed[0].get("reportExcerpt").is_none());
+        assert!(feed[0].get("action").is_none());
     }
     #[tokio::test]
     async fn management_action_receipts_survive_restart_and_never_replay_claims() {

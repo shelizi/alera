@@ -68,19 +68,16 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
           ),
         );
       },
-      child: Tooltip(
-        message: 'Management Agent',
-        child: InkWell(
-          key: const Key('management-agent-dock'),
-          onTap: _toggle,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Icon(
-              _open ? Icons.smart_toy : Icons.smart_toy_outlined,
-              size: 16,
-            ),
-          ),
-        ),
+      child: ManagementAttentionButton(
+        key: const Key('management-agent-dock'),
+        connectionIdentity: host,
+        compact: true,
+        open: _open,
+        load: ManagementAgentClient(host.runtimeRequest).attention,
+        onTap: (target) {
+          if (!_open && target != null) _memory.selectedId = target;
+          _toggle();
+        },
       ),
     );
   }

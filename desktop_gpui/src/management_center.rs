@@ -32,6 +32,110 @@ pub struct ManagementScope {
     pub session_id: String,
     pub generation: String,
 }
+/// Bounded per-Host foreground notification state. The initial snapshot
+/// establishes a baseline, rather than replaying historical outcomes.
+#[derive(Default)]
+pub struct ManagementAttention {
+    initialized: bool,
+    fresh: bool,
+    pending: Vec<(String, u64)>,
+    seen: VecDeque<(String, String)>,
+    unread: VecDeque<(String, String)>,
+}
+impl ManagementAttention {
+    pub fn counts(&self) -> (u64, usize) {
+        if self.fresh {
+            (self.pending.iter().map(|(_, n)| n).sum(), self.unread.len())
+        } else {
+            (0, 0)
+        }
+    }
+    pub fn target(&self) -> Option<String> {
+        if !self.fresh {
+            return None;
+        }
+        self.pending
+            .first()
+            .map(|(id, _)| id.clone())
+            .or_else(|| self.unread.back().map(|(_, s)| s.clone()))
+    }
+    pub fn acknowledge(&mut self, session: &str) {
+        self.unread.retain(|(_, s)| s != session);
+    }
+    pub fn invalidate(&mut self) {
+        *self = Self::default();
+    }
+    pub fn update(&mut self, value: &Value) -> io::Result<()> {
+        let pending = rows(&value["pendingSessions"])?;
+        let results = rows(&value["results"])?;
+        if value["version"] != 1 || pending.len() > 256 || results.len() > 32 {
+            return Err(invalid());
+        }
+        let mut unique = HashSet::new();
+        let mut next_pending = Vec::new();
+        for row in pending {
+            let session = id(&row["managementSessionId"])?;
+            let n = row["count"]
+                .as_u64()
+                .filter(|n| (1..=128).contains(n))
+                .ok_or_else(invalid)?;
+            if !unique.insert(session) {
+                return Err(invalid());
+            }
+            next_pending.push((session.to_owned(), n));
+        }
+        if value["pendingCount"].as_u64() != Some(next_pending.iter().map(|(_, n)| n).sum()) {
+            return Err(invalid());
+        }
+        let mut updates = Vec::new();
+        let mut unique = HashSet::new();
+        for row in results.iter().rev() {
+            let session = id(&row["managementSessionId"])?;
+            let action = id(&row["actionId"])?;
+            let status = row["status"]
+                .as_str()
+                .filter(|s| matches!(*s, "applied" | "failed" | "uncertain" | "delivered"))
+                .ok_or_else(invalid)?;
+            let task = row["taskStatus"].as_str().unwrap_or("");
+            if (!row["taskStatus"].is_null() && !matches!(task, "turnEnded" | "interrupted"))
+                || row["taskSuccessVerified"] != false
+                || !unique.insert(action)
+            {
+                return Err(invalid());
+            }
+            updates.push((
+                action.to_owned(),
+                session.to_owned(),
+                format!("{session}:{status}:{task}"),
+            ));
+        }
+        for (action, session, key) in updates {
+            let old = self
+                .seen
+                .iter()
+                .find(|(a, _)| a == &action)
+                .map(|(_, v)| v == &key)
+                .unwrap_or(false);
+            self.seen.retain(|(a, _)| a != &action);
+            if self.initialized && !old {
+                self.unread.retain(|(a, _)| a != &action);
+                self.unread.push_back((action.clone(), session));
+            }
+            self.seen.push_back((action, key));
+        }
+        while self.seen.len() > 256 {
+            self.seen.pop_front();
+        }
+        while self.unread.len() > 128 {
+            self.unread.pop_front();
+        }
+        self.pending = next_pending;
+        self.initialized = true;
+        self.fresh = true;
+        Ok(())
+    }
+}
+
 impl ManagementScope {
     pub fn from_view(session: &str, view: &Value) -> io::Result<Option<Self>> {
         if id(&view["record"]["id"])? != session {
@@ -538,6 +642,32 @@ mod tests {
     use super::*;
     fn uuid() -> String {
         uuid::Uuid::new_v4().to_string()
+    }
+    #[test]
+    fn management_attention_baseline_and_exact_unread_target() {
+        let s = uuid();
+        let other = uuid();
+        let action = uuid();
+        let mut snapshot = json!({"version":1,"pendingCount":0,"pendingSessions":[],"results":[{"managementSessionId":s,"actionId":action,"status":"delivered","taskStatus":null,"taskSuccessVerified":false}]});
+        let mut state = ManagementAttention::default();
+        state.update(&snapshot).unwrap();
+        assert_eq!(state.counts(), (0, 0));
+        snapshot["results"][0]["taskStatus"] = json!("turnEnded");
+        state.update(&snapshot).unwrap();
+        state.update(&snapshot).unwrap();
+        assert_eq!(state.counts(), (0, 1));
+        assert_eq!(state.target(), Some(s.clone()));
+        snapshot["pendingCount"] = json!(2);
+        snapshot["pendingSessions"] = json!([{"managementSessionId":other,"count":2}]);
+        state.update(&snapshot).unwrap();
+        assert_eq!(state.target(), Some(other));
+        state.acknowledge(&s);
+        assert_eq!(state.counts(), (2, 0));
+        snapshot["pendingCount"] = json!(3);
+        assert!(state.update(&snapshot).is_err());
+        assert_eq!(state.counts(), (2, 0));
+        state.invalidate();
+        assert_eq!(state.counts(), (0, 0));
     }
     fn message(text: &str) -> Value {
         json!({"kind":"update","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}})

@@ -13756,6 +13756,7 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_management_panel(cx);
         self.sync_mixed_tabs(cx);
         if let Some((epoch, notice)) = self.agent_navigation.take_deferred() {
             // Toast clicks and historical Host lookups share this queued
@@ -19248,8 +19249,7 @@ impl Render for Workbench {
                         window,
                         cx,
                     ))
-                    .child(icon_button("native-management-agent-dock", UiIcon::Bot, "Management Agent", false)
-                        .on_click(cx.listener(|view, _, _, cx| view.toggle_management_panel(cx)))),
+                    .child(self.render_management_entry(cx)),
             )
             .when(self.global_agent_inspector.is_some(), |root| {
                 root.child(native_global_agents_ui::inspector_overlay(self, cx))

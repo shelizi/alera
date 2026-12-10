@@ -23,10 +23,17 @@ class ManagementAgentClient {
   ]) async => managementJson(await _rpc('$_prefix.$method', payload, timeout));
 
   Future<ManagementJson> mobileAccess() => request('access');
+  Future<ManagementJson> attention() => request('attention');
 
   Future<ManagementJson> preferences() => request('preferences');
   Future<List<ManagementJson>> providers() async =>
       managementItems((await request('providers'))['items']);
+  Future<ManagementJson> providerSnapshot() => request('providers');
+  Future<ManagementJson> probeProvider(String provider, int revision) =>
+      request('probeProvider', {
+        'provider': provider,
+        'expectedRevision': revision,
+      });
 
   Future<ManagementJson> savePreferences(
     int revision,

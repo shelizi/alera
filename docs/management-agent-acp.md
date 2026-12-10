@@ -234,8 +234,85 @@ no full historical instruction, setting values, report text or native
 transcript paths, and no historical approval buttons. Classic/mobile and
 native GPUI provide newest/newer/older and exact Action ID lookup, reset
 the archive on session changes and do not restore old action admission.
-The new shared Flutter archive test and previous regressions passed
-7/7. Current Rust archive and native GPUI validation remain pending.
+Commit 6d96b76d9 passed 54 focused Rust tests, seven shared Flutter
+tests and the native GPUI cargo check.
+
+### Global Management Agent attention
+
+The compact attention RPC is a read-only, authenticated desktop/mobile
+surface. It reports pending approval counts and exact named session IDs,
+plus up to 32 recently updated durable action outcomes from non-archived
+sessions. A global updatedAt/actionId index supports the bounded query.
+No transcript, native provider identity, instruction, reviewed setting
+value or report text is returned. A native turn end is not task success.
+The mobile capability mobileManagementAttentionV1 gates the entry's
+additional foreground polling, with the original paired-device and
+Host access checks still enforced. The mobile Sheet's narrow route
+allowlist also includes the historical actionReceipts read.
+
+Classic, GPUI and mobile entries can poll attention without opening a
+conversation or loading its history. The shared Flutter monitor suspends
+polling outside the foreground/current route; GPUI polls while its
+Management Agent entity is retained by the running Workbench. Both poll
+about every three seconds, single-flight, and suppress stale counts on
+failed reads. The first valid snapshot is a baseline, not a notification
+replay. A changed delivery/result or observed native turn end is counted
+once per action, with bounded per-client seen/unread state. The entry
+opens the exact pending session first, then an unread result session,
+and acknowledges local result indicators for the chosen session. Host
+changes discard previous client notification state. These are in-app
+indicators, not OS push notifications or a durable unread queue. A bounded
+recent snapshot cannot guarantee delivery of every intervening outcome;
+the historical receipt archive remains the authoritative read surface.
+The attention increment passed 54 focused Rust tests and 9/9 shared
+Flutter tests (including baseline, deduplication, exact navigation and
+invalid snapshot tests). The attention and initial diagnostic GPUI cargo
+check also passed.
+
+### Explicit ACP adapter diagnostics
+
+Desktop settings can request probeProvider for an exact provider and saved
+preferences revision; unsaved executable changes must be saved first.
+The Host launches only the resolved preset, using a dedicated private
+probe directory. It performs ACP initialize only, advertises the
+negotiated protocol and resume/MCP transport capabilities, and requests
+child cleanup. It does not create/load a conversation, authenticate,
+install adapters, grant permissions, register MCP servers or send a
+prompt. Raw errors, initialization payloads and stderr are not exposed.
+Only one diagnostic process may run at once, sharing the existing
+management process capacity. The Host actor remains responsive; provider
+discovery returns checking or a sanitized result tied to the saved
+revision, configured path and a resolved launch file stamp (canonical
+path, size and modification time). The probe checks the stamp again
+after initialization. This detects observed launch-file changes, not
+changes to all binaries invoked by a shim. Logical probe completion
+is published before notifying the Host, including interruption.
+Results are in-memory, not a permanent executable attestation.
+Initialization is not proof of
+login, session creation, prompt execution or process-tree cleanup.
+
+The current host PATH contains the agy, devin and grok presets. Claude
+and Codex CLIs are present, but claude-agent-acp and codex-acp are not on
+PATH. No adapter was installed or reconfigured by this change. Both
+desktop panels expose explicit Test ACP connection and Refresh test
+result controls; mobile cannot start a probe. Pending diagnostics refresh
+automatically while Settings is open, approximately every two seconds
+for at most 30 reads. These reads never launch an adapter or overwrite
+unsaved input; a changed saved preference revision invalidates the
+previous snapshot. The latest shared Flutter suite passed 10/10,
+including explicit initiation, exact revision, automatic result refresh,
+unsaved input retention and stale-revision invalidation.
+
+The initial diagnostics passed 39 CLI/Host and 16 core regression tests.
+The opt-in real-host initialize check completed on all five presets:
+agy, Devin and Grok negotiated ACP v1 and advertised loadSession.
+Devin and Grok advertised HTTP and SSE MCP transports; agy did not.
+Claude and Codex ACP adapters remain unavailable on PATH. Direct child
+cleanup reported success for the three initialized adapters. A separate
+opt-in test creates an isolated native session and requests exact
+session/load in a new process, without registering MCP or sending a
+prompt. Latest Rust metadata/lifecycle regression, live session
+roundtrip, and updated GPUI compile results are pending.
 
 ## Multi-session backend and client contract
 

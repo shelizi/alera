@@ -57,6 +57,7 @@ use super::request_route_policy::request_route_policy;
 /// the negotiated wire range. An omission leaves phones on the older code path.
 pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     "mobileManagementAgentV1",
+    "mobileManagementAttentionV1",
     "configurationSyncV1",
     "relayAuthorizationRenewalV1",
     RUNTIME_HOST_CAPABILITY,

@@ -163,6 +163,222 @@ Future<void> disposePanel(WidgetTester tester) async {
 
 void main() {
   testWidgets(
+    'desktop ACP diagnostic is explicit and uses saved revision only',
+    (tester) async {
+      final calls = <(String, ManagementJson)>[];
+      var savedRevision = 7;
+      var probe = <String, Object?>{
+        'status': 'notTested',
+        'handshakeVerified': false,
+      };
+      final client = ManagementAgentClient((method, payload, _) async {
+        calls.add((method, payload));
+        return switch (method) {
+          'managementAgent.sessions' => {'items': []},
+          'managementAgent.preferences' => {
+            'revision': 7,
+            'preferences': {
+              'defaultProvider': 'codex',
+              'mcpEnabled': true,
+              'adapterPaths': <String, Object?>{},
+            },
+          },
+          'managementAgent.providers' => {
+            'preferencesRevision': savedRevision,
+            'items': [
+              {'provider': 'codex', 'available': true, 'probe': probe},
+            ],
+          },
+          'managementAgent.probeProvider' => probe = {
+            'status': 'checking',
+            'handshakeVerified': false,
+          },
+          _ => throw StateError('Unexpected request: $method'),
+        };
+      });
+      tester.view.physicalSize = const Size(1024, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 900,
+                height: 720,
+                child: ManagementAgentPanel(
+                  client: client,
+                  memory: ManagementSessionMemory(),
+                  expanded: true,
+                  onClose: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await settle(tester);
+      await tester.tap(find.byTooltip('Settings'));
+      await settle(tester);
+      expect(
+        calls.where((r) => r.$1 == 'managementAgent.probeProvider'),
+        isEmpty,
+      );
+      final testButton = find.widgetWithText(
+        OutlinedButton,
+        'Test ACP connection',
+      );
+      expect(testButton, findsOneWidget);
+      await tester.ensureVisible(testButton);
+      await tester.tap(testButton);
+      await settle(tester);
+      expect(
+        calls.where((r) => r.$1 == 'managementAgent.probeProvider').single.$2,
+        {'provider': 'codex', 'expectedRevision': 7},
+      );
+      expect(find.text('ACP initialize: checking'), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(testButton).onPressed, isNull);
+      probe = {
+        'status': 'initialized',
+        'handshakeVerified': true,
+        'protocolVersion': 1,
+        'loadSession': true,
+        'sessionVerified': false,
+        'promptVerified': false,
+      };
+      final path = find.widgetWithText(
+        TextField,
+        'ACP adapter path (optional)',
+      );
+      await tester.ensureVisible(path);
+      await tester.enterText(path, 'unsaved-adapter-path');
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(find.text('ACP initialize: initialized'), findsOneWidget);
+      expect(find.textContaining('Resume: supported'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(path).controller!.text,
+        'unsaved-adapter-path',
+      );
+      expect(tester.widget<OutlinedButton>(testButton).onPressed, isNull);
+      savedRevision = 8;
+      final refresh = find.widgetWithText(TextButton, 'Refresh test result');
+      await tester.ensureVisible(refresh);
+      await tester.tap(refresh);
+      await settle(tester);
+      expect(find.text('ACP initialize: notTested'), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(testButton).onPressed, isNull);
+      expect(
+        calls.where((r) => r.$1 == 'managementAgent.probeProvider'),
+        hasLength(1),
+      );
+      expect(
+        calls.where(
+          (r) => r.$1.endsWith('.prompt') || r.$1.endsWith('.createSession'),
+        ),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
+    'attention badge baselines old results, deduplicates updates and opens exact session',
+    (tester) async {
+      final action = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+      var snapshot = <String, Object?>{
+        'version': 1,
+        'pendingCount': 0,
+        'pendingSessions': [],
+        'results': [
+          {
+            'managementSessionId': session,
+            'actionId': action,
+            'status': 'delivered',
+            'taskStatus': null,
+            'taskSuccessVerified': false,
+          },
+        ],
+      };
+      var calls = 0;
+      String? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ManagementAttentionButton(
+              load: () async {
+                calls++;
+                return snapshot;
+              },
+              onTap: (id) => selected = id,
+            ),
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, false);
+      snapshot = {
+        ...snapshot,
+        'results': [
+          {
+            'managementSessionId': session,
+            'actionId': action,
+            'status': 'delivered',
+            'taskStatus': 'turnEnded',
+            'taskSuccessVerified': false,
+          },
+        ],
+      };
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, true);
+      expect(find.text('1'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(find.text('1'), findsOneWidget);
+      await tester.tap(find.byType(IconButton));
+      await settle(tester);
+      expect(selected, session);
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, false);
+      expect(calls, greaterThanOrEqualTo(3));
+      await disposePanel(tester);
+    },
+  );
+  test(
+    'attention rejects inconsistent counts and never reports old result as new',
+    () {
+      final tracker = ManagementAttention();
+      final result = {
+        'managementSessionId': session,
+        'actionId': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        'status': 'delivered',
+        'taskStatus': null,
+        'taskSuccessVerified': false,
+      };
+      final snapshot = <String, Object?>{
+        'version': 1,
+        'pendingCount': 2,
+        'pendingSessions': [
+          {'managementSessionId': session, 'count': 2},
+        ],
+        'results': [result],
+      };
+      tracker.update(snapshot);
+      expect(tracker.pendingCount, 2);
+      expect(tracker.unreadCount, 0);
+      expect(
+        () => tracker.update({...snapshot, 'pendingCount': 3}),
+        throwsFormatException,
+      );
+      expect(tracker.pendingCount, 2);
+      tracker.invalidate(forget: true);
+      expect(tracker.target, isNull);
+      tracker.update(snapshot);
+      expect(tracker.unreadCount, 0);
+    },
+  );
+  testWidgets(
     'receipt archive pages and exact lookup remain scoped and read only',
     (tester) async {
       final f = Fixture()

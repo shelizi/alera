@@ -356,6 +356,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
 
     let policy = match request_type {
         "mobile.management.access"
+        | "mobile.management.attention"
         | "mobile.management.sessions"
         | "mobile.management.sessionStatus"
         | "mobile.management.sessionHistory"

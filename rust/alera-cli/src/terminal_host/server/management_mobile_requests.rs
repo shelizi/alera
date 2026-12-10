@@ -18,6 +18,7 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
     // (exact accepted fields, named session required, live generation required)
     Some(match method {
         "access" => (&[], false, false),
+        "attention" => (&[], false, false),
         "sessions" => (&["includeArchived"], false, false),
         "sessionStatus" | "startSession" | "flushHistory" => {
             (&["managementSessionId"], true, false)
@@ -109,9 +110,8 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     use ManagementMobileAccess::*;
     match method {
         "access" => true,
-        "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "events" => {
-            mode != Disabled
-        }
+        "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
+        | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
         | "flushHistory" => matches!(mode, Control | Review),
@@ -406,6 +406,13 @@ mod tests {
             .unwrap();
         assert_eq!(view["live"]["pendingApprovals"], 1);
         assert!(view["live"].get("actions").is_none());
+        let attention = actor
+            .handle_mobile_management_request(3, "mobile.management.attention", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(attention["pendingCount"], 1);
+        assert_eq!(attention["pendingSessions"][0]["managementSessionId"], id);
+        assert_eq!(attention["results"], json!([]));
         prefs.preferences.mobile_access = ManagementMobileAccess::Review;
         actor
             .runtime_store
@@ -471,6 +478,14 @@ mod tests {
             .unwrap();
         assert_eq!(durable[0]["status"], "applied");
         assert_eq!(durable[0]["actionId"], proposal["actionId"]);
+        let attention = actor
+            .handle_mobile_management_request(3, "mobile.management.attention", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(attention["pendingCount"], 0);
+        assert_eq!(attention["results"][0]["actionId"], proposal["actionId"]);
+        assert_eq!(attention["results"][0]["status"], "applied");
+        assert!(attention["results"][0].get("action").is_none());
         let archive = actor
             .handle_mobile_management_request(
                 3,

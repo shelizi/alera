@@ -5,6 +5,135 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+/// Small foreground-only dock monitor. Its read request carries no session
+/// transcript or approval payload. Reconnection errors hide stale counts.
+class ManagementAttentionButton extends StatefulWidget {
+  const ManagementAttentionButton({
+    super.key,
+    required this.load,
+    required this.onTap,
+    this.active = true,
+    this.open = false,
+    this.compact = false,
+    this.connectionIdentity,
+  });
+  final Future<ManagementJson> Function() load;
+  final void Function(String? target) onTap;
+  final bool active;
+  final bool open;
+  final bool compact;
+  final Object? connectionIdentity;
+  @override
+  State<ManagementAttentionButton> createState() =>
+      _ManagementAttentionButtonState();
+}
+
+class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
+    with WidgetsBindingObserver {
+  final _attention = ManagementAttention();
+  Timer? _timer;
+  bool _busy = false;
+  bool _foreground = true;
+  int _epoch = 0;
+  bool get _enabled => widget.active && _foreground;
+  @override
+  void initState() {
+    super.initState();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_refresh()));
+  }
+
+  @override
+  void didUpdateWidget(covariant ManagementAttentionButton old) {
+    super.didUpdateWidget(old);
+    if (old.active != widget.active ||
+        !identical(old.connectionIdentity, widget.connectionIdentity)) {
+      _epoch++;
+      _timer?.cancel();
+      _attention.invalidate(
+        forget: !identical(old.connectionIdentity, widget.connectionIdentity),
+      );
+      if (_enabled) unawaited(_refresh());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    setState(() {
+      _foreground = state == AppLifecycleState.resumed;
+      _epoch++;
+      _attention.invalidate();
+    });
+    _timer?.cancel();
+    if (_enabled) unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    if (!mounted || !_enabled || _busy) return;
+    _timer?.cancel();
+    _busy = true;
+    final epoch = _epoch;
+    try {
+      final value = await widget.load();
+      if (!mounted || epoch != _epoch || !_enabled) return;
+      setState(() => _attention.update(value));
+    } catch (_) {
+      if (mounted && epoch == _epoch)
+        setState(() => _attention.invalidate(forget: true));
+    } finally {
+      _busy = false;
+      if (mounted && _enabled) {
+        _timer = Timer(
+          Duration(seconds: epoch == _epoch ? 3 : 0),
+          () => unawaited(_refresh()),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _epoch++;
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = _attention.pendingCount + _attention.unreadCount;
+    final icon = Badge(
+      isLabelVisible: count > 0,
+      label: Text(count > 99 ? '99+' : '$count'),
+      child: Icon(
+        widget.open ? Icons.smart_toy : Icons.smart_toy_outlined,
+        size: widget.compact ? 16 : 24,
+      ),
+    );
+    void tap() {
+      final target = widget.open ? null : _attention.target;
+      if (target != null) setState(() => _attention.acknowledge(target));
+      widget.onTap(target);
+    }
+
+    return widget.compact
+        ? Tooltip(
+            message: _attention.tooltip,
+            child: InkWell(
+              onTap: tap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: icon,
+              ),
+            ),
+          )
+        : IconButton(tooltip: _attention.tooltip, onPressed: tap, icon: icon);
+  }
+}
+
 /// On-demand archive pages are kept separate from the frequently refreshed
 /// recent receipts. Unmounting on scope or policy change discards every page.
 class _ManagementReceiptArchive extends StatefulWidget {
@@ -251,6 +380,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   int? _lastSavedCursor;
   String? _error;
   Timer? _timer;
+  Timer? _probeTimer;
+  bool _probePolling = false;
+  int _probePolls = 0;
+  int _probeEpoch = 0;
 
   ManagementSessionMemory get _memory => widget.memory;
   ManagementSessionCache? get _cache =>
@@ -310,6 +443,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       _lastHistory = null;
       _historyCaughtUp = false;
       _timer?.cancel();
+      _probeTimer?.cancel();
+      _probeEpoch++;
+      if (_canControl && _settings) _scheduleProbePoll();
       if (_canRead) unawaited(_refresh());
     }
     if (oldWidget.expanded != widget.expanded) {
@@ -340,6 +476,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     _disposed = true;
     _rememberScroll();
     _timer?.cancel();
+    _probeEpoch++;
+    _probeTimer?.cancel();
     _draft.removeListener(_rememberDraft);
     _draft.dispose();
     _scroll.dispose();
@@ -428,8 +566,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       return;
     }
     final prefs = await widget.client.preferences();
-    final providers = await widget.client.providers();
-    if (!mounted) return;
+    final snapshot = await widget.client.providerSnapshot();
+    final providers = managementItems(snapshot['items']);
+    if (!mounted || !_canControl) return;
+    if (snapshot['preferencesRevision'] != null &&
+        snapshot['preferencesRevision'] != prefs['revision']) {
+      throw StateError('Adapter settings changed during discovery.');
+    }
     final values = managementJson(prefs['preferences']);
     setState(() {
       _preferences = prefs;
@@ -440,6 +583,78 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       _historySearchEnabled = values['historySearchEnabled'] == true;
       _loadAdapter();
     });
+    _probeEpoch++;
+    _probePolls = 0;
+    _scheduleProbePoll();
+  }
+
+  bool get _hasCheckingProbe => _providers.any(
+    (p) =>
+        p['probe'] is Map && managementJson(p['probe'])['status'] == 'checking',
+  );
+
+  void _scheduleProbePoll() {
+    _probeTimer?.cancel();
+    if (!mounted ||
+        !_settings ||
+        _mobile ||
+        !_canControl ||
+        !_hasCheckingProbe ||
+        _probePolls >= 30)
+      return;
+    _probeTimer = Timer(
+      const Duration(seconds: 2),
+      () => unawaited(_pollProbe()),
+    );
+  }
+
+  Future<void> _updateProviderSnapshot() async {
+    final epoch = _probeEpoch;
+    final revision = _preferences?['revision'];
+    final result = await widget.client.providerSnapshot();
+    if (!mounted ||
+        !_settings ||
+        !_canControl ||
+        epoch != _probeEpoch ||
+        _preferences?['revision'] != revision)
+      return;
+    if (result['preferencesRevision'] != null &&
+        result['preferencesRevision'] != revision) {
+      setState(() {
+        _providers = [
+          for (final p in _providers)
+            {
+              ...p,
+              'probe': {'status': 'notTested', 'handshakeVerified': false},
+              'handshakeVerified': false,
+            },
+        ];
+        _preferences = null;
+        _error =
+            'Saved adapter settings changed. Refresh adapters before testing.';
+      });
+      return;
+    }
+    setState(() => _providers = managementItems(result['items']));
+  }
+
+  Future<void> _pollProbe() async {
+    if (!mounted || !_settings || _mobile || !_canControl || !_hasCheckingProbe)
+      return;
+    if (_busy || _refreshing || _loadingOlder || _probePolling) {
+      _scheduleProbePoll();
+      return;
+    }
+    _probePolling = true;
+    _probePolls++;
+    try {
+      await _updateProviderSnapshot();
+    } catch (_) {
+      /* Manual refresh remains available after a bounded retry. */
+    } finally {
+      _probePolling = false;
+      _scheduleProbePoll();
+    }
   }
 
   void _loadAdapter() {
@@ -802,6 +1017,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   };
 
   Widget _configuration() {
+    final provider = _providers
+        .where((p) => p['provider'] == _prefProvider)
+        .firstOrNull;
+    final probe = provider?['probe'] is Map
+        ? managementJson(provider!['probe'])
+        : <String, Object?>{};
+    final savedPaths = _preferences == null
+        ? <String, Object?>{}
+        : managementJson(
+            managementJson(_preferences!['preferences'])['adapterPaths'],
+          );
+    final savedPath = savedPaths[_prefProvider]?.toString() ?? '';
+    final probeStatus = probe['status']?.toString() ?? 'notTested';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -835,12 +1063,85 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         TextField(
           controller: _adapter,
           enabled: !_busy && _prefProvider != null,
+          onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
             labelText: 'ACP adapter path (optional)',
             hintText: 'Use installed PATH by default',
             isDense: true,
           ),
         ),
+        if (provider != null && probe.isNotEmpty) ...[
+          Text('ACP initialize: $probeStatus'),
+          if (probe['handshakeVerified'] == true)
+            Text(
+              "Protocol ${probe['protocolVersion']} · Resume: ${probe['loadSession'] == true ? 'supported' : 'not advertised'}",
+            ),
+          if (probe['handshakeVerified'] == true)
+            Text(
+              "MCP HTTP: ${probe['mcpHttp'] == true ? 'supported' : 'not advertised'} · SSE: ${probe['mcpSse'] == true ? 'supported' : 'not advertised'}",
+            ),
+          if (probe['checkedAt'] is String)
+            Text("Last checked: ${probe['checkedAt']}"),
+          if (probe['remoteCode'] != null)
+            Text("Adapter error code: ${probe['remoteCode']}"),
+          const Text(
+            'Tests the saved adapter only. Conversation creation, login and prompt are not verified.',
+          ),
+          Wrap(
+            children: [
+              OutlinedButton(
+                onPressed:
+                    _busy ||
+                        _prefProvider == null ||
+                        _preferences == null ||
+                        _adapter.text.trim() != savedPath ||
+                        probeStatus == 'checking' ||
+                        provider['available'] != true
+                    ? null
+                    : () => unawaited(
+                        _run(() async {
+                          final id = _prefProvider!;
+                          final result = await widget.client.probeProvider(
+                            id,
+                            _preferences!['revision'] as int,
+                          );
+                          if (!mounted) return;
+                          setState(
+                            () => _providers = [
+                              for (final p in _providers)
+                                if (p['provider'] == id)
+                                  {
+                                    ...p,
+                                    'probe': result,
+                                    'handshakeVerified': false,
+                                  }
+                                else
+                                  p,
+                            ],
+                          );
+                          _probePolls = 0;
+                          _scheduleProbePoll();
+                        }),
+                      ),
+                child: const Text('Test ACP connection'),
+              ),
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => unawaited(
+                        _run(() async {
+                          await _updateProviderSnapshot();
+                          _probePolls = 0;
+                          _scheduleProbePoll();
+                        }),
+                      ),
+                child: const Text('Refresh test result'),
+              ),
+            ],
+          ),
+          if (_adapter.text.trim() != savedPath)
+            const Text('Save adapter path before testing.'),
+        ],
         SwitchListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
@@ -1820,6 +2121,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                             _rememberScroll();
                             _restoreOffset = true;
                             setState(() => _settings = !_settings);
+                            _probeEpoch++;
+                            _probeTimer?.cancel();
                             if (_settings)
                               unawaited(_run(_loadPreferences));
                             else

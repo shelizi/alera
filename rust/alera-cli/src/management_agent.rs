@@ -269,13 +269,168 @@ impl Drop for Run {
     }
 }
 
+/// A lightweight snapshot of the resolved launch file, not an attestation
+/// of the transitive executables behind a Windows shim.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AdapterFileStamp {
+    path: PathBuf,
+    len: u64,
+    modified: std::time::SystemTime,
+}
+impl AdapterFileStamp {
+    pub(crate) fn read(path: &Path) -> Option<Self> {
+        let path = std::fs::canonicalize(path).ok()?;
+        let meta = path.metadata().ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        Some(Self {
+            path,
+            len: meta.len(),
+            modified: meta.modified().ok()?,
+        })
+    }
+}
+
+type AdapterProbeResult = Arc<Mutex<(Option<AdapterFileStamp>, Value)>>;
+struct AdapterProbe {
+    revision: u64,
+    configured: Option<PathBuf>,
+    result: AdapterProbeResult,
+    task: JoinHandle<()>,
+}
+impl AdapterProbe {
+    // Publish logical completion before notifying the Host. The join
+    // handle may not have returned yet when its completion event arrives.
+    fn running(&self) -> bool {
+        !self.task.is_finished()
+            && self.result.lock().unwrap_or_else(|p| p.into_inner()).1["status"] == "checking"
+    }
+}
+struct ProbeFinishGuard {
+    result: AdapterProbeResult,
+    notify: Option<Box<dyn FnOnce() + Send>>,
+}
+impl Drop for ProbeFinishGuard {
+    fn drop(&mut self) {
+        {
+            let mut result = self.result.lock().unwrap_or_else(|p| p.into_inner());
+            if result.1["status"] == "checking" {
+                result.1 = json!({"status":"interrupted","handshakeVerified":false,"sessionVerified":false,"promptVerified":false});
+            }
+        }
+        if let Some(notify) = self.notify.take() {
+            notify();
+        }
+    }
+}
+impl Drop for AdapterProbe {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
 #[derive(Default)]
 pub struct ManagementAgent {
     run: Option<Run>,
     named: BTreeMap<String, Run>,
+    probes: BTreeMap<ManagementProvider, AdapterProbe>,
 }
 
 impl ManagementAgent {
+    pub(crate) fn probe_status(
+        &self,
+        provider: ManagementProvider,
+        revision: u64,
+        configured: Option<&Path>,
+        resolved: Option<&AdapterFileStamp>,
+    ) -> Value {
+        let Some(probe) = self
+            .probes
+            .get(&provider)
+            .filter(|p| p.revision == revision && p.configured.as_deref() == configured)
+        else {
+            return json!({"status":"notTested","handshakeVerified":false});
+        };
+        let result = probe.result.lock().unwrap_or_else(|p| p.into_inner());
+        if result.1["status"] != "checking" && result.0.as_ref() != resolved {
+            return json!({"status":"notTested","handshakeVerified":false});
+        }
+        if result.1["status"] == "checking" && probe.task.is_finished() {
+            return json!({"status":"interrupted","handshakeVerified":false});
+        }
+        result.1.clone()
+    }
+
+    pub(crate) fn start_adapter_probe(
+        &mut self,
+        provider: ManagementProvider,
+        revision: u64,
+        configured: Option<PathBuf>,
+        cwd: PathBuf,
+        on_finished: impl FnOnce() + Send + 'static,
+    ) -> Result<Value, ManagerError> {
+        if self.probes.values().any(AdapterProbe::running)
+            || self.occupied_count() >= MAX_RUNNING_SESSIONS
+        {
+            return Err(ManagerError::Busy);
+        }
+        let initial = json!({"status":"checking","handshakeVerified":false,"sessionVerified":false,"promptVerified":false});
+        let result = Arc::new(Mutex::new((None, initial.clone())));
+        let shared = result.clone();
+        let guard = ProbeFinishGuard {
+            result: shared.clone(),
+            notify: Some(Box::new(on_finished)),
+        };
+        let path_override = configured.clone();
+        let task = tokio::spawn(async move {
+            let _guard = guard;
+            let directory = cwd.clone();
+            let resolved = tokio::task::spawn_blocking(move || {
+                alera_core::runtime::prepare_private_runtime_directory(&directory)?;
+                let path = resolve_preset(provider, path_override)?;
+                let stamp = AdapterFileStamp::read(&path).ok_or(AcpError::InvalidLaunch)?;
+                Ok::<_, AcpError>((path, stamp))
+            })
+            .await;
+            let (path, mut outcome) = match resolved {
+                Ok(Ok((path, stamp))) => {
+                    let outcome = crate::management_acp_transport::probe_initialized_adapter(
+                        provider, &path, &cwd,
+                    )
+                    .await;
+                    let after = tokio::task::spawn_blocking(move || AdapterFileStamp::read(&path))
+                        .await
+                        .ok()
+                        .flatten();
+                    if after.as_ref() == Some(&stamp) {
+                        (Some(stamp), outcome)
+                    } else {
+                        (
+                            after,
+                            json!({"status":"adapterChanged","handshakeVerified":false,"sessionVerified":false,"promptVerified":false}),
+                        )
+                    }
+                }
+                _ => (
+                    None,
+                    json!({"status":"adapterUnavailable","handshakeVerified":false,"sessionVerified":false,"promptVerified":false}),
+                ),
+            };
+            outcome["checkedAt"] = json!(chrono::Utc::now());
+            *shared.lock().unwrap_or_else(|p| p.into_inner()) = (path, outcome);
+        });
+        self.probes.insert(
+            provider,
+            AdapterProbe {
+                revision,
+                configured,
+                result,
+                task,
+            },
+        );
+        Ok(initial)
+    }
     #[cfg(test)]
     pub(crate) fn test_begin_action_turn(&self, generation: &str) -> String {
         let run = self.exact(generation).unwrap();
@@ -387,7 +542,7 @@ impl ManagementAgent {
     }
 
     pub fn is_active(&self) -> bool {
-        self.active_count() > 0
+        self.active_count() > 0 || self.probes.values().any(AdapterProbe::running)
     }
     pub fn active_count(&self) -> usize {
         self.run
@@ -397,11 +552,13 @@ impl ManagementAgent {
             .count()
     }
     fn occupied_count(&self) -> usize {
-        self.run
-            .iter()
-            .chain(self.named.values())
-            .filter(|r| !r.task.is_finished() || state(&r.shared).phase.active())
-            .count()
+        self.probes.values().filter(|p| p.running()).count()
+            + self
+                .run
+                .iter()
+                .chain(self.named.values())
+                .filter(|r| !r.task.is_finished() || state(&r.shared).phase.active())
+                .count()
     }
 
     pub fn named_status(&self, id: &str) -> Option<Value> {
@@ -747,6 +904,7 @@ impl ManagementAgent {
     }
 
     pub async fn shutdown(&mut self) {
+        self.probes.clear();
         let mut runs = std::mem::take(&mut self.named)
             .into_values()
             .collect::<Vec<_>>();
@@ -1162,6 +1320,191 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn management_adapter_probe_invalidates_changed_file_and_finishes_before_callback() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("adapter");
+        std::fs::write(&path, b"first").unwrap();
+        let stamp = AdapterFileStamp::read(&path).unwrap();
+        let result: AdapterProbeResult = Arc::new(Mutex::new((
+            Some(stamp.clone()),
+            json!({"status":"initialized","handshakeVerified":true}),
+        )));
+        let mut manager = ManagementAgent::default();
+        manager.probes.insert(
+            ManagementProvider::Codex,
+            AdapterProbe {
+                revision: 1,
+                configured: Some(path.clone()),
+                result: result.clone(),
+                task: tokio::spawn(std::future::pending()),
+            },
+        );
+        assert!(!manager.is_active()); // join handle has not returned
+        assert_eq!(
+            manager.probe_status(ManagementProvider::Codex, 1, Some(&path), Some(&stamp))
+                ["handshakeVerified"],
+            true
+        );
+        std::fs::write(&path, b"updated launch file").unwrap();
+        let changed = AdapterFileStamp::read(&path).unwrap();
+        assert_ne!(stamp, changed);
+        assert_eq!(
+            manager.probe_status(ManagementProvider::Codex, 1, Some(&path), Some(&changed))
+                ["status"],
+            "notTested"
+        );
+        let observed = result.clone();
+        result.lock().unwrap().1 = json!({"status":"checking"});
+        assert!(manager.is_active());
+        drop(ProbeFinishGuard {
+            result,
+            notify: Some(Box::new(move || {
+                assert_eq!(observed.lock().unwrap().1["status"], "interrupted");
+            })),
+        });
+        assert!(!manager.is_active());
+    }
+
+    #[tokio::test]
+    async fn management_adapter_probe_is_revision_scoped_and_does_not_create_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut manager = ManagementAgent::default();
+        let missing = dir.path().join(if cfg!(windows) {
+            "codex-acp.exe"
+        } else {
+            "codex-acp"
+        });
+        let started = manager
+            .start_adapter_probe(
+                ManagementProvider::Codex,
+                7,
+                Some(missing.clone()),
+                dir.path().join("probe"),
+                || {},
+            )
+            .unwrap();
+        assert_eq!(started["status"], "checking");
+        assert_eq!(
+            manager.probe_status(ManagementProvider::Codex, 8, Some(&missing), None)["status"],
+            "notTested"
+        );
+        let probe = manager.probes.get_mut(&ManagementProvider::Codex).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), &mut probe.task)
+            .await
+            .unwrap()
+            .unwrap();
+        let result = manager.probe_status(ManagementProvider::Codex, 7, Some(&missing), None);
+        assert_eq!(result["status"], "adapterUnavailable");
+        assert_eq!(result["handshakeVerified"], false);
+        assert_eq!(result["sessionVerified"], false);
+        assert_eq!(manager.active_count(), 0);
+        assert!(!manager.is_active());
+        assert!(manager.named.is_empty());
+    }
+
+    // Opt-in real-host diagnostic, never part of unattended regression tests.
+    #[tokio::test]
+    #[ignore = "launches locally installed ACP adapters for initialize-only diagnostics"]
+    async fn management_installed_adapter_initialize_probe() {
+        let dir = tempfile::tempdir().unwrap();
+        for provider in ManagementProvider::ALL {
+            let result = match resolve_preset(provider, None) {
+                Ok(path) => {
+                    crate::management_acp_transport::probe_initialized_adapter(
+                        provider,
+                        &path,
+                        dir.path(),
+                    )
+                    .await
+                }
+                Err(_) => {
+                    json!({"status":"adapterUnavailable","handshakeVerified":false,"sessionVerified":false,"promptVerified":false})
+                }
+            };
+            assert_eq!(result["sessionVerified"], false);
+            assert_eq!(result["promptVerified"], false);
+            println!(
+                "MANAGEMENT_ACP_PROBE {}",
+                json!({"provider":provider,"result":result})
+            );
+        }
+    }
+
+    /// Opt-in provider acceptance. Creates one separate native conversation
+    /// per installed provider, never touches existing user conversations,
+    /// registers MCP, answers authentication, or sends a prompt.
+    #[tokio::test]
+    #[ignore = "creates isolated native ACP test conversations and reloads their exact IDs"]
+    async fn management_installed_adapter_session_roundtrip() {
+        let root = tempfile::tempdir().unwrap();
+        for (index, provider) in ManagementProvider::ALL.into_iter().enumerate() {
+            let cwd = root.path().join(format!("provider-{index}"));
+            std::fs::create_dir(&cwd).unwrap();
+            let mut result = json!({"handshakeVerified":false,"sessionVerified":false,
+                "resumeVerified":false,"promptVerified":false,"cleanupConfirmed":false});
+            if let Ok(path) = resolve_preset(provider, None) {
+                let checked: Result<(), AcpError> = async {
+                    result["stage"] = json!("initialize");
+                    let mut process =
+                        AcpProcess::spawn(provider, &path, &cwd, env!("CARGO_PKG_VERSION")).await?;
+                    result["handshakeVerified"] = json!(true);
+                    result["loadSession"] = json!(process.session.capabilities.load_session);
+                    result["stage"] = json!("sessionNew");
+                    let opened = process.session.open(&cwd, &[], None).await;
+                    let native = if opened.is_ok() {
+                        process.session.session_id().map(str::to_owned)
+                    } else {
+                        None
+                    };
+                    let closed = timeout(Duration::from_secs(3), process.shutdown()).await;
+                    result["cleanupConfirmed"] = json!(matches!(closed, Ok(Ok(()))));
+                    opened?;
+                    let native = native.ok_or(AcpError::UnexpectedResponse)?;
+                    result["sessionVerified"] = json!(true);
+                    if result["cleanupConfirmed"] != true {
+                        return Err(AcpError::Failed);
+                    }
+                    if result["loadSession"] != true {
+                        result["stage"] = json!("loadNotAdvertised");
+                        return Ok(());
+                    }
+                    result["stage"] = json!("resumeInitialize");
+                    let mut resumed =
+                        AcpProcess::spawn(provider, &path, &cwd, env!("CARGO_PKG_VERSION")).await?;
+                    result["stage"] = json!("sessionLoad");
+                    let loaded = resumed.session.open(&cwd, &[], Some(&native)).await;
+                    let same = resumed.session.session_id() == Some(native.as_str());
+                    let closed = timeout(Duration::from_secs(3), resumed.shutdown()).await;
+                    result["cleanupConfirmed"] = json!(matches!(closed, Ok(Ok(()))));
+                    let replay = loaded?;
+                    if !same {
+                        return Err(AcpError::UnexpectedResponse);
+                    }
+                    result["resumeVerified"] = json!(true);
+                    result["replayUpdates"] = json!(replay.len());
+                    result["stage"] = json!("finished");
+                    Ok(())
+                }
+                .await;
+                if let Err(error) = checked {
+                    result["error"] = json!(match error {
+                        AcpError::Remote(code) => format!("remote error {code}"),
+                        AcpError::Io(_) => "launch or I/O failure".into(),
+                        other => other.to_string(),
+                    });
+                }
+            } else {
+                result["stage"] = json!("adapterUnavailable");
+            }
+            assert!(result["resumeVerified"] != true || result["sessionVerified"] == true);
+            println!(
+                "MANAGEMENT_ACP_SESSION {}",
+                json!({"provider":provider,"result":result})
+            );
+        }
+    }
 
     #[tokio::test]
     async fn management_mcp_proof_is_generation_bound_and_revoked_on_stop() {
