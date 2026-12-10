@@ -143,6 +143,8 @@ void main() {
     expect(repository.sessions, hasLength(1));
     expect(container.read(cloudAccountsControllerProvider).value, hasLength(1));
     expect(api.pushTokenDeleteCalls, 0);
+    expect(api.subscriptionDeleteCalls, 0);
+    expect(api.revokeCalls, 1);
   });
 
   test('Revoked Session Can Still Be Removed From The Phone', () async {
@@ -184,6 +186,8 @@ void main() {
     expect(repository.sessions, isEmpty);
     expect(container.read(cloudAccountsControllerProvider).value, isEmpty);
     expect(api.pushTokenDeleteCalls, 0);
+    expect(api.subscriptionDeleteCalls, 0);
+    expect(api.revokeCalls, 1);
   });
 
   test(
@@ -377,13 +381,16 @@ class _RefreshApi(final CloudAccountSession reenrolled)
 
 class _RemovalApi({final Object? removalError}) implements AleraCloudApi {
   int pushTokenDeleteCalls = 0;
+  int subscriptionDeleteCalls = 0;
+  int revokeCalls = 0;
 
   @override
   Future<void> deleteSubscription({
     required CloudAccountSession session,
     required String runtimeId,
   }) {
-    throw removalError ?? StateError('cloud unavailable');
+    subscriptionDeleteCalls += 1;
+    throw StateError('Private cloud must not delete hosted subscriptions');
   }
 
   @override
@@ -425,5 +432,8 @@ class _RemovalApi({final Object? removalError}) implements AleraCloudApi {
   ) async => session;
 
   @override
-  Future<void> revokeSession(CloudAccountSession session) async {}
+  Future<void> revokeSession(CloudAccountSession session) async {
+    revokeCalls += 1;
+    throw removalError ?? StateError('cloud unavailable');
+  }
 }
