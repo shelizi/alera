@@ -16,6 +16,7 @@ void main() {
   late Completer<String?>? pendingPoll;
   late Completer<int>? pendingStart;
   late int navigationStatus;
+  late int previewStatus;
 
   String results({int total = 2}) => jsonEncode({
     'error': null,
@@ -44,13 +45,14 @@ void main() {
     pendingPoll = null;
     pendingStart = null;
     navigationStatus = 2;
+    previewStatus = 1;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       switch (call.method) {
         case 'open':
           return 41;
         case 'update':
-          return 1;
+          return previewStatus;
         case 'close':
           return null;
         case 'searchStart':
@@ -120,6 +122,11 @@ void main() {
       await begin(tester, shortcut: true);
       expect(find.text('營收!A1'), findsOneWidget);
       expect(find.text('1/2 · 2 matches'), findsOneWidget);
+      expect(find.text('Locate'), findsNothing);
+      expect(
+        find.textContaining('Office preview itself is not repositioned'),
+        findsNothing,
+      );
       final request = calls
           .lastWhere((call) => call.method == 'searchStart')
           .arguments;
@@ -220,6 +227,8 @@ void main() {
       );
       expect(copied, isEmpty);
       expect(copyReference, findsOneWidget);
+      expect(find.text('Locate'), findsNothing);
+      expect(find.textContaining('Locate this match'), findsNothing);
       await tester.tap(copyReference);
       await tester.pump();
       expect(copied, [r"'營收'!$A$1"]);
@@ -353,6 +362,57 @@ void main() {
       find.byKey(const ValueKey('document-copy-cell-reference')),
       findsNothing,
     );
+    await finish(tester);
+  });
+
+  testWidgets('Word locates the latest hit only after preview is ready', (
+    tester,
+  ) async {
+    previewStatus = 0;
+    final response = jsonDecode(results()) as Map<String, dynamic>;
+    final hits = response['result']['hits'] as List;
+    hits[0]['location'] = 'Document · Paragraph 110';
+    hits[1]['location'] = 'Document · Paragraph 160';
+    reply = jsonEncode(response);
+    await tester.pumpWidget(surface('report.docx'));
+    await tick(tester);
+    await begin(tester);
+    expect(calls.where((call) => call.method == 'navigate'), isEmpty);
+    await tester.tap(find.byTooltip('Next match'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 9));
+    expect(calls.where((call) => call.method == 'navigate'), isEmpty);
+    previewStatus = 1;
+    await tick(tester);
+    await tick(tester);
+    final navigation = calls.where((call) => call.method == 'navigate');
+    expect(navigation, hasLength(1));
+    expect(
+      jsonDecode(navigation.single.arguments['request'])['location'],
+      'Document · Paragraph 160',
+    );
+    await tick(tester);
+    expect(find.text('Located in Word preview.'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('Clearing search cancels the deferred Word location', (
+    tester,
+  ) async {
+    previewStatus = 0;
+    final response = jsonDecode(results()) as Map<String, dynamic>;
+    response['result']['hits'][0]['location'] = 'Document · Paragraph 110';
+    reply = jsonEncode(response);
+    await tester.pumpWidget(surface('report.docx'));
+    await tick(tester);
+    await begin(tester);
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump();
+    expect(find.text('搜尋測試'), findsNothing);
+    previewStatus = 1;
+    await tick(tester);
+    await tick(tester);
+    expect(calls.where((call) => call.method == 'navigate'), isEmpty);
     await finish(tester);
   });
 

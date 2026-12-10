@@ -17,10 +17,12 @@ class WorkspaceDocumentSearch extends StatefulWidget {
     required this.path,
     required this.channel,
     this.previewId,
+    this.previewReady = true,
   });
   final String root, path;
   final MethodChannel channel;
   final int? previewId;
+  final bool previewReady;
   @override
   WorkspaceDocumentSearchState createState() => WorkspaceDocumentSearchState();
 }
@@ -311,6 +313,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
   int _navStatus = 0;
   Timer? _navTimer;
   bool _navPolling = false;
+  bool _waitingForPreview = false;
   bool _cellContextExpanded = false;
   int? _cellContextSelection;
 
@@ -318,6 +321,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
 
   void _cancelNavigation([MethodChannel? oldChannel]) {
     _navGeneration++;
+    _waitingForPreview = false;
     _navTimer?.cancel();
     _navTimer = null;
     final token = _navToken;
@@ -342,6 +346,15 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
   Future<void> _locate() async {
     if (!_canNavigate || _hits.isEmpty || !_visible || !mounted) return;
     _cancelNavigation();
+    // Search can finish before Office renders the document. Keep the native
+    // navigation deadline for locating a match, not loading the preview.
+    if (!widget.previewReady) {
+      setState(() {
+        _waitingForPreview = true;
+        _navStatus = 1;
+      });
+      return;
+    }
     final token = widget.previewId;
     if (token == null) {
       setState(() => _navStatus = 3);
@@ -405,7 +418,10 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
   }
 
   String get _navigationMessage => switch (_navStatus) {
-    1 => 'Locating in Word preview…',
+    1 =>
+      _waitingForPreview
+          ? 'Loading native document preview…'
+          : 'Locating in Word preview…',
     2 => 'Located in Word preview.',
     3 => 'Native location is unavailable for this match.',
     4 => 'Could not uniquely verify the rendered match.',
@@ -468,12 +484,17 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
       _visible = false;
     } else if (oldWidget.previewId != widget.previewId) {
       _cancelNavigation(oldWidget.channel);
-      if (widget.previewId != null && _hits.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) unawaited(_locate());
-        });
-      }
+      if (_hits.isNotEmpty) _scheduleLocation();
+    } else if (widget.previewReady && _waitingForPreview) {
+      _scheduleLocation();
     }
+  }
+
+  void _scheduleLocation() {
+    final generation = _navGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && generation == _navGeneration) unawaited(_locate());
+    });
   }
 
   @override
@@ -620,7 +641,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
             _move(-1),
       },
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        padding: const EdgeInsets.fromLTRB(12, 3, 12, 5),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -641,12 +662,36 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                       counterText: '',
                       hintText: context.tr('Find in document'),
                       prefixIcon: const Icon(Icons.search, size: 18),
+                      prefixIconConstraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
+                      ),
+                      suffixIcon: _query.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: context.tr('Clear search'),
+                              icon: const Icon(Icons.clear, size: 16),
+                              onPressed: () {
+                                _query.clear();
+                                _changed('');
+                                _focus.requestFocus();
+                              },
+                            ),
+                      suffixIconConstraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
                       border: const OutlineInputBorder(),
                     ),
                   ),
                 ),
                 IconButton(
                   tooltip: context.tr('Match case'),
+                  visualDensity: VisualDensity.compact,
                   isSelected: _caseSensitive,
                   onPressed: () {
                     _invalidate();
@@ -664,6 +709,9 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                   ),
                 ),
                 TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onPressed: _busy
                       ? () {
                           _invalidate();
@@ -674,6 +722,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                 ),
                 IconButton(
                   tooltip: context.tr('Close search'),
+                  visualDensity: VisualDensity.compact,
                   onPressed: _close,
                   icon: const Icon(Icons.close, size: 18),
                 ),
@@ -692,16 +741,19 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                   if (hit != null) ...[
                     IconButton(
                       tooltip: context.tr('Previous match'),
+                      visualDensity: VisualDensity.compact,
                       onPressed: () => _move(-1),
                       icon: const Icon(Icons.keyboard_arrow_up, size: 20),
                     ),
                     IconButton(
                       tooltip: context.tr('Next match'),
+                      visualDensity: VisualDensity.compact,
                       onPressed: () => _move(1),
                       icon: const Icon(Icons.keyboard_arrow_down, size: 20),
                     ),
                     IconButton(
                       tooltip: context.tr('Copy match'),
+                      visualDensity: VisualDensity.compact,
                       onPressed: () => unawaited(
                         Clipboard.setData(
                           ClipboardData(
@@ -778,28 +830,19 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                   ],
                 )
               else if (hit.cellContext != null) ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        context.tr(
-                          'Locate this match in the read-only cell context.',
-                        ),
-                        style: theme.textTheme.bodySmall,
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      _cellContextExpanded = !_cellContextExpanded;
+                      _cellContextSelection = null;
+                    }),
+                    child: Text(
+                      context.tr(
+                        _cellContextExpanded ? 'Hide cells' : 'View cells',
                       ),
                     ),
-                    TextButton(
-                      onPressed: () => setState(() {
-                        _cellContextExpanded = !_cellContextExpanded;
-                        _cellContextSelection = null;
-                      }),
-                      child: Text(
-                        context.tr(
-                          _cellContextExpanded ? 'Hide cells' : 'View cells',
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
                 if (_cellContextExpanded)
                   _CellContextGrid(
@@ -815,13 +858,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                       setState(() => _cellContextSelection = offset);
                     },
                   ),
-              ] else
-                Text(
-                  context.tr(
-                    'Match locations are shown here; the Office preview itself is not repositioned.',
-                  ),
-                  style: theme.textTheme.bodySmall,
-                ),
+              ],
             ],
           ],
         ),

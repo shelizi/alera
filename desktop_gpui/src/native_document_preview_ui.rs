@@ -382,11 +382,19 @@ fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &
                     ).map(|live| live.anchor.handle());
                     let search_changed = s.find.as_mut().is_some_and(|find| {
                         let changed = find.poll();
-                        if blocked { find.navigation.cancel(); return changed; }
-                        if let Ok(exe) = std::env::current_exe() {
-                            return find.navigation.tick(&exe, anchor) || changed;
+                        if blocked {
+                            let previous = find.navigation.status();
+                            if previous == NavigationStatus::Pending {
+                                find.waiting_for_preview = true;
+                            }
+                            find.navigation.cancel();
+                            return changed || previous != NavigationStatus::Idle;
                         }
-                        changed
+                        let started = anchor.is_some() && find.start_location();
+                        if let Ok(exe) = std::env::current_exe() {
+                            return find.navigation.tick(&exe, anchor) || changed || started;
+                        }
+                        changed || started
                     });
                     (desired, changed, status, applied, failed, s.desired.is_some() || s.live.is_some(), search_changed)
                 };
@@ -1039,6 +1047,7 @@ struct DocumentFind {
     error: Option<SearchError>,
     index: usize,
     navigation: NavigationController,
+    waiting_for_preview: bool,
     cell_context_expanded: bool,
     cell_context_selection: Option<(usize, usize)>,
 }
@@ -1047,6 +1056,7 @@ impl DocumentFind {
     fn clear(&mut self) {
         // Dropping the job cancels its supervisor, not the Office preview.
         self.navigation.cancel();
+        self.waiting_for_preview = false;
         self.job = None;
         self.result = None;
         self.error = None;
@@ -1065,11 +1075,17 @@ impl DocumentFind {
         true
     }
     fn locate(&mut self) {
-        if supports_navigation(&self.target.path) {
-            if let Some(hit) = self.result.as_ref().and_then(|r| r.hits.get(self.index)) {
-                self.navigation.request(NavigationHit::from(hit));
-            }
+        self.navigation.cancel();
+        self.waiting_for_preview = supports_navigation(&self.target.path)
+            && self.result.as_ref().and_then(|r| r.hits.get(self.index)).is_some();
+    }
+    fn start_location(&mut self) -> bool {
+        if !self.waiting_for_preview { return false; }
+        self.waiting_for_preview = false;
+        if let Some(hit) = self.result.as_ref().and_then(|r| r.hits.get(self.index)) {
+            self.navigation.request(NavigationHit::from(hit));
         }
+        true
     }
     fn current_cell_context(&self) -> Option<&alera_native_preview::document_search::CellContext> {
         if !self.cell_context_expanded { return None; }
@@ -1128,6 +1144,7 @@ impl Workbench {
             self.native_document_preview.borrow_mut().find = Some(DocumentFind {
                 target, input: input.clone(), _subscription: subscription, case_sensitive: false,
                 job: None, result: None, error: None, index: 0, navigation: NavigationController::default(),
+                waiting_for_preview: false,
                 cell_context_expanded: false,
                 cell_context_selection: None,
             });
@@ -1182,9 +1199,9 @@ impl Workbench {
                 let total = find.result.as_ref().map(|result| result.total);
                 let count = find.result.as_ref().map_or(0, |result| result.hits.len());
                 let hit = find.result.as_ref().and_then(|result| result.hits.get(find.index)).cloned();
-                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit, find.navigation.status(), find.cell_context_expanded, find.cell_context_selection)
+                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit, find.navigation.status(), find.waiting_for_preview, find.cell_context_expanded, find.cell_context_selection)
             });
-        let Some((input, case_sensitive, busy, error, index, total, count, hit, navigation, cell_context_expanded, cell_context_selection)) = snapshot else {
+        let Some((input, case_sensitive, busy, error, index, total, count, hit, navigation, waiting_for_preview, cell_context_expanded, cell_context_selection)) = snapshot else {
             return div().flex().justify_end().px_3().py_1().child(
                 native_components::compact_action("native-document-find-open", "Find in document (Ctrl+F)", true)
                     .on_click(cx.listener(|view, _, window, cx| view.open_document_find(window, cx)))
@@ -1202,7 +1219,7 @@ impl Workbench {
             .on_action(cx.listener(|view, _: &CloseDocumentFind, window, cx| view.close_document_find(window, cx)))
             .on_action(cx.listener(|view, _: &NextDocumentMatch, _, cx| view.step_document_find(1, cx)))
             .on_action(cx.listener(|view, _: &PreviousDocumentMatch, _, cx| view.step_document_find(-1, cx)))
-            .flex().flex_col().gap_1().px_3().py_2()
+            .flex().flex_col().gap_1().px_3().py_1()
             .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
             .child(div().flex().items_center().gap_2()
                 .child(div().flex_1().min_w_0().child(Input::new(&input).w_full()))
@@ -1268,14 +1285,16 @@ impl Workbench {
                 .child(div().max_h(px(72.0)).overflow_hidden().text_sm().child(styled))
                 .when(total.is_some_and(|total| total > count), |panel| panel.child(
                     div().text_xs().text_color(rgb(MUTED)).child("Showing the first 300 matches.")))
-                .child(div().flex().items_center().gap_2()
+                .when(supports_navigation(&target.path), |panel| panel.child(div().flex().items_center().gap_2()
                     .child(div().flex_1().min_w_0().text_xs().text_color(rgb(MUTED))
-                        .child(if supports_navigation(&target.path) {
-                            if navigation == NavigationStatus::Idle { "Word navigation is available for uniquely verified body text." } else { navigation.message() }
-                        } else if cell_context.is_some() {
-                            "Locate this match in the read-only cell context."
-                        } else { "Match locations are shown here; the Office preview itself is not repositioned." }))
-                    .when(cell_context.is_some(), |row| row.child(
+                        .child(if waiting_for_preview { "Loading native document preview…" }
+                            else if navigation == NavigationStatus::Idle { "Word navigation is available for uniquely verified body text." } else { navigation.message() }))
+                    .child(native_components::compact_action("native-document-find-locate", "Locate", true)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() { find.locate(); }
+                            cx.notify();
+                        })))))
+                .when(cell_context.is_some(), |panel| panel.child(div().flex().justify_end().child(
                         native_components::compact_action("native-document-find-cell-context",
                             if cell_context_expanded { "Hide cells" } else { "View cells" }, true)
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -1283,13 +1302,6 @@ impl Workbench {
                                     find.cell_context_expanded = !find.cell_context_expanded;
                                     find.cell_context_selection = None;
                                 }
-                                cx.notify();
-                            }))
-                    ))
-                    .when(supports_navigation(&target.path), |row| row.child(
-                        native_components::compact_action("native-document-find-locate", "Locate", true)
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() { find.locate(); }
                                 cx.notify();
                             }))
                     )));
