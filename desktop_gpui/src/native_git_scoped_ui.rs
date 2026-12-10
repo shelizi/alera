@@ -8,6 +8,16 @@ use std::rc::Rc;
 use alera_gpui_desktop::git_actions::{GitTrackedDiscardPlan, ScopedRemoteAction};
 use alera_gpui_desktop::git_stash_review::{ScopedStashRepository, ScopedStashSavePlan, StashRestoreMode, StashTarget};
 
+/// Route identity is held by the shared page cursor, not inferred from the
+/// outer workbench root or the currently highlighted filename.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ScopedGitDiffRoute {
+    pub(super) scope: GitSourceControlScope,
+    pub(super) row: GitChangeRow,
+    ticket: u64,
+    filter_revision: u64,
+}
+
 #[derive(Default)]
 pub(super) struct ScopedGitUi {
     pub(super) scope: Option<GitSourceControlScope>,
@@ -19,7 +29,6 @@ pub(super) struct ScopedGitUi {
     ticket: u64,
     busy: bool,
     status: String,
-    patch: Option<(GitChangeRow, Result<String, String>)>,
     selection: ScopedChangeSelection,
     filter: ScopedChangeFilter,
     filter_input: Option<Entity<QuickOpenInput>>,
@@ -34,6 +43,10 @@ impl ScopedGitUi {
         !self.busy && self.pending.is_none() && self.unavailable.is_none()
             && self.ticket == ticket
             && self.snapshot.as_ref().is_some_and(|snapshot| self.filter.contains(snapshot, row, filter_revision))
+    }
+    pub(super) fn diff_route_is_current(&self, route: &ScopedGitDiffRoute) -> bool {
+        self.scope.as_ref() == Some(&route.scope)
+            && self.visible_row_is_current(&route.row, route.ticket, route.filter_revision)
     }
     pub(super) fn external_row_is_current(&self, scope: &GitSourceControlScope, row: &GitChangeRow, relative: &Path, ticket: u64, filter_revision: u64) -> bool {
         self.visible_row_is_current(row, ticket, filter_revision)
@@ -112,6 +125,9 @@ impl Workbench {
     fn begin_scoped_git_root(&mut self, relative: PathBuf, explicit: bool, cx: &mut Context<Self>) {
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
+        // Never revive an old root file projection when a scope is entered
+        // and later cleared without selecting another change.
+        self.invalidate_git_file_diff_projection();
         self.scoped_git.pending = Some(root.join(&relative));
         self.scoped_git.clear_stash_save_review();
         self.scoped_git.discard_review = None;
@@ -152,7 +168,6 @@ impl Workbench {
                         view.scoped_git.local_branches = branches;
                         view.scoped_git.commit_input = Some(cx.new(|cx| QuickOpenInput::with_placeholder("Commit message", cx)));
                         view.install_scoped_git_filter(cx);
-                        view.scoped_git.patch = None;
                         view.scoped_git.status.clear();
                     }
                     Err(error) => {
@@ -178,6 +193,7 @@ impl Workbench {
     pub(super) fn clear_scoped_git_root(&mut self, cx: &mut Context<Self>) {
         if self.scoped_git.busy || self.git_action_busy { return; }
         let save_error = self.session_store.as_ref().and_then(|store| store.save_source_control_root(self.model.root(), None).err());
+        self.invalidate_scoped_file_diff();
         self.scoped_git.reset();
         self.clear_git_change_selection();
         self.refresh_git(cx);
@@ -194,8 +210,8 @@ impl Workbench {
             let ui = &mut view.scoped_git;
             if ui.filter_input.as_ref().map(|field| field.entity_id()) != Some(input.entity_id()) { return; }
             if ui.filter.update(input.read(cx).query().to_owned(), &mut ui.selection) {
-                ui.patch = None;
                 ui.discard_review = None;
+                view.invalidate_scoped_file_diff();
             }
             cx.notify();
         }).detach();
@@ -211,8 +227,8 @@ impl Workbench {
             self.restore_scoped_git_root(cx);
             return;
         };
+        self.invalidate_scoped_file_diff();
         self.scoped_git.busy = true;
-        self.scoped_git.patch = None;
         self.scoped_git.clear_stash_save_review();
         self.scoped_git.discard_review = None;
         self.scoped_git.selection.clear();
@@ -345,7 +361,7 @@ impl Workbench {
         let generation = self.workspace_generation;
         self.scoped_git.busy = true;
         self.git_action_busy = true;
-        self.scoped_git.patch = None;
+        self.invalidate_scoped_file_diff();
         self.scoped_git.clear_stash_save_review();
         self.scoped_git.discard_review = None;
         self.scoped_git.selection.clear();
@@ -419,6 +435,7 @@ impl Workbench {
         let Some(snapshot) = self.scoped_git.snapshot.as_ref() else { return; };
         let tracked: Vec<_> = snapshot.visible_rows("").into_iter().filter(|r| r.area != GitChangeArea::Untracked).collect();
         if snapshot.truncated || tracked.is_empty() || tracked.iter().any(|r| r.area == GitChangeArea::Conflicts) { return; }
+        self.invalidate_scoped_file_diff();
         self.scoped_git.busy = true;
         self.scoped_git.discard_review = None;
         self.scoped_git.clear_stash_save_review();
@@ -489,6 +506,7 @@ impl Workbench {
         self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
         let ticket = self.scoped_git.ticket;
         let generation = self.workspace_generation;
+        self.invalidate_scoped_file_diff();
         let reviewed_rows = selected.clone();
         cx.spawn(async move |owner, cx| {
             let result = cx.background_spawn(async move {
@@ -554,9 +572,10 @@ impl Workbench {
         let Some(snapshot) = self.scoped_git.snapshot.as_ref() else { return; };
         if !self.scoped_git.selection.select(row.clone(), &self.scoped_git.filter.rows(snapshot), toggle, shift) { return; }
         self.scoped_git.discard_review = None;
+        self.git_original_request = self.git_original_request.wrapping_add(1);
         if toggle || shift {
-            // Multi-select does not launch a blocking diff request per click.
-            self.scoped_git.patch = None;
+            // Multi-select must not leave the previous single-file projection armed.
+            self.invalidate_scoped_file_diff();
             cx.notify();
         } else {
             self.preview_scoped_git_row(row, expected, filter_revision, cx);
@@ -564,23 +583,65 @@ impl Workbench {
     }
 
     fn preview_scoped_git_row(&mut self, row: GitChangeRow, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
-        if !self.scoped_git.visible_row_is_current(&row, expected, filter_revision) { return; }
+        if !self.scoped_git.visible_row_is_current(&row, expected, filter_revision) || self.git_action_busy { return; }
         let Some(scope) = self.scoped_git.scope.clone() else { return; };
-        self.scoped_git.busy = true;
-        self.scoped_git.patch = None;
-        self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
-        let ticket = self.scoped_git.ticket;
+        if row.area == GitChangeArea::Conflicts {
+            self.invalidate_scoped_file_diff();
+            self.scoped_git.status = "Resolve the conflict before opening a scoped file diff".into();
+            cx.notify(); return;
+        }
+        let route = ScopedGitDiffRoute { scope, row: row.clone(), ticket: expected, filter_revision };
+        self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
+        self.center_git_conflict = None;
+        self.center_git_diff_source = None;
+        self.center_git_diff_hunk = None;
+        self.center_git_diff_rows = Arc::new(Vec::new());
+        self.git_file_diff_paging = None;
+        self.load_git_file_diff_page(row.relative.clone(), Some(row.area), 0, Vec::new(), Some(route), cx);
+        if let Some(page) = self.git_file_diff_paging.as_ref() {
+            self.center_git_diff_source = Some(super::native_action_dialog_ui::GitDialogFileSource {
+                workspace_generation: self.workspace_generation,
+                source_ticket: page.source_ticket,
+                relative: page.relative.clone(),
+                area: page.area,
+            });
+            self.git_original_active = false;
+            self.center_git_diff_scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
+        }
+        cx.notify();
+    }
+
+    fn open_scoped_git_original(&mut self, row: GitChangeRow, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
+        if self.git_action_busy || !self.scoped_git.visible_row_is_current(&row, expected, filter_revision)
+            || !matches!(row.area, GitChangeArea::Staged | GitChangeArea::Changes) { return; }
+        let Some(scope) = self.scoped_git.scope.clone() else { return; };
+        self.git_original_request = self.git_original_request.wrapping_add(1);
+        let request = self.git_original_request;
         let generation = self.workspace_generation;
-        let target = row.clone();
+        let route = ScopedGitDiffRoute { scope, row, ticket: expected, filter_revision };
+        let worker = route.clone();
         cx.spawn(async move |owner,cx| {
             let result = cx.background_spawn(async move {
-                alera_gpui_desktop::git_inspect::read_scoped_file_diff(&scope, &target.relative, target.area)
+                alera_gpui_desktop::git_inspect::read_scoped_git_original_snapshot(
+                    &worker.scope, &worker.row.relative, worker.row.area,
+                )
             }).await;
             owner.update(cx, |view,cx| {
-                if view.workspace_generation != generation || view.scoped_git.ticket != ticket { return; }
-                view.scoped_git.busy = false;
-                if view.scoped_git.filter.revision() == filter_revision {
-                    view.scoped_git.patch = Some((row,result));
+                if view.workspace_generation != generation || view.git_original_request != request
+                    || !view.scoped_git.diff_route_is_current(&route) || view.git_action_busy { return; }
+                match result.and_then(|snapshot| view.git_original_tabs.open(snapshot)) {
+                    Ok(_) => {
+                        view.center_git_conflict_request = view.center_git_conflict_request.wrapping_add(1);
+                        view.center_git_conflict = None;
+                        view.active_git_compare_tab = None;
+                        view.active_branch_range_tab = None;
+                        view.center_git_diff_source = None;
+                        view.git_original_active = true;
+                        view.explorer_preview_active = false;
+                        view.center_view = CenterView::Editor;
+                        view.model.set_status("Opened immutable scoped Git original; editing and saving are disabled");
+                    }
+                    Err(error) => view.model.set_status(format!("Cannot open scoped Git original: {error}")),
                 }
                 cx.notify();
             }).ok();
@@ -771,6 +832,7 @@ impl Workbench {
                 let label = row.relative.to_string_lossy().into_owned();
                 let id = format!("scoped-git-{}-{index}",area.title());
                 let selected = ui.selection.contains(&row);
+                let original = row.clone();
                 let mut item = div().id(id.clone()).px_2().py_1().flex().items_center().gap_1().min_w_0()
                     .when(selected, |item| item.bg(rgb(ACTIVE)))
                     .child(div().flex_1().min_w_0().truncate().text_xs().cursor_pointer().child(label)
@@ -784,6 +846,10 @@ impl Workbench {
                     let relative = view.scoped_git.scope.as_ref().and_then(|scope| scope.to_workspace_relative(&open.relative));
                     if let Some(relative) = relative { let path = view.model.root().join(relative); view.open_explorer_file_in_alera(&path,window,cx); }
                 })));
+                if matches!(area, GitChangeArea::Staged | GitChangeArea::Changes) {
+                    item = item.child(native_components::compact_action(format!("{id}-original"),tr(locale,"Open Original"),enabled)
+                        .on_click(cx.listener(move |view,_,_,cx| view.open_scoped_git_original(original.clone(),ticket,filter_revision,cx))));
+                }
                 if area.can_stage() || area.can_unstage() {
                     item = item.child(native_components::compact_action(format!("{id}-action"),tr(locale,if area.can_stage(){"Stage"}else{"Unstage"}),enabled)
                         .on_click(cx.listener(move |view,_,_,cx| {
@@ -805,13 +871,6 @@ impl Workbench {
             list = list.child(div().p_2().text_xs().child(tr(locale,if all_rows.is_empty() {"No changes"} else {"No matching changes"})));
         }
         panel = panel.child(list);
-        if let Some((row,result)) = &ui.patch {
-            let patch = match result { Ok(text) => text.clone(), Err(error) => error.clone() };
-            panel = panel.child(div().border_t_1().border_color(rgb(BORDER)).p_2().flex().flex_col().gap_1()
-                .child(div().text_xs().child(row.relative.to_string_lossy().into_owned()))
-                .child(div().id("scoped-git-patch").max_h(px(200.)).overflow_y_scroll().flex().flex_col()
-                    .children(patch.lines().take(250).map(|line| div().text_xs().font_family("Consolas").child(line.to_owned())))));
-        }
         panel
     }
 }
