@@ -16,7 +16,7 @@ use super::{
     known_mobile_git_read_roots, mobile_git_branch_refs,
     mobile_workspace_git_file_history::{file_entry, validate_path},
     open_mobile_git_repository, open_mobile_git_read_root, require_string_key,
-    spawn_blocking_workspace, workspace_for_mobile_file_request, MAX_MOBILE_GIT_DIFF_BYTES,
+    spawn_blocking_workspace, workspace_for_mobile_git_read, MAX_MOBILE_GIT_DIFF_BYTES,
     MOBILE_GIT_FULL_CONTEXT_LINES,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -73,7 +73,7 @@ fn git_error(error: git2::Error) -> HostError {
 }
 
 pub(super) async fn read(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
-    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    let workspace = workspace_for_mobile_git_read(store, payload).await?;
     let path = require_string_key(payload, "relativePath")?;
     validate_path(&path)?;
     let mode = require_string_key(payload, "mode")?;

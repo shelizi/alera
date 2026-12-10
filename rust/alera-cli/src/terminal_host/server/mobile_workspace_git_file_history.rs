@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use super::{
     known_mobile_git_read_roots, mobile_git_branch_refs, open_mobile_git_repository,
     open_mobile_git_read_root, require_string_key, spawn_blocking_workspace,
-    workspace_for_mobile_file_request, MobileGitHistoryCursor, MAX_MOBILE_GIT_GRAPH_PARENTS,
+    workspace_for_mobile_git_read, MobileGitHistoryCursor, MAX_MOBILE_GIT_GRAPH_PARENTS,
     MAX_MOBILE_GIT_HISTORY_COMMITS, MAX_MOBILE_GIT_HISTORY_TOTAL,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -24,7 +24,7 @@ const MAX_CACHED_ENTRIES: usize = 4096;
 type FileEntry = Option<(Oid, i32)>;
 
 pub(super) async fn read(runtime_store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
-    let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
+    let workspace = workspace_for_mobile_git_read(runtime_store, payload).await?;
     let path = require_string_key(payload, "relativePath")?;
     validate_path(&path)?;
     let limit = match payload.get("limit") {

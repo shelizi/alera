@@ -1,7 +1,8 @@
 use super::{
     known_mobile_git_read_roots, known_workspace_paths, open_mobile_git_read_root,
     open_mobile_git_repository, open_validated_mobile_workspace_root,
-    require_string_key, spawn_blocking_workspace, workspace_for_mobile_file_request, HostError,
+    require_string_key, spawn_blocking_workspace, workspace_for_mobile_file_request,
+    workspace_for_mobile_git_read, HostError,
     HostResult, MobileWorkspaceFileOperation,
 };
 use alera_core::runtime::{RuntimeStore, Workspace, WorkspaceStatus};
@@ -9,6 +10,10 @@ use git2::{Branch, BranchType, ErrorCode, Oid, Repository, RepositoryState};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use super::mobile_workspace_git_ref_scan::CommitPeels;
+
+#[cfg(test)]
+#[path = "mobile_workspace_git_branch_registry_tests.rs"]
+mod registry_tests;
 
 const CAP: usize = 512;
 
@@ -409,26 +414,24 @@ fn mutate(repo: &Repository, registered: &HashSet<String>, payload: &Value) -> H
 
 // Catalog associations are hints from the active project registry. The open
 // request independently proves the branch, destination and common Git dir.
-fn append_workspace_targets(result: &mut Value, workspaces: &[Workspace]) {
+fn append_workspace_targets<'a>(
+    result: &mut Value,
+    workspaces: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
+) {
     // Build the registry join once. Duplicate active registrations stay
     // ambiguous rather than choosing whichever workspace appeared first.
-    let mut by_branch = HashMap::<&str, Option<&Workspace>>::new();
-    for workspace in workspaces {
-        if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
-            continue;
-        }
-        if let Some(branch) = workspace.branch.as_deref() {
-            by_branch.entry(branch).and_modify(|item| *item = None).or_insert(Some(workspace));
-        }
+    let mut by_branch = HashMap::<&str, Option<(&str, &str)>>::new();
+    for (branch, id, name) in workspaces {
+        by_branch.entry(branch).and_modify(|item| *item = None).or_insert(Some((id, name)));
     }
     if let Some(rows) = result["items"].as_array_mut() {
         for row in rows {
             let Some(name) = row["name"].as_str() else {
                 continue;
             };
-            if let Some(Some(workspace)) = by_branch.get(name) {
-                row["workspaceId"] = json!(workspace.id);
-                row["workspaceName"] = json!(workspace.name);
+            if let Some(Some((id, name))) = by_branch.get(name) {
+                row["workspaceId"] = json!(id);
+                row["workspaceName"] = json!(name);
             }
         }
     }
@@ -460,11 +463,60 @@ pub(super) fn verify_destination(
     Ok(())
 }
 
+async fn read_catalog(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    let workspace = workspace_for_mobile_git_read(store, payload).await?;
+    if workspace.status != WorkspaceStatus::Active || workspace.archived {
+        return Err(HostError::state("Select an active workspace"));
+    }
+    let workspaces = store.list_git_read_workspaces(&workspace.project_id)
+        .await.map_err(|_| HostError::state("Workspace registry unavailable"))?;
+    let registered = workspaces.iter()
+        .flat_map(|item| [item.branch.clone(), item.source_branch.clone()])
+        .flatten().collect::<HashSet<_>>();
+    let roots = known_mobile_git_read_roots(store, &workspace.path).await?;
+    // Preserve the second observation of the selected identity; catalog
+    // association hints never authorize a subsequent write or open.
+    let current = store.find_git_read_workspace(&workspace.id)
+        .await.map_err(|_| HostError::state("Workspace registry unavailable"))?
+        .ok_or_else(|| HostError::state("Workspace removed"))?;
+    if current.path != workspace.path
+        || current.project_id != workspace.project_id
+        || current.instance_id != workspace.instance_id
+        || current.branch != workspace.branch
+        || current.archived
+        || current.status != WorkspaceStatus::Active
+    {
+        return Err(HostError::state("Workspace changed; refresh first"));
+    }
+    let payload = payload.clone();
+    spawn_blocking_workspace("Local branch catalog", move || {
+        let root = open_mobile_git_read_root(&workspace.path, roots)?;
+        let repo = open_mobile_git_repository(root.canonical_path())?;
+        let (head, _) = current_head(&repo)?;
+        if workspace.branch.as_deref() != Some(head.as_str()) {
+            return Err(HostError::state("Registered branch differs from Git HEAD; refresh workspace"));
+        }
+        let mut result = catalog(&repo, &registered)?;
+        result["workspaceId"] = json!(workspace.id);
+        result["projectId"] = json!(workspace.project_id);
+        result["instanceId"] = json!(workspace.instance_id);
+        result["remoteActions"] = json!(true);
+        append_workspace_targets(&mut result, workspaces.iter()
+            .filter(|item| item.status == WorkspaceStatus::Active && !item.archived)
+            .filter_map(|item| Some((item.branch.as_deref()?, item.id.as_str(), item.name.as_str()))));
+        let scope = json!(["branches",workspace.id,workspace.project_id,workspace.instance_id,root.canonical_path()]).to_string();
+        Ok(super::mobile_workspace_git_list_delta::response(scope, &payload, result, "name"))
+    }).await
+}
+
 pub(super) async fn handle(
     store: &RuntimeStore,
     operation: MobileWorkspaceFileOperation,
     payload: &Value,
 ) -> HostResult<Value> {
+    if operation == MobileWorkspaceFileOperation::WorkspaceGitBranchList {
+        return read_catalog(store, payload).await;
+    }
     let workspace = workspace_for_mobile_file_request(store, payload).await?;
     if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
         return Err(HostError::state("Select an active workspace"));
@@ -488,11 +540,7 @@ pub(super) async fn handle(
         .flat_map(|item| [item.branch.clone(), item.source_branch.clone()])
         .flatten()
         .collect::<HashSet<_>>();
-    let roots = if write || open {
-        known_workspace_paths(store).await?
-    } else {
-        known_mobile_git_read_roots(store, &workspace.path).await?
-    };
+    let roots = known_workspace_paths(store).await?;
     let current = store
         .find_workspace(&workspace.id)
         .await
@@ -531,11 +579,7 @@ pub(super) async fn handle(
     };
     let payload = payload.clone();
     let result = spawn_blocking_workspace("Local branch management", move || {
-        let root = if write || open {
-            open_validated_mobile_workspace_root(&workspace.path, roots.clone())?
-        } else {
-            open_mobile_git_read_root(&workspace.path, roots.clone())?
-        };
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
         let repo = open_mobile_git_repository(root.canonical_path())?;
         let (head, head_oid) = current_head(&repo)?;
         if workspace.branch.as_deref() != Some(head.as_str()) {
@@ -564,7 +608,9 @@ pub(super) async fn handle(
         result["projectId"] = json!(workspace.project_id);
         result["instanceId"] = json!(workspace.instance_id);
         result["remoteActions"] = json!(true);
-        append_workspace_targets(&mut result, &workspaces);
+        append_workspace_targets(&mut result, workspaces.iter()
+            .filter(|item| item.status == WorkspaceStatus::Active && item.archived_at.is_none())
+            .filter_map(|item| Some((item.branch.as_deref()?, item.id.as_str(), item.name.as_str()))));
         if !write {
             let scope = json!(["branches",workspace.id,workspace.project_id,workspace.instance_id,root.canonical_path()]).to_string();
             return Ok(super::mobile_workspace_git_list_delta::response(scope, &payload, result, "name"));

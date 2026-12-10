@@ -2,7 +2,7 @@ use std::path::{Component, Path, PathBuf};
 
 use git2::{Delta, DiffFormat, DiffOptions, Index, Oid, Repository, Status, StatusOptions};
 
-use alera_core::runtime::{RuntimeStore, Workspace};
+use alera_core::runtime::{GitReadWorkspace, RuntimeStore, Workspace};
 use alera_core::workspace_files::{
     DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, MAX_REMOTE_EDIT_BYTES, WorkspaceFileErrorKind,
     WorkspaceFileRoot, WorkspaceQuickOpenSession, create_workspace_directory_from_root,
@@ -1058,7 +1058,7 @@ async fn read_mobile_workspace_diff(
     runtime_store: &RuntimeStore,
     payload: &Value,
 ) -> HostResult<Value> {
-    let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
+    let workspace = workspace_for_mobile_git_read(runtime_store, payload).await?;
     let requested_path = require_string_key(payload, "relativePath")?;
     let full_context = mobile_git_full_context(payload)?;
     let area = MobileGitDiffArea::from_payload(payload)?;
@@ -1183,7 +1183,7 @@ async fn read_mobile_workspace_git_status(
     runtime_store: &RuntimeStore,
     payload: &Value,
 ) -> HostResult<Value> {
-    let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
+    let workspace = workspace_for_mobile_git_read(runtime_store, payload).await?;
     let known_roots = known_mobile_git_read_roots(runtime_store, &workspace.path).await?;
     let payload = payload.clone();
     let preview_scope = match payload.get("statusScope") {
@@ -1922,7 +1922,7 @@ async fn read_mobile_workspace_git_history(
     runtime_store: &RuntimeStore,
     payload: &Value,
 ) -> HostResult<Value> {
-    let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
+    let workspace = workspace_for_mobile_git_read(runtime_store, payload).await?;
     let limit = payload
         .get("limit")
         .and_then(Value::as_u64)
@@ -2261,7 +2261,7 @@ async fn read_mobile_workspace_git_comparison(
     runtime_store: &RuntimeStore,
     payload: &Value,
 ) -> HostResult<Value> {
-    let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
+    let workspace = workspace_for_mobile_git_read(runtime_store, payload).await?;
     let target_commit = require_string_key(payload, "targetCommit")?;
     let base_commit = optional_string_key(payload, "baseCommit");
     let include_branches = mobile_git_include_branches(payload)?;
@@ -2281,7 +2281,7 @@ async fn read_mobile_workspace_git_revision_patch(
     runtime_store: &RuntimeStore,
     payload: &Value,
 ) -> HostResult<Value> {
-    let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
+    let workspace = workspace_for_mobile_git_read(runtime_store, payload).await?;
     let target_commit = require_string_key(payload, "targetCommit")?;
     let base_commit = optional_string_key(payload, "baseCommit");
     let relative_path = require_string_key(payload, "relativePath")?;
@@ -2590,6 +2590,18 @@ async fn workspace_for_mobile_file_request(
     let workspace_id = require_string_key(payload, "workspaceId")?;
     runtime_store
         .find_workspace(&workspace_id)
+        .await
+        .map_err(|error| HostError::state(error.to_string()))?
+        .ok_or_else(|| HostError::state(format!("Workspace not found: {workspace_id}")))
+}
+
+async fn workspace_for_mobile_git_read(
+    runtime_store: &RuntimeStore,
+    payload: &Value,
+) -> HostResult<GitReadWorkspace> {
+    let workspace_id = require_string_key(payload, "workspaceId")?;
+    runtime_store
+        .find_git_read_workspace(&workspace_id)
         .await
         .map_err(|error| HostError::state(error.to_string()))?
         .ok_or_else(|| HostError::state(format!("Workspace not found: {workspace_id}")))
