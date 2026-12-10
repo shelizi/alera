@@ -25,6 +25,7 @@ fn observation() -> RelayObservation {
         },
         occupied_socket_slots: 4,
         socket_limit: 64,
+        transport: None,
     }
 }
 
@@ -42,6 +43,8 @@ fn missing_fresh_stale_future_stopped_and_unavailable_are_distinct() {
     assert_eq!(report["occupiedSocketSlots"], 4);
     assert_eq!(report["readyMobileConnections"], 1);
     assert_eq!(report["ageSeconds"], 5);
+    // Old v1 records have no transport observations and must remain readable.
+    assert!(report["transport"].is_null());
     for now in [99, 116] {
         let report = read(root, &scope, now).unwrap();
         assert_eq!(report["state"], "stale");
@@ -114,6 +117,46 @@ async fn spawned_writer_publishes_zero_as_fresh_and_marks_graceful_stop() {
     let report = read(directory.path(), &scope, chrono::Utc::now().timestamp()).unwrap();
     assert_eq!(report["state"], "stopped");
     assert!(report["liveWebSocketCount"].is_null());
+}
+
+#[test]
+fn transport_report_preserves_unknown_and_reports_completed_outcomes() {
+    let (directory, scope) = fixture();
+    let writer = Writer::new(directory.path(), scope.clone()).unwrap();
+    let mut relay = observation();
+    let mut sample = TransportSnapshot {
+        uptime_millis: 5000,
+        ..Default::default()
+    };
+    sample.totals.upgrade_attempts = 4;
+    sample.totals.admitted_runtimes = 1;
+    sample.totals.rejected.policy = 1;
+    sample.totals.renewal_attempts = 1;
+    relay.transport = Some(sample);
+    writer.publish(100, true, Some(relay)).unwrap();
+    let report = read(directory.path(), &scope, 101).unwrap();
+    let transport = &report["transport"];
+    assert_eq!(transport["admissionSuccessPercent"], 50.0);
+    assert_eq!(transport["pendingAdmissions"], 2);
+    assert_eq!(transport["pendingRenewals"], 1);
+    assert!(transport["renewalSuccessPercent"].is_null());
+    assert!(transport["rate"].is_null());
+    sample.uptime_millis = 10000;
+    sample.totals.received_binary_bytes = 15000;
+    sample.totals.sent_binary_bytes = 10000;
+    sample.totals.renewal_acknowledged = 1;
+    sample.rate = sample.rate_since(&relay.transport.unwrap());
+    relay.transport = Some(sample);
+    writer.publish(105, true, Some(relay)).unwrap();
+    let report = read(directory.path(), &scope, 106).unwrap();
+    assert_eq!(report["transport"]["renewalSuccessPercent"], 100.0);
+    assert_eq!(report["transport"]["rate"]["sampleMillis"], 5000);
+    assert_eq!(report["transport"]["rate"]["receivedBytesPerSecond"], 3000);
+    assert_eq!(report["transport"]["rate"]["sentBytesPerSecond"], 2000);
+    assert!(read(directory.path(), &scope, 121)
+        .unwrap()
+        .get("transport")
+        .is_none());
 }
 
 #[test]

@@ -425,6 +425,28 @@ tokens or traffic contents. The local operator report distinguishes:
   versus the configured socket capacity.
 - The charged Relay queue bytes (including packet overhead and in-flight
   writes) versus its byte budget.
+- Process-local upgrade attempts, admitted runtime/mobile connections and
+  categorized rejected or abandoned attempts; pending attempts are reported
+  separately. Only requests that reach the WebSocket upgrade handler are
+  counted (not TLS, proxy or malformed HTTP handshake failures).
+- Disconnect outcomes for admitted connections: peer close, receive
+  error/EOF, replacement, peer loss, policy/lease termination, explicit
+  peer request, idle timeout, write failure, protocol rejection, capacity
+  or retirement, and other/aborted work. These are server-observed reasons,
+  not a diagnosis of the client's network.
+- Renewal commands, acknowledged renewals and failed/interrupted renewals,
+  and admission/renewal success percentages over completed outcomes.
+  Pending work is excluded from the denominator; no completed outcome
+  yields null. This is **not** a client reconnect success rate: the server
+  intentionally does not correlate identities across attempts.
+- Received and successfully written WebSocket binary message counts and
+  bytes, plus write timeouts/errors. These include protocol and control
+  message bytes, exclude WebSocket/TLS/TCP overhead and ping/pong/close
+  frames, and count ingress and egress separately. A successful write
+  does not prove remote application delivery. Sampled bytes/messages per
+  second use the actual monotonic interval between observations; the first
+  sample has no rate. Counters reset on process restart and are not written
+  into the database.
 - Fresh, unavailable, disabled, stale, stopped and configuration-mismatch
   observations. A missing or more-than-15-second-old record is never
   reported as zero active connections. A graceful stop marks the record
@@ -438,6 +460,11 @@ URL or its hash. Choose a new directory when changing storage or bind
 configuration. The status record is an observation, not an authorization
 decision or proof of end-to-end availability. The public health endpoint
 is unchanged; there is no new diagnostics HTTP route.
+
+The current reader can open earlier v1 records without transport counters
+and reports their transport section as null. When downgrading to an older
+binary that does not recognize the newer optional transport field, use a
+new dedicated diagnostics directory rather than modifying the old record.
 
 ## Stop, upgrade, backup
 

@@ -425,6 +425,15 @@ async fn monitor_observes_live_websocket_registration_readiness_and_teardown() {
                     assert_eq!(counts.peers.runtimes, 0);
                     assert_eq!(counts.peers.mobiles, 0);
                     assert_eq!(counts.peers.ready_mobiles, 0);
+                    let totals = counts.transport.unwrap().totals;
+                    assert_eq!(totals.upgrade_attempts, 2);
+                    assert_eq!(totals.admitted_runtimes, 1);
+                    assert_eq!(totals.admitted_mobiles, 1);
+                    assert_eq!(totals.received_binary_messages, 3);
+                    assert!(totals.received_binary_bytes >= (hello.len() + payload.len()) as u64);
+                    assert!(totals.sent_binary_messages >= 2);
+                    assert!(totals.sent_binary_bytes >= (hello.len() + payload.len()) as u64);
+                    assert_eq!(totals.admission_success_percent(), Some(100.0));
                     break;
                 }
             }
@@ -433,6 +442,52 @@ async fn monitor_observes_live_websocket_registration_readiness_and_teardown() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn transport_metrics_classify_rejected_upgrades_and_failed_renewal() {
+    let fixture = Fixture::start().await;
+    assert_eq!(
+        http_status(
+            fixture
+                .raw_connect("invalid-fixture", "runtime")
+                .await
+                .unwrap_err()
+        ),
+        401
+    );
+    let lease = fixture.lease("runtime", fixture.policy.account, 1).await;
+    fixture.policy.mode.store(0, Ordering::Release);
+    assert_eq!(
+        http_status(fixture.raw_connect(&lease, "runtime").await.unwrap_err()),
+        403
+    );
+    fixture.policy.mode.store(1, Ordering::Release);
+    fixture.policy.mobile.store(1, Ordering::Release);
+    let mobile = fixture.mobile_lease("mobile-one").await;
+    assert_eq!(
+        http_status(fixture.raw_connect(&mobile, "runtime").await.unwrap_err()),
+        503
+    );
+    let mut runtime = fixture.connect(&lease, "runtime").await.unwrap();
+    send_control(
+        &mut runtime,
+        json!({"type":"auth.renew","id":0,"grant":"fixture"}),
+    )
+    .await;
+    expect_close(&mut runtime, 3).await;
+    let totals = fixture.monitor.observe().unwrap().transport.unwrap().totals;
+    assert_eq!(totals.upgrade_attempts, 4);
+    assert_eq!(totals.admitted_runtimes, 1);
+    assert_eq!(totals.rejected.credential, 1);
+    assert_eq!(totals.rejected.policy, 1);
+    assert_eq!(totals.rejected.runtime_offline, 1);
+    assert_eq!(totals.renewal_attempts, 1);
+    assert_eq!(totals.renewal_failed, 1);
+    assert_eq!(totals.renewal_acknowledged, 0);
+    assert_eq!(totals.disconnected.protocol, 1);
+    assert_eq!(totals.admission_success_percent(), Some(25.0));
+    assert_eq!(totals.renewal_success_percent(), Some(0.0));
 }
 
 #[tokio::test]
@@ -532,6 +587,12 @@ async fn websocket_mobile_only_runtime_denies_mcp_and_supports_mobile_renewal_an
     .await;
     send_bytes(&mut runtime, &frame).await;
     assert_eq!(receive(&mut replacement).await, frame);
+    let totals = fixture.monitor.observe().unwrap().transport.unwrap().totals;
+    assert_eq!(totals.renewal_attempts, 1);
+    assert_eq!(totals.renewal_acknowledged, 1);
+    assert_eq!(totals.renewal_failed, 0);
+    assert_eq!(totals.disconnected.replaced, 1);
+    assert_eq!(totals.admitted_mobiles, 2);
     runtime.close(None).await.unwrap();
     expect_close(&mut replacement, 3).await;
 }

@@ -2,7 +2,7 @@
 //! No public or loopback HTTP administration route is added.
 use crate::{
     database::DatabaseDriver,
-    mcp_websocket::{RelayMonitor, RelayObservation},
+    mcp_websocket::{RelayMonitor, RelayObservation, TransportSnapshot},
 };
 use anyhow::{ensure, Context};
 use serde::{Deserialize, Serialize};
@@ -155,6 +155,18 @@ fn read_record(path: &Path) -> anyhow::Result<Record> {
                 && peers.charged_bytes <= peers.byte_limit,
             "invalid diagnostics counters"
         );
+        if let Some(transport) = relay.transport {
+            let totals = transport.totals;
+            ensure!(
+                u128::from(totals.admitted()) + u128::from(totals.rejected())
+                    <= u128::from(totals.upgrade_attempts)
+                    && u128::from(totals.renewal_acknowledged) + u128::from(totals.renewal_failed)
+                        <= u128::from(totals.renewal_attempts)
+                    && transport.rate.is_none_or(|rate| rate.sample_millis > 0
+                        && rate.sample_millis <= transport.uptime_millis),
+                "invalid diagnostics transport counters"
+            );
+        }
     }
     Ok(record)
 }
@@ -191,6 +203,18 @@ fn read(root: &Path, scope: &Scope, now: i64) -> anyhow::Result<Value> {
     let Some(relay) = record.relay else {
         return Ok(unavailable("unavailable"));
     };
+    let transport = relay.transport.map(|sample| {
+        let totals = sample.totals;
+        json!({
+            "uptimeMillis":sample.uptime_millis,
+            "totals":totals,
+            "rate":sample.rate,
+            "admissionSuccessPercent":totals.admission_success_percent(),
+            "renewalSuccessPercent":totals.renewal_success_percent(),
+            "pendingAdmissions":totals.upgrade_attempts.saturating_sub(totals.admitted()).saturating_sub(totals.rejected()),
+            "pendingRenewals":totals.renewal_attempts.saturating_sub(totals.renewal_acknowledged).saturating_sub(totals.renewal_failed),
+        })
+    });
     Ok(json!({
         "state":"fresh",
         "observedAt":record.observed_at,
@@ -203,6 +227,7 @@ fn read(root: &Path, scope: &Scope, now: i64) -> anyhow::Result<Value> {
         "socketLimit":relay.socket_limit,
         "chargedQueueBytes":relay.peers.charged_bytes,
         "queueByteLimit":relay.peers.byte_limit,
+        "transport":transport,
     }))
 }
 
@@ -330,6 +355,7 @@ impl Writer {
         let writer = Arc::new(self);
         let task = tokio::spawn(async move {
             let mut interval = tokio::time::interval(INTERVAL);
+            let mut previous: Option<TransportSnapshot> = None;
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tokio::select! {
@@ -337,7 +363,14 @@ impl Writer {
                     _ = interval.tick() => {}
                 }
                 let writer = writer.clone();
-                let observation = monitor.observe().ok();
+                let mut observation = monitor.observe().ok();
+                if let Some(sample) = observation
+                    .as_mut()
+                    .and_then(|observation| observation.transport.as_mut())
+                {
+                    sample.rate = previous.as_ref().and_then(|last| sample.rate_since(last));
+                    previous = Some(*sample);
+                }
                 let result = tokio::task::spawn_blocking(move || {
                     writer.publish(chrono::Utc::now().timestamp(), true, observation)
                 })
