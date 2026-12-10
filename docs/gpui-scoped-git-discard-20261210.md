@@ -1,0 +1,7 @@
+# GPUI nested Source Control: reviewed tracked discard
+
+Select one or more modified or deleted tracked rows in Changes, then use Review Discard. The review lists exactly the selected paths and whether each is modified or deleted; the existing row diff remains available for inspection before review. Confirm Discard restores those paths from the current index, not HEAD. Staged content, other modified files, untracked files and the enclosing repository are not targets. Cancel is non-mutating.
+
+The background preflight checks the exact scoped repository, local branch and HEAD, regular index entries, status, and disk content fingerprints. Confirmation revalidates the review and pins the Git command to the explicit metadata directory and worktree. Selection, filter, refresh, scope or operation changes disarm the review. Dirty editor buffers, conflicts, truncated status, unsupported paths, detached/unborn HEAD, more than 120 files or more than 32 MiB of reviewed disk data are refused. External processes can still change disk state between the last validation and Git's restore; this is not a filesystem transaction.
+
+Regression fixtures cover real parent/child repositories, staged-plus-unstaged content, deleted file restoration, untouched tracked/untracked files, stale disk and index fingerprints, invalid paths and disappeared nested metadata. Windows pointer interaction is a separate acceptance item.

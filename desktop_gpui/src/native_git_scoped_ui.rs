@@ -5,7 +5,7 @@ use super::*;
 use alera_gpui_desktop::git_inspect::{GitChangeArea, GitChangeRow, GitSourceControlScope, ScopedLocalBranch, ScopedChangeSelection, ScopedChangeFilter, reviewed_scoped_batch_paths};
 use super::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
 use std::rc::Rc;
-use alera_gpui_desktop::git_actions::ScopedRemoteAction;
+use alera_gpui_desktop::git_actions::{GitTrackedDiscardPlan, ScopedRemoteAction};
 
 #[derive(Default)]
 pub(super) struct ScopedGitUi {
@@ -22,6 +22,7 @@ pub(super) struct ScopedGitUi {
     selection: ScopedChangeSelection,
     filter: ScopedChangeFilter,
     filter_input: Option<Entity<QuickOpenInput>>,
+    discard_review: Option<(Vec<GitChangeRow>, GitTrackedDiscardPlan)>,
 }
 
 impl ScopedGitUi {
@@ -36,6 +37,12 @@ impl ScopedGitUi {
             && self.scope.as_ref() == Some(scope)
             && scope.to_workspace_relative(&row.relative).as_deref() == Some(relative)
     }
+    fn selected_discard_rows(&self) -> Vec<GitChangeRow> {
+        self.snapshot.as_ref().map(|snapshot| self.selection.eligible(&self.filter.rows(snapshot), true)
+            .into_iter().filter(|row| row.area == GitChangeArea::Changes && matches!(row.label, "M" | "D")).collect())
+            .unwrap_or_default()
+    }
+
     pub(super) fn reset(&mut self) {
         let ticket = self.ticket.wrapping_add(1);
         *self = Self { ticket, ..Self::default() };
@@ -46,6 +53,7 @@ impl ScopedGitUi {
 enum ScopedAction {
     Stage(Vec<GitChangeRow>),
     Unstage(Vec<GitChangeRow>),
+    Discard(GitTrackedDiscardPlan),
     Commit(String),
     SwitchBranch(ScopedLocalBranch),
     Remote(ScopedRemoteAction),
@@ -90,6 +98,7 @@ impl Workbench {
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
         self.scoped_git.pending = Some(root.join(&relative));
+        self.scoped_git.discard_review = None;
         self.scoped_git.selection.clear();
         self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
         let ticket = self.scoped_git.ticket;
@@ -170,10 +179,12 @@ impl Workbench {
             if ui.filter_input.as_ref().map(|field| field.entity_id()) != Some(input.entity_id()) { return; }
             if ui.filter.update(input.read(cx).query().to_owned(), &mut ui.selection) {
                 ui.patch = None;
+                ui.discard_review = None;
             }
             cx.notify();
         }).detach();
         self.scoped_git.filter = ScopedChangeFilter::default();
+        self.scoped_git.discard_review = None;
         self.scoped_git.selection.clear();
         self.scoped_git.filter_input = Some(input);
     }
@@ -186,6 +197,7 @@ impl Workbench {
         };
         self.scoped_git.busy = true;
         self.scoped_git.patch = None;
+        self.scoped_git.discard_review = None;
         self.scoped_git.selection.clear();
         self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
         let ticket = self.scoped_git.ticket;
@@ -286,6 +298,10 @@ impl Workbench {
                 cx.notify(); return;
             }
         }
+        if matches!(&action, ScopedAction::Discard(_)) && (self.editor_dirty(cx) || snapshot.truncated || reviewed.iter().any(|row| row.area == GitChangeArea::Conflicts)) {
+            self.scoped_git.status = "Save editor buffers and resolve conflicts before discarding reviewed edits".into();
+            cx.notify(); return;
+        }
         match &action {
             ScopedAction::Stage(rows) | ScopedAction::Unstage(rows) => {
                 if let Err(error) = reviewed_scoped_batch_paths(&reviewed, &reviewed, rows, matches!(&action, ScopedAction::Stage(_))) {
@@ -306,6 +322,7 @@ impl Workbench {
         self.scoped_git.busy = true;
         self.git_action_busy = true;
         self.scoped_git.patch = None;
+        self.scoped_git.discard_review = None;
         self.scoped_git.selection.clear();
         self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
         let ticket = self.scoped_git.ticket;
@@ -326,6 +343,8 @@ impl Workbench {
                             let paths = reviewed_scoped_batch_paths(&reviewed, &rows, &selected, false)?;
                             writer.unstage_files(&paths).map(|count| format!("Unstaged {count} selected file(s)"))
                         }
+                        ScopedAction::Discard(plan) => writer.apply_reviewed_tracked_discard(&plan)
+                            .map(|count| format!("Restored {count} reviewed unstaged file(s); staged content and untracked files kept")),
                         ScopedAction::Remote(action) => writer.run_scoped_remote(action, &branch, expected_upstream.as_deref()),
                         ScopedAction::SwitchBranch(target) => {
                             writer.switch_reviewed_branch(&target.name, &target.oid)?;
@@ -363,6 +382,64 @@ impl Workbench {
         cx.notify();
     }
 
+    fn prepare_scoped_discard(&mut self, selected: Vec<GitChangeRow>, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
+        if self.git_action_busy || self.scoped_git.busy || self.scoped_git.pending.is_some()
+            || self.scoped_git.ticket != expected || self.scoped_git.filter.revision() != filter_revision
+            || self.scoped_git.selected_discard_rows() != selected || selected.is_empty() {
+            return;
+        }
+        let Some(scope) = self.scoped_git.scope.clone() else { return; };
+        let Some(snapshot) = self.scoped_git.snapshot.as_ref() else { return; };
+        if snapshot.truncated || snapshot.visible_rows("").iter().any(|row| row.area == GitChangeArea::Conflicts)
+            || self.editor_dirty(cx) {
+            self.scoped_git.status = "Save editor buffers and resolve conflicts before discarding reviewed edits".into();
+            cx.notify(); return;
+        }
+        let branch = snapshot.branch.clone();
+        let paths = selected.iter().map(|row| row.relative.clone()).collect::<Vec<_>>();
+        self.scoped_git.busy = true;
+        self.scoped_git.discard_review = None;
+        self.scoped_git.ticket = self.scoped_git.ticket.wrapping_add(1);
+        let ticket = self.scoped_git.ticket;
+        let generation = self.workspace_generation;
+        let reviewed_rows = selected.clone();
+        cx.spawn(async move |owner, cx| {
+            let result = cx.background_spawn(async move {
+                let live = GitSnapshot::load_scoped(&scope)?;
+                let rows = live.visible_rows("");
+                if live.branch != branch || live.truncated || rows.iter().any(|row| row.area == GitChangeArea::Conflicts)
+                    || reviewed_rows.iter().any(|row| !rows.contains(row)) {
+                    return Err("Git changes are stale; refresh and review again".to_owned());
+                }
+                GitActions::open_scoped(&scope)?.preview_reviewed_tracked_discard(&paths)
+            }).await;
+            owner.update(cx, |view, cx| {
+                if view.workspace_generation != generation || view.scoped_git.ticket != ticket { return; }
+                view.scoped_git.busy = false;
+                if view.scoped_git.filter.revision() == filter_revision
+                    && view.scoped_git.selected_discard_rows() == selected {
+                    match result {
+                        Ok(plan) => { view.scoped_git.discard_review = Some((selected, plan)); view.scoped_git.status.clear(); }
+                        Err(error) => { view.scoped_git.status = format!("Discard review refused: {error}"); }
+                    }
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+        cx.notify();
+    }
+
+    fn confirm_scoped_discard(&mut self, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
+        if self.git_action_busy || self.scoped_git.busy || self.scoped_git.pending.is_some()
+            || self.scoped_git.ticket != expected || self.scoped_git.filter.revision() != filter_revision { return; }
+        let Some((selected, plan)) = self.scoped_git.discard_review.take() else { return; };
+        if selected != self.scoped_git.selected_discard_rows() || self.editor_dirty(cx) {
+            self.scoped_git.status = "Selection or editor state changed; review again".into();
+            cx.notify(); return;
+        }
+        self.run_scoped_git_action(ScopedAction::Discard(plan), expected, cx);
+    }
+
     fn run_scoped_selected_batch(&mut self, selected: Vec<GitChangeRow>, stage: bool, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
         if self.scoped_git.ticket != expected || self.scoped_git.busy || self.scoped_git.pending.is_some() { return; }
         let Some(snapshot) = self.scoped_git.snapshot.as_ref() else { return; };
@@ -389,6 +466,7 @@ impl Workbench {
         if self.git_action_busy || !self.scoped_git.visible_row_is_current(&row, expected, filter_revision) { return; }
         let Some(snapshot) = self.scoped_git.snapshot.as_ref() else { return; };
         if !self.scoped_git.selection.select(row.clone(), &self.scoped_git.filter.rows(snapshot), toggle, shift) { return; }
+        self.scoped_git.discard_review = None;
         if toggle || shift {
             // Multi-select does not launch a blocking diff request per click.
             self.scoped_git.patch = None;
@@ -501,6 +579,9 @@ impl Workbench {
         }
         let stage_selected = ui.selection.eligible(&rows, true);
         let unstage_selected = ui.selection.eligible(&rows, false);
+        let discard_selected = ui.selected_discard_rows();
+        let discard_enabled = enabled && snapshot.is_some_and(|s| !s.truncated)
+            && !all_rows.iter().any(|row| row.area == GitChangeArea::Conflicts);
         if rows.iter().any(|row| ui.selection.contains(row)) {
             let mut actions = div().id("scoped-git-selection-actions").px_2().py_1().flex().flex_col().gap_1().border_b_1().border_color(rgb(BORDER));
             if !stage_selected.is_empty() {
@@ -511,13 +592,38 @@ impl Workbench {
                 actions = actions.child(native_components::compact_action("scoped-git-unstage-selected", format!("{} ({})", tr(locale, "Unstage selected"), unstage_selected.len()), enabled)
                     .on_click(cx.listener(move |view,_,_,cx| view.run_scoped_selected_batch(unstage_selected.clone(),false,ticket,filter_revision,cx))));
             }
+            if !discard_selected.is_empty() && ui.discard_review.is_none() {
+                actions = actions.child(native_components::compact_action("scoped-git-review-discard",
+                    format!("{} ({})", tr(locale, "Review Discard"), discard_selected.len()), discard_enabled)
+                    .on_click(cx.listener(move |view,_,_,cx| view.prepare_scoped_discard(discard_selected.clone(),ticket,filter_revision,cx))));
+            }
             actions = actions.child(native_components::compact_action("scoped-git-clear-selection",tr(locale,"Clear Selection"),enabled)
                 .on_click(cx.listener(move |view,_,_,cx| {
                     if view.scoped_git.ticket == ticket && view.scoped_git.filter.revision() == filter_revision && !view.scoped_git.busy {
-                        view.scoped_git.selection.clear(); cx.notify();
+                        view.scoped_git.selection.clear(); view.scoped_git.discard_review = None; cx.notify();
                     }
                 })));
             panel = panel.child(actions);
+        }
+        if let Some((_, plan)) = &ui.discard_review {
+            panel = panel.child(div().id("scoped-git-discard-review").px_2().py_2().flex().flex_col().gap_1()
+                .border_b_1().border_color(rgb(BORDER))
+                .child(div().text_xs().child(tr(locale, "Discard selected unstaged edits? This cannot be undone. Staged content and untracked files are kept.")))
+                .child(div().id("scoped-git-discard-files").max_h(px(120.)).overflow_y_scroll().flex().flex_col()
+                    .children(plan.files().iter().map(|file| {
+                        div().text_xs().child(format!("{}  {}", if file.deleted {"D"} else {"M"}, file.relative.display()))
+                    })))
+                .child(div().flex().flex_wrap().items_center().gap_1()
+                    .child(native_components::compact_action("scoped-git-confirm-discard",
+                        format!("{} ({})",tr(locale,"Confirm Discard"),plan.files().len()),discard_enabled)
+                        .on_click(cx.listener(move |view,_,_,cx| view.confirm_scoped_discard(ticket,filter_revision,cx))))
+                    .child(native_components::compact_action("scoped-git-cancel-discard",tr(locale,"Cancel"),enabled)
+                        .on_click(cx.listener(move |view,_,_,cx| {
+                            if view.scoped_git.ticket == ticket && view.scoped_git.filter.revision() == filter_revision && !view.scoped_git.busy {
+                                view.scoped_git.discard_review = None;
+                                cx.notify();
+                            }
+                        })))));
         }
         let mut list = div().id("scoped-git-rows").flex_1().min_h_0().overflow_y_scroll().flex().flex_col();
         for area in [GitChangeArea::Conflicts,GitChangeArea::Staged,GitChangeArea::Changes,GitChangeArea::Untracked] {

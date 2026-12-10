@@ -5,6 +5,9 @@
 //! A soft reset uses atomic compare-and-swap to preserve the index/worktree.
 //! Merges use explicit local git2 operations and refuse unresolved conflicts.
 use alera_core::git_cli::git_in_dir;
+
+mod tracked_discard;
+pub use tracked_discard::{GitTrackedDiscardFile, GitTrackedDiscardPlan};
 use git2::{build::CheckoutBuilder, BranchType, Delta, Index, Oid, Repository, StatusOptions};
 use std::collections::HashMap;
 use std::fs;
@@ -2457,7 +2460,16 @@ impl GitActions {
         }
         // One explicit command, exact relative paths after '--', no shell,
         // no --hard, no index/ref modifications.
-        let argv = arguments.iter().map(String::as_str).collect::<Vec<_>>();
+        // Pin the repository and worktree explicitly; never fall back to a
+        // parent repository if nested metadata disappears before Git starts.
+        let current = Self::open(&self.root)?;
+        let metadata = dunce::canonicalize(self.repo.path()).map_err(|e| e.to_string())?;
+        if dunce::canonicalize(current.repo.path()).ok().as_ref() != Some(&metadata) {
+            return Err("Git repository metadata changed".into());
+        }
+        let mut argv = vec!["--git-dir", metadata.to_str().ok_or("Non-Unicode Git metadata path")?,
+            "--work-tree", self.root.to_str().ok_or("Non-Unicode Git worktree path")?];
+        argv.extend(arguments.iter().map(String::as_str));
         git_in_dir(&self.root, &argv).map_err(|error| {
             format!("Git worktree restore failed; inspect Git status before retrying: {error}")
         })?;

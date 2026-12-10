@@ -1,0 +1,16 @@
+_version: 2
+"Review Discard":
+  en: "Review Discard"
+  zh-TW: "檢閱捨棄項目"
+  zh-CN: "查看丢弃项"
+  ja: "破棄する変更を確認"
+"Confirm Discard":
+  en: "Confirm Discard"
+  zh-TW: "確認捨棄"
+  zh-CN: "确认丢弃"
+  ja: "破棄を確定"
+"Discard selected unstaged edits? This cannot be undone. Staged content and untracked files are kept.":
+  en: "Discard selected unstaged edits? This cannot be undone. Staged content and untracked files are kept."
+  zh-TW: "捨棄選取的未暫存變更？此操作無法復原，已暫存內容與未追蹤檔案會保留。"
+  zh-CN: "丢弃选中的未暂存变更？此操作无法撤销，已暂存内容和未跟踪文件会保留。"
+  ja: "選択した未ステージの変更を破棄しますか？元に戻せません。ステージ済みの内容と未追跡ファイルは保持されます。"
