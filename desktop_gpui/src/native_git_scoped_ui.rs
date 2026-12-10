@@ -5,7 +5,7 @@ use super::*;
 use alera_gpui_desktop::git_inspect::{GitChangeArea, GitChangeRow, GitSourceControlScope, ScopedLocalBranch, ScopedChangeSelection, ScopedChangeFilter, reviewed_scoped_batch_paths};
 use super::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
 use std::rc::Rc;
-use alera_gpui_desktop::git_actions::{GitTrackedDiscardPlan, ScopedRemoteAction, ScopedUntrackedTrashPlan};
+use alera_gpui_desktop::git_actions::{GitTrackedDiscardPlan, ScopedRemoteAction, ScopedUntrackedTrashPlan, ScopedConflictReview, ScopedConflictResolution};
 use alera_gpui_desktop::git_stash_review::{ScopedStashRepository, ScopedStashSavePlan, StashRestoreMode, StashTarget};
 
 /// Route identity is held by the shared page cursor, not inferred from the
@@ -93,6 +93,7 @@ enum ScopedAction {
     Unstage(Vec<GitChangeRow>),
     Discard(GitTrackedDiscardPlan),
     Trash(ScopedUntrackedTrashPlan),
+    ResolveConflict(Arc<ScopedConflictReview>, ScopedConflictResolution),
     StashSave(ScopedStashSavePlan, String),
     StashRestore(ScopedStashRepository, StashTarget, StashRestoreMode),
     Commit(String),
@@ -141,6 +142,7 @@ impl Workbench {
         // Never revive an old root file projection when a scope is entered
         // and later cleared without selecting another change.
         self.invalidate_git_file_diff_projection();
+        self.close_center_git_conflict(cx);
         self.scoped_git.pending = Some(root.join(&relative));
         self.scoped_git.clear_stash_save_review();
         self.scoped_git.clear_delete_reviews();
@@ -207,6 +209,7 @@ impl Workbench {
         if self.scoped_git.busy || self.git_action_busy { return; }
         let save_error = self.session_store.as_ref().and_then(|store| store.save_source_control_root(self.model.root(), None).err());
         self.invalidate_scoped_file_diff();
+        self.invalidate_scoped_git_conflict();
         self.scoped_git.reset();
         self.clear_git_change_selection();
         self.refresh_git(cx);
@@ -225,6 +228,7 @@ impl Workbench {
             if ui.filter.update(input.read(cx).query().to_owned(), &mut ui.selection) {
                 ui.clear_delete_reviews();
                 view.invalidate_scoped_file_diff();
+                view.invalidate_scoped_git_conflict();
             }
             cx.notify();
         }).detach();
@@ -241,6 +245,7 @@ impl Workbench {
             return;
         };
         self.invalidate_scoped_file_diff();
+        self.invalidate_scoped_git_conflict();
         self.scoped_git.busy = true;
         self.scoped_git.clear_stash_save_review();
         self.scoped_git.clear_delete_reviews();
@@ -344,6 +349,10 @@ impl Workbench {
                 cx.notify(); return;
             }
         }
+        if matches!(&action, ScopedAction::ResolveConflict(_, _)) && self.editor_dirty(cx) {
+            self.scoped_git.status = "Save editor buffers and reopen the conflict review before resolving".into();
+            cx.notify(); return;
+        }
         if matches!(&action, ScopedAction::Discard(_) | ScopedAction::Trash(_)) && (self.editor_dirty(cx) || snapshot.truncated || reviewed.iter().any(|row| row.area == GitChangeArea::Conflicts)) {
             self.scoped_git.status = "Save editor buffers and resolve conflicts before a reviewed file removal".into();
             cx.notify(); return;
@@ -354,6 +363,7 @@ impl Workbench {
             cx.notify(); return;
         }
         match &action {
+            ScopedAction::ResolveConflict(review, _) if review.scope() != &scope => return,
             ScopedAction::Trash(plan) if plan.scope() != &scope => return,
             ScopedAction::StashSave(plan, _) if plan.repository().scope() != &scope => return,
             ScopedAction::StashRestore(repository, _, _) if repository.scope() != &scope => return,
@@ -376,6 +386,7 @@ impl Workbench {
         self.scoped_git.busy = true;
         self.git_action_busy = true;
         self.invalidate_scoped_file_diff();
+        self.invalidate_scoped_git_conflict();
         self.scoped_git.clear_stash_save_review();
         self.scoped_git.clear_delete_reviews();
         self.scoped_git.selection.clear();
@@ -406,6 +417,7 @@ impl Workbench {
                             }
                             plan.apply(&scope).map(|count| format!("Moved {count} reviewed untracked file(s) to Recycle Bin"))
                         }
+                        ScopedAction::ResolveConflict(review, resolution) => review.apply(&scope, resolution),
                         ScopedAction::StashSave(plan, message) => plan.repository().save(&plan, &message),
                         ScopedAction::StashRestore(repository, target, mode) => repository.restore(&target, mode),
                         ScopedAction::Remote(action) => writer.run_scoped_remote(action, &branch, expected_upstream.as_deref()),
@@ -456,6 +468,7 @@ impl Workbench {
         let tracked: Vec<_> = snapshot.visible_rows("").into_iter().filter(|r| r.area != GitChangeArea::Untracked).collect();
         if snapshot.truncated || tracked.is_empty() || tracked.iter().any(|r| r.area == GitChangeArea::Conflicts) { return; }
         self.invalidate_scoped_file_diff();
+        self.invalidate_scoped_git_conflict();
         self.scoped_git.busy = true;
         self.scoped_git.clear_delete_reviews();
         self.scoped_git.clear_stash_save_review();
@@ -527,6 +540,7 @@ impl Workbench {
         let ticket = self.scoped_git.ticket;
         let generation = self.workspace_generation;
         self.invalidate_scoped_file_diff();
+        self.invalidate_scoped_git_conflict();
         let reviewed_rows = selected.clone();
         cx.spawn(async move |owner, cx| {
             let result = cx.background_spawn(async move {
@@ -585,6 +599,7 @@ impl Workbench {
         let ticket = self.scoped_git.ticket;
         let generation = self.workspace_generation;
         self.invalidate_scoped_file_diff();
+        self.invalidate_scoped_git_conflict();
         let reviewed = selected.clone();
         cx.spawn(async move |owner,cx| {
             let result = cx.background_spawn(async move {
@@ -654,21 +669,36 @@ impl Workbench {
         if toggle || shift {
             // Multi-select must not leave the previous single-file projection armed.
             self.invalidate_scoped_file_diff();
+            self.invalidate_scoped_git_conflict();
             cx.notify();
         } else {
             self.preview_scoped_git_row(row, expected, filter_revision, cx);
         }
     }
 
+    pub(super) fn resolve_scoped_conflict(&mut self, route: &ScopedGitDiffRoute, review: Arc<ScopedConflictReview>, resolution: ScopedConflictResolution, cx: &mut Context<Self>) {
+        if self.git_action_busy || !self.scoped_git.diff_route_is_current(route)
+            || route.row.area != GitChangeArea::Conflicts || review.scope() != &route.scope
+            || review.relative() != route.row.relative || !review.can_resolve(resolution) {
+            self.model.set_status("Conflict review is stale; select the unresolved file again");
+            cx.notify(); return;
+        }
+        if self.editor_dirty(cx) {
+            self.model.set_status("Save editor buffers and reopen the conflict review first");
+            cx.notify(); return;
+        }
+        self.run_scoped_git_action(ScopedAction::ResolveConflict(review, resolution), route.ticket, cx);
+    }
+
     fn preview_scoped_git_row(&mut self, row: GitChangeRow, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
         if !self.scoped_git.visible_row_is_current(&row, expected, filter_revision) || self.git_action_busy { return; }
         let Some(scope) = self.scoped_git.scope.clone() else { return; };
+        let route = ScopedGitDiffRoute { scope, row: row.clone(), ticket: expected, filter_revision };
         if row.area == GitChangeArea::Conflicts {
             self.invalidate_scoped_file_diff();
-            self.scoped_git.status = "Resolve the conflict before opening a scoped file diff".into();
-            cx.notify(); return;
+            self.open_scoped_index_git_conflict(route, cx);
+            return;
         }
-        let route = ScopedGitDiffRoute { scope, row: row.clone(), ticket: expected, filter_revision };
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
         self.center_git_conflict = None;
         self.center_git_diff_source = None;

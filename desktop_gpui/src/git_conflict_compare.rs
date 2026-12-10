@@ -426,7 +426,24 @@ pub fn preview_index_conflict(
         return Err("Select a relative conflicted file path".into());
     }
     let repo = Repository::open(root).map_err(|error| error.to_string())?;
-    let index = repo.index().map_err(|error| error.to_string())?;
+    read_index_conflict(&repo, relative, relative.to_path_buf())
+}
+
+/// Read-only scoped comparison also supports missing sides/worktree files.
+/// Mutating resolution has its own stricter review and cannot fall back.
+pub fn preview_scoped_index_conflict(
+    scope: &crate::git_inspect::GitSourceControlScope,
+    relative: &Path,
+) -> Result<GitConflictComparison, String> {
+    let display = scope.to_workspace_relative(relative).ok_or("Invalid scoped conflict path")?;
+    if relative.as_os_str().is_empty() { return Err("Select a conflict file".into()); }
+    let repo = scope.open_repository()?;
+    read_index_conflict(&repo, relative, display)
+}
+
+fn read_index_conflict(repo: &Repository, relative: &Path, display: PathBuf) -> Result<GitConflictComparison, String> {
+    let mut index = repo.index().map_err(|error| error.to_string())?;
+    index.read(true).map_err(|e| e.to_string())?;
     let requested = relative.to_string_lossy().replace('\\', "/");
     for entry in index.conflicts().map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
@@ -451,7 +468,7 @@ pub fn preview_index_conflict(
         let ours = read_stage(&repo, entry.our.as_ref())?;
         let theirs = read_stage(&repo, entry.their.as_ref())?;
         return GitConflictComparison::from_versions(
-            relative.to_path_buf(),
+            display,
             base.as_deref(),
             ours.as_deref(),
             theirs.as_deref(),

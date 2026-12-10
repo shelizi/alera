@@ -10,6 +10,8 @@ mod tracked_discard;
 pub use tracked_discard::{GitTrackedDiscardFile, GitTrackedDiscardPlan};
 mod scoped_trash;
 pub use scoped_trash::ScopedUntrackedTrashPlan;
+mod scoped_conflict;
+pub use scoped_conflict::{ScopedConflictReview, ScopedConflictResolution};
 #[cfg(windows)]
 mod windows_recycle;
 use git2::{build::CheckoutBuilder, BranchType, Delta, Index, Oid, Repository, StatusOptions};
@@ -2564,6 +2566,11 @@ impl GitActions {
     }
 
     pub fn commit(&self, message: &str) -> Result<String, String> {
+        // This writer constructs a normal single-parent commit, not a merge
+        // or sequencer continuation. Never discard Git's operation metadata.
+        if self.repo.state() != git2::RepositoryState::Clean {
+            return Err("A Git operation is in progress; use its explicit continue/abort command".into());
+        }
         let message = message.trim();
         if message.is_empty() || message.len() > 4096 || message.contains('\0') {
             return Err("Commit message must be nonempty, NUL-free and bounded".into());
