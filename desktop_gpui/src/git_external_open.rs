@@ -404,6 +404,420 @@ impl WorkspaceExternalEditorLaunch {
     }
 }
 
+/// Default target for ordinary code activation; live tabs and dedicated
+/// previews retain their existing internal owner.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CodeOpenTarget {
+    #[default]
+    Alera,
+    External,
+}
+
+pub fn default_external_code_path(path: &Path) -> bool {
+    let extension = path.extension().and_then(|value| value.to_str())
+        .unwrap_or_default().to_ascii_lowercase();
+    !crate::model::external_document_format(path)
+        && !matches!(extension.as_str(), "md" | "markdown" | "mmd" | "mermain")
+}
+
+/// Device-local preferences. Never exposed as executable paths through the
+/// shared Host settings contract. Defaults match Classic's workspace mode.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LocalExternalEditorSettings {
+    pub executable_paths: std::collections::BTreeMap<String, String>,
+    pub new_window: bool,
+    pub code_open_target: CodeOpenTarget,
+    pub auto_open_new_workspaces: bool,
+}
+
+impl Default for LocalExternalEditorSettings {
+    fn default() -> Self {
+        Self {
+            executable_paths: Default::default(),
+            new_window: true,
+            code_open_target: CodeOpenTarget::Alera,
+            auto_open_new_workspaces: false,
+        }
+    }
+}
+
+impl LocalExternalEditorSettings {
+    pub fn valid_shape(&self) -> bool {
+        self.executable_paths.len() <= 2
+            && self.executable_paths.iter().all(|(id, path)| {
+                matches!(id.as_str(), "zed" | "vscode") && valid_override_shape(path)
+            })
+    }
+}
+
+fn valid_override_shape(value: &str) -> bool {
+    let path = Path::new(value);
+    !value.is_empty()
+        && value.len() <= 2048
+        && !value.chars().any(char::is_control)
+        && crate::native_language_npm::local_absolute(path)
+        && (!cfg!(windows)
+            || path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")))
+}
+
+pub fn checked_local_editor_override(value: &str, workspace: &Path) -> Result<String, String> {
+    if !valid_override_shape(value) {
+        return Err("Choose an absolute local executable (.exe on Windows); batch files and command strings are not supported".into());
+    }
+    let root = dunce::canonicalize(workspace).map_err(|_| "Workspace is unavailable")?;
+    let executable =
+        dunce::canonicalize(value).map_err(|_| "External editor executable does not exist")?;
+    let exact = executable.to_str().ok_or("Non-Unicode executable path")?;
+    if !valid_override_shape(exact)
+        || executable.starts_with(&root)
+        || !crate::local_agent_detection::executable_is_runnable(&executable)
+    {
+        return Err("Choose an installed executable outside the current workspace".into());
+    }
+    Ok(exact.into())
+}
+
+fn resolve_local_editor(
+    editor: &str,
+    workspace: &Path,
+    prefs: &LocalExternalEditorSettings,
+) -> Result<PathBuf, String> {
+    if !matches!(editor, "zed" | "vscode") || !prefs.valid_shape() {
+        return Err("Invalid local external editor settings".into());
+    }
+    if let Some(path) = prefs.executable_paths.get(editor) {
+        return checked_local_editor_override(path, workspace).and_then(|exact| {
+            if &exact != path {
+                Err("Reviewed executable path changed; approve it again".into())
+            } else {
+                Ok(PathBuf::from(exact))
+            }
+        });
+    }
+    resolve_workspace_editor(editor, workspace)
+        .ok_or_else(|| format!("{} is not installed or on PATH", editor))
+}
+
+fn resolve_preferred_local_editor(
+    preferred: &str,
+    workspace: &Path,
+    prefs: &LocalExternalEditorSettings,
+) -> Result<(&'static str, PathBuf), String> {
+    let order = match preferred {
+        "zed" => ["zed", "vscode"],
+        "vscode" => ["vscode", "zed"],
+        _ => return Err("Unsupported external editor preference".into()),
+    };
+    let mut last = String::new();
+    for editor in order {
+        match resolve_local_editor(editor, workspace, prefs) {
+            Ok(executable) => return Ok((editor, executable)),
+            Err(error) => {
+                // A broken explicit override must never silently execute an
+                // unrelated editor. Only automatic missing installs fallback.
+                if prefs.executable_paths.contains_key(editor) {
+                    return Err(error);
+                }
+                last = error;
+            }
+        }
+    }
+    Err(last)
+}
+
+pub fn prepare_local_workspace_external_editor_launch(
+    root: &Path,
+    preferred: &str,
+    prefs: &LocalExternalEditorSettings,
+) -> Result<WorkspaceExternalEditorLaunch, String> {
+    if !root.is_absolute() {
+        return Err("External editor requires an absolute workspace path".into());
+    }
+    let workspace = dunce::canonicalize(root).map_err(|_| "Workspace unavailable")?;
+    if !workspace.is_dir() {
+        return Err("Workspace is not a directory".into());
+    }
+    let (editor, executable) = resolve_preferred_local_editor(preferred, &workspace, prefs)?;
+    prepare_workspace_launch_with(&workspace, editor, prefs.new_window, |kind, _| {
+        (kind == editor).then(|| executable.clone())
+    })
+}
+
+/// Exact, shell-free user-initiated launch of one file or up to 80 files.
+/// For a batch, use Classic's identity argv (one process, one arg per file).
+#[derive(Debug, Clone)]
+pub struct LocalExternalFileLaunch {
+    pub editor: &'static str,
+    pub executable: PathBuf,
+    workspace: PathBuf,
+    pub targets: Vec<PathBuf>,
+    pub arguments: Vec<std::ffi::OsString>,
+}
+
+pub fn prepare_local_external_files(
+    root: &Path,
+    paths: &[PathBuf],
+    preferred: &str,
+    prefs: &LocalExternalEditorSettings,
+    line: Option<u64>,
+    column: Option<u64>,
+) -> Result<LocalExternalFileLaunch, String> {
+    if paths.is_empty()
+        || paths.len() > 80
+        || (paths.len() != 1 && (line.is_some() || column.is_some()))
+    {
+        return Err("Choose 1-80 files; positions require a single file".into());
+    }
+    let workspace = dunce::canonicalize(root).map_err(|_| "Workspace unavailable")?;
+    let mut targets = Vec::new();
+    for relative in paths {
+        let target = checked_workspace_file(&workspace, relative)?;
+        if !targets.contains(&target) {
+            targets.push(target);
+        }
+    }
+    let (editor, executable) = resolve_preferred_local_editor(preferred, &workspace, prefs)?;
+    let arguments = if paths.len() == 1 {
+        let spec = prepare_mcp_external_editor_launch(&workspace, &paths[0], editor, line, column)?;
+        spec.leading_arguments
+            .iter()
+            .map(std::ffi::OsString::from)
+            .chain(std::iter::once(spec.file_argument.into()))
+            .collect()
+    } else {
+        targets
+            .iter()
+            .map(|target| target.as_os_str().to_owned())
+            .collect()
+    };
+    Ok(LocalExternalFileLaunch {
+        editor,
+        executable,
+        workspace,
+        targets,
+        arguments,
+    })
+}
+
+/// Prepare an implicit open only for ordinary, supported text files. The
+/// caller retains the internal/system-application path for None.
+pub fn prepare_default_external_code_file(
+    root: &Path,
+    relative: &Path,
+    preferred: &str,
+    prefs: &LocalExternalEditorSettings,
+) -> Result<Option<LocalExternalFileLaunch>, String> {
+    prepare_default_external_code_file_at(root, relative, preferred, prefs, None)
+}
+
+/// The same implicit open policy with an optional one-based search location.
+pub fn prepare_default_external_code_file_at(
+    root: &Path,
+    relative: &Path,
+    preferred: &str,
+    prefs: &LocalExternalEditorSettings,
+    position: Option<(u64, u64)>,
+) -> Result<Option<LocalExternalFileLaunch>, String> {
+    if prefs.code_open_target != CodeOpenTarget::External
+        || !default_external_code_path(relative)
+    {
+        return Ok(None);
+    }
+    let target = checked_workspace_file(root, relative)?;
+    if !default_external_code_path(&target) || crate::model::read_preview(&target).is_err() {
+        return Ok(None);
+    }
+    let (line, column) = position.map_or((None, None), |(line, column)| (Some(line), Some(column)));
+    prepare_local_external_files(root, &[relative.to_path_buf()], preferred, prefs, line, column)
+        .map(Some)
+}
+
+impl LocalExternalFileLaunch {
+    pub fn launch(&self) -> Result<(), String> {
+        if dunce::canonicalize(&self.workspace).ok().as_ref() != Some(&self.workspace)
+            || !self.workspace.is_dir()
+            || dunce::canonicalize(&self.executable).ok().as_ref() != Some(&self.executable)
+            || !self.executable.is_file()
+            || self.executable.starts_with(&self.workspace)
+            || self.targets.iter().any(|path| {
+                dunce::canonicalize(path).ok().as_ref() != Some(path)
+                    || !path.is_file()
+                    || !path.starts_with(&self.workspace)
+            })
+        {
+            return Err("External editor launch target changed; try again".into());
+        }
+        let mut child = alera_core::child_process::windowless_command(&self.executable)
+            .args(&self.arguments)
+            .current_dir(&self.workspace)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|error| format!("External editor failed to start: {error}"))?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn vscode_cli_entry(install: &Path) -> Result<PathBuf, String> {
+    use std::io::Read;
+    // Recent VS Code installs keep resources under a commit directory.
+    // Recognize only the fixed vendor launcher metadata, not shell code.
+    // Never execute or expand a command from the shim.
+    let legacy = install.join("resources/app/out/cli.js");
+    let shim = install.join("bin/code.cmd");
+    let mut candidate = None;
+    if let Ok(path) = dunce::canonicalize(&shim) {
+        if path.starts_with(install) && path.is_file() {
+            let mut bytes = Vec::new();
+            if std::fs::File::open(path)
+                .and_then(|file| file.take(8193).read_to_end(&mut bytes))
+                .is_ok()
+                && bytes.len() <= 8192
+            {
+                if let Ok(text) = std::str::from_utf8(&bytes) {
+                    const PREFIX: &str = r#""%~dp0..\Code.exe" "%~dp0..\"#;
+                    const SUFFIX: &str = r#"\resources\app\out\cli.js" %*"#;
+                    for line in text.lines().map(str::trim) {
+                        let Some(commit) = line
+                            .strip_prefix(PREFIX)
+                            .and_then(|tail| tail.strip_suffix(SUFFIX))
+                        else {
+                            continue;
+                        };
+                        if (10..=40).contains(&commit.len())
+                            && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+                        {
+                            if candidate.is_some() {
+                                return Err("Ambiguous VS Code CLI installation metadata".into());
+                            }
+                            candidate = Some(install.join(commit).join("resources/app/out/cli.js"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let path = dunce::canonicalize(candidate.unwrap_or(legacy)).map_err(|_| {
+        "VS Code CLI entry not found beside Code.exe; choose its installed direct executable"
+    })?;
+    if !path.is_file() || !path.starts_with(install) {
+        return Err("VS Code CLI entry is outside the installation".into());
+    }
+    Ok(path)
+}
+
+/// Version probe uses the chosen kind only (no fallback), never opens a
+/// workspace. VS Code's Windows GUI executable needs its installed CLI JS
+/// with ELECTRON_RUN_AS_NODE, not a code.cmd shell wrapper.
+pub fn check_local_external_editor(
+    root: &Path,
+    editor: &str,
+    prefs: &LocalExternalEditorSettings,
+) -> Result<String, String> {
+    use std::{
+        io::Read,
+        process::Stdio,
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    let workspace = dunce::canonicalize(root).map_err(|_| "Workspace unavailable")?;
+    let executable = resolve_local_editor(editor, &workspace, prefs)?;
+    let mut command = alera_core::child_process::windowless_command(&executable);
+    command
+        .current_dir(executable.parent().ok_or("Executable has no parent")?)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    if editor == "vscode" {
+        let install = executable
+            .parent()
+            .ok_or("VS Code installation directory missing")?;
+        let cli = vscode_cli_entry(install)?;
+        if cli.starts_with(&workspace) {
+            return Err("VS Code CLI entry is outside the installation".into());
+        }
+        command
+            .env("ELECTRON_RUN_AS_NODE", "1")
+            .env_remove("VSCODE_DEV")
+            .env_remove("NODE_OPTIONS")
+            .env_remove("NODE_PATH")
+            .arg(cli);
+    }
+    let mut child = command
+        .arg("--version")
+        .spawn()
+        .map_err(|error| format!("Version check could not start: {error}"))?;
+    let stdout = child.stdout.take().ok_or("Version output unavailable")?;
+    let (send, receive) = mpsc::sync_channel(1);
+    let reader = std::thread::Builder::new()
+        .name("alera-editor-version".into())
+        .spawn(move || {
+            let mut output = Vec::new();
+            let result = stdout.take(16385).read_to_end(&mut output).map(|_| output);
+            let _ = send.send(result);
+        });
+    if reader.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Version output reader unavailable".into());
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut output = None;
+    let mut status = None;
+    while Instant::now() < deadline {
+        if output.is_none() {
+            match receive.try_recv() {
+                Ok(Ok(bytes)) if bytes.len() <= 16384 => output = Some(bytes),
+                Ok(_) | Err(mpsc::TryRecvError::Disconnected) => break,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if status.is_none() {
+            match child.try_wait() {
+                Ok(found) => status = found,
+                Err(_) => break,
+            }
+        }
+        if let (Some(bytes), Some(exit)) = (&output, status) {
+            if !exit.success() {
+                return Err("External editor version check returned an error".into());
+            }
+            let raw = String::from_utf8_lossy(bytes);
+            let version = raw
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .take(if editor == "vscode" { 1 } else { 3 })
+                .collect::<Vec<_>>()
+                .join(" ");
+            let version = version
+                .chars()
+                .filter(|ch| !ch.is_control())
+                .take(256)
+                .collect::<String>();
+            return Ok(if version.is_empty() {
+                "Available (no version output)".into()
+            } else {
+                version
+            });
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err("External editor version check timed out or exceeded output limit".into())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -568,5 +982,288 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    fn local_editor_fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let workspace = root.join("project & 中文");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::write(workspace.join("a file.rs"), "fn main() {}").unwrap();
+        std::fs::write(workspace.join("b.rs"), "fn b() {}").unwrap();
+        let exe = root.join(if cfg!(windows) {
+            "fixture.exe"
+        } else {
+            "fixture"
+        });
+        let source = root.join("fixture.rs");
+        std::fs::write(
+            &source,
+            r#"
+use std::{env,fs};
+fn main(){
+    let args=env::args().skip(1).collect::<Vec<_>>();
+    if args==["--version"] {println!("Fixture Editor 1.2.3");return;}
+    fs::write("external-argv.txt",args.join("\n")).unwrap();
+}
+"#,
+        )
+        .unwrap();
+        let result = alera_core::child_process::windowless_command(
+            std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()),
+        )
+        .arg("--edition=2021")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        (dir, workspace, dunce::canonicalize(exe).unwrap())
+    }
+
+    #[test]
+    fn local_external_editor_real_launch_and_cas() {
+        let (dir, workspace, exe) = local_editor_fixture();
+        let state = dir.path().join("settings");
+        std::fs::create_dir(&state).unwrap();
+        let store = crate::native_settings::NativeSettingsStore::new(&state);
+        let old = store.read().unwrap();
+        assert!(old.external_editor_local.new_window);
+        let mut prefs = old.external_editor_local.clone();
+        prefs.new_window = false;
+        prefs
+            .executable_paths
+            .insert("zed".into(), exe.to_str().unwrap().into());
+        let saved = store
+            .compare_and_set_external_editor(&old.external_editor_local, &prefs, &workspace)
+            .unwrap();
+        assert_eq!(saved.external_editor_local, prefs);
+        assert_eq!(saved.language_servers, old.language_servers);
+        assert!(store
+            .compare_and_set_external_editor(&old.external_editor_local, &prefs, &workspace)
+            .is_err());
+        assert_eq!(
+            check_local_external_editor(&workspace, "zed", &prefs).unwrap(),
+            "Fixture Editor 1.2.3"
+        );
+        assert!(
+            !workspace.join("external-argv.txt").exists(),
+            "version check unexpectedly opened workspace"
+        );
+        let launch =
+            prepare_local_workspace_external_editor_launch(&workspace, "zed", &prefs).unwrap();
+        assert_eq!(launch.executable, exe);
+        assert!(launch.leading_arguments.is_empty());
+        let record = workspace.join("external-argv.txt");
+        let wait_record = || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !record.is_file() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            std::fs::read_to_string(&record).unwrap()
+        };
+        launch.launch().unwrap();
+        assert_eq!(wait_record(), workspace.to_str().unwrap());
+        std::fs::remove_file(&record).unwrap();
+        let launch = prepare_local_external_files(
+            &workspace,
+            &["a file.rs".into()],
+            "zed",
+            &prefs,
+            Some(7),
+            Some(3),
+        )
+        .unwrap();
+        launch.launch().unwrap();
+        assert_eq!(
+            wait_record(),
+            format!("{}:7:3", workspace.join("a file.rs").display())
+        );
+        std::fs::remove_file(&record).unwrap();
+        let mut implicit = prefs.clone();
+        implicit.code_open_target = CodeOpenTarget::External;
+        let launch = prepare_default_external_code_file(
+            &workspace, Path::new("a file.rs"), "zed", &implicit,
+        ).unwrap().expect("ordinary source must honor external default");
+        launch.launch().unwrap();
+        assert_eq!(wait_record(), workspace.join("a file.rs").to_str().unwrap());
+        std::fs::remove_file(&record).unwrap();
+        let launch = prepare_default_external_code_file_at(
+            &workspace, Path::new("a file.rs"), "zed", &implicit, Some((8, 4)),
+        ).unwrap().expect("search hit must honor external default");
+        launch.launch().unwrap();
+        assert_eq!(wait_record(), format!("{}:8:4", workspace.join("a file.rs").display()));
+        std::fs::remove_file(&record).unwrap();
+        let batch = prepare_local_external_files(
+            &workspace,
+            &["a file.rs".into(), "b.rs".into(), "a file.rs".into()],
+            "zed",
+            &prefs,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(batch.targets.len(), 2);
+        batch.launch().unwrap();
+        assert_eq!(
+            wait_record(),
+            format!(
+                "{}\n{}",
+                workspace.join("a file.rs").display(),
+                workspace.join("b.rs").display()
+            )
+        );
+        let mut newer = prefs.clone();
+        newer.new_window = true;
+        newer.auto_open_new_workspaces = true;
+        newer
+            .executable_paths
+            .insert("vscode".into(), exe.to_str().unwrap().into());
+        let saved = store
+            .compare_and_set_external_editor(&prefs, &newer, &workspace)
+            .unwrap();
+        assert_eq!(saved.external_editor_local, newer);
+        assert_eq!(
+            prepare_local_workspace_external_editor_launch(&workspace, "zed", &newer)
+                .unwrap()
+                .leading_arguments,
+            ["--new"]
+        );
+        assert_eq!(
+            prepare_local_workspace_external_editor_launch(&workspace, "vscode", &newer)
+                .unwrap()
+                .leading_arguments,
+            ["--new-window"]
+        );
+        newer.new_window = false;
+        assert_eq!(
+            prepare_local_workspace_external_editor_launch(&workspace, "vscode", &newer)
+                .unwrap()
+                .leading_arguments,
+            ["--reuse-window"]
+        );
+        let file = prepare_local_external_files(
+            &workspace,
+            &["b.rs".into()],
+            "vscode",
+            &newer,
+            Some(5),
+            Some(2),
+        )
+        .unwrap();
+        assert_eq!(file.arguments[0], "--goto");
+        assert!(file.arguments[1].to_string_lossy().ends_with("b.rs:5:2"));
+        assert!(prepare_local_external_files(
+            &workspace,
+            &["../fixture.rs".into()],
+            "zed",
+            &prefs,
+            None,
+            None
+        )
+        .is_err());
+        assert!(prepare_local_external_files(
+            &workspace,
+            &["a file.rs".into(), "missing".into()],
+            "zed",
+            &prefs,
+            None,
+            None
+        )
+        .is_err());
+        std::fs::remove_file(&exe).unwrap();
+        assert!(
+            prepare_local_workspace_external_editor_launch(&workspace, "zed", &prefs).is_err(),
+            "missing explicit override silently fell back"
+        );
+        assert!(
+            batch.launch().is_err(),
+            "stale prepared executable was launched"
+        );
+        let cleared = LocalExternalEditorSettings::default();
+        assert_eq!(
+            store
+                .compare_and_set_external_editor(&saved.external_editor_local, &cleared, &workspace)
+                .unwrap()
+                .external_editor_local,
+            cleared
+        );
+    }
+
+    #[test]
+    fn default_code_open_policy_preserves_previews_and_local_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let store = crate::native_settings::NativeSettingsStore::new(root);
+        let old = store.read().unwrap();
+        let previous: LocalExternalEditorSettings =
+            serde_json::from_str(r#"{"executable_paths":{},"new_window":true}"#).unwrap();
+        assert_eq!(previous.code_open_target, CodeOpenTarget::Alera);
+        assert!(!previous.auto_open_new_workspaces);
+        let mut prefs = old.external_editor_local.clone();
+        prefs.code_open_target = CodeOpenTarget::External;
+        let saved = store.compare_and_set_external_editor(&old.external_editor_local, &prefs, root).unwrap();
+        assert_eq!(saved.external_editor_local, prefs);
+        assert_eq!(store.read().unwrap().external_editor_local, prefs);
+        assert!(store.compare_and_set_external_editor(&old.external_editor_local, &prefs, root).is_err());
+
+        for name in ["README.md", "README.MARKDOWN", "graph.mmd", "graph.mermain", "image.PNG", "book.pdf", "report.docx"] {
+            assert!(!default_external_code_path(Path::new(name)));
+            assert!(prepare_default_external_code_file(root, Path::new(name), "zed", &prefs).unwrap().is_none());
+        }
+        assert!(default_external_code_path(Path::new("main.rs")));
+        assert!(default_external_code_path(Path::new("Dockerfile")));
+        std::fs::write(root.join("opaque.bin"), [0u8, 255]).unwrap();
+        assert!(prepare_default_external_code_file(root, Path::new("opaque.bin"), "zed", &prefs).unwrap().is_none());
+        assert!(prepare_default_external_code_file(root, Path::new("../outside.rs"), "zed", &prefs).is_err());
+        assert!(prepare_default_external_code_file(root, Path::new("missing.rs"), "zed", &prefs).is_err());
+        std::fs::write(root.join("main.rs"), "fn main() {}").unwrap();
+        assert!(prepare_default_external_code_file(root, Path::new("main.rs"), "zed", &previous).unwrap().is_none());
+        assert_eq!(store.compare_and_set_external_editor(&prefs, &previous, root).unwrap().external_editor_local, previous);
+    }
+
+    #[test]
+    #[ignore = "requires explicitly installed local editors"]
+    fn local_external_editor_installed_version_checks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        for (kind, var) in [("zed", "ALERA_TEST_ZED"), ("vscode", "ALERA_TEST_VSCODE")] {
+            let path = std::env::var(var).expect("provide installed editor path");
+            let exact = checked_local_editor_override(&path, &root).unwrap();
+            let mut prefs = LocalExternalEditorSettings::default();
+            prefs.executable_paths.insert(kind.into(), exact);
+            let version = check_local_external_editor(&root, kind, &prefs).unwrap();
+            println!("EXTERNAL_EDITOR_VERSION_PASS {kind}: {version}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn local_external_editor_vscode_versioned_cli_metadata_is_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(install.join("bin")).unwrap();
+        let commit = "69047191fc";
+        let cli = install.join(commit).join("resources/app/out/cli.js");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        std::fs::write(&cli, "// fixture").unwrap();
+        let shim = install.join("bin/code.cmd");
+        let line = r#""%~dp0..\Code.exe" "%~dp0..\69047191fc\resources\app\out\cli.js" %*"#;
+        std::fs::write(&shim, format!("@echo off\r\n{line}\r\n")).unwrap();
+        assert_eq!(
+            vscode_cli_entry(&install).unwrap(),
+            dunce::canonicalize(&cli).unwrap()
+        );
+        std::fs::write(&shim, line.replace(commit, "..")).unwrap();
+        assert!(vscode_cli_entry(&install).is_err());
+        std::fs::write(&shim, format!("{line}\n{line}")).unwrap();
+        assert!(vscode_cli_entry(&install).is_err());
+        std::fs::write(&shim, " ".repeat(8193)).unwrap();
+        assert!(vscode_cli_entry(&install).is_err());
     }
 }

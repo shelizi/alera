@@ -18,6 +18,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceTextEdit => writable;
   @override
+  bool get supportsWorkspaceTextCreate => writable;
+  @override
   bool get supportsWorkspaceTextRename => writable;
   @override
   bool get supportsWorkspaceTextMove => writable;
@@ -25,6 +27,14 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceTextTrash => writable;
   @override
   bool get supportsWorkspaceFileDiff => true;
+  @override
+  bool get supportsWorkspaceGitFileHistory => false;
+  @override
+  bool get supportsWorkspaceGitFileCompare => false;
+  @override
+  bool get supportsWorkspaceGitFileLatest => false;
+  @override
+  bool get supportsWorkspaceGitBlame => false;
 
   MobileWorkspaceFileRange range(String path) {
     final bytes = utf8.encode('# Heading\n\nReadable body.\n');
@@ -116,6 +126,7 @@ void main() {
       await tester.tap(find.byTooltip('File actions'));
       await tester.pumpAndSettle();
       expect(find.text('Rename file'), findsOneWidget);
+      expect(find.text('Duplicate text file'), findsOneWidget);
       expect(find.text('Move to folder'), findsOneWidget);
       expect(find.text('Move to recovery'), findsOneWidget);
       expect(find.text('View Git Changes'), findsOneWidget);
@@ -143,6 +154,7 @@ void main() {
     await tester.tap(find.byTooltip('File actions'));
     await tester.pumpAndSettle();
     expect(find.text('Rename file'), findsNothing);
+    expect(find.text('Duplicate text file'), findsNothing);
     expect(find.text('Move to folder'), findsNothing);
     expect(find.text('Move to recovery'), findsNothing);
     expect(find.text('Reload file'), findsOneWidget);

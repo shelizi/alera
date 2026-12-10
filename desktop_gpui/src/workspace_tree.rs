@@ -28,6 +28,7 @@ pub struct WorkspaceTree {
     root: PathBuf,
     visibility: ExplorerVisibility,
     expanded: BTreeSet<PathBuf>,
+    expansion_store: Option<crate::session::PreviewSessionStore>,
     rows: Vec<TreeRow>,
     truncated: bool,
 }
@@ -49,11 +50,45 @@ impl WorkspaceTree {
             visibility: ExplorerVisibility::new(&root, options),
             root,
             expanded: BTreeSet::new(),
+            expansion_store: None,
             rows: Vec::new(),
             truncated: false,
         };
         tree.refresh()?;
         Ok(tree)
+    }
+
+    pub fn new_with_persisted_expansion(root: &Path, options: ExplorerVisibilityOptions, store: Option<&crate::session::PreviewSessionStore>) -> io::Result<Self> {
+        let mut tree = Self::new_with_options(root, options)?;
+        if let Some(store) = store {
+            match store.load_explorer_expansion(&tree.root) {
+                Ok(paths) => {
+                    tree.expansion_store = Some(store.clone());
+                    // Check every component again after restart: directories
+                    // may have disappeared or been replaced by symlinks.
+                    tree.expanded = paths.into_iter().filter(|path| {
+                        path.components().count() < MAX_TREE_DEPTH
+                            && tree.checked_relative(path).is_ok_and(|meta| meta.is_dir())
+                    }).collect();
+                    if let Err(error) = tree.refresh() {
+                        eprintln!("Alera GPUI: unable to restore Explorer expansion: {error}");
+                        tree.expanded.clear();
+                        tree.refresh()?;
+                    }
+                }
+                Err(error) => eprintln!("Alera GPUI: unable to read Explorer expansion: {error}"),
+            }
+        }
+        Ok(tree)
+    }
+
+    fn refresh_and_save_expansion(&mut self) -> io::Result<()> {
+        self.refresh()?;
+        if let Some(store) = self.expansion_store.as_ref() {
+            store.save_explorer_expansion(&self.root, self.expanded.iter().cloned().collect())
+                .map_err(|error| io::Error::new(error.kind(), format!("Explorer expansion not saved: {error}")))?;
+        }
+        Ok(())
     }
 
     pub fn set_visibility_options(&mut self, options: ExplorerVisibilityOptions) -> io::Result<()> {
@@ -87,7 +122,7 @@ impl WorkspaceTree {
     /// workspace, clearing the selected file, or mutating the filesystem.
     pub fn collapse_all(&mut self) -> io::Result<()> {
         self.expanded.clear();
-        self.refresh()
+        self.refresh_and_save_expansion()
     }
 
     /// Unlike toggle, a context-menu Collapse operation may never expand a
@@ -102,7 +137,7 @@ impl WorkspaceTree {
         if !self.expanded.remove(relative) {
             return Ok(false);
         }
-        self.refresh()?;
+        self.refresh_and_save_expansion()?;
         Ok(true)
     }
 
@@ -123,7 +158,7 @@ impl WorkspaceTree {
             self.expanded.insert(directory.to_path_buf());
             ancestor = directory.parent();
         }
-        self.refresh()
+        self.refresh_and_save_expansion()
     }
 
     /// Never expand a symlink, a path outside the workspace, or a file.
@@ -137,7 +172,7 @@ impl WorkspaceTree {
         if !self.expanded.insert(relative.to_path_buf()) {
             self.expanded.remove(relative);
         }
-        self.refresh()
+        self.refresh_and_save_expansion()
     }
 
     /// Reveal a file by expanding only its ancestors, without opening it.
@@ -154,7 +189,7 @@ impl WorkspaceTree {
             self.expanded.insert(directory.to_path_buf());
             ancestor = directory.parent();
         }
-        self.refresh()?;
+        self.refresh_and_save_expansion()?;
         Ok(self.rows.iter().any(|row| row.relative_path == relative))
     }
 
@@ -961,6 +996,56 @@ mod tests {
         assert_eq!(tree.rows().len(), 4);
         assert!(tree.rows()[0].expanded);
         assert!(!tree.truncated());
+    }
+
+    #[test]
+    fn explorer_expansion_survives_restart_switch_and_collapse_all() {
+        let root_a = tempfile::tempdir().unwrap();
+        let root_b = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let store = crate::session::PreviewSessionStore::new(state.path());
+        for root in [&root_a, &root_b] {
+            fs::create_dir_all(root.path().join("src/nested")).unwrap();
+            fs::write(root.path().join("src/nested/data.rs"), "safe").unwrap();
+        }
+        let open = |root: &Path| WorkspaceTree::new_with_persisted_expansion(root, ExplorerVisibilityOptions::default(), Some(&store)).unwrap();
+        let mut a = open(root_a.path());
+        a.reveal(Path::new("src/nested/data.rs")).unwrap();
+        drop(a);
+        let b = open(root_b.path());
+        assert_eq!(b.rows().len(), 1);
+        assert!(!b.rows()[0].expanded);
+        let mut a = open(root_a.path());
+        assert!(a.rows().iter().any(|row| row.name == "data.rs"));
+        a.toggle(Path::new("src")).unwrap();
+        drop(a);
+        let mut a = open(root_a.path());
+        assert_eq!(a.rows().len(), 1);
+        a.toggle(Path::new("src")).unwrap();
+        assert!(a.rows().iter().any(|row| row.name == "data.rs"));
+        a.collapse_all().unwrap();
+        drop(a);
+        assert!(!open(root_a.path()).rows()[0].expanded);
+        assert_eq!(fs::read_to_string(root_a.path().join("src/nested/data.rs")).unwrap(), "safe");
+    }
+
+    #[test]
+    fn explorer_expansion_restore_skips_deleted_directories_and_invalid_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let store = crate::session::PreviewSessionStore::new(state.path());
+        fs::create_dir_all(dir.path().join("src/deleted")).unwrap();
+        fs::create_dir_all(dir.path().join("src/kept")).unwrap();
+        let open = || WorkspaceTree::new_with_persisted_expansion(dir.path(), ExplorerVisibilityOptions::default(), Some(&store)).unwrap();
+        let mut tree = open();
+        tree.reveal_directory(Path::new("src/deleted")).unwrap();
+        tree.reveal_directory(Path::new("src/kept")).unwrap();
+        assert!(store.save_explorer_expansion(tree.root(), vec![PathBuf::from("../outside")]).is_err());
+        drop(tree);
+        fs::remove_dir(dir.path().join("src/deleted")).unwrap();
+        let tree = open();
+        assert!(tree.rows().iter().any(|row| row.name == "kept" && row.expanded));
+        assert!(!tree.expanded.contains(Path::new("src/deleted")));
     }
 
     #[test]

@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_preview_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_manager_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -30,6 +31,27 @@ class _WorkspaceGitStashScreenState
   bool _confirming = false;
   bool _previewSupported = false;
   bool _manageSupported = false;
+  bool _managing = false;
+
+  Future<void> _openManager() async {
+    if (_busy || _confirming || _managing || _state == null) return;
+    setState(() => _managing = true);
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceGitStashManagerScreen(
+            hostId: widget.hostId,
+            workspaceId: widget.workspaceId,
+          ),
+        ),
+      );
+      if (mounted) await _refresh();
+    } finally {
+      if (mounted) setState(() => _managing = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -237,6 +259,13 @@ class _WorkspaceGitStashScreenState
       appBar: AppBar(
         title: const Text('Git Stash'),
         actions: [
+          IconButton(
+            tooltip: 'Manage stashes',
+            icon: const Icon(Icons.manage_search),
+            onPressed: _busy || _confirming || _managing || _state == null
+                ? null
+                : _openManager,
+          ),
           IconButton(
             tooltip: 'Refresh stashes',
             onPressed: _busy || _confirming ? null : _refresh,

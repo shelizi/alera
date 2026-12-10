@@ -13,6 +13,7 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Quick Start': 'クイックスタート',
   'Keyboard Shortcuts': 'キーボードショートカット',
   'Explorer': 'エクスプローラー',
+  'Last Modified': '最終更新日時',
   'Source Control': 'ソース管理',
   'Pull Request': 'Pull Request',
   'Pull Requests': 'Pull Request',

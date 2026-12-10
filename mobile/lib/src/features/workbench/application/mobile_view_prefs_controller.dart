@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_manual_sidebar_order.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'mobile_view_prefs_controller.g.dart';
@@ -51,11 +52,57 @@ class MobileViewPrefsController extends _$MobileViewPrefsController {
   );
 
   Future<void> setProjectSort(MobileWorkbenchSortBy value) {
-    return _update((prefs) => prefs.copyWith(projectSort: value));
+    return _update((prefs) {
+      if (value == .manual && !prefs.supportsManualOrder) {
+        throw UnsupportedError('Update the Host for shared manual ordering.');
+      }
+      return prefs.copyWith(projectSort: value);
+    });
   }
 
   Future<void> setWorkspaceSort(MobileWorkbenchSortBy value) {
-    return _update((prefs) => prefs.copyWith(workspaceSort: value));
+    return _update((prefs) {
+      if (value == .manual && !prefs.supportsManualOrder) {
+        throw UnsupportedError('Update the Host for shared manual ordering.');
+      }
+      return prefs.copyWith(workspaceSort: value);
+    });
+  }
+
+  Future<void> saveManualOrder({
+    required bool projects,
+    required MobileViewPrefs observed,
+    required List<String> originalIds,
+    required List<String> orderedIds,
+  }) async {
+    final client = await ref.read(workspaceClientProvider(hostId).future);
+    if (!client.supportsWorkspaceSidebarParity ||
+        !observed.supportsManualOrder) {
+      throw UnsupportedError('Update the Host for shared manual ordering.');
+    }
+    // Never rebase a list composed against an older desktop revision.
+    final current = await client.loadWorkbenchViewPrefs();
+    final sort = projects ? current.projectSort : current.workspaceSort;
+    if (!current.supportsManualOrder ||
+        current.revision != observed.revision ||
+        sort != MobileWorkbenchSortBy.manual) {
+      throw StateError('Sidebar preferences changed. Reopen manual order.');
+    }
+    final merged = mergeManualSidebarOrder(
+      savedOrder: projects ? current.projectOrder : current.workspaceOrder,
+      originalIds: originalIds,
+      orderedIds: orderedIds,
+    );
+    final next = projects
+        ? current.copyWith(projectOrder: merged)
+        : current.copyWith(workspaceOrder: merged);
+    try {
+      final saved = await client.updateWorkbenchViewPrefs(next);
+      if (ref.mounted) state = AsyncData(saved);
+    } on Object {
+      if (ref.mounted) ref.invalidateSelf();
+      rethrow;
+    }
   }
 
   Future<void> setKindFilter(MobileWorkspaceKindFilter value) {

@@ -3,7 +3,11 @@ part of 'create_workspace_dialog.dart';
 extension _CreateWorkspaceDialogSubmission on _CreateWorkspaceDialogState {
   void _submit() async {
     final project = _selectedProject;
-    if (project == null) {
+    if (_creating ||
+        _loadingBranches ||
+        _isValidatingBranch ||
+        (_reuseExistingBranch && _loadingLocalBranches) ||
+        project == null) {
       return;
     }
     final sourceBranch = (_selectedSourceBranch ?? _sourceBranchController.text)
@@ -47,12 +51,7 @@ extension _CreateWorkspaceDialogSubmission on _CreateWorkspaceDialogState {
       if (!mounted) {
         return;
       }
-      if (_createAnother) {
-        widget.onWorkspaceCreated?.call(result);
-        _resetAfterCreation(project);
-      } else {
-        Navigator.of(context).pop(result);
-      }
+      Navigator.of(context).pop(result);
     } catch (error) {
       if (mounted) {
         _update(() {
@@ -61,25 +60,5 @@ extension _CreateWorkspaceDialogSubmission on _CreateWorkspaceDialogState {
         });
       }
     }
-  }
-
-  void _resetAfterCreation(Project project) {
-    _validationDebounce?.cancel();
-    _branchSearchController.clear();
-    _sourceBranchController.clear();
-    _newBranchController.clear();
-    _nameController.clear();
-    _update(() {
-      _selectedParentWorkspaceId = null;
-      _reuseExistingBranch = false;
-      _nameTouched = false;
-      _creating = false;
-      _creationError = null;
-      _sourceBranchError = null;
-      _newBranchError = null;
-      _branchValidationError = null;
-      _isValidatingBranch = false;
-    });
-    unawaited(_loadBranches(project));
   }
 }

@@ -19,6 +19,7 @@ class AiDictationModelStore({
   List<AiDictationModel>? modelCatalog,
   bool? installCoreMlEncoder,
   AiDictationCoreMlStore? coreMlStore,
+  Future<String> Function()? readSelectedModel,
 }) {
   this
     : _clientFactory = clientFactory ?? http.Client.new,
@@ -26,7 +27,8 @@ class AiDictationModelStore({
           supportDirectory ?? (() => aleraApplicationSupportDirectory()),
       _modelCatalog = modelCatalog ?? models,
       _installCoreMlEncoder = installCoreMlEncoder ?? Platform.isMacOS,
-      _coreMlStore = coreMlStore ?? const AiDictationCoreMlStore();
+      _coreMlStore = coreMlStore ?? const AiDictationCoreMlStore(),
+      _readSelectedModel = readSelectedModel;
 
   static const legacyModelId = 'whisper-cpp-base';
   static const modelId = 'whisper-base';
@@ -112,10 +114,61 @@ class AiDictationModelStore({
   final List<AiDictationModel> _modelCatalog;
   final bool _installCoreMlEncoder;
   final AiDictationCoreMlStore _coreMlStore;
+  final Future<String> Function()? _readSelectedModel;
   http.Client? _activeClient;
   String? _activeModelId;
   Completer<void>? _activeFinished;
   bool _cancelRequested = false;
+  Completer<void>? _downloadLockReleased;
+  // POSIX record locks are process-scoped. Guard multiple Classic store
+  // instances too, and keep the lock inode stable across crashes/restarts.
+  static final Set<String> _lockedModels = <String>{};
+
+  Future<T> _withModelLock<T>(String id, Future<T> Function() action) async {
+    final model = modelFor(id);
+    final support = await _supportDirectory();
+    final directory = Directory(p.join(support.path, 'models', 'ai-dictation'));
+    await directory.create(recursive: true);
+    final path = p.join(directory.path, '.${model.id}.transfer.lock');
+    final key = p.normalize(p.absolute(path));
+    if (!_lockedModels.add(key)) {
+      throw StateError(
+        'This Whisper model is being managed by another window.',
+      );
+    }
+    RandomAccessFile? file;
+    try {
+      final type = await FileSystemEntity.type(path, followLinks: false);
+      if (type != FileSystemEntityType.notFound &&
+          type != FileSystemEntityType.file) {
+        throw StateError('Invalid Whisper model lock file.');
+      }
+      file = await File(path).open(mode: FileMode.append);
+      // Matches the native downloader's first-byte lock. Closing the file or
+      // exiting releases it automatically; never unlink the shared lock file.
+      await file.lock(FileLock.exclusive, 0, 1);
+      return await action();
+    } finally {
+      try {
+        await file?.close();
+      } finally {
+        _lockedModels.remove(key);
+      }
+    }
+  }
+
+  /// Hold the same lease as download/removal for the entire model use.
+  /// The callback must await the actual inference, not just its cancellation.
+  Future<T> withModelAccess<T>(
+    String id,
+    Future<T> Function() action, {
+    bool requireInstalled = true,
+  }) => _withModelLock(id, () async {
+    if (requireInstalled && !await isInstalled(id)) {
+      throw StateError('The selected Whisper model is no longer installed.');
+    }
+    return action();
+  });
 
   AiDictationModel modelFor(String id) {
     final normalized = modelForId(id);
@@ -198,9 +251,29 @@ class AiDictationModelStore({
     void Function(double progress)? onProgress,
   }) async {
     final model = modelFor(id ?? modelId);
-    if (_activeClient != null) {
+    if (_downloadLockReleased != null) {
       throw StateError('Another Whisper model download is already running.');
     }
+    final released = Completer<void>();
+    _downloadLockReleased = released;
+    _activeModelId = model.id;
+    _cancelRequested = false;
+    try {
+      return await _withModelLock(model.id, () async {
+        if (_cancelRequested) throw const AiDictationDownloadCancelled();
+        return _downloadUnlocked(model, onProgress);
+      });
+    } finally {
+      _activeModelId = null;
+      _downloadLockReleased = null;
+      released.complete();
+    }
+  }
+
+  Future<String> _downloadUnlocked(
+    AiDictationModel model,
+    void Function(double progress)? onProgress,
+  ) async {
     final destination = await modelPath(model.id);
     final partial = File(await partialPath(model.id));
     final intent = File(await resumeIntentPath(model.id));
@@ -218,10 +291,9 @@ class AiDictationModelStore({
     final client = _clientFactory();
     final finished = Completer<void>();
     _activeClient = client;
-    _activeModelId = model.id;
     _activeFinished = finished;
-    _cancelRequested = false;
     try {
+      if (_cancelRequested) throw const AiDictationDownloadCancelled();
       final totalBytes = downloadSizeBytes(model.id);
       var offset = await _isModelInstalled(model, destination)
           ? model.sizeBytes
@@ -309,7 +381,6 @@ class AiDictationModelStore({
     } finally {
       client.close();
       _activeClient = null;
-      _activeModelId = null;
       _activeFinished = null;
       if (!finished.isCompleted) finished.complete();
     }
@@ -318,11 +389,15 @@ class AiDictationModelStore({
   Future<void> cancelDownload([String? id]) async {
     final normalized = id == null ? _activeModelId : modelForId(id);
     if (_activeModelId == normalized) {
+      final release = _downloadLockReleased?.future;
       _cancelRequested = true;
       _activeClient?.close();
       await _activeFinished?.future;
+      await release;
     }
-    if (normalized != null) await _discardPartial(normalized);
+    if (normalized != null) {
+      await _withModelLock(normalized, () => _discardPartial(normalized));
+    }
   }
 
   Future<void> _discardPartial(String id) async {
@@ -338,9 +413,67 @@ class AiDictationModelStore({
   }
 
   Future<void> remove([String? id]) async {
-    final path = await modelPath(id);
-    final modelRoot = Directory(p.dirname(path));
-    if (await modelRoot.exists()) await modelRoot.delete(recursive: true);
+    final normalized = modelForId(id ?? modelId);
+    final model = _modelCatalog.firstWhere(
+      (model) => model.id == normalized,
+      orElse: () => throw StateError('Unknown Whisper model.'),
+    );
+    await _withModelLock(model.id, () async {
+      final path = await modelPath(model.id);
+      // Re-read authoritative device-local selection while holding the lease.
+      // A disconnected or older Host cannot authorize a destructive action.
+      final readSelected = _readSelectedModel;
+      if (readSelected != null) {
+        final selected = modelForId(await readSelected());
+        if (!_modelCatalog.any((m) => m.id == selected) ||
+            selected == model.id) {
+          throw StateError(
+            'Select another installed Whisper model before removing this one.',
+          );
+        }
+      }
+      // Do not traverse a linked model directory to remove files. The
+      // user's OS support root itself may be redirected.
+      final support = await _supportDirectory();
+      var checked = support.path;
+      for (final component in ['models', 'ai-dictation', model.id, model.storageVersion.toString()]) {
+        checked = p.join(checked, component);
+        final type = await FileSystemEntity.type(checked, followLinks: false);
+        if (type == FileSystemEntityType.notFound) return;
+        if (type != FileSystemEntityType.directory) throw StateError('Unsafe Whisper model directory.');
+      }
+      final modelRoot = Directory(p.dirname(path));
+      if (!await modelRoot.exists()) return;
+      final known = <String>[
+        path,
+        '$path.sha256',
+        '$path.part',
+        '$path.resume.json',
+        '$path.resume.json.tmp',
+        '$path.sha256.tmp',
+        '$path.coreml.part.zip',
+      ];
+      // Validate every ordinary model file before deleting any of them.
+      for (final entry in known) {
+        final type = await FileSystemEntity.type(entry, followLinks: false);
+        if (type != FileSystemEntityType.notFound &&
+            type != FileSystemEntityType.file) {
+          throw StateError('Unsafe Whisper model storage entry.');
+        }
+      }
+      for (final entry in known) {
+        final file = File(entry);
+        if (await file.exists()) await file.delete();
+      }
+      // Core ML's existing dedicated encoder/staging directories are owned
+      // by its installer. Do not recursively delete the entire model version.
+      final encoder = _requiredCoreMlEncoder(model);
+      if (encoder != null) {
+        final dir = Directory(_coreMlStore.encoderPath(path, encoder));
+        if (await dir.exists()) await dir.delete(recursive: true);
+        await _coreMlStore.discardPartial(path);
+      }
+    });
   }
 
   void dispose() {

@@ -4,6 +4,7 @@ Future<void> _pumpExplorer(
   WidgetTester tester,
   _FakeWorkspaceFileService service, {
   Workspace? workspace,
+  WorkspaceExplorerExpansionStore? expansionStore,
   ValueChanged<String>? onOpenFile,
   ValueChanged<String>? onOpenFilePermanently,
   ValueChanged<String>? onOpenFileInAlera,
@@ -19,6 +20,7 @@ Future<void> _pumpExplorer(
   await tester.pumpWidget(
     _withWorkspaceFiles(
       service,
+      expansionStore: expansionStore,
       registry: registry,
       folderOpener: folderOpener,
       externalEditorLauncher: externalEditorLauncher,
@@ -115,6 +117,7 @@ class _SwitchingWorkspaceExplorerHarnessState
 Widget _withWorkspaceFiles(
   _FakeWorkspaceFileService service, {
   required Widget child,
+  WorkspaceExplorerExpansionStore? expansionStore,
   EditorSessionRegistry? registry,
   WorkspaceFolderOpener? folderOpener,
   ExternalEditorLauncher? externalEditorLauncher,
@@ -124,6 +127,7 @@ Widget _withWorkspaceFiles(
     overrides: [
       settingsControllerProvider.overrideWithValue(AleraSettings.defaults),
       workspaceFileServiceProvider.overrideWithValue(service),
+      workspaceExplorerExpansionStoreProvider.overrideWithValue(expansionStore),
       gitBackendProvider.overrideWithValue(gitBackend ?? FakeGitBackend()),
       if (folderOpener != null)
         workspaceFolderOpenerProvider.overrideWithValue(folderOpener),
@@ -294,6 +298,7 @@ native.WorkspaceFileEntry _file(
   String relativePath, {
   native.WorkspaceFileGitStatus? gitStatus,
   bool isHidden = false,
+  int modifiedMillis = 0,
 }) {
   return _entry(
     relativePath: relativePath,
@@ -301,6 +306,7 @@ native.WorkspaceFileEntry _file(
     hasChildrenHint: false,
     gitStatus: gitStatus,
     isHidden: isHidden,
+    modifiedMillis: modifiedMillis,
   );
 }
 
@@ -325,13 +331,14 @@ native.WorkspaceFileEntry _entry({
   required bool hasChildrenHint,
   native.WorkspaceFileGitStatus? gitStatus,
   bool isHidden = false,
+  int modifiedMillis = 0,
 }) {
   return native.WorkspaceFileEntry(
     relativePath: relativePath,
     name: relativePath.split('/').last,
     kind: kind,
     size: .zero,
-    modifiedMillis: 0,
+    modifiedMillis: modifiedMillis,
     contentToken: '$relativePath-token',
     isIgnored: false,
     isHidden: isHidden,

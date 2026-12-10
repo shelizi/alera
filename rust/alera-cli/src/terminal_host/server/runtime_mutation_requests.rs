@@ -65,6 +65,9 @@ impl ServerActor {
                     } else { None },
                 }
             }
+            SerializedRuntimeMutation::CheckoutRemoteBranch => RuntimeMutationRequest::CheckoutRemoteBranch {
+                payload: payload.clone(),
+            },
             SerializedRuntimeMutation::RemoveTab => {
                 let tab_id = require_string_key(payload, "id")?;
                 RuntimeMutationRequest::RemoveTab {
@@ -133,6 +136,7 @@ mod tests {
                 SerializedRuntimeMutation::SwitchWorkspaceBranch,
             ),
             ("mobile.workspace.switchBranch", SerializedRuntimeMutation::SwitchWorkspaceBranch),
+            ("mobile.workspace.checkoutRemoteBranch", SerializedRuntimeMutation::CheckoutRemoteBranch),
             ("tab.remove", SerializedRuntimeMutation::RemoveTab),
             (
                 "tab.removeForWorkspace",

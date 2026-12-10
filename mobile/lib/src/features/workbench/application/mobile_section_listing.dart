@@ -42,9 +42,8 @@ void _appendCustomSections({
   }
   ordered.sort((a, b) {
     final order = switch (prefs.sectionSort) {
-      MobileWorkbenchSortBy.name => a.name.toLowerCase().compareTo(
-        b.name.toLowerCase(),
-      ),
+      MobileWorkbenchSortBy.name || MobileWorkbenchSortBy.manual =>
+        a.name.toLowerCase().compareTo(b.name.toLowerCase()),
       MobileWorkbenchSortBy.recent => b.updatedAt.compareTo(a.updatedAt),
       MobileWorkbenchSortBy.activity => compareMobileAgentActivity(
         leftActivity: ranks[a.id],
@@ -68,7 +67,8 @@ void _appendCustomSections({
       ),
       directActivityByWorkspaceId: directActivityByWorkspaceId,
     );
-    group.sort((a, b) => _compareWorkspaces(a, b, prefs, activity));
+    final positions = manualSidebarPositions(prefs.workspaceOrder);
+    group.sort((a, b) => _compareWorkspaces(a, b, prefs, activity, positions));
     final collapsed = section == null
         ? prefs.othersSectionCollapsed
         : prefs.collapsedSectionIds.contains(section.id);

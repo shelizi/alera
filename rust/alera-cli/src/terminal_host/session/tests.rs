@@ -214,6 +214,94 @@ fn snapshot_encoding_matches_legacy_aligned_tail_across_ring_wrap() {
 }
 
 #[test]
+fn mobile_snapshot_prefix_only_reuses_an_exact_current_tail() {
+    use crate::terminal_host::protocol::decode_bytes;
+    use sha2::{Digest, Sha256};
+    let mut session = test_session();
+    session.set_max_bytes(512 * 1024);
+    // Exercise non-ASCII bytes and a realistic, substantial snapshot.
+    let old = b"old terminal output \xe4\xb8\xad\r\n".repeat(10_000);
+    session.append_output(&old);
+    let proof = json!({
+        "sessionId": "session-1", "cols": 80, "rows": 24,
+        "bytes": old.len(), "sha256": hex::encode(Sha256::digest(&old)),
+    });
+    let empty = session.attachment_payload_with_snapshot_prefix(512 * 1024, Some(&proof));
+    assert_eq!(empty["snapshotReusedBytes"], old.len());
+    assert_eq!(empty["snapshotBase64"], "");
+    let suffix = b"\x1b[0mnew output\r\n";
+    session.append_output(suffix);
+    let reused = session.attachment_payload_with_snapshot_prefix(512 * 1024, Some(&proof));
+    assert_eq!(reused["delta"], false);
+    assert_eq!(reused["snapshotReusedBytes"], old.len());
+    let sent = decode_bytes(reused.get("snapshotBase64")).unwrap();
+    assert_eq!(sent, suffix);
+    let full = session.attachment_payload(false, 512 * 1024);
+    let reconstructed = [old.as_slice(), sent.as_slice()].concat();
+    assert_eq!(
+        reconstructed,
+        decode_bytes(full.get("snapshotBase64")).unwrap()
+    );
+    println!(
+        "full snapshot {} bytes, verified suffix {} bytes",
+        reconstructed.len(),
+        sent.len()
+    );
+
+    for (key, wrong) in [
+        ("sessionId", json!("other-session")),
+        ("cols", json!(81)),
+        ("rows", json!(25)),
+        ("sha256", json!("0".repeat(64))),
+        ("bytes", json!(0)),
+        ("bytes", json!(u64::MAX)),
+    ] {
+        let mut bad = proof.clone();
+        bad[key] = wrong;
+        assert_eq!(
+            session.attachment_payload_with_snapshot_prefix(512 * 1024, Some(&bad)),
+            full
+        );
+    }
+    // Cap/trim changes the exact byte range; reuse is never based on a
+    // guessed cursor or on the total bytes previously delivered.
+    assert_eq!(
+        session.attachment_payload_with_snapshot_prefix(64, Some(&proof)),
+        session.attachment_payload(false, 64)
+    );
+    session.set_max_bytes(64);
+    assert_eq!(
+        session.attachment_payload_with_snapshot_prefix(512 * 1024, Some(&proof)),
+        session.attachment_payload(false, 512 * 1024)
+    );
+}
+
+#[test]
+fn mobile_snapshot_prefix_handles_wrapped_ring_and_cross_slice_hash() {
+    use crate::terminal_host::protocol::decode_bytes;
+    use sha2::{Digest, Sha256};
+    let mut session = test_session();
+    session.set_max_bytes(31);
+    session.append_output(b"0123456789012345678901234567890");
+    session.append_output(b"ABCDEFGHIJKLMNO");
+    let (a, b) = session.buffer.tail_slices(31);
+    assert!(!a.is_empty() && !b.is_empty());
+    let tail = [a, b].concat();
+    for count in [1, a.len(), a.len() + 1, tail.len()] {
+        let proof = json!({
+            "sessionId": "session-1", "cols": 80, "rows": 24,
+            "bytes": count, "sha256": hex::encode(Sha256::digest(&tail[..count])),
+        });
+        let payload = session.attachment_payload_with_snapshot_prefix(31, Some(&proof));
+        assert_eq!(payload["snapshotReusedBytes"], count);
+        assert_eq!(
+            decode_bytes(payload.get("snapshotBase64")).unwrap(),
+            tail[count..]
+        );
+    }
+}
+
+#[test]
 fn output_backpressure_pauses_only_the_slow_client_until_resumed() {
     let mut session = test_session();
     session.attach(1);

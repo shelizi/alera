@@ -1,0 +1,116 @@
+//! Portable-build policy is visible, not an ineffective cloud toggle.
+use super::*;
+use alera_gpui_desktop::github_star::{self,StarStatus};
+
+#[derive(Default)]
+pub(super) struct PrivacySupportUi{
+    policy_busy:bool,
+    policy:Option<(Option<bool>,Option<bool>)>,
+    policy_failed:bool,
+    star_busy:bool,
+    star:Option<StarStatus>,
+    star_confirm:bool,
+    star_write_unknown:bool,
+}
+
+impl Workbench{
+    pub(super) fn refresh_privacy_policy(&mut self,cx:&mut Context<Self>){
+        if self.privacy_support_ui.policy_busy{return;}
+        let state=&mut self.privacy_support_ui;
+        state.policy=None;state.policy_failed=false;
+        let Some(bridge)=self.runtime_bridge.clone().or_else(||RuntimeCliBridge::discover().ok())else{state.policy_failed=true;cx.notify();return;};
+        state.policy_busy=true;cx.notify();
+        cx.spawn(async move|owner,cx|{
+            let result=cx.background_spawn(async move{bridge.privacy_policy_snapshot()}).await;
+            let _=owner.update(cx,|view,cx|{
+                let state=&mut view.privacy_support_ui;
+                state.policy_busy=false;
+                match result{Ok(value)=>state.policy=Some(value),Err(_)=>state.policy_failed=true}
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub(super) fn render_configuration_policy(&self,title:&str,cx:&mut Context<Self>)->gpui::AnyElement{
+        let state=&self.privacy_support_ui;
+        let status=match state.policy.as_ref().and_then(|p|p.0){
+            Some(false)=>"Cloud sync disabled by Runtime Host.",
+            Some(true)=>"Host supports cloud sync; this privacy portable desktop does not submit cloud requests.",
+            None if state.policy_busy=>"Checking local Runtime Host…",
+            None if state.policy_failed=>"Host offline or unavailable. Cloud sync is not available in this desktop.",
+            None=>"Cloud policy not reported by this Host. Cloud sync is not available in this desktop.",
+        };
+        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+            .child(div().text_sm().child(tr(self.settings_menu_locale,title)))
+            .child(div().text_sm().child(status))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(if title=="Upload configuration"{
+                "Upload and retry are disabled. No configuration is sent to Alera Cloud."
+            }else{
+                "Cloud download, merge and revision history are disabled. Classic and GPUI still share local Host settings; mobile access remains local."
+            }))
+            .child(native_components::compact_action(format!("privacy-refresh-{title}"),"Refresh Host Status",!state.policy_busy)
+                .on_click(cx.listener(|view,_,_,cx|view.refresh_privacy_policy(cx))))
+            .into_any_element()
+    }
+
+    pub(super) fn render_crash_report_policy(&self,cx:&mut Context<Self>)->gpui::AnyElement{
+        let state=&self.privacy_support_ui;
+        let preference=match state.policy.as_ref().and_then(|p|p.1){
+            Some(true)=>"Host crash-report preference: on (transport not initialized in this portable build).",
+            Some(false)=>"Host crash-report preference: off.",
+            None=>"Host crash-report preference unavailable.",
+        };
+        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+            .child(div().text_sm().child(tr(self.settings_menu_locale,"Send Crash Reports")))
+            .child(div().text_sm().child("Disabled in Privacy Portable"))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(preference))
+            .child(div().text_xs().text_color(rgb(MUTED)).child("The Native app does not initialize a crash-reporting SDK. Local logs and manual Export Diagnostics remain available."))
+            .child(native_components::compact_action("refresh-crash-policy","Refresh Host Status",!state.policy_busy)
+                .on_click(cx.listener(|view,_,_,cx|view.refresh_privacy_policy(cx))))
+            .into_any_element()
+    }
+
+    fn run_github_star(&mut self,write:bool,cx:&mut Context<Self>){
+        let state=&mut self.privacy_support_ui;
+        if self.settings_section.as_deref()!=Some("application")||state.star_busy{return;}
+        if write {
+            if state.star!=Some(StarStatus::NotStarred)||state.star_write_unknown{return;}
+            if !state.star_confirm{state.star_confirm=true;cx.notify();return;}
+        }
+        state.star_confirm=false;state.star_busy=true;cx.notify();
+        cx.spawn(async move|owner,cx|{
+            let result=cx.background_spawn(async move{if write{github_star::star()}else{github_star::check()}}).await;
+            let _=owner.update(cx,|view,cx|{
+                let state=&mut view.privacy_support_ui;
+                state.star_busy=false;state.star=Some(result);
+                if write{state.star_write_unknown=result!=StarStatus::Starred;}
+                else if result!=StarStatus::Unavailable{state.star_write_unknown=false;}
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub(super) fn render_github_star(&self,cx:&mut Context<Self>)->gpui::AnyElement{
+        let state=&self.privacy_support_ui;
+        let status=if state.star_busy{"Contacting GitHub…"}else if state.star_write_unknown{"Star result unconfirmed. Check status before retrying."}else{
+            match state.star{Some(StarStatus::Starred)=>"Starred",Some(StarStatus::NotStarred)=>"Not starred",
+                Some(StarStatus::Unavailable)=>"GitHub CLI not installed, not authenticated, or unavailable.",None=>"Check the authenticated GitHub account's star status."}
+        };
+        let mut panel=div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+            .child(div().text_sm().child(tr(self.settings_menu_locale,"Star Alera on GitHub")))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(status))
+            .child(div().flex().flex_wrap().gap_2()
+                .child(native_components::compact_action("check-github-star","Check Status",!state.star_busy)
+                    .on_click(cx.listener(|view,_,_,cx|view.run_github_star(false,cx))))
+                .child(native_components::compact_action("star-alera",if state.star_confirm{"Confirm Star"}else{"Star"},!state.star_busy&&!state.star_write_unknown&&state.star==Some(StarStatus::NotStarred))
+                    .on_click(cx.listener(|view,_,_,cx|view.run_github_star(true,cx))))
+                .child(native_components::compact_action("open-alera-repository","Open GitHub",true)
+                    .on_click(cx.listener(|_,_,_,cx|cx.open_url(github_star::REPOSITORY_URL)))));
+        if state.star_confirm{
+            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child("Confirm starring leynier/alera using your authenticated gh account."))
+                .child(native_components::compact_action("cancel-alera-star","Cancel",true)
+                    .on_click(cx.listener(|view,_,_,cx|{view.privacy_support_ui.star_confirm=false;cx.notify();})));
+        }
+        panel.into_any_element()
+    }
+}

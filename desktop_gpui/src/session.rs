@@ -15,6 +15,7 @@ const MAX_RECENT_WORKSPACES: usize = 12;
 const MAX_SAVED_PROJECTS: usize = 32;
 const MAX_TERMINAL_LAYOUT_TABS: usize = crate::terminal::MAX_OPEN_TABS;
 const MAX_GIT_FAVORITES: usize = 80;
+const MAX_EXPLORER_EXPANSIONS: usize = crate::workspace_tree::MAX_TREE_ROWS;
 
 #[derive(Debug, Clone)]
 pub struct PreviewSessionStore {
@@ -56,6 +57,14 @@ struct SavedProjects {
 struct SavedProjectTreeFolds {
     version: u32,
     roots: Vec<PathBuf>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedExplorerExpansion {
+    version: u32,
+    root: PathBuf,
+    expanded: Vec<PathBuf>,
 }
 
 /// Only public Host session identities, never PTY text or credentials.
@@ -238,6 +247,38 @@ impl PreviewSessionStore {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         self.state_dir
             .join(name.replacen("workspace-", "git-favorites-", 1))
+    }
+
+    fn explorer_expansion_path(&self, root: &Path) -> PathBuf {
+        let file = self.session_path(root);
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        self.state_dir.join(name.replacen("workspace-", "explorer-expansion-", 1))
+    }
+
+    /// Expansion state is view-only, independent for each canonical worktree.
+    pub fn load_explorer_expansion(&self, root: &Path) -> io::Result<Vec<PathBuf>> {
+        if dunce::canonicalize(root)? != root || !root.is_dir() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Explorer root must be canonical"));
+        }
+        let Some(saved) = self.read_json::<SavedExplorerExpansion>(&self.explorer_expansion_path(root))? else {
+            return Ok(Vec::new());
+        };
+        if saved.version != VERSION || saved.root != root || saved.expanded.len() > MAX_EXPLORER_EXPANSIONS {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid Explorer expansion state identity or version"));
+        }
+        // A deleted or malicious path must not invalidate unrelated folders.
+        Ok(saved.expanded.into_iter().filter(|path| !path.as_os_str().is_empty() && is_safe_relative(path)).collect())
+    }
+
+    pub fn save_explorer_expansion(&self, root: &Path, expanded: Vec<PathBuf>) -> io::Result<()> {
+        // Protect future/invalid state files from a silent overwrite.
+        self.load_explorer_expansion(root)?;
+        if expanded.len() > MAX_EXPLORER_EXPANSIONS || expanded.iter().any(|path| path.as_os_str().is_empty() || !is_safe_relative(path)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid Explorer expansion paths"));
+        }
+        self.write_json(&self.explorer_expansion_path(root), &SavedExplorerExpansion {
+            version: VERSION, root: root.to_path_buf(), expanded,
+        })
     }
 
     /// A separate, bounded view-only layout scoped to one canonical root.
@@ -832,6 +873,40 @@ impl PreviewSessionStore {
         Ok(())
     }
 
+    /// Automatic archive must not hide a workspace with recoverable Native
+    /// tabs, a pending Host create, or recent local activity.
+    pub fn idle_archive_candidate(&self, root: &Path, cutoff: SystemTime) -> io::Result<bool> {
+        let canonical = dunce::canonicalize(root)?;
+        if canonical != root || !root.is_dir() { return Ok(false); }
+        if self.last_workspace()?.as_deref() == Some(root) || self.pending_host_create(root)?.is_some() {
+            return Ok(false);
+        }
+        let session = self.session_path(root);
+        let terminal = self.terminal_layout_path(root);
+        let layout = self.workbench_layout_path(root)?;
+        for path in [&session, &terminal, &layout] {
+            match fs::metadata(path) {
+                Ok(meta) if meta.modified()? > cutoff => return Ok(false),
+                Ok(_) => {},
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {},
+                Err(error) => return Err(error),
+            }
+        }
+        if let Some(saved) = self.read_json::<SavedSession>(&session)? {
+            if saved.version != VERSION || saved.root != root || !saved.tabs.is_empty() { return Ok(false); }
+        }
+        if let Some(saved) = self.read_json::<SavedTerminalLayout>(&terminal)? {
+            if saved.version != VERSION || saved.root != root || !saved.layout.tabs.is_empty() { return Ok(false); }
+        }
+        if let Some(saved) = crate::workbench_layout_store::SavedWorkbenchLayoutV1::load_from_path(&layout)? {
+            if !saved.primary_editors.is_empty() || !saved.secondary_editors.is_empty()
+                || !saved.primary_hosts.is_empty() || !saved.secondary_hosts.is_empty()
+                || !saved.pinned_hosts.is_empty() || !saved.pinned_editors.is_empty()
+                || saved.git_history_tab_open { return Ok(false); }
+        }
+        Ok(true)
+    }
+
     fn session_path(&self, root: &Path) -> PathBuf {
         // Deterministic FNV-1a is only a filename key, never a security check.
         // The saved record always validates its canonical root on load.
@@ -972,13 +1047,13 @@ fn session_snapshot(model: &WorkbenchModel) -> SavedSession {
         tabs: model
             .tabs()
             .iter()
-            .filter(|tab| !tab.transient)
+            .filter(|tab| !tab.transient && !tab.native_document)
             .filter_map(|tab| to_relative(&tab.path))
             .take(MAX_RESTORED_TABS)
             .collect(),
         active: model
             .active_document()
-            .filter(|tab| !tab.transient)
+            .filter(|tab| !tab.transient && !tab.native_document)
             .and_then(|tab| to_relative(&tab.path)),
     }
 }

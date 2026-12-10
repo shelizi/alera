@@ -1,6 +1,49 @@
 part of 'workspace_explorer_test.dart';
 
+class _MemoryExplorerExpansionStore extends WorkspaceExplorerExpansionStore {
+  final Map<String, List<String>> states = {};
+  String _key(Workspace workspace) => '${workspace.hostId}:${workspace.id}:${workspace.path}';
+
+  @override
+  Future<List<String>?> load(Workspace workspace) async => states[_key(workspace)];
+
+  @override
+  Future<void> save(Workspace workspace, Iterable<String> expanded) async {
+    states[_key(workspace)] = expanded.toList()..sort();
+  }
+}
+
 void _registerWorkspaceExplorerFileTreeTests() {
+  testWidgets('Explorer restores persisted folders after complete remount', (tester) async {
+    final store = _MemoryExplorerExpansionStore();
+    final service = _FakeWorkspaceFileService()
+      ..childrenByDirectory[''] = [_directory('src', hasChildrenHint: true)]
+      ..childrenByDirectory['src'] = [_directory('src/inner', hasChildrenHint: true)]
+      ..childrenByDirectory['src/inner'] = [_file('src/inner/main.dart')];
+    final workspace = _workspace();
+    await _pumpExplorer(tester, service, workspace: workspace, expansionStore: store);
+    await tester.tap(find.text('src'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('inner'));
+    await tester.pumpAndSettle();
+    expect(find.text('main.dart'), findsOneWidget);
+    expect(await store.load(workspace), ['src', 'src/inner']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await _pumpExplorer(tester, service, workspace: workspace, expansionStore: store);
+    expect(find.text('main.dart'), findsOneWidget);
+    await tester.tap(find.text('src'));
+    await tester.pumpAndSettle();
+    expect(find.text('main.dart'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await _pumpExplorer(tester, service, workspace: workspace, expansionStore: store);
+    expect(find.text('main.dart'), findsNothing);
+    await tester.tap(find.text('src'));
+    await tester.pumpAndSettle();
+    expect(find.text('main.dart'), findsOneWidget);
+  });
+
   testWidgets('Ctrl+F from Explorer tree refocuses its file filter', (
     tester,
   ) async {
@@ -77,6 +120,66 @@ void _registerWorkspaceExplorerFileTreeTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(filename));
     expect(opened, <String>[filename]);
+  });
+
+  testWidgets('Explorer file hover includes its local last modified time', (
+    tester,
+  ) async {
+    final modified = DateTime(2026, 12, 2, 13, 45, 7);
+    const filename = 'updated.txt';
+    const message = 'updated.txt\nLast Modified: 2026-12-02 13:45:07';
+    final service = _FakeWorkspaceFileService()
+      ..childrenByDirectory[''] = <native.WorkspaceFileEntry>[
+        _file(filename, modifiedMillis: modified.millisecondsSinceEpoch),
+        _file('unknown.txt'),
+        _directory('folder', hasChildrenHint: false),
+      ];
+    await _pumpExplorer(tester, service);
+    expect(find.byTooltip(message), findsOneWidget);
+    expect(find.byTooltip('unknown.txt'), findsOneWidget);
+    expect(find.byTooltip('folder'), findsOneWidget);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(find.text(filename)));
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.text(message), findsOneWidget);
+    expect(service.modifiedLookupPaths, isEmpty);
+  });
+
+  testWidgets('Explorer filter reads unloaded file metadata only on hover', (
+    tester,
+  ) async {
+    const path = 'lib/deep/target.dart';
+    final service = _FakeWorkspaceFileService()
+      ..quickOpenEntries = <String>[path]
+      ..modifiedByPath[path] = DateTime(2026, 12, 2, 13, 45, 7);
+    await _pumpExplorer(tester, service);
+    await tester.enterText(find.byType(TextField), 'target');
+    await tester.pumpAndSettle();
+    expect(find.byTooltip(path), findsOneWidget);
+    expect(service.modifiedLookupPaths, isEmpty);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(find.text('target.dart')));
+    await tester.pumpAndSettle();
+    const message = '$path\nLast Modified: 2026-12-02 13:45:07';
+    expect(find.byTooltip(message), findsOneWidget);
+    expect(service.modifiedLookupPaths, <String>[path]);
+
+    await mouse.moveTo(Offset.zero);
+    await tester.pumpAndSettle();
+    service.modifiedByPath[path] = DateTime(2026, 12, 2, 14, 1, 0);
+    await mouse.moveTo(tester.getCenter(find.text('target.dart')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byTooltip('$path\nLast Modified: 2026-12-02 14:01:00'),
+      findsOneWidget,
+    );
+    expect(service.modifiedLookupPaths, <String>[path, path]);
   });
 
   testWidgets('branch change replaces files from the previous checkout', (

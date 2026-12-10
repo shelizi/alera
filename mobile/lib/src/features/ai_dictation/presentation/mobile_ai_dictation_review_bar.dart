@@ -59,83 +59,102 @@ class const _RecordingBar({
       child: Column(
         mainAxisSize: .min,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(
-                state.stage == MobileAiDictationStage.recording
-                    ? Icons.fiber_manual_record
-                    : processing
-                    ? Icons.auto_awesome
-                    : Icons.graphic_eq,
-                color: state.stage == MobileAiDictationStage.recording
-                    ? AleraTokens.error
-                    : AleraTokens.foregroundMuted,
-                size: AleraTokens.space16,
-              ),
-              const SizedBox(width: AleraTokens.space8),
-              Text(
-                processing
-                    ? state.stage == MobileAiDictationStage.improving
-                          ? 'Improving Transcript...'
-                          : 'Transcribing Recording...'
-                    : _formatDuration(
-                        state.hasRecording
-                            ? state.playbackPosition
-                            : state.elapsed,
-                      ),
-                style: AleraTokens.monoStyle,
-              ),
-              if (state.segmentCount > 1) ...<Widget>[
-                const SizedBox(width: AleraTokens.space4),
-                Text(
-                  '${state.segmentCount} segments',
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: AleraTokens.foregroundMuted),
-                ),
-              ],
-              const SizedBox(width: AleraTokens.space8),
-              Expanded(child: _progress()),
-              const SizedBox(width: AleraTokens.space4),
-              if (state.stage == MobileAiDictationStage.recording)
-                IconButton(
-                  tooltip: 'Stop Recording',
-                  visualDensity: .compact,
-                  onPressed: () => unawaited(onStop()),
-                  icon: const Icon(Icons.stop),
-                )
-              else if (state.hasRecording) ...<Widget>[
-                IconButton(
-                  tooltip: state.stage == MobileAiDictationStage.playing
-                      ? 'Pause Recording'
-                      : 'Play Recording',
-                  visualDensity: .compact,
-                  onPressed: () => unawaited(onPlayPause()),
-                  icon: Icon(
-                    state.stage == MobileAiDictationStage.playing
-                        ? Icons.pause
-                        : Icons.play_arrow,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final controls = <Widget>[
+                if (state.stage == MobileAiDictationStage.recording)
+                  IconButton(
+                    tooltip: 'Stop Recording',
+                    onPressed: () => unawaited(onStop()),
+                    icon: const Icon(Icons.stop),
+                  )
+                else if (state.hasRecording) ...[
+                  IconButton(
+                    tooltip: state.stage == MobileAiDictationStage.playing
+                        ? 'Pause Recording'
+                        : 'Play Recording',
+                    onPressed: () => unawaited(onPlayPause()),
+                    icon: Icon(
+                      state.stage == MobileAiDictationStage.playing
+                          ? Icons.pause
+                          : Icons.play_arrow,
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Remove Recording',
-                  visualDensity: .compact,
-                  onPressed: () => unawaited(onRemove()),
-                  icon: const Icon(Icons.delete_outline),
-                ),
-                FilledButton.icon(
-                  onPressed: () => unawaited(onTranscribe()),
-                  icon: const Icon(
-                    Icons.auto_awesome,
+                  IconButton(
+                    tooltip: 'Remove Recording',
+                    onPressed: () => unawaited(onRemove()),
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => unawaited(onTranscribe()),
+                    icon: const Icon(
+                      Icons.auto_awesome,
+                      size: AleraTokens.space16,
+                    ),
+                    label: const Text('Transcribe'),
+                  ),
+                ] else if (processing)
+                  TextButton(
+                    onPressed: () => unawaited(onCancel()),
+                    child: const Text('Cancel'),
+                  ),
+              ];
+              final status = Row(
+                children: [
+                  Icon(
+                    state.stage == MobileAiDictationStage.recording
+                        ? Icons.fiber_manual_record
+                        : processing
+                        ? Icons.auto_awesome
+                        : Icons.graphic_eq,
+                    color: state.stage == MobileAiDictationStage.recording
+                        ? AleraTokens.error
+                        : AleraTokens.foregroundMuted,
                     size: AleraTokens.space16,
                   ),
-                  label: const Text('Transcribe'),
-                ),
-              ] else if (processing)
-                TextButton(
-                  onPressed: () => unawaited(onCancel()),
-                  child: const Text('Cancel'),
-                ),
-            ],
+                  const SizedBox(width: AleraTokens.space8),
+                  Flexible(
+                    flex: 2,
+                    child: Text(
+                      processing
+                          ? state.stage == MobileAiDictationStage.improving
+                                ? 'Improving Transcript…'
+                                : 'Transcribing Recording…'
+                          : '${_formatDuration(state.hasRecording ? state.playbackPosition : state.elapsed)}${state.segmentCount > 1 ? ' · ${state.segmentCount} segments' : ''}',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: AleraTokens.monoStyle,
+                    ),
+                  ),
+                  const SizedBox(width: AleraTokens.space8),
+                  Expanded(flex: 3, child: _progress()),
+                ],
+              );
+              final actions = Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: controls,
+              );
+              if (constraints.maxWidth >= 540 &&
+                  MediaQuery.textScalerOf(context).scale(14) <= 16) {
+                return Row(
+                  children: [
+                    Expanded(child: status),
+                    const SizedBox(width: 8),
+                    actions,
+                  ],
+                );
+              }
+              // Recording actions must never squeeze the status/seek slider
+              // into a negative width on a narrow phone.
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  status,
+                  Align(alignment: Alignment.centerRight, child: actions),
+                ],
+              );
+            },
           ),
           if (state.warning case final warning?)
             Align(

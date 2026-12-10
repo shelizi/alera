@@ -2,7 +2,7 @@
 //! This contract is intentionally free of the runtime/sqlite feature so the
 //! Native frontend, CLI and Host can all depend on one Rust Core vocabulary.
 //! Adding a path requires a Rust owner/validator and Classic migration test.
-pub const SHARED_DESKTOP_PATHS: [&str; 36] = [
+pub const SHARED_DESKTOP_PATHS: [&str; 51] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -27,6 +27,15 @@ pub const SHARED_DESKTOP_PATHS: [&str; 36] = [
     "terminal.cursorBlink",
     "terminal.themeName",
     "terminal.backgroundOpacity",
+    "terminal.fontWeight",
+    "terminal.cursorOpacity",
+    "terminal.paddingX",
+    "terminal.paddingY",
+    "terminal.showComposerByDefault",
+    "terminal.toolbarCorner",
+    "terminal.wordSeparators",
+    "terminal.colorOverrides",
+    "terminal.loginShell",
     "terminal.tuiScrollSensitivity",
     "terminal.clipboardOnSelect",
     "editor.themeName",
@@ -39,11 +48,17 @@ pub const SHARED_DESKTOP_PATHS: [&str; 36] = [
     "agents.quotaUnpinnedKeys",
     "keyboard.overrides",
     "keyboard.terminalPolicy",
+    "aiDictation.enabled",
+    "aiDictation.transcriptionEngine",
+    "aiDictation.language",
+    "aiDictation.rewriteMode",
+    "aiDictation.timeoutSeconds",
+    crate::whisper_models::LOCAL_MODEL_PATH,
 ];
 
 /// CLI/Agent-facing writes stay narrower than owner-backed Classic Settings.
 /// An Agent cannot silently disable destructive confirmation switches.
-pub const CLI_WRITABLE_PATHS: [&str; 33] = [
+pub const CLI_WRITABLE_PATHS: [&str; 48] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -65,6 +80,15 @@ pub const CLI_WRITABLE_PATHS: [&str; 33] = [
     "terminal.cursorBlink",
     "terminal.themeName",
     "terminal.backgroundOpacity",
+    "terminal.fontWeight",
+    "terminal.cursorOpacity",
+    "terminal.paddingX",
+    "terminal.paddingY",
+    "terminal.showComposerByDefault",
+    "terminal.toolbarCorner",
+    "terminal.wordSeparators",
+    "terminal.colorOverrides",
+    "terminal.loginShell",
     "terminal.tuiScrollSensitivity",
     "terminal.clipboardOnSelect",
     "editor.themeName",
@@ -77,6 +101,12 @@ pub const CLI_WRITABLE_PATHS: [&str; 33] = [
     "agents.quotaUnpinnedKeys",
     "keyboard.overrides",
     "keyboard.terminalPolicy",
+    "aiDictation.enabled",
+    "aiDictation.transcriptionEngine",
+    "aiDictation.language",
+    "aiDictation.rewriteMode",
+    "aiDictation.timeoutSeconds",
+    crate::whisper_models::LOCAL_MODEL_PATH,
 ];
 
 /// Already-Classic-portable, reviewed non-secret UI fields.
@@ -108,7 +138,21 @@ pub fn valid_quota_unpinned_keys(value: &serde_json::Value) -> bool {
     })
 }
 
+/// These existing Classic portable preferences contain no audio, endpoints,
+/// credentials, consent, or device-specific installed model state.
+pub fn shared_dictation_preference(path: &str) -> bool {
+    matches!(path,
+        "aiDictation.enabled" | "aiDictation.transcriptionEngine" |
+        "aiDictation.language" | "aiDictation.rewriteMode" | "aiDictation.timeoutSeconds")
+}
+
+/// Appearance preferences already present in Classic's portable terminal model.
+pub fn shared_terminal_appearance_preference(path: &str) -> bool {
+    matches!(path, "terminal.fontWeight" | "terminal.cursorOpacity" | "terminal.paddingX" | "terminal.paddingY" | "terminal.toolbarCorner" | "terminal.wordSeparators" | "terminal.colorOverrides")
+}
+
 pub fn extended_portable(path: &str) -> bool {
+    if shared_dictation_preference(path) || shared_terminal_appearance_preference(path) || path == "terminal.showComposerByDefault" { return true; }
     matches!(
         path,
         "general.showTrayIcon"
@@ -134,9 +178,43 @@ pub fn extended_portable(path: &str) -> bool {
     )
 }
 
+pub const TERMINAL_COLOR_FIELDS:[&str;4]=["foreground","background","cursor","selection"];
+
+/// Classic accepts six-digit RGB with an optional leading #. Canonicalize
+/// missing/null fields so older sparse maps compare equal to new full maps.
+pub fn normalize_terminal_hex_color(text:&str)->Option<String>{
+    let text=text.trim();
+    let hex=text.strip_prefix('#').unwrap_or(text);
+    (hex.len()==6 && hex.bytes().all(|b|b.is_ascii_hexdigit()))
+        .then(||format!("#{}",hex.to_ascii_lowercase()))
+}
+
+pub fn normalize_terminal_color_overrides(value:&serde_json::Value)->Option<serde_json::Value>{
+    use serde_json::{Map,Value};
+    let object=value.as_object()?;
+    if object.keys().any(|key|!TERMINAL_COLOR_FIELDS.contains(&key.as_str())){return None;}
+    let mut normalized=Map::new();
+    for field in TERMINAL_COLOR_FIELDS{
+        let color=match object.get(field){
+            None|Some(Value::Null)=>Value::Null,
+            Some(Value::String(text))=>Value::String(normalize_terminal_hex_color(text)?),
+            _=>return None,
+        };
+        normalized.insert(field.to_owned(),color);
+    }
+    Some(Value::Object(normalized))
+}
+
 /// Readback contract is available to Native even without the SQLite runtime.
 pub fn valid_extended_portable(path: &str, value: &serde_json::Value) -> bool {
     match path {
+        "aiDictation.enabled" => value.is_boolean(),
+        "aiDictation.transcriptionEngine" => value.as_str().is_some_and(|v|matches!(v,
+            "localWhisper"|"codexSubscription"|"openAiCompatible"|"systemOnDevice"|"systemRecognition")),
+        "aiDictation.language" => value.is_null() || value.as_str().is_some_and(|v|
+            !v.is_empty() && v.len()<=64 && v.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'))),
+        "aiDictation.rewriteMode" => value.as_str().is_some_and(|v|matches!(v,"off"|"cleanUp"|"summarize")),
+        "aiDictation.timeoutSeconds" => value.as_u64().is_some_and(|v|(5..=300).contains(&v)),
         "keyboard.overrides" => valid_keyboard_overrides(value),
         "keyboard.terminalPolicy" => value
             .as_str()
@@ -156,6 +234,7 @@ pub fn valid_extended_portable(path: &str, value: &serde_json::Value) -> bool {
         | "general.showTrayBadge"
         | "terminal.cursorBlink"
         | "terminal.clipboardOnSelect"
+        | "terminal.showComposerByDefault"
         | "agents.agentStatusNotificationsEnabled"
         | "agents.agentStatusFinishedNotificationsEnabled"
         | "agents.showTabTitlesInSidebar"
@@ -163,11 +242,17 @@ pub fn valid_extended_portable(path: &str, value: &serde_json::Value) -> bool {
         "terminal.lineHeight" => value
             .as_f64()
             .is_some_and(|v| v.is_finite() && (0.8..=2.4).contains(&v)),
-        "terminal.backgroundOpacity" => value
+        "terminal.fontWeight" => value.as_u64().is_some_and(|v| (100..=900).contains(&v)),
+        "terminal.paddingX" | "terminal.paddingY" => value.as_f64()
+            .is_some_and(|v| v.is_finite() && (0.0..=64.0).contains(&v)),
+        "terminal.backgroundOpacity" | "terminal.cursorOpacity" => value
             .as_f64()
             .is_some_and(|v| v.is_finite() && (0.0..=1.0).contains(&v)),
         "terminal.tuiScrollSensitivity" => value.as_u64().is_some_and(|v| (1..=10).contains(&v)),
         "editor.autosaveDelaySeconds" => value.as_u64().is_some_and(|v| (1..=60).contains(&v)),
+        "terminal.colorOverrides" => normalize_terminal_color_overrides(value).is_some(),
+        "terminal.wordSeparators" => value.is_null() || value.as_str().is_some_and(|v|v.len()<=1024 && !v.chars().any(char::is_control)),
+        "terminal.toolbarCorner" => value.as_str().is_some_and(|v| matches!(v, "topLeft" | "topRight" | "bottomLeft" | "bottomRight")),
         "terminal.cursorShape" => value
             .as_str()
             .is_some_and(|v| matches!(v, "block" | "bar" | "underline")),
@@ -256,6 +341,10 @@ pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
         value
             .as_str()
             .is_some_and(|editor| matches!(editor, "zed" | "vscode"))
+    } else if path == "terminal.colorOverrides" {
+        normalize_terminal_color_overrides(value).is_some()
+    } else if path == "terminal.loginShell" {
+        value.is_null() || value.is_boolean()
     } else if path == "agents.builtinMcpEnabled" {
         value.is_boolean()
     } else if path == "agents.quotaUnpinnedKeys" {
@@ -264,7 +353,9 @@ pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
         valid_keyboard_overrides(value)
             && serde_json::to_vec(value)
                 .is_ok_and(|bytes| bytes.len() <= MAX_KEYBOARD_CLI_VALUE_BYTES)
-    } else if path == "keyboard.terminalPolicy" {
+    } else if path == crate::whisper_models::LOCAL_MODEL_PATH {
+        crate::whisper_models::valid_model_selection(value)
+    } else if path == "keyboard.terminalPolicy" || shared_dictation_preference(path) {
         valid_extended_portable(path, value)
     } else {
         !value.is_array() && !value.is_object()
@@ -275,6 +366,45 @@ pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn classic_terminal_appearance_bounds() {
+        use serde_json::json;
+        assert!(cli_set_value_allowed("terminal.colorOverrides",&json!({"foreground":" ABCDEF ","cursor":null})));
+        assert_eq!(normalize_terminal_color_overrides(&json!({"foreground":" ABCDEF "})).unwrap(),
+            json!({"foreground":"#abcdef","background":null,"cursor":null,"selection":null}));
+        for invalid in [json!({"foreground":"#123"}),json!({"background":"#11223344"}),json!({"cursor":3}),json!({"path":"secret"}),json!(null)]{
+            assert!(!cli_set_value_allowed("terminal.colorOverrides",&invalid));
+        }
+        assert!(cli_set_value_allowed("terminal.loginShell",&serde_json::Value::Null));
+        assert!(cli_set_value_allowed("terminal.loginShell",&json!(true)));
+        assert!(!cli_set_value_allowed("terminal.loginShell",&json!("bash")));
+        assert!(!extended_portable("terminal.loginShell"));
+        assert!(cli_writable("terminal.wordSeparators"));
+        assert!(valid_extended_portable("terminal.wordSeparators",&serde_json::Value::Null));
+        assert!(valid_extended_portable("terminal.wordSeparators",&json!(":中文-")));
+        assert!(!valid_extended_portable("terminal.wordSeparators",&json!("\n")));
+        assert!(!valid_extended_portable("terminal.wordSeparators",&json!("x".repeat(1025))));
+        assert!(cli_writable("terminal.toolbarCorner"));
+        for corner in ["topLeft","topRight","bottomLeft","bottomRight"] {
+            assert!(valid_extended_portable("terminal.toolbarCorner",&json!(corner)));
+        }
+        assert!(!valid_extended_portable("terminal.toolbarCorner",&json!("center")));
+        assert!(!valid_extended_portable("terminal.toolbarCorner",&json!(true)));
+        for path in ["terminal.fontWeight", "terminal.cursorOpacity", "terminal.paddingX", "terminal.paddingY"] {
+            assert!(cli_writable(path) && shared_terminal_appearance_preference(path));
+        }
+        assert!(valid_extended_portable("terminal.fontWeight", &json!(700)));
+        assert!(!valid_extended_portable("terminal.fontWeight", &json!(99)));
+        assert!(!valid_extended_portable("terminal.fontWeight", &json!(400.5)));
+        assert!(valid_extended_portable("terminal.cursorOpacity", &json!(0.0)));
+        assert!(!valid_extended_portable("terminal.cursorOpacity", &json!(1.01)));
+        for path in ["terminal.paddingX","terminal.paddingY"] {
+            assert!(valid_extended_portable(path,&json!(0)));
+            assert!(valid_extended_portable(path,&json!(64.0)));
+            assert!(!valid_extended_portable(path,&json!(64.1)));
+        }
+    }
 
     #[test]
     fn keyboard_projection_accepts_classic_three_states_and_preserves_future_action_names() {
@@ -414,6 +544,41 @@ mod tests {
             "editor.quickOpenExcludedDirectories",
             &serde_json::json!(["../escape"])
         ));
+    }
+
+    #[test]
+    fn dictation_preferences_are_exactly_reviewed_nonsecret_portable_fields() {
+        use serde_json::json;
+        for (path,value) in [
+            ("aiDictation.enabled",json!(true)),
+            ("aiDictation.transcriptionEngine",json!("systemOnDevice")),
+            ("aiDictation.transcriptionEngine",json!("openAiCompatible")),
+            ("aiDictation.language",json!("zh-Hant-TW")),
+            ("aiDictation.language",json!(null)),
+            ("aiDictation.rewriteMode",json!("cleanUp")),
+            ("aiDictation.timeoutSeconds",json!(300)),
+        ] {
+            assert!(SHARED_DESKTOP_PATHS.contains(&path));
+            assert!(extended_portable(path));
+            assert!(cli_set_value_allowed(path,&value));
+        }
+        for (path,value) in [
+            ("aiDictation.enabled",json!("true")),
+            ("aiDictation.transcriptionEngine",json!("custom")),
+            ("aiDictation.language",json!("../secret")),
+            ("aiDictation.language",json!("")),
+            ("aiDictation.rewriteMode",json!("execute")),
+            ("aiDictation.timeoutSeconds",json!(301)),
+        ] { assert!(!cli_set_value_allowed(path,&value)); }
+        assert!(cli_set_value_allowed(crate::whisper_models::LOCAL_MODEL_PATH,&json!("whisper-small")));
+        assert!(!extended_portable(crate::whisper_models::LOCAL_MODEL_PATH));
+        assert!(!cli_set_value_allowed(crate::whisper_models::LOCAL_MODEL_PATH,&json!("../private")));
+        for path in ["aiDictation.remoteConsentVersion","aiDictation.systemRecognitionConsentVersion",
+            "aiDictation.remoteBaseUrl","aiDictation.apiToken","aiDictation.audioPath"] {
+            assert!(!shared_dictation_preference(path));
+            assert!(!cli_writable(path));
+            assert!(!SHARED_DESKTOP_PATHS.contains(&path));
+        }
     }
 
     #[test]

@@ -13,6 +13,7 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Quick Start': '快速開始',
   'Keyboard Shortcuts': '鍵盤快速鍵',
   'Explorer': '檔案總管',
+  'Last Modified': '最後修改時間',
   'Source Control': '原始碼控制',
   'Pull Request': 'Pull Request',
   'Pull Requests': 'Pull Requests',

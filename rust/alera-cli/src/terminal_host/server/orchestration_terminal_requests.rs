@@ -110,6 +110,9 @@ impl ServerActor {
                     "lastAssistantMessage": presence.and_then(|entry| entry.last_assistant_message.clone()),
                     "contextOverview": presence.map(|entry| entry.context_payload()),
                     "interrupted": presence.and_then(|entry| entry.interrupted),
+                    "canSteer": session.running() && session.moved_workspace_fence.is_empty()
+                        && self.agent_presence.mobile_steer_available(session_id)
+                        && presence.is_some_and(|entry| alera_core::agent_descriptor::agent_descriptor(&entry.agent_type).is_some()),
                 })
             })
             .collect();

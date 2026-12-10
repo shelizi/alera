@@ -13,6 +13,8 @@ import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.d
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:logging/logging.dart';
 
@@ -28,10 +30,13 @@ mixin MobileRuntimeWorkspaceClient
         MobileObservedTabPinClient,
         MobileAgentContextClient,
         MobileAgentTerminalClient,
+        MobileAgentTerminalReceiptClient,
         MobileAgentHistoryClient,
         MobileAgentHistoryRecoveryClient,
         MobileWorkspaceArchiveClient,
-        MobileWorkspaceBranchSwitchClient {
+        MobileWorkspaceBranchSwitchClient,
+        MobileWorkspaceGitBranchCreateWorktreeClient,
+        MobileWorkspaceGitRemoteWorktreeClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -417,6 +422,78 @@ mixin MobileRuntimeWorkspaceClient
     });
   }
 
+  @override
+  bool get supportsWorkspaceGitBranchWorktree =>
+      runtimeCapabilities.contains(mobileWorkspaceGitBranchWorktreeCapability) &&
+      runtimeCapabilities.contains(mobileWorkspaceGitBranchManageCapability);
+
+  @override
+  Future<WorkspaceCreationResult> createWorkspaceGitBranchWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+  ) async {
+    if (!supportsWorkspaceGitBranchWorktree) {
+      throw UnsupportedError('Reviewed branch worktrees unavailable');
+    }
+    final review = observed.reviewNewWorktree(source);
+    final payload = await requestMap(
+      'workspace.createManaged',
+      {
+        'projectId': observed.projectId,
+        'branch': source.name,
+        'reuseExistingBranch': true,
+        'reviewedExistingBranch': review,
+        'deferSetup': true,
+      },
+      _managedWorkspaceCreateTimeout,
+    );
+    final receipt = asJsonMap(payload['reviewedExistingBranch']);
+    final result = WorkspaceCreationResult.fromJson(payload);
+    if (receipt.length != review.length ||
+        review.entries.any((entry) => receipt[entry.key] != entry.value) ||
+        !observed.matchesNewWorktree(source, result.workspace)) {
+      throw StateError('Worktree creation receipt does not match review');
+    }
+    return result;
+  }
+
+  @override
+  bool get supportsWorkspaceGitRemoteWorktree =>
+      runtimeCapabilities.contains(mobileWorkspaceGitRemoteWorktreeCapability) &&
+      supportsWorkspaceGitBranchWorktree;
+
+  @override
+  Future<WorkspaceCreationResult> createWorkspaceGitRemoteWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    String name,
+  ) async {
+    if (!supportsWorkspaceGitRemoteWorktree) {
+      throw UnsupportedError('Reviewed remote worktrees unavailable');
+    }
+    final review = observed.reviewRemoteWorktree(source, name);
+    final payload = await requestMap(
+      'workspace.createManaged',
+      {
+        'projectId': observed.projectId,
+        'branch': name,
+        'sourceBranch': source.name,
+        'reuseExistingBranch': false,
+        'reviewedExistingBranch': review,
+        'deferSetup': true,
+      },
+      _managedWorkspaceCreateTimeout,
+    );
+    final receipt = asJsonMap(payload['reviewedExistingBranch']);
+    final result = WorkspaceCreationResult.fromJson(payload);
+    if (receipt.length != review.length ||
+        review.entries.any((entry) => receipt[entry.key] != entry.value) ||
+        !observed.matchesRemoteWorktree(source, name, result.workspace)) {
+      throw StateError('Remote worktree creation receipt does not match review');
+    }
+    return result;
+  }
+
   Future<WorkspaceCreationResult> createManagedWorkspace({
     required String projectId,
     required String branch,
@@ -442,6 +519,48 @@ mixin MobileRuntimeWorkspaceClient
       _managedWorkspaceCreateTimeout,
     );
     return WorkspaceCreationResult.fromJson(payload);
+  }
+
+  Future<WorkspaceCreationResult> createManagedWorkspaceAtCommit({
+    required String projectId,
+    required String branch,
+    required String commitOid,
+    String? name,
+  }) async {
+    if (!runtimeCapabilities.contains(
+      mobileWorkspaceGitCommitActionsCapability,
+    )) {
+      throw UnsupportedError(
+        'Update the paired Host for exact commit worktrees.',
+      );
+    }
+    if (!RegExp(r'^[0-9a-f]{40}$').hasMatch(commitOid)) {
+      throw ArgumentError('A full commit ID is required.');
+    }
+    final payload = await requestMap(
+      'workspace.createManaged',
+      <String, Object?>{
+        'projectId': projectId,
+        'branch': branch,
+        'sourceCommitOid': commitOid,
+        'reuseExistingBranch': false,
+        'name': ?name,
+        'deferSetup': true,
+      },
+      _managedWorkspaceCreateTimeout,
+    );
+    final result = WorkspaceCreationResult.fromJson(payload);
+    if (result.workspace.projectId != projectId ||
+        result.workspace.branch != branch ||
+        result.workspace.sourceBranch != commitOid ||
+        result.workspace.reusesExistingBranch ||
+        result.workspace.isMain ||
+        result.workspace.isArchived) {
+      throw StateError(
+        'Worktree creation not confirmed. Refresh workspaces before retrying.',
+      );
+    }
+    return result;
   }
 
   Future<void> removeManagedWorkspace(
@@ -565,11 +684,43 @@ mixin MobileRuntimeWorkspaceClient
     });
     final tabId = response.requiredString('tabId');
     final agentType = response.requiredString('agentType');
-    if (tabId.isEmpty ||
-        agentType.isEmpty ||
-        (choice.kind == MobileAgentTerminalKind.installed &&
-            agentType != choice.id)) {
+    if (tabId.isEmpty || agentType.isEmpty || agentType != choice.agentType) {
       throw StateError('Host did not confirm the selected Agent tab.');
+    }
+    return AgentProfileLaunchResult(tabId: tabId, agentType: agentType);
+  }
+
+  @override
+  bool get supportsAgentTerminalReceipts =>
+      runtimeCapabilities.contains(mobileAgentTerminalReceiptCapability);
+
+  @override
+  Future<AgentProfileLaunchResult?> findAgentTerminalReceipt({
+    required String workspaceId,
+    required MobileAgentTerminalChoice choice,
+    required String clientMutationId,
+  }) async {
+    if (!supportsAgentTerminalReceipts) {
+      throw UnsupportedError(
+        'Update the paired Host for Agent receipt recovery.',
+      );
+    }
+    final response = await requestMap('mobile.agentTerminal.receipt', {
+      'workspaceId': workspaceId,
+      if (choice.kind == MobileAgentTerminalKind.installed)
+        'agentId': choice.id
+      else
+        'profileId': choice.id,
+      'clientMutationId': clientMutationId,
+    }, const Duration(seconds: 8));
+    if (response['status'] == 'unknown') return null;
+    if (response['status'] != 'found') {
+      throw const FormatException('Invalid Agent receipt status.');
+    }
+    final tabId = response.requiredString('tabId');
+    final agentType = response.requiredString('agentType');
+    if (tabId.isEmpty || agentType != choice.agentType) {
+      throw StateError('Host did not confirm the selected Agent receipt.');
     }
     return AgentProfileLaunchResult(tabId: tabId, agentType: agentType);
   }

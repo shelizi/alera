@@ -7,6 +7,24 @@ use crate::terminal_host::control_file;
 use crate::terminal_host::protocol::TerminalHostConfig;
 
 #[tokio::test]
+async fn saved_login_shell_choice_wins_over_stale_configure_until_reset(){
+    let dir=tempfile::tempdir().unwrap();
+    let mut actor=test_actor(&dir,HashMap::new(),HashMap::new()).await;
+    actor.config.login_shell=false;
+    assert!(!actor.effective_login_shell().await);
+    actor.runtime_store.desktop_shared_compare_and_set(
+        "terminal.loginShell",&Value::Null,&serde_json::json!(true),
+    ).await.unwrap();
+    assert!(actor.effective_login_shell().await);
+    actor.apply_config(TerminalHostConfig{login_shell:false,..TerminalHostConfig::default()}).await;
+    assert!(actor.effective_login_shell().await);
+    actor.runtime_store.desktop_shared_compare_and_set(
+        "terminal.loginShell",&serde_json::json!(true),&Value::Null,
+    ).await.unwrap();
+    assert!(!actor.effective_login_shell().await);
+}
+
+#[tokio::test]
 async fn promotion_keeps_actor_state_and_cannot_be_downgraded() {
     let dir = tempfile::tempdir().unwrap();
     let mut actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;

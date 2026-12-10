@@ -1,6 +1,7 @@
 import 'package:alera_mobile/src/features/workbench/presentation/section_picker_sheet.dart';
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/buttons/alera_icon_button.dart';
@@ -8,6 +9,7 @@ import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_status_dot.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_text_field.dart';
+import 'package:alera_mobile/src/design_system/layout/directional_tab_transition.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
@@ -15,12 +17,16 @@ import 'package:alera_mobile/src/features/hosts/presentation/rename_host_dialog.
 import 'package:alera_mobile/src/features/projects/presentation/projects_screen.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/agent_quotas_screen.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
 import 'package:alera_mobile/src/features/runtime/presentation/host_dashboard_screen.dart';
 import 'package:alera_mobile/src/features/settings/presentation/host_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_view_prefs_controller.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_list_visit_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_list_visit_view.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_rows.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_expansion_controller.dart';
@@ -129,11 +135,15 @@ class _RuntimeWorkspacesScreenState
       body: WorkspaceTabSwipeRegion(
         canStart: () => MediaQuery.viewInsetsOf(context).bottom == 0,
         onSwitch: _swipe,
-        child: _HostSectionPages(
+        child: DirectionalTabTransition(
           key: ValueKey(host.id),
-          selected: _selected,
-          visited: _visited,
-          builder: (section) => _page(section, host),
+          pageIdentity: _selected,
+          index: _selected.index,
+          child: _HostSectionPages(
+            selected: _selected,
+            visited: _visited,
+            builder: (section) => _page(section, host),
+          ),
         ),
       ),
       bottomNavigationBar: SafeArea(
@@ -147,7 +157,6 @@ class _RuntimeWorkspacesScreenState
 /// Each section owns its primary scroll controller. A single host route
 /// must not share one PrimaryScrollController among four mounted lists.
 class const _HostSectionPages({
-  super.key,
   required final _HostSection selected,
   required final Set<_HostSection> visited,
   required final Widget Function(_HostSection) builder,
@@ -245,6 +254,25 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
     final prefs = ref.watch(mobileViewPrefsControllerProvider(host.id));
     final connection = ref.watch(hostConnectionControllerProvider(host.id));
     final currentHost = host;
+    final clientState = ref.watch(workspaceClientProvider(host.id));
+    final source = clientState is AsyncData && !clientState.isLoading
+        ? clientState.value
+        : null;
+    final listData = data.value;
+    final viewPrefs = prefs.value;
+    final sameSource =
+        listData != null &&
+        (listData.source == null
+            ? data is AsyncData && !data.isLoading
+            : identical(source, listData.source));
+    final showList =
+        sameSource && !data.hasError && !prefs.hasError && viewPrefs != null;
+    final verified =
+        showList &&
+        data is AsyncData &&
+        !data.isLoading &&
+        prefs is AsyncData &&
+        !prefs.isLoading;
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
@@ -309,65 +337,37 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
         ],
       ),
       body: SafeArea(
-        child: switch ((data, prefs)) {
-          (AsyncData(value: final listData), AsyncData())
-              when listData.workspaces.isEmpty =>
-            Column(
-              children: <Widget>[
-                _WorkspaceToolbar(
-                  hostId: host.id,
-                  data: listData,
-                  query: _query,
-                ),
-                const Expanded(
-                  child: AleraEmptyState(
-                    title: 'No workspaces',
-                    message: 'Create a workspace to get started.',
-                    icon: AleraIcons.workspaces,
+        child: showList
+            ? _WorkspaceListBody(
+                key: ValueKey((host.id, source)),
+                hostId: host.id,
+                data: listData,
+                prefs: viewPrefs,
+                query: _query,
+                verified: verified,
+              )
+            : Column(
+                children: [
+                  _WorkspaceToolbar(hostId: host.id, data: null, query: _query),
+                  Expanded(
+                    child: data.hasError || prefs.hasError
+                        ? _ConnectionError(
+                            error: data.error ?? prefs.error!,
+                            onRetry: () =>
+                                unawaited(_retryConnection(ref, host.id)),
+                          )
+                        : MobileCachedListPreview(
+                            scope: (host.id, MobileListKind.workspaces),
+                            source: source,
+                            fallback: const Center(
+                              child: CircularProgressIndicator(),
+                            ),
+                          ),
                   ),
-                ),
-              ],
-            ),
-          (
-            AsyncData(value: final listData),
-            AsyncData(value: final viewPrefs),
-          ) =>
-            _WorkspaceListBody(
-              hostId: host.id,
-              data: listData,
-              prefs: viewPrefs,
-              query: _query,
-            ),
-          (AsyncError(:final error), _) => Column(
-            children: <Widget>[
-              _WorkspaceToolbar(
-                hostId: host.id,
-                data: data.value,
-                query: _query,
+                ],
               ),
-              Expanded(
-                child: _ConnectionError(
-                  error: error,
-                  onRetry: () {
-                    unawaited(_retryConnection(ref, host.id));
-                  },
-                ),
-              ),
-            ],
-          ),
-          _ => Column(
-            children: <Widget>[
-              _WorkspaceToolbar(
-                hostId: host.id,
-                data: data.value,
-                query: _query,
-              ),
-              const Expanded(child: Center(child: CircularProgressIndicator())),
-            ],
-          ),
-        },
       ),
-      floatingActionButton: data.value?.supportsMutations == true
+      floatingActionButton: verified && listData.supportsMutations
           ? FloatingActionButton(
               tooltip: 'New Workspace',
               onPressed: () {
@@ -375,17 +375,8 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
                   MaterialPageRoute<bool>(
                     builder: (_) => CreateWorkspaceScreen(
                       hostId: host.id,
-                      projects: data.value!.projects,
-                      workspaces: data.value!.workspaces,
-                      defaultAgentProfileId: data.value!.defaultAgentProfileId,
-                      supportsPromptWorkspaceCreation:
-                          data.value!.supportsPromptWorkspaceCreation,
-                      supportsPromptImageUpload:
-                          data.value!.supportsPromptImageUpload,
-                      supportsPromptFileUpload:
-                          data.value!.supportsPromptFileUpload,
-                      supportsWorkspaceFiles:
-                          data.value!.supportsWorkspaceFiles,
+                      projects: listData.projects,
+                      workspaces: listData.workspaces,
                     ),
                   ),
                 );
@@ -580,16 +571,19 @@ class _HostSectionBarState extends State<_HostSectionBar> {
 }
 
 class const _WorkspaceListBody({
+  super.key,
   required final String hostId,
   required final WorkspaceListData data,
   required final MobileViewPrefs prefs,
   required final TextEditingController query,
+  required final bool verified,
 }) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final expandedWorkspaceIds =
         ref.watch(workspaceAgentExpansionControllerProvider(hostId)).value ??
         const <String>{};
+    final search = ref.watch(workspaceSearchControllerProvider(hostId));
     final rows = buildMobileWorkspaceRows(
       sections: data.sections,
       workspaces: data.workspaces,
@@ -598,161 +592,258 @@ class const _WorkspaceListBody({
       activity: data.activity,
       agentPresence: data.agentPresence,
       terminalTabCountByWorkspaceId: data.terminalTabCountByWorkspaceId,
-      searchQuery: ref.watch(workspaceSearchControllerProvider(hostId)),
+      searchQuery: search,
     );
     final prefsController = ref.read(
       mobileViewPrefsControllerProvider(hostId).notifier,
     );
-    return RefreshIndicator(
-      onRefresh: () async {
-        ref.invalidate(workspaceListControllerProvider(hostId));
-        await ref.read(workspaceListControllerProvider(hostId).future);
-      },
-      child: CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: <Widget>[
-          SliverAppBar(
-            floating: true,
-            snap: true,
-            pinned: false,
-            primary: false,
-            automaticallyImplyLeading: false,
-            backgroundColor: AleraTokens.bg,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            toolbarHeight: _WorkspaceToolbar.extent,
-            titleSpacing: 0,
-            centerTitle: false,
-            title: SizedBox(
-              width: .infinity,
-              child: _WorkspaceToolbar(
-                hostId: hostId,
-                data: data,
-                query: query,
-              ),
+    final presenceByWorkspace = <String, List<AgentPresenceSummary>>{};
+    for (final status in data.agentPresence) {
+      presenceByWorkspace.putIfAbsent(status.workspaceId, () => []).add(status);
+    }
+    final keys = {
+      for (var i = 0; i < rows.length; i++) _workspaceRowKey(rows[i]): i,
+    };
+    // Only the hash is retained, not the search text or filter identifiers.
+    final viewKey = Object.hash(search, jsonEncode(prefs.toJson())).toString();
+    return MobileListViewport(
+      scope: (hostId, MobileListKind.workspaces),
+      source: data.source,
+      viewKey: viewKey,
+      verified: verified,
+      labels: rows.length > MobileListVisitCache.maxLabels
+          ? null
+          : [for (final row in rows) _workspaceRowLabel(row)],
+      builder: (scroll) => Stack(
+        children: [
+          RefreshIndicator(
+            onRefresh: () async {
+              ref.invalidate(workspaceListControllerProvider(hostId));
+              await ref.read(workspaceListControllerProvider(hostId).future);
+            },
+            child: CustomScrollView(
+              controller: scroll,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: <Widget>[
+                SliverAppBar(
+                  floating: true,
+                  snap: true,
+                  pinned: false,
+                  primary: false,
+                  automaticallyImplyLeading: false,
+                  backgroundColor: AleraTokens.bg,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 0,
+                  scrolledUnderElevation: 0,
+                  toolbarHeight: _WorkspaceToolbar.extent,
+                  titleSpacing: 0,
+                  centerTitle: false,
+                  title: SizedBox(
+                    width: .infinity,
+                    child: IgnorePointer(
+                      ignoring: !verified,
+                      child: _WorkspaceToolbar(
+                        hostId: hostId,
+                        data: data,
+                        query: query,
+                      ),
+                    ),
+                  ),
+                ),
+                if (data.workspaces.isEmpty)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: AleraEmptyState(
+                      title: 'No workspaces',
+                      message: 'Create a workspace to get started.',
+                      icon: AleraIcons.workspaces,
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.only(
+                      bottom: AleraTokens.spaceXxl * 2,
+                    ),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final row = rows[index];
+                          return IgnorePointer(
+                            key: ValueKey(_workspaceRowKey(row)),
+                            ignoring: !verified,
+                            child: switch (row) {
+                              MobileCustomSectionHeaderRow() =>
+                                MobileCustomSectionHeader(
+                                  hostId: hostId,
+                                  row: row,
+                                  supportsSections: data.supportsSections,
+                                ),
+                              MobilePinnedHeaderRow(
+                                :final count,
+                                :final collapsed,
+                              ) =>
+                                MobileSectionHeader(
+                                  label: 'Pinned',
+                                  icon: AleraIcons.pin,
+                                  count: count,
+                                  collapsed: collapsed,
+                                  onToggle: prefsController.togglePinnedSection,
+                                ),
+                              MobileProjectHeaderRow(
+                                :final projectId,
+                                :final projectName,
+                                :final count,
+                                :final collapsed,
+                              ) =>
+                                MobileSectionHeader(
+                                  label: projectName,
+                                  icon: collapsed
+                                      ? AleraIcons.folder
+                                      : AleraIcons.folderOpen,
+                                  count: count,
+                                  collapsed: collapsed,
+                                  onToggle: () => prefsController
+                                      .toggleProjectCollapsed(projectId),
+                                ),
+                              MobileAllHeaderRow(
+                                :final count,
+                                :final collapsed,
+                              ) =>
+                                MobileSectionHeader(
+                                  label: 'All',
+                                  icon: AleraIcons.listView,
+                                  count: count,
+                                  collapsed: collapsed,
+                                  onToggle: prefsController.toggleAllSection,
+                                ),
+                              MobileWorkspaceEntryRow() => MobileWorkspaceListRow(
+                                row: row,
+                                terminalTabCount:
+                                    data.terminalTabCountByWorkspaceId[row
+                                        .entry
+                                        .workspace
+                                        .id] ??
+                                    0,
+                                agentPresence:
+                                    presenceByWorkspace[row
+                                        .entry
+                                        .workspace
+                                        .id] ??
+                                    const [],
+                                agentsExpanded: expandedWorkspaceIds.contains(
+                                  row.entry.workspace.id,
+                                ),
+                                onToggleAgents: () => ref
+                                    .read(
+                                      workspaceAgentExpansionControllerProvider(
+                                        hostId,
+                                      ).notifier,
+                                    )
+                                    .toggle(row.entry.workspace.id),
+                                onAgentTap: (status) {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => WorkspaceTabsScreen(
+                                        hostId: hostId,
+                                        workspace: row.entry.workspace,
+                                        initialTabId: status.tabId,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                onCloseAgent: (status) =>
+                                    closeWorkspaceAgentTerminal(
+                                      context,
+                                      ref,
+                                      status,
+                                      hostId: hostId,
+                                      workspaceId: row.entry.workspace.id,
+                                    ),
+                                onTap: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => WorkspaceTabsScreen(
+                                        hostId: hostId,
+                                        workspace: row.entry.workspace,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                onLongPress: () => showWorkspaceActionsSheet(
+                                  context,
+                                  ref,
+                                  hostId: hostId,
+                                  workspace: row.entry.workspace,
+                                  data: data,
+                                ),
+                                onMore: () => showWorkspaceActionsSheet(
+                                  context,
+                                  ref,
+                                  hostId: hostId,
+                                  workspace: row.entry.workspace,
+                                  data: data,
+                                ),
+                                onToggleChildren: () =>
+                                    prefsController.toggleParentCollapsed(
+                                      row.entry.workspace.id,
+                                    ),
+                              ),
+                            },
+                          );
+                        },
+                        childCount: rows.length,
+                        findChildIndexCallback: (key) =>
+                            key is ValueKey ? keys[key.value] : null,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.only(bottom: AleraTokens.spaceXxl * 2),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate((context, index) {
-                final row = rows[index];
-                return switch (row) {
-                  MobileCustomSectionHeaderRow() => MobileCustomSectionHeader(
-                    hostId: hostId,
-                    row: row,
-                    supportsSections: data.supportsSections,
-                  ),
-                  MobilePinnedHeaderRow(:final count, :final collapsed) =>
-                    MobileSectionHeader(
-                      label: 'Pinned',
-                      icon: AleraIcons.pin,
-                      count: count,
-                      collapsed: collapsed,
-                      onToggle: prefsController.togglePinnedSection,
-                    ),
-                  MobileProjectHeaderRow(
-                    :final projectId,
-                    :final projectName,
-                    :final count,
-                    :final collapsed,
-                  ) =>
-                    MobileSectionHeader(
-                      label: projectName,
-                      icon: collapsed
-                          ? AleraIcons.folder
-                          : AleraIcons.folderOpen,
-                      count: count,
-                      collapsed: collapsed,
-                      onToggle: () =>
-                          prefsController.toggleProjectCollapsed(projectId),
-                    ),
-                  MobileAllHeaderRow(:final count, :final collapsed) =>
-                    MobileSectionHeader(
-                      label: 'All',
-                      icon: AleraIcons.listView,
-                      count: count,
-                      collapsed: collapsed,
-                      onToggle: prefsController.toggleAllSection,
-                    ),
-                  MobileWorkspaceEntryRow() => MobileWorkspaceListRow(
-                    row: row,
-                    terminalTabCount:
-                        data.terminalTabCountByWorkspaceId[row
-                            .entry
-                            .workspace
-                            .id] ??
-                        0,
-                    agentPresence: data.agentPresence
-                        .where(
-                          (status) =>
-                              status.workspaceId == row.entry.workspace.id,
-                        )
-                        .toList(),
-                    agentsExpanded: expandedWorkspaceIds.contains(
-                      row.entry.workspace.id,
-                    ),
-                    onToggleAgents: () => ref
-                        .read(
-                          workspaceAgentExpansionControllerProvider(hostId)
-                              .notifier,
-                        )
-                        .toggle(row.entry.workspace.id),
-                    onAgentTap: (status) {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => WorkspaceTabsScreen(
-                            hostId: hostId,
-                            workspace: row.entry.workspace,
-                            initialTabId: status.tabId,
-                          ),
-                        ),
-                      );
-                    },
-                    onCloseAgent: (status) => closeWorkspaceAgentTerminal(
-                      context,
-                      ref,
-                      status,
-                      hostId: hostId,
-                      workspaceId: row.entry.workspace.id,
-                    ),
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => WorkspaceTabsScreen(
-                            hostId: hostId,
-                            workspace: row.entry.workspace,
-                          ),
-                        ),
-                      );
-                    },
-                    onLongPress: () => showWorkspaceActionsSheet(
-                      context,
-                      ref,
-                      hostId: hostId,
-                      workspace: row.entry.workspace,
-                      data: data,
-                    ),
-                    onMore: () => showWorkspaceActionsSheet(
-                      context,
-                      ref,
-                      hostId: hostId,
-                      workspace: row.entry.workspace,
-                      data: data,
-                    ),
-                    onToggleChildren: () => prefsController
-                        .toggleParentCollapsed(row.entry.workspace.id),
-                  ),
-                };
-              }, childCount: rows.length),
+          if (!verified)
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: LinearProgressIndicator(minHeight: 2),
             ),
-          ),
         ],
       ),
     );
   }
 }
+
+Object _workspaceRowKey(MobileWorkspaceRow row) => switch (row) {
+  MobilePinnedHeaderRow() => 'pinned',
+  MobileAllHeaderRow() => 'all',
+  MobileProjectHeaderRow(:final projectId) => ('project', projectId),
+  MobileCustomSectionHeaderRow(:final section) => ('section', section?.id),
+  MobileWorkspaceEntryRow(:final entry, :final isPinnedCopy) => (
+    'workspace',
+    entry.workspace.id,
+    isPinnedCopy,
+  ),
+};
+
+MobileListLabel _workspaceRowLabel(MobileWorkspaceRow row) => switch (row) {
+  MobilePinnedHeaderRow() => const MobileListLabel(
+    title: 'Pinned',
+    header: true,
+  ),
+  MobileAllHeaderRow() => const MobileListLabel(title: 'All', header: true),
+  MobileProjectHeaderRow(:final projectName) => MobileListLabel(
+    title: projectName,
+    header: true,
+  ),
+  MobileCustomSectionHeaderRow(:final section) => MobileListLabel(
+    title: section?.name ?? 'Others',
+    header: true,
+  ),
+  MobileWorkspaceEntryRow(:final entry) => MobileListLabel(
+    title: entry.workspace.name,
+    depth: entry.depth,
+  ),
+};
 
 class const _WorkspaceToolbar({
   required final String hostId,

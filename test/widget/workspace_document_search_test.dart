@@ -1,0 +1,239 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:alera/src/features/workbench/presentation/workspace_native_document_preview.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('test/native_document_search');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  late List<MethodCall> calls;
+  late String? reply;
+  late Completer<String?>? pendingPoll;
+  late Completer<int>? pendingStart;
+
+  String results({int total = 2}) => jsonEncode({
+    'error': null,
+    'result': {
+      'total': total,
+      'hits': [
+        {
+          'location': '營收!A1',
+          'before': '前文 ',
+          'matched': '搜尋測試',
+          'after': ' 後文',
+        },
+        {
+          'location': 'Summary!B8',
+          'before': '',
+          'matched': '搜尋測試',
+          'after': '',
+        },
+      ],
+    },
+  });
+
+  setUp(() {
+    calls = [];
+    reply = results();
+    pendingPoll = null;
+    pendingStart = null;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      switch (call.method) {
+        case 'open':
+          return 41;
+        case 'update':
+          return 1;
+        case 'close':
+          return null;
+        case 'searchStart':
+          return pendingStart == null ? 100 : await pendingStart!.future;
+        case 'searchPoll':
+          return pendingPoll == null ? reply : await pendingPoll!.future;
+        case 'searchCancel':
+          return null;
+        default:
+          throw StateError(call.method);
+      }
+    });
+  });
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  Widget surface([String path = 'report.xlsx']) => MaterialApp(
+    home: Scaffold(
+      body: WorkspaceNativeDocumentPreview(
+        root: r'C:\workspace',
+        relativePath: path,
+        channel: channel,
+        platformEnabled: true,
+        fallback: const Text('Fallback'),
+        onOpenWithDefaultApplication: () {},
+      ),
+    ),
+  );
+
+  Future<void> tick(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 110));
+    await tester.pump();
+  }
+
+  Future<void> begin(WidgetTester tester, {bool shortcut = false}) async {
+    if (shortcut) {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    } else {
+      await tester.tap(find.text('Find in document (Ctrl+F)'));
+    }
+    await tester.pump();
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const ValueKey('document-search-input')),
+      '搜尋測試',
+    );
+    await tester.tap(find.text('Find'));
+    await tick(tester);
+  }
+
+  Future<void> finish(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  }
+
+  testWidgets(
+    'Ctrl+F, Chinese search, highlighted snippets, navigation and case option',
+    (tester) async {
+      await tester.pumpWidget(surface());
+      await tick(tester);
+      await begin(tester, shortcut: true);
+      expect(find.text('營收!A1'), findsOneWidget);
+      expect(find.text('1/2 · 2 matches'), findsOneWidget);
+      final request = calls
+          .lastWhere((call) => call.method == 'searchStart')
+          .arguments;
+      expect(request['path'], 'report.xlsx');
+      expect(jsonDecode(request['request']), {
+        'query': '搜尋測試',
+        'case_sensitive': false,
+      });
+      expect(
+        find.byWidgetPredicate((widget) {
+          if (widget is! Text || widget.textSpan == null) return false;
+          bool highlighted(InlineSpan span) {
+            if (span is! TextSpan) return false;
+            if (span.text == '搜尋測試' && span.style?.backgroundColor != null) {
+              return true;
+            }
+            return span.children?.any(highlighted) ?? false;
+          }
+
+          return highlighted(widget.textSpan!);
+        }),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Next match'));
+      await tester.pump();
+      expect(find.text('Summary!B8'), findsOneWidget);
+      expect(find.text('2/2 · 2 matches'), findsOneWidget);
+      await tester.tap(find.byTooltip('Previous match'));
+      await tester.pump();
+      expect(find.text('營收!A1'), findsOneWidget);
+      await tester.tap(find.byTooltip('Match case'));
+      await tester.pump();
+      expect(find.text('營收!A1'), findsNothing);
+      await tester.tap(find.text('Find'));
+      await tick(tester);
+      expect(
+        jsonDecode(
+          calls
+              .lastWhere((call) => call.method == 'searchStart')
+              .arguments['request'],
+        )['case_sensitive'],
+        true,
+      );
+      await finish(tester);
+    },
+  );
+
+  testWidgets('cancel search and reject late reply without closing preview', (
+    tester,
+  ) async {
+    pendingPoll = Completer<String?>();
+    await tester.pumpWidget(surface());
+    await tick(tester);
+    final initialCloses = calls.where((call) => call.method == 'close').length;
+    await begin(tester);
+    expect(find.text('Searching document…'), findsOneWidget);
+    await tester.tap(find.text('Cancel search'));
+    await tester.pump();
+    expect(
+      calls.where((call) => call.method == 'searchCancel').last.arguments['id'],
+      100,
+    );
+    expect(
+      calls.where((call) => call.method == 'close'),
+      hasLength(initialCloses),
+    );
+    pendingPoll!.complete(results());
+    await tick(tester);
+    expect(find.text('營收!A1'), findsNothing);
+    expect(find.text('Document search canceled.'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets(
+    'switching document cancels an in-flight start and rejects its token',
+    (tester) async {
+      pendingStart = Completer<int>();
+      await tester.pumpWidget(surface());
+      await tick(tester);
+      await begin(tester);
+      expect(find.text('Searching document…'), findsOneWidget);
+      await tester.pumpWidget(surface('different.docx'));
+      await tick(tester);
+      pendingStart!.complete(222);
+      await tick(tester);
+      expect(
+        calls
+            .where((call) => call.method == 'searchCancel')
+            .last
+            .arguments['id'],
+        222,
+      );
+      expect(find.byKey(const ValueKey('document-search-input')), findsNothing);
+      expect(find.text('營收!A1'), findsNothing);
+      await finish(tester);
+    },
+  );
+
+  testWidgets(
+    'explicit no-match and resource error, unsupported formats lack search',
+    (tester) async {
+      reply = jsonEncode({
+        'error': null,
+        'result': {'total': 0, 'hits': []},
+      });
+      await tester.pumpWidget(surface());
+      await tick(tester);
+      await begin(tester);
+      expect(find.text('No matches'), findsOneWidget);
+      reply = jsonEncode({'error': 'resource_limit', 'result': null});
+      await tester.tap(find.text('Find'));
+      await tick(tester);
+      expect(
+        find.textContaining('Document search reached its safety limit.'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(surface('old.doc'));
+      await tick(tester);
+      expect(find.text('Find in document (Ctrl+F)'), findsNothing);
+      expect(find.byKey(const ValueKey('document-search-input')), findsNothing);
+      await finish(tester);
+    },
+  );
+}

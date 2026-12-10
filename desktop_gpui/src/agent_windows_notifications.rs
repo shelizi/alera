@@ -247,6 +247,33 @@ mod windows_toast {
             Ok(())
         }
 
+        /// Explicit Native-local PR notification opt-in. The activation opens
+        /// only the exact GitHub PR, never an Agent's opaque activation token.
+        pub fn show_pr_failure(&mut self, summary: &crate::pull_request_monitor::Summary) -> Result<(), String> {
+            if !summary.failed { return Err("Not a failed PR".into()); }
+            let parsed = url::Url::parse(&summary.url).map_err(|_| "Invalid PR URL")?;
+            let parts: Vec<_> = parsed.path().trim_start_matches('/').split('/').collect();
+            if parsed.scheme() != "https" || parsed.host_str() != Some("github.com")
+                || !parsed.username().is_empty() || parsed.password().is_some() || parsed.port().is_some()
+                || parsed.query().is_some() || parsed.fragment().is_some()
+                || parts.len() != 4 || parts[2] != "pull" || parts[3].parse::<u64>().ok() != Some(summary.number)
+                || !parts[..2].iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))) {
+                return Err("Invalid PR notification target".into());
+            }
+            let xml = format!("<toast activationType=\"protocol\" launch=\"{}\"><visual><binding template=\"ToastGeneric\"><text>PR #{} checks failed</text><text>{}</text></binding></visual></toast>", summary.url, summary.number, escape_xml_text(&format!("{}/{}",parts[0],parts[1])));
+            let doc = XmlDocument::new().map_err(|_| "Cannot create PR notification")?;
+            doc.LoadXml(&HSTRING::from(xml)).map_err(|_| "Cannot load PR notification")?;
+            let toast = ToastNotification::CreateToastNotification(&doc).map_err(|_| "Cannot create PR notification")?;
+            let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(crate::edition::NATIVE_WINDOWS_APP_ID)).map_err(|_| "Native notification identity unavailable")?;
+            if notifier.Setting().map_err(|_| "Cannot check Windows notification setting")? != NotificationSetting::Enabled {
+                return Err("Windows blocked Native notifications".into());
+            }
+            notifier.Show(&toast).map_err(|_| "Windows rejected PR notification")?;
+            self.live_toasts.push_back(toast);
+            while self.live_toasts.len() > 16 { self.live_toasts.pop_front(); }
+            Ok(())
+        }
+
         pub fn take_activation(&mut self) -> Option<AgentNotice> {
             if let Ok((token, notice)) = self.activation_rx.try_recv() {
                 if let Some(store) = &self.activation_store {

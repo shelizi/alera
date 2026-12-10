@@ -132,6 +132,20 @@ impl AgentVisualState {
     }
 }
 
+/// Classic desktop presence counts waiting, blocked and interrupted Agents,
+/// distinct from the review-action queue (which excludes interruptions).
+pub fn desktop_attention_count(sessions: &[TerminalSession], inventory_current: bool) -> usize {
+    if !inventory_current { return 0; }
+    let mut seen=HashSet::new();
+    sessions.iter().filter(|session|{
+        session.running
+            && session.agent_type.as_deref().is_some_and(|name|!name.trim().is_empty())
+            && !session.handle.is_empty() && !session.workspace_id.is_empty() && !session.tab_id.is_empty()
+            && (session.interrupted || matches!(session.agent_state,Some(AgentActivityState::Waiting|AgentActivityState::Blocked)))
+            && seen.insert((session.workspace_id.as_str(),session.tab_id.as_str()))
+    }).count()
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AgentStateSummary {
     pub working: usize,
@@ -205,6 +219,21 @@ mod tests {
             agent_context: None,
             builtin_mcp_status: None,
         }
+    }
+
+    #[test]
+    fn desktop_attention_counts_interrupted_waiting_and_blocked_across_workspaces() {
+        let waiting=session("waiting",Some(AgentActivityState::Waiting));
+        let mut blocked=session("blocked",Some(AgentActivityState::Blocked));
+        blocked.workspace_id="other-workspace".into();
+        let mut interrupted=session("interrupted",Some(AgentActivityState::Done));
+        interrupted.interrupted=true;
+        let mut stopped=session("stopped",Some(AgentActivityState::Waiting));stopped.running=false;
+        let mut terminal=session("terminal",Some(AgentActivityState::Waiting));terminal.agent_type=None;
+        let mut duplicate=waiting.clone();duplicate.handle="other-handle".into();
+        let rows=vec![waiting,blocked,interrupted,duplicate,stopped,terminal,session("working",Some(AgentActivityState::Working)),session("done",Some(AgentActivityState::Done)),session("unknown",None)];
+        assert_eq!(desktop_attention_count(&rows,true),3);
+        assert_eq!(desktop_attention_count(&rows,false),0);
     }
 
     #[test]

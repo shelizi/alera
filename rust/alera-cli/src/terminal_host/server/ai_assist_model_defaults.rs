@@ -1,15 +1,1 @@
-pub(super) fn default_model(agent: &str) -> &'static str {
-    match agent {
-        "claude" => "sonnet",
-        "codex" => "gpt-5.5",
-        "copilot" => "gpt-5.4",
-        "cursor" => "auto",
-        "agy" => "", // empty means AGY uses its own default model
-        "opencode" | "opencode2" => "opencode/deepseek-v4-flash-free",
-        "pi" => "", // inherit Pi's configured model
-        "amp" => "smart",
-        "grok" => "grok-4.6",
-        "fx" => "",
-        _ => "custom",
-    }
-}
+pub(super) use alera_core::native_ai_assist_contract::ai_assist_default_model as default_model;

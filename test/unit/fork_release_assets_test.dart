@@ -19,12 +19,19 @@ void main() {
         .writeAsStringSync('${sha256.convert(bytes)}  $name\n');
   }
 
-  ProcessResult verify() => Process.runSync(bash, <String>[
+  ProcessResult verify({String mobile = '4.5.6', String mode = 'manual', String scope = 'all'}) => Process.runSync(bash, <String>[
     script.path.replaceAll(r'\', '/'),
     directory.path.replaceAll(r'\', '/'),
     '1.2.3',
-    '4.5.6',
+    mobile,
+    mode,
+    scope,
   ]);
+
+  void removeAndroid() {
+    File(p.join(directory.path, 'alera-4.5.6-android.apk')).deleteSync();
+    File(p.join(directory.path, 'alera-4.5.6-android.apk.sha256')).deleteSync();
+  }
 
   setUp(() {
     directory = Directory.systemTemp.createTempSync('alera-fork-release-');
@@ -70,6 +77,76 @@ void main() {
       publish['env']['MOBILE_TAG'],
       contains('needs.build-android.outputs.mobile_tag'),
     );
+  });
+
+  test('desktop-only dispatch requires successful native jobs and skipped Android', () {
+    final workflow = loadYaml(
+      File('.github/workflows/fork-windows-release.yml').readAsStringSync(),
+    ) as YamlMap;
+    final desktopOnly = workflow['on']['workflow_dispatch']['inputs']['desktop_only'];
+    expect(desktopOnly['type'], 'boolean');
+    expect(desktopOnly['default'], false);
+    final jobs = workflow['jobs'] as YamlMap;
+    expect(jobs['build-android']['if'], contains('inputs.desktop_only'));
+    final publish = jobs['publish'] as YamlMap;
+    final condition = publish['if'] as String;
+    for (final job in ['check-unix-runtime', 'build-windows', 'build-macos']) {
+      expect(condition, contains("needs.$job.result == 'success'"));
+    }
+    expect(condition, contains("needs.build-android.result == 'success'"));
+    expect(condition, contains("inputs.desktop_only && needs.build-android.result == 'skipped'"));
+    expect(condition, contains('!cancelled()'));
+    final download = (publish['steps'] as YamlList).cast<YamlMap>().singleWhere(
+      (step) => step['name'] == 'Download Android APK',
+    );
+    expect(download['if'], "env.DESKTOP_ONLY != 'true'");
+  });
+
+  test('accepts an explicit desktop-only release without APK files', () {
+    removeAndroid();
+    final result = verify(mobile: '', scope: 'desktop');
+    expect(result.exitCode, 0, reason: result.stderr.toString());
+  });
+
+  test('accepts signed desktop-only assets and verifies every archive', () {
+    removeAndroid();
+    final archive = Archive()
+      ..addFile(ArchiveFile('payload.txt', 3, <int>[1, 2, 3]));
+    asset('alera-1.2.3-macos-arm64.zip', ZipEncoder().encode(archive));
+    for (final platform in ['windows-x64', 'macos-arm64']) {
+      for (final type in ['update-index', 'release']) {
+        File(p.join(directory.path, 'alera-classic-$platform-$type.json'))
+            .writeAsStringSync('{}');
+      }
+    }
+    final result = verify(mobile: '', mode: 'classic', scope: 'desktop');
+    expect(result.exitCode, 0, reason: result.stderr.toString());
+  });
+
+  test('desktop-only verification rejects stale Android assets', () {
+    final result = verify(mobile: '', scope: 'desktop');
+    expect(result.exitCode, isNot(0));
+    expect(result.stdout, contains('Expected 4 release files'));
+  });
+
+  test('desktop-only verification rejects missing desktop files', () {
+    removeAndroid();
+    File(p.join(directory.path, 'alera-1.2.3-windows-x64.zip')).deleteSync();
+    final result = verify(mobile: '', scope: 'desktop');
+    expect(result.exitCode, isNot(0));
+    expect(result.stdout, contains('Missing alera-1.2.3-windows-x64.zip'));
+  });
+
+  test('desktop-only verification rejects a nonempty mobile version', () {
+    final result = verify(scope: 'desktop');
+    expect(result.exitCode, isNot(0));
+    expect(result.stderr, contains('must not include a mobile version'));
+  });
+
+  test('rejects an unknown release scope', () {
+    final result = verify(scope: 'unknown');
+    expect(result.exitCode, isNot(0));
+    expect(result.stderr, contains('Unknown fork release scope'));
   });
 
   test('accepts complete desktop and APK release assets', () {

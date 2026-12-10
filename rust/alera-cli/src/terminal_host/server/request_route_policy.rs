@@ -12,6 +12,7 @@ pub(super) enum SerializedRuntimeMutation {
     RemoveProjectWorkspaces,
     RemoveManagedWorkspace,
     SwitchWorkspaceBranch,
+    CheckoutRemoteBranch,
     RemoveTab,
     RemoveWorkspaceTabs,
     SleepWorkspace,
@@ -74,6 +75,7 @@ pub(super) enum AiTextOperation {
     AgentTitle,
     WorkspaceIdentity,
     SpeechMessage,
+    NativeSpeechMessage,
     DiscoverModels,
     TestSummaryModel,
 }
@@ -81,6 +83,7 @@ pub(super) enum AiTextOperation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum AiDictationOperation {
     LocalTranscribe,
+    NativeRemoteTranscribe,
     MobileTranscribe,
 }
 
@@ -97,6 +100,7 @@ pub(super) enum TerminalDeferredOperation {
     WriteVerified,
     InterruptVerified,
     MobileInterruptVerified,
+    MobileSteerVerified,
     WriteObserved,
     WriteExternalAttach,
     PulseConfigure,
@@ -169,6 +173,7 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceContentStart,
     WorkspaceContentNext,
     WorkspaceDirectoryList,
+    WorkspaceDirectoryCreate,
     WorkspaceFileRead,
     WorkspaceFileWrite,
     WorkspaceFileCreate,
@@ -181,10 +186,22 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitStatus,
     WorkspaceGitStage,
     WorkspaceGitStageBatch,
+    WorkspaceGitBranchList,
+    WorkspaceGitBranchMutate,
+    WorkspaceGitBranchWorkspace,
+    WorkspaceGitBranchRemoteReview,
+    WorkspaceGitRemoteCheckoutReview,
+    WorkspaceGitBranchRemoteApply,
+    WorkspaceGitCheckoutState,
+    WorkspaceGitCheckoutApply,
+    WorkspaceGitIntegrateState,
+    WorkspaceGitIntegrate,
     WorkspaceGitStashList,
     WorkspaceGitStashPreview,
     WorkspaceGitDiscardReview,
     WorkspaceGitDiscard,
+    WorkspaceGitIgnoreReview,
+    WorkspaceGitIgnore,
     WorkspaceGitStashSave,
     WorkspaceGitStashApply,
     WorkspaceGitStashDrop,
@@ -196,6 +213,12 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitSyncState,
     WorkspaceGitSync,
     WorkspaceGitHistory,
+    WorkspaceGitFileHistory,
+    WorkspaceGitFileCompare,
+    WorkspaceGitBlame,
+    WorkspaceGitArchiveStart,
+    WorkspaceGitArchiveRead,
+    WorkspaceGitArchiveRelease,
     WorkspaceGitCompare,
     WorkspaceGitRevisionPatch,
     PromptAttachmentRead,
@@ -297,7 +320,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
             ..LOCAL
         },
 
-        "terminal.ensureInitial" => LOCAL_CONFLICT,
+        "terminal.ensureInitial" | "terminal.createDesktopShell" => LOCAL_CONFLICT,
 
         "automation.approve"
         | "automation.import"
@@ -397,6 +420,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "mobile.workspaceFile.write" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileWrite),
         ),
+        "mobile.workspaceDirectory.create" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryCreate),
+        ),
         "mobile.workspaceFile.create" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileCreate),
         ),
@@ -427,6 +453,36 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "mobile.workspaceGit.stageBatch" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStageBatch),
         ),
+        "mobile.workspaceGit.branchList" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchList),
+        ),
+        "mobile.workspaceGit.branchWorkspace" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchWorkspace),
+        ),
+        "mobile.workspaceGit.branchRemoteReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteReview),
+        ),
+        "mobile.workspaceGit.remoteCheckoutReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitRemoteCheckoutReview),
+        ),
+        "mobile.workspaceGit.branchRemoteApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply),
+        ),
+        "mobile.workspaceGit.checkoutState" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitCheckoutState),
+        ),
+        "mobile.workspaceGit.checkoutApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitCheckoutApply),
+        ),
+        "mobile.workspaceGit.branchMutate" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchMutate),
+        ),
+        "mobile.workspaceGit.integrateState" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitIntegrateState),
+        ),
+        "mobile.workspaceGit.integrate" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitIntegrate),
+        ),
         "mobile.workspaceGit.stashList" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashList),
         ),
@@ -438,6 +494,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.discard" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitDiscard),
+        ),
+        "mobile.workspaceGit.ignoreReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitIgnoreReview),
+        ),
+        "mobile.workspaceGit.ignore" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitIgnore),
         ),
         "mobile.workspaceGit.stashSave" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashSave),
@@ -471,6 +533,24 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.history" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitHistory),
+        ),
+        "mobile.workspaceGit.fileHistory" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitFileHistory),
+        ),
+        "mobile.workspaceGit.fileCompare" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitFileCompare),
+        ),
+        "mobile.workspaceGit.blame" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBlame),
+        ),
+        "mobile.workspaceGit.archiveStart" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitArchiveStart),
+        ),
+        "mobile.workspaceGit.archiveRead" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitArchiveRead),
+        ),
+        "mobile.workspaceGit.archiveRelease" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitArchiveRelease),
         ),
         "mobile.workspaceGit.compare" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitCompare),
@@ -511,10 +591,14 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "aiText.speechMessage.generate" => {
             mobile_deferred_job(DeferredJobRoute::AiText(AiTextOperation::SpeechMessage))
         }
+        "aiText.nativeSpeech.generate" => local_deferred_job(DeferredJobRoute::AiText(AiTextOperation::NativeSpeechMessage)),
         "aiText.models.discover" => local_deferred_job(DeferredJobRoute::AiText(AiTextOperation::DiscoverModels)),
         "aiText.agentWorkReport.testModel" => local_deferred_job(DeferredJobRoute::AiText(AiTextOperation::TestSummaryModel)),
         "aiDictation.transcribe" => local_deferred_job(DeferredJobRoute::AiDictation(
             AiDictationOperation::LocalTranscribe,
+        )),
+        "aiDictation.nativeTranscribe" => local_deferred_job(DeferredJobRoute::AiDictation(
+            AiDictationOperation::NativeRemoteTranscribe,
         )),
         "mobile.aiDictation.transcribe" => mobile_deferred_job(DeferredJobRoute::AiDictation(
             AiDictationOperation::MobileTranscribe,
@@ -541,6 +625,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         )),
         "mobile.agent.interruptVerified" => mobile_conflicting_deferred_job(DeferredJobRoute::Terminal(
             TerminalDeferredOperation::MobileInterruptVerified,
+        )),
+        "mobile.agent.steerVerified" => mobile_conflicting_deferred_job(DeferredJobRoute::Terminal(
+            TerminalDeferredOperation::MobileSteerVerified,
         )),
         "terminal.writeObserved" => local_conflicting_deferred_job(DeferredJobRoute::Terminal(
             TerminalDeferredOperation::WriteObserved,
@@ -611,6 +698,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "workspace.upsert"
         | "workspaceActivity.remove"
         | "workspaceActivity.upsertAll"
+        | "workspace.autoArchiveIdle"
         | "workspaceTag.assign"
         | "workspaceTag.unassign"
         | "workspaceTag.upsert"
@@ -629,11 +717,15 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "mobile.workspace.switchBranch" => {
             serialized_mobile(SerializedRuntimeMutation::SwitchWorkspaceBranch)
         }
+        "mobile.workspace.checkoutRemoteBranch" => {
+            serialized_mobile(SerializedRuntimeMutation::CheckoutRemoteBranch)
+        }
 
         "agentPresence.list"
         | "agentProfile.launch"
         | "agentProfile.launchIdempotent"
         | "mobile.agentTerminal.open"
+        | "mobile.agentTerminal.receipt"
         | "agentProfile.list"
         | "aiText.cancel"
         | "automation.cancel"
@@ -865,6 +957,7 @@ mod tests {
         for request in [
             "mobile.workspaceFile.write",
             "mobile.workspaceFile.create",
+            "mobile.workspaceDirectory.create",
             "mobile.workspaceFile.rename",
             "mobile.workspaceFile.move",
             "mobile.workspaceFile.trash",
@@ -1213,6 +1306,10 @@ mod tests {
         assert!(mobile.mobile_allowed);
         assert_eq!(mobile.runtime_mutation, RuntimeMutationPolicy::Conflicts);
         assert_eq!(mobile.deferred_job, Some(DeferredJobRoute::Terminal(TerminalDeferredOperation::MobileInterruptVerified)));
+        let steer = request_route_policy("mobile.agent.steerVerified");
+        assert!(steer.mobile_allowed);
+        assert_eq!(steer.runtime_mutation, RuntimeMutationPolicy::Conflicts);
+        assert_eq!(steer.deferred_job, Some(DeferredJobRoute::Terminal(TerminalDeferredOperation::MobileSteerVerified)));
         let pin = request_route_policy("mobile.tab.pin.cas");
         assert!(pin.mobile_allowed);
         assert_eq!(pin.runtime_mutation, RuntimeMutationPolicy::Conflicts);

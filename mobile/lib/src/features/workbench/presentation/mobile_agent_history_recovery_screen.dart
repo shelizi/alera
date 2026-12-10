@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.da
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_history_resume_tracker.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,10 +33,22 @@ class _MobileAgentHistoryRecoveryScreenState
   String? _profileId;
   String? _notice;
   bool _busy = true;
+  bool _confirming = false;
+  MobileWorkspaceClient? _verifiedClient;
+  late final MobileHistoryResumeTracker _tracker;
+
+  bool _connectionCurrent(MobileWorkspaceClient client) =>
+      mounted &&
+      identical(
+        ref.read(workspaceClientProvider(widget.hostId)).asData?.value,
+        client,
+      );
 
   @override
   void initState() {
     super.initState();
+    _tracker = ref.read(mobileHistoryResumeTrackerProvider);
+    _pending = _tracker.pending(widget.hostId, widget.source);
     unawaited(_refresh());
   }
 
@@ -45,6 +58,8 @@ class _MobileAgentHistoryRecoveryScreenState
       _access = null;
       _location = null;
       _notice = null;
+      _verifiedClient = null;
+      _pending = _tracker.pending(widget.hostId, widget.source);
     });
     try {
       final client = await ref.read(
@@ -58,21 +73,32 @@ class _MobileAgentHistoryRecoveryScreenState
       }
       final access = await (client as MobileAgentHistoryClient)
           .loadHistoryAccess(widget.source.workspaceId);
-      if (!mounted) return;
+      if (!_connectionCurrent(client)) return;
+      if (access.workspaceId != widget.source.workspaceId) {
+        throw StateError('History access scope changed.');
+      }
       setState(() => _access = access);
       if (!access.usable) return;
       final location = await (client as MobileAgentHistoryRecoveryClient)
           .locateAgentHistory(widget.source);
+      if (!_connectionCurrent(client) ||
+          !location.source.matches(widget.source)) {
+        throw StateError('History recovery source changed.');
+      }
       final profiles = access.resumeEnabled && !location.found
           ? (await client.listAgentProfiles())
                 .where((profile) => profile.agentType == widget.source.provider)
                 .toList()
           : <AgentProfileSummary>[];
-      if (!mounted || _access?.usable != true) return;
+      if (!_connectionCurrent(client) || _access?.usable != true) return;
       setState(() {
+        _verifiedClient = client;
         _location = location;
         _profiles = profiles;
-        if (location.found) _pending = null;
+        if (location.found && _pending != null) {
+          _tracker.acknowledge(widget.hostId, _pending!);
+          _pending = null;
+        }
         if (!profiles.any((profile) => profile.id == _profileId)) {
           _profileId = profiles.length == 1 ? profiles.single.id : null;
         }
@@ -98,7 +124,11 @@ class _MobileAgentHistoryRecoveryScreenState
   Future<void> _resume() async {
     final access = _access;
     final profile = _profileId;
+    final verified = _verifiedClient;
     if (_busy ||
+        _confirming ||
+        verified == null ||
+        !_connectionCurrent(verified) ||
         access?.usable != true ||
         access?.resumeEnabled != true ||
         _location?.found != false ||
@@ -106,6 +136,7 @@ class _MobileAgentHistoryRecoveryScreenState
       return;
     }
     final pending = _pending;
+    _confirming = true;
     final approved = await showDialog<bool>(
       context: context,
       builder: (_) => AleraConfirmDialog(
@@ -115,7 +146,10 @@ class _MobileAgentHistoryRecoveryScreenState
         confirmLabel: pending == null ? 'Resume' : 'Retry',
       ),
     );
+    _confirming = false;
     if (!mounted ||
+        !_connectionCurrent(verified) ||
+        !identical(verified, _verifiedClient) ||
         approved != true ||
         _busy ||
         _access?.usable != true ||
@@ -123,8 +157,17 @@ class _MobileAgentHistoryRecoveryScreenState
         _location?.found != false) {
       return;
     }
-    final request =
-        pending ?? MobileHistoryResumeRequest.create(widget.source, profile!);
+    late final MobileHistoryResumeRequest request;
+    try {
+      request =
+          pending ?? _tracker.reserve(widget.hostId, widget.source, profile!);
+    } on StateError {
+      setState(
+        () => _notice =
+            'Too many unconfirmed resumes. Locate earlier requests first.',
+      );
+      return;
+    }
     setState(() {
       _pending = request;
       _busy = true;
@@ -134,12 +177,18 @@ class _MobileAgentHistoryRecoveryScreenState
       final client = await ref.read(
         workspaceClientProvider(widget.hostId).future,
       );
-      if (client is! MobileAgentHistoryRecoveryClient) {
+      if (client is! MobileAgentHistoryRecoveryClient ||
+          !identical(client, verified) ||
+          !_connectionCurrent(client)) {
         throw StateError('Recovery unavailable.');
       }
       final location = await (client as MobileAgentHistoryRecoveryClient)
           .resumeAgentHistory(request);
-      if (!mounted || _access?.usable != true) return;
+      if (!location.found || !location.source.matches(request.source)) {
+        throw StateError('Resume receipt changed.');
+      }
+      if (!_connectionCurrent(client) || _access?.usable != true) return;
+      _tracker.acknowledge(widget.hostId, request);
       setState(() {
         _location = location;
         _pending = null;
@@ -164,7 +213,14 @@ class _MobileAgentHistoryRecoveryScreenState
 
   Future<void> _findTab() async {
     final located = _location;
-    if (located == null || !located.found || _access?.usable != true) return;
+    if (_busy ||
+        located == null ||
+        !located.found ||
+        _access?.usable != true ||
+        _verifiedClient == null ||
+        !_connectionCurrent(_verifiedClient!)) {
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MobileExistingTabsScreen(
@@ -180,83 +236,96 @@ class _MobileAgentHistoryRecoveryScreenState
   Widget build(BuildContext context) {
     final access = _access;
     final location = _location;
-    final allowed = access?.usable == true && access?.resumeEnabled == true;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Session recovery'),
-        actions: [
-          IconButton(
-            tooltip: 'Locate existing Tab',
-            onPressed: _busy ? null : _refresh,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: AleraTokens.contentPadding,
-          children: [
-            Text('${widget.source.provider} · ${widget.source.accountLabel}'),
-            const SizedBox(height: AleraTokens.space8),
-            SelectableText(widget.source.providerSessionId),
-            if (_busy) const LinearProgressIndicator(),
-            if (_notice != null)
-              Padding(
-                padding: AleraTokens.contentPadding,
-                child: Text(_notice!),
-              ),
-            if (access != null && access.usable && location?.found == true) ...[
-              const Text(
-                'Existing verified Tab found. No additional Agent needs to be started.',
-              ),
-              if (location?.title != null) Text(location!.title!),
-              SelectableText('Tab: ${location!.tabId}'),
-              FilledButton(
-                onPressed: _busy ? null : _findTab,
-                child: const Text('Find existing Tab'),
-              ),
-            ],
-            if (location?.found == false) ...[
-              const Text('No verified existing Tab found.'),
-              if (!allowed)
-                const Text(
-                  'Resume is unavailable for the current Host connection.',
-                ),
-              if (allowed && _pending == null) ...[
-                AleraDropdownField<String>(
-                  value: _profileId,
-                  labelText: 'Agent Profile',
-                  hintText: 'Select matching Profile',
-                  entries: [
-                    for (final profile in _profiles)
-                      AleraDropdownFieldEntry(
-                        value: profile.id,
-                        label: profile.name,
-                      ),
-                  ],
-                  enabled: !_busy,
-                  onChanged: (value) => setState(() => _profileId = value),
-                ),
-                if (_profiles.isEmpty)
-                  const Text('No matching Claude/Codex Profile configured.'),
-              ],
-              if (allowed)
-                FilledButton(
-                  onPressed: _busy || (_pending == null && _profileId == null)
-                      ? null
-                      : _resume,
-                  child: Text(
-                    _pending == null
-                        ? 'Resume exact session'
-                        : 'Retry same resume',
-                  ),
-                ),
-            ],
-            if (access != null && !access.usable)
-              const Text(
-                'History access unavailable. Check the Host connection.',
-              ),
+    final client = ref
+        .watch(workspaceClientProvider(widget.hostId))
+        .asData
+        ?.value;
+    final connected =
+        _verifiedClient != null && identical(client, _verifiedClient);
+    final allowed =
+        connected && access?.usable == true && access?.resumeEnabled == true;
+    return PopScope(
+      canPop: !_busy,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Session recovery'),
+          actions: [
+            IconButton(
+              tooltip: 'Locate existing Tab',
+              onPressed: _busy ? null : _refresh,
+              icon: const Icon(Icons.refresh),
+            ),
           ],
+        ),
+        body: SafeArea(
+          child: ListView(
+            padding: AleraTokens.contentPadding,
+            children: [
+              Text('${widget.source.provider} · ${widget.source.accountLabel}'),
+              const SizedBox(height: AleraTokens.space8),
+              SelectableText(widget.source.providerSessionId),
+              if (_busy) const LinearProgressIndicator(),
+              if (_notice != null)
+                Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(_notice!),
+                ),
+              if (connected &&
+                  access != null &&
+                  access.usable &&
+                  location?.found == true) ...[
+                const Text(
+                  'Existing verified Tab found. No additional Agent needs to be started.',
+                ),
+                if (location?.title != null) Text(location!.title!),
+                SelectableText('Tab: ${location!.tabId}'),
+                FilledButton(
+                  onPressed: _busy ? null : _findTab,
+                  child: const Text('Find existing Tab'),
+                ),
+              ],
+              if (connected && location?.found == false) ...[
+                const Text('No verified existing Tab found.'),
+                if (!allowed)
+                  const Text(
+                    'Resume is unavailable for the current Host connection.',
+                  ),
+                if (allowed && _pending == null) ...[
+                  AleraDropdownField<String>(
+                    value: _profileId,
+                    labelText: 'Agent Profile',
+                    hintText: 'Select matching Profile',
+                    entries: [
+                      for (final profile in _profiles)
+                        AleraDropdownFieldEntry(
+                          value: profile.id,
+                          label: profile.name,
+                        ),
+                    ],
+                    enabled: !_busy,
+                    onChanged: (value) => setState(() => _profileId = value),
+                  ),
+                  if (_profiles.isEmpty)
+                    const Text('No matching Claude/Codex Profile configured.'),
+                ],
+                if (allowed)
+                  FilledButton(
+                    onPressed: _busy || (_pending == null && _profileId == null)
+                        ? null
+                        : _resume,
+                    child: Text(
+                      _pending == null
+                          ? 'Resume exact session'
+                          : 'Retry same resume',
+                    ),
+                  ),
+              ],
+              if (access != null && (!access.usable || !connected))
+                const Text(
+                  'History access unavailable. Check the Host connection.',
+                ),
+            ],
+          ),
         ),
       ),
     );

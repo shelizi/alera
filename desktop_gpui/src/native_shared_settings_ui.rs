@@ -167,7 +167,7 @@ impl Workbench {
         .detach();
     }
 
-    fn install_shared_desktop_snapshot(
+    pub(super) fn install_shared_desktop_snapshot(
         &mut self,
         snapshot: &serde_json::Value,
         cx: &mut Context<Self>,
@@ -181,11 +181,13 @@ impl Workbench {
             .iter()
             .filter(|(path, _)| {
                 alera_core::desktop_settings_contract::extended_portable(path)
+                    || path.as_str()==alera_core::whisper_models::LOCAL_MODEL_PATH
                     || matches!(
                         path.as_str(),
                         "agents.quotaUnpinnedKeys"
                             | "editor.externalEditor"
                             | "agents.builtinMcpEnabled"
+                            | "terminal.loginShell"
                     )
             })
             .map(|(path, value)| (path.clone(), value.clone()))
@@ -195,6 +197,38 @@ impl Workbench {
         }
         self.install_shared_keyboard_snapshot(&extended, cx)?;
         self.settings_menu_language = language;
+        // A clean locale draft follows Host refresh. An edited draft remains
+        // bound to its reviewed old value until explicitly reset, never
+        // silently rebased over a concurrent Classic update.
+        let locale_path = "aiDictation.language";
+        if let Some(next) = extended.get(locale_path) {
+            let draft = self.settings_dictation_language_input.read(cx).query().to_owned();
+            let old_text = self.settings_dictation_language_base.as_ref().and_then(serde_json::Value::as_str).unwrap_or("");
+            let next_text = next.as_str().unwrap_or("");
+            if self.settings_dictation_language_base.is_none() || draft == old_text || draft == next_text {
+                if self.settings_dictation_language_input.update(cx, |input,cx| input.set_query(next_text,cx)) {
+                    self.settings_dictation_language_base=Some(next.clone());
+                }
+            }
+        }
+        if let Some(next)=extended.get("terminal.wordSeparators"){
+            let draft=self.settings_word_separators_input.read(cx).query().to_owned();
+            let old=self.settings_word_separators_base.as_ref().and_then(serde_json::Value::as_str).unwrap_or("");
+            let text=next.as_str().unwrap_or("");
+            if self.settings_word_separators_base.is_none() || draft==old || draft==text {
+                if self.settings_word_separators_input.update(cx,|input,cx|input.set_query(text,cx)){
+                    self.settings_word_separators_base=Some(next.clone());
+                }
+            }
+        }
+        if let Some(next)=extended.get("terminal.colorOverrides"){
+            let draft=self.terminal_color_draft(cx);
+            if self.settings_terminal_color_base.is_none()
+                || (draft.is_some() && (draft.as_ref()==self.settings_terminal_color_base.as_ref() || draft.as_ref()==Some(next))) {
+                self.install_terminal_color_draft(next,cx);
+            }
+        }
+        self.dictation_settings_changed(snapshot,cx);
         self.settings_extra_values = extended;
         #[cfg(windows)]
         if let Some(visible) = values.get("general.showTrayIcon").and_then(serde_json::Value::as_bool) {
@@ -385,11 +419,17 @@ impl Workbench {
         let expected = if path == "general.language" {
             serde_json::json!(self.settings_menu_language)
         } else if alera_core::desktop_settings_contract::extended_portable(path)
+            || path == alera_core::whisper_models::LOCAL_MODEL_PATH
             || path == "agents.quotaUnpinnedKeys"
             || path == "agents.builtinMcpEnabled"
+            || path == "terminal.loginShell"
         {
-            let valid = if path == "agents.builtinMcpEnabled" {
+            let valid = if path == alera_core::whisper_models::LOCAL_MODEL_PATH {
+                alera_core::whisper_models::valid_model_selection(&value)
+            } else if path == "agents.builtinMcpEnabled" {
                 value.is_boolean()
+            } else if path == "terminal.loginShell" {
+                value.is_null() || value.is_boolean()
             } else if path == "agents.quotaUnpinnedKeys" {
                 alera_core::desktop_settings_contract::valid_quota_unpinned_keys(&value)
             } else {

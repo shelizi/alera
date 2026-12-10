@@ -7,9 +7,13 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_provider
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_list_visit_cache.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_list_visit_view.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard_actions.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_batch_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_history_screen.dart';
@@ -39,7 +43,414 @@ class _MobileAgentDashboardScreenState
   final _query = TextEditingController();
   bool _opening = false;
   bool _mutating = false;
+  bool _composingSteer = false;
+  bool _managing = false;
   DashboardAgentLaunchRequest? _pendingLaunch;
+  var _view = MobileAgentDashboardViewState();
+  final _collapsed = <WorkspaceAgentGroupKind>{};
+  bool _needsYou = false;
+  bool _showHidden = false;
+  bool _board = false;
+  WorkspaceAgentGroupKind _column = WorkspaceAgentGroupKind.waiting;
+
+  @override
+  void didUpdateWidget(covariant MobileAgentDashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.hostId != widget.hostId) {
+      _view = MobileAgentDashboardViewState();
+      _managing = false;
+      _collapsed.clear();
+      _needsYou = false;
+      _showHidden = false;
+      _board = false;
+      _column = WorkspaceAgentGroupKind.waiting;
+    }
+  }
+
+  WorkspaceListData? _indexedSnapshot;
+  MobileAgentDashboardIndex? _dashboardIndex;
+  List<MobileAgentDashboardGroup> _groups(
+    WorkspaceListData data, [
+    String query = '',
+  ]) {
+    if (!identical(_indexedSnapshot, data)) {
+      _indexedSnapshot = data;
+      _dashboardIndex = MobileAgentDashboardIndex(
+        workspaces: data.workspaces,
+        projects: data.projects,
+        presence: data.agentPresence,
+        pinnedTerminalTabs: data.pinnedTerminalTabs,
+      );
+    }
+    return _dashboardIndex!.search(query);
+  }
+
+  MobileAgentDashboardEntry? _current(MobileAgentDashboardEntry observed) {
+    final data = ref
+        .read(workspaceListControllerProvider(widget.hostId))
+        .asData
+        ?.value;
+    if (data == null) return null;
+    return _groups(data)
+        .expand((group) => group.entries)
+        .where((entry) => entry.identity == observed.identity)
+        .firstOrNull;
+  }
+
+  void _toggleHidden(MobileAgentDashboardEntry observed) {
+    final current = _current(observed);
+    if (current != null) setState(() => _view.toggleHidden(current));
+  }
+
+  void _setRead(MobileAgentDashboardEntry observed, bool read) {
+    if (!mounted) return;
+    final current = _current(observed);
+    if (current != null && _view.setRead(observed, current, read)) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _manageAgents() async {
+    if (_managing || _mutating || _opening || _composingSteer || !mounted) {
+      return;
+    }
+    final host = widget.hostId;
+    final view = _view;
+    _managing = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => MobileAgentDashboardBatchScreen(
+            hostId: host,
+            view: view,
+            scopeCurrent: () =>
+                mounted && widget.hostId == host && identical(_view, view),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted && widget.hostId == host && identical(_view, view)) {
+        setState(() => _managing = false);
+      }
+    }
+  }
+
+  Widget _dashboardContent(
+    WorkspaceListData data,
+    String query,
+    bool canInterrupt,
+    bool canSteer,
+    bool canPin,
+    Future<void> Function() refresh,
+    bool verified,
+  ) {
+    final allGroups = _groups(data);
+    final all = allGroups.expand((group) => group.entries).toList();
+    _view.reconcile(all);
+    final visible = _view.visibleGroups(
+      _groups(data, query),
+      query: '',
+      needsReviewOnly: _needsYou,
+      showHidden: _showHidden,
+    );
+    final groups = [
+      for (final kind in WorkspaceAgentGroupKind.values)
+        visible.where((group) => group.kind == kind).firstOrNull ??
+            MobileAgentDashboardGroup(kind: kind, entries: const []),
+    ];
+    final needsReviewCount = all.where((entry) => entry.needsReview).length;
+    final total = groups.fold(0, (sum, group) => sum + group.entries.length);
+    Widget tile(MobileAgentDashboardEntry entry) => _AgentDashboardTile(
+      key: ValueKey(_dashboardRowKey(entry)),
+      entry: entry,
+      hidden: _view.isHidden(entry),
+      unread: _view.isUnread(entry),
+      expanded: _view.isExpanded(entry),
+      onToggleHidden: () => _toggleHidden(entry),
+      onRead: entry.completionRevision == null
+          ? null
+          : () => _setRead(entry, _view.isUnread(entry)),
+      onExpand: () => setState(() => _view.toggleExpanded(entry)),
+      onTap: () => _openAgent(entry),
+      onContext: () => _showContext(entry),
+      showSteer: canSteer,
+      onSteer: canSteer && entry.presence.canSteer && !_mutating && !_opening
+          ? () => _steerAgent(entry)
+          : null,
+      onPin:
+          canPin && data.pinnedTerminalTabs != null && !_mutating && !_opening
+          ? () => _pinAgent(entry)
+          : null,
+      onInterrupt: canInterrupt && entry.presence.canInterrupt && !_mutating
+          ? () => _interruptAgent(entry)
+          : null,
+      onClose: data.supportsMutations && !_mutating
+          ? () => _closeAgent(entry)
+          : null,
+    );
+    Widget empty({bool column = false}) => AleraEmptyState(
+      title: all.isEmpty
+          ? 'No running agents'
+          : column
+          ? 'No agents in this status'
+          : _needsYou
+          ? 'No matching agents need you'
+          : 'No matching agents',
+      message: all.isEmpty
+          ? 'Open an agent terminal on the host.'
+          : column
+          ? 'Select another status.'
+          : 'Change the filter or search.',
+    );
+    Widget header(
+      MobileAgentDashboardGroup group, {
+      bool collapse = false,
+    }) => Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AleraTokens.space12,
+        AleraTokens.space8,
+        AleraTokens.space12,
+        AleraTokens.space4,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${_groupLabel(group.kind)} · ${group.entries.length}',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          if (collapse)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip:
+                  '${_collapsed.contains(group.kind) ? "Expand" : "Collapse"} ${_groupLabel(group.kind)}',
+              icon: Icon(
+                _collapsed.contains(group.kind)
+                    ? Icons.expand_more
+                    : Icons.expand_less,
+              ),
+              onPressed: () => setState(() {
+                if (!_collapsed.add(group.kind)) _collapsed.remove(group.kind);
+              }),
+            ),
+        ],
+      ),
+    );
+    Widget list() {
+      final rows = <Object>[
+        for (final group in groups)
+          if (group.entries.isNotEmpty) ...[
+            group,
+            if (!_collapsed.contains(group.kind)) ...group.entries,
+          ],
+      ];
+      final viewKey = MobileSearchIndex.terms(query).join(' ');
+      return MobileListViewport(
+        key: ValueKey((widget.hostId, data.source, viewKey)),
+        scope: (widget.hostId, MobileListKind.agents),
+        source: data.source,
+        viewKey: viewKey,
+        verified: verified,
+        labels: rows.length > MobileListVisitCache.maxLabels
+            ? null
+            : [
+                for (final row in rows)
+                  if (row is MobileAgentDashboardEntry)
+                    MobileListLabel(title: row.workspace.name)
+                  else if (row is MobileAgentDashboardGroup)
+                    MobileListLabel(title: _groupLabel(row.kind), header: true),
+              ],
+        builder: (scroll) => RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView.builder(
+            controller: scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            itemCount: rows.isEmpty ? 1 : rows.length,
+            itemBuilder: (context, index) {
+              if (rows.isEmpty) return empty();
+              return switch (rows[index]) {
+                MobileAgentDashboardGroup group => header(
+                  group,
+                  collapse: true,
+                ),
+                MobileAgentDashboardEntry entry => tile(entry),
+                _ => const SizedBox.shrink(),
+              };
+            },
+          ),
+        ),
+      );
+    }
+
+    Widget column(MobileAgentDashboardGroup group, {bool showHeader = true}) =>
+        RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView.builder(
+            key: PageStorageKey((
+              widget.hostId,
+              'dashboard-column',
+              group.kind,
+            )),
+            primary: false,
+            physics: const AlwaysScrollableScrollPhysics(),
+            itemCount:
+                (group.entries.isEmpty ? 1 : group.entries.length) +
+                (showHeader ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (showHeader && index == 0) return header(group);
+              if (group.entries.isEmpty) return empty(column: true);
+              return tile(group.entries[index - (showHeader ? 1 : 0)]);
+            },
+          ),
+        );
+    Widget board() => LayoutBuilder(
+      builder: (context, constraints) {
+        // Wide displays show independent columns. Explicit status selection on
+        // phones avoids competing with the parent Host section swipe gesture.
+        if (constraints.maxWidth >= 1500) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final group in groups) Expanded(child: column(group)),
+            ],
+          );
+        }
+        final chosen = groups.firstWhere((group) => group.kind == _column);
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AleraTokens.space12,
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Previous agent status',
+                    onPressed: _column.index == 0
+                        ? null
+                        : () => setState(
+                            () => _column = WorkspaceAgentGroupKind
+                                .values[_column.index - 1],
+                          ),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  Expanded(
+                    child: DropdownButton<WorkspaceAgentGroupKind>(
+                      key: const ValueKey('agent-board-status'),
+                      isExpanded: true,
+                      value: _column,
+                      items: [
+                        for (final group in groups)
+                          DropdownMenuItem(
+                            value: group.kind,
+                            child: Text(
+                              '${_groupLabel(group.kind)} · ${group.entries.length}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (kind) {
+                        if (kind != null) setState(() => _column = kind);
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Next agent status',
+                    onPressed:
+                        _column.index ==
+                            WorkspaceAgentGroupKind.values.length - 1
+                        ? null
+                        : () => setState(
+                            () => _column = WorkspaceAgentGroupKind
+                                .values[_column.index + 1],
+                          ),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(child: column(chosen, showHeader: false)),
+          ],
+        );
+      },
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space12),
+          child: Wrap(
+            spacing: AleraTokens.space8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilterChip(
+                key: const ValueKey('dashboard-needs-you'),
+                visualDensity: VisualDensity.compact,
+                showCheckmark: false,
+                selected: _needsYou,
+                label: Text('Needs You ($needsReviewCount)'),
+                onSelected: (selected) => setState(() {
+                  _needsYou = selected;
+                  _collapsed.clear();
+                  if (selected) {
+                    _column =
+                        all
+                            .where((entry) => entry.needsReview)
+                            .firstOrNull
+                            ?.kind ??
+                        WorkspaceAgentGroupKind.waiting;
+                  }
+                }),
+              ),
+              if (_view.hiddenCount > 0 || _showHidden)
+                FilterChip(
+                  key: const ValueKey('dashboard-show-hidden'),
+                  visualDensity: VisualDensity.compact,
+                  showCheckmark: false,
+                  selected: _showHidden,
+                  label: Text('Hidden (${_view.hiddenCount})'),
+                  onSelected: (selected) =>
+                      setState(() => _showHidden = selected),
+                ),
+              IconButton(
+                tooltip: _board ? 'Grouped list' : 'Status board',
+                icon: Icon(
+                  _board
+                      ? Icons.view_list_outlined
+                      : Icons.view_kanban_outlined,
+                ),
+                onPressed: () => setState(() {
+                  _board = !_board;
+                  if (_board) {
+                    _column =
+                        groups
+                            .where((group) => group.entries.isNotEmpty)
+                            .firstOrNull
+                            ?.kind ??
+                        WorkspaceAgentGroupKind.waiting;
+                  }
+                }),
+              ),
+              IconButton(
+                tooltip: 'Manage agents',
+                icon: const Icon(Icons.checklist),
+                onPressed: _managing || _mutating || _opening || all.isEmpty
+                    ? null
+                    : _manageAgents,
+              ),
+              Text(
+                '$total / ${all.length}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: _board ? board() : list()),
+      ],
+    );
+  }
 
   @override
   void dispose() {
@@ -59,6 +470,7 @@ class _MobileAgentDashboardScreenState
       final status = entry.presence;
       requireDashboardAgentTab(tabs, status);
       if (!mounted || !HostSectionActivity.canNavigate(context)) return;
+      _setRead(entry, true);
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => WorkspaceTabsScreen(
@@ -255,6 +667,178 @@ class _MobileAgentDashboardScreenState
     }
   }
 
+  Future<void> _pinAgent(MobileAgentDashboardEntry entry) async {
+    if (_mutating || _opening) return;
+    final hostId = widget.hostId;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _mutating = true);
+    try {
+      final terminal = await ref.read(terminalClientProvider(hostId).future);
+      if (!mounted || widget.hostId != hostId) return;
+      final workspace = await ref.read(workspaceClientProvider(hostId).future);
+      if (!mounted || widget.hostId != hostId) return;
+      final current = _current(entry);
+      if (current == null || current.isPinned != entry.isPinned) {
+        throw StateError('Agent pin changed. Refresh the dashboard.');
+      }
+      await setDashboardAgentPinned(
+        terminalClient: terminal,
+        workspaceClient: workspace,
+        presence: entry.presence,
+        observedPinned: entry.isPinned,
+        pinned: !entry.isPinned,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              entry.isPinned ? 'Agent unpinned' : 'Agent pinned on Host',
+            ),
+          ),
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      _logger.warning(
+        'Could not update dashboard Agent pin.',
+        error,
+        stackTrace,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Pin not confirmed. Refresh before changing it again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        ref.invalidate(workspaceListControllerProvider(hostId));
+        setState(() => _mutating = false);
+      }
+    }
+  }
+
+  Future<void> _steerAgent(MobileAgentDashboardEntry entry) async {
+    if (_mutating || _opening || _composingSteer || !entry.presence.canSteer) {
+      return;
+    }
+    final hostId = widget.hostId;
+    final messenger = ScaffoldMessenger.of(context);
+    _composingSteer = true;
+    var confirmed = false;
+    try {
+      String draft = '';
+      final prompt = await showDialog<String>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('Steer Agent'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${entry.agentName} · ${entry.projectName} / ${entry.workspace.name}',
+                  ),
+                  if (entry.goal.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AleraTokens.space8),
+                      child: Text(
+                        entry.goal,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  const SizedBox(height: AleraTokens.space12),
+                  TextField(
+                    key: const ValueKey('dashboard-steer-prompt'),
+                    autofocus: true,
+                    minLines: 3,
+                    maxLines: 8,
+                    decoration: const InputDecoration(
+                      labelText: 'Instruction',
+                      helperText: 'Up to 4 KiB of plain text',
+                    ),
+                    onChanged: (text) => update(() => draft = text),
+                  ),
+                  const SizedBox(height: AleraTokens.space8),
+                  const Text(
+                    'Send to this idle conversation without opening its Terminal.',
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isValidMobileAgentInstruction(draft)
+                    ? () => Navigator.pop(context, draft)
+                    : null,
+                child: const Text('Send instruction'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (prompt == null || !mounted || widget.hostId != hostId) return;
+      confirmed = true;
+      setState(() => _mutating = true);
+      final terminal = await ref.read(terminalClientProvider(hostId).future);
+      if (!mounted || widget.hostId != hostId) return;
+      final current = _current(entry);
+      if (current == null ||
+          !current.presence.canSteer ||
+          current.presence.agentType != entry.presence.agentType ||
+          current.completionRevision != entry.completionRevision) {
+        throw StateError(
+          'Agent conversation or state changed. Select it again.',
+        );
+      }
+      await steerDashboardAgent(
+        terminalClient: terminal,
+        presence: entry.presence,
+        prompt: prompt,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Host acknowledged instruction. Check the Agent status.',
+            ),
+          ),
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      _logger.warning(
+        'Dashboard Agent instruction not confirmed.',
+        error,
+        stackTrace,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Instruction not confirmed. Inspect the Agent before sending again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _composingSteer = false;
+      if (mounted && confirmed) {
+        ref.invalidate(workspaceListControllerProvider(hostId));
+        setState(() => _mutating = false);
+      }
+    }
+  }
+
   Future<void> _showContext(MobileAgentDashboardEntry entry) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -273,11 +857,19 @@ class _MobileAgentDashboardScreenState
   Widget build(BuildContext context) {
     final provider = workspaceListControllerProvider(widget.hostId);
     final snapshot = ref.watch(provider);
-    final data = snapshot.asData?.value;
-    final client = ref
-        .watch(workspaceClientProvider(widget.hostId))
-        .asData
-        ?.value;
+    final data = snapshot.value;
+    final clientState = ref.watch(workspaceClientProvider(widget.hostId));
+    final client = clientState is AsyncData && !clientState.isLoading
+        ? clientState.value
+        : null;
+    final sameSource =
+        data != null && client != null && identical(data.source, client);
+    final showList = sameSource && !snapshot.hasError;
+    final verified = showList && snapshot is AsyncData && !snapshot.isLoading;
+    if (!showList) {
+      _indexedSnapshot = null;
+      _dashboardIndex = null;
+    }
     final terminal = ref
         .watch(terminalClientProvider(widget.hostId))
         .asData
@@ -286,10 +878,17 @@ class _MobileAgentDashboardScreenState
         terminal is MobileVerifiedAgentInterruptClient &&
         (terminal as MobileVerifiedAgentInterruptClient)
             .supportsVerifiedAgentInterrupt;
+    final canSteer =
+        terminal is MobileVerifiedAgentSteerClient &&
+        (terminal as MobileVerifiedAgentSteerClient).supportsVerifiedAgentSteer;
+    final canPin =
+        client is MobileObservedTabPinClient &&
+        (client as MobileObservedTabPinClient).supportsTabPin &&
+        client?.supportsWorkspaceMutations == true;
     final canLaunch =
         client?.supportsWorkspaceMutations == true &&
         client?.supportsIdempotentAgentProfileLaunch == true &&
-        data != null &&
+        verified &&
         data.workspaces.any(
           (workspace) => !workspace.isArchived && workspace.status == 'active',
         );
@@ -342,7 +941,7 @@ class _MobileAgentDashboardScreenState
           ),
           IconButton(
             tooltip: 'Refresh agents',
-            onPressed: refresh,
+            onPressed: snapshot.isLoading ? null : refresh,
             icon: const Icon(AleraIcons.refresh),
           ),
         ],
@@ -378,82 +977,51 @@ class _MobileAgentDashboardScreenState
               ),
             ),
             Expanded(
-              child: switch (snapshot) {
-                AsyncError(:final error) => AleraEmptyState(
-                  title: 'Dashboard unavailable',
-                  message: error.toString(),
-                  icon: AleraIcons.cloudOff,
-                  action: FilledButton(
-                    onPressed: refresh,
-                    child: const Text('Retry'),
-                  ),
-                ),
-                AsyncData(:final value) => ValueListenableBuilder(
-                  valueListenable: _query,
-                  builder: (context, text, _) {
-                    final groups = buildMobileAgentDashboard(
-                      workspaces: value.workspaces,
-                      projects: value.projects,
-                      presence: value.agentPresence,
-                      query: text.text,
-                    );
-                    final rows = <Object>[
-                      for (final group in groups) ...[group, ...group.entries],
-                    ];
-                    return RefreshIndicator(
-                      onRefresh: refresh,
-                      child: ListView.builder(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        itemCount: rows.isEmpty ? 1 : rows.length,
-                        itemBuilder: (context, index) {
-                          if (rows.isEmpty) {
-                            return AleraEmptyState(
-                              title: text.text.trim().isEmpty
-                                  ? 'No running agents'
-                                  : 'No matching agents',
-                              message: text.text.trim().isEmpty
-                                  ? 'Open an agent terminal on the host.'
-                                  : 'Try another search.',
-                            );
-                          }
-                          return switch (rows[index]) {
-                            MobileAgentDashboardGroup group => Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                AleraTokens.space12,
-                                AleraTokens.space16,
-                                AleraTokens.space12,
-                                AleraTokens.space4,
-                              ),
-                              child: Text(
-                                '${_groupLabel(group.kind)} · ${group.entries.length}',
-                                style: Theme.of(context).textTheme.titleSmall,
+              child: snapshot.hasError
+                  ? AleraEmptyState(
+                      title: 'Dashboard unavailable',
+                      message: snapshot.error.toString(),
+                      icon: AleraIcons.cloudOff,
+                      action: FilledButton(
+                        onPressed: refresh,
+                        child: const Text('Retry'),
+                      ),
+                    )
+                  : showList
+                  ? ValueListenableBuilder(
+                      valueListenable: _query,
+                      builder: (context, text, _) => Column(
+                        children: [
+                          if (!verified)
+                            const LinearProgressIndicator(minHeight: 2),
+                          Expanded(
+                            child: IgnorePointer(
+                              ignoring: !verified,
+                              child: _dashboardContent(
+                                data,
+                                text.text,
+                                canInterrupt && verified,
+                                canSteer && verified,
+                                canPin && verified,
+                                refresh,
+                                verified,
                               ),
                             ),
-                            MobileAgentDashboardEntry entry =>
-                              _AgentDashboardTile(
-                                key: ValueKey(entry.presence.terminalSessionId),
-                                entry: entry,
-                                onTap: () => _openAgent(entry),
-                                onContext: () => _showContext(entry),
-                                onInterrupt:
-                                    canInterrupt &&
-                                        entry.presence.canInterrupt &&
-                                        !_mutating
-                                    ? () => _interruptAgent(entry)
-                                    : null,
-                                onClose: value.supportsMutations && !_mutating
-                                    ? () => _closeAgent(entry)
-                                    : null,
-                              ),
-                            _ => const SizedBox.shrink(),
-                          };
-                        },
+                          ),
+                        ],
                       ),
-                    );
-                  },
-                ),
-                _ => const Center(child: CircularProgressIndicator()),
-              },
+                    )
+                  : ValueListenableBuilder(
+                      valueListenable: _query,
+                      builder: (context, text, _) => MobileCachedListPreview(
+                        scope: (widget.hostId, MobileListKind.agents),
+                        source: client,
+                        viewKey: MobileSearchIndex.terms(text.text).join(' '),
+                        fallback: const Center(
+                          child: CircularProgressIndicator(),
+                        ),
+                      ),
+                    ),
             ),
           ],
         ),
@@ -461,6 +1029,12 @@ class _MobileAgentDashboardScreenState
     );
   }
 }
+
+Object _dashboardRowKey(Object row) => switch (row) {
+  MobileAgentDashboardGroup group => ('group', group.kind),
+  MobileAgentDashboardEntry entry => ('agent', entry.identity),
+  _ => row,
+};
 
 String _groupLabel(WorkspaceAgentGroupKind kind) => switch (kind) {
   .waiting => 'Waiting for input',
@@ -475,77 +1049,235 @@ class const _AgentDashboardTile({
   required final MobileAgentDashboardEntry entry,
   required final VoidCallback onTap,
   required final VoidCallback onContext,
+  required final bool hidden,
+  required final bool unread,
+  required final bool expanded,
+  required final VoidCallback onToggleHidden,
+  required final VoidCallback onExpand,
+  final VoidCallback? onRead,
   final VoidCallback? onClose,
   final VoidCallback? onInterrupt,
+  required final bool showSteer,
+  final VoidCallback? onSteer,
+  final VoidCallback? onPin,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final presence = entry.presence;
-    final summary = presence.prompt.trim().isNotEmpty
-        ? presence.prompt
-        : presence.lastAssistantMessage ?? '';
+    final summary = entry.goal;
+    final progress = entry.progress;
+    final timeline = presence.contextOverview?.timeline ?? const [];
+    final hasDetails =
+        summary.trim().isNotEmpty || progress.isNotEmpty || timeline.isNotEmpty;
     return Card(
       margin: const EdgeInsets.symmetric(
         horizontal: AleraTokens.space12,
         vertical: AleraTokens.space4,
       ),
-      child: ListTile(
-        onTap: onTap,
-        leading: AgentIdentityIcon(
-          agentType: presence.agentType,
-          size: AleraTokens.space24,
-        ),
-        title: Row(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: Text(entry.agentName, maxLines: 1, overflow: .ellipsis),
+            Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    onTap: onTap,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          AgentIdentityIcon(
+                            agentType: presence.agentType,
+                            size: AleraTokens.space24,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  entry.agentName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                Text(
+                                  '${entry.projectName} / ${entry.workspace.name}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                AgentRunStateIndicator(status: presence),
+                if (onPin != null || entry.isPinned)
+                  IconButton(
+                    tooltip: entry.isPinned
+                        ? 'Unpin Agent'
+                        : 'Pin Agent to top',
+                    icon: Icon(
+                      entry.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                      size: 18,
+                    ),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size.square(48),
+                      fixedSize: const Size.square(48),
+                      visualDensity: VisualDensity.standard,
+                      padding: EdgeInsets.zero,
+                    ),
+                    onPressed: onPin,
+                  ),
+                PopupMenuButton<String>(
+                  tooltip: 'Agent actions',
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'open':
+                        onTap();
+                      case 'context':
+                        onContext();
+                      case 'read':
+                        onRead?.call();
+                      case 'hide':
+                        onToggleHidden();
+                      case 'interrupt':
+                        onInterrupt?.call();
+                      case 'close':
+                        onClose?.call();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'open',
+                      child: Text('Open Terminal'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'context',
+                      child: Text('View Context'),
+                    ),
+                    if (onRead != null)
+                      PopupMenuItem(
+                        value: 'read',
+                        child: Text(unread ? 'Mark as read' : 'Mark as unread'),
+                      ),
+                    PopupMenuItem(
+                      value: 'hide',
+                      child: Text(
+                        hidden ? 'Show card' : 'Hide card (keeps running)',
+                      ),
+                    ),
+                    if (onInterrupt != null)
+                      const PopupMenuItem(
+                        value: 'interrupt',
+                        child: Text('Interrupt Agent'),
+                      ),
+                    PopupMenuItem(
+                      value: 'close',
+                      enabled: onClose != null,
+                      child: const Text('Close Terminal'),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            AgentRunStateIndicator(status: presence),
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: .start,
-          children: [
-            Text(
-              '${entry.projectName} / ${entry.workspace.name}',
-              maxLines: 1,
-              overflow: .ellipsis,
-            ),
-            if (summary.trim().isNotEmpty)
-              Text(
-                summary,
-                maxLines: 2,
-                overflow: .ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (onRead != null || hidden)
+                    Text(
+                      [
+                        if (onRead != null) unread ? 'Unread' : 'Read',
+                        if (hidden) 'Hidden',
+                      ].join(' · '),
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  if (entry.needsReview)
+                    Text(
+                      'Needs review',
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  if (summary.trim().isNotEmpty)
+                    Text(
+                      summary,
+                      maxLines: expanded ? null : 2,
+                      overflow: expanded ? null : TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  if (progress.trim().isNotEmpty && progress != summary)
+                    Text(
+                      progress,
+                      maxLines: expanded ? null : 2,
+                      overflow: expanded ? null : TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 0,
+                    children: [
+                      TextButton.icon(
+                        onPressed: onContext,
+                        icon: const Icon(Icons.subject, size: 18),
+                        label: const Text('Context'),
+                      ),
+                      if (showSteer)
+                        TextButton.icon(
+                          icon: const Icon(Icons.edit_note, size: 18),
+                          label: const Text('Steer'),
+                          onPressed: onSteer,
+                        ),
+                      if (hasDetails)
+                        TextButton.icon(
+                          key: ValueKey(('dashboard-details', entry.identity)),
+                          icon: Icon(
+                            expanded ? Icons.expand_less : Icons.expand_more,
+                            size: 18,
+                          ),
+                          label: Text(
+                            expanded
+                                ? 'Collapse details'
+                                : timeline.isEmpty
+                                ? 'Expand details'
+                                : 'Details · Timeline (${timeline.length})',
+                          ),
+                          onPressed: onExpand,
+                        ),
+                    ],
+                  ),
+                  if (expanded)
+                    for (final event in timeline)
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          bottom: AleraTokens.space8,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${event.kind} · ${event.at}',
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                            Text(
+                              (event.summary ?? '').trim().isNotEmpty
+                                  ? event.summary!
+                                  : event.text,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                ],
               ),
-          ],
-        ),
-        trailing: PopupMenuButton<String>(
-          tooltip: 'Agent actions',
-          onSelected: (action) {
-            switch (action) {
-              case 'open':
-                onTap();
-              case 'context':
-                onContext();
-              case 'interrupt':
-                onInterrupt?.call();
-              case 'close':
-                onClose?.call();
-            }
-          },
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: 'open', child: Text('Open Terminal')),
-            const PopupMenuItem(value: 'context', child: Text('View Context')),
-            if (onInterrupt != null)
-              const PopupMenuItem(
-                value: 'interrupt',
-                child: Text('Interrupt Agent'),
-              ),
-            PopupMenuItem(
-              value: 'close',
-              enabled: onClose != null,
-              child: const Text('Close Terminal'),
             ),
           ],
         ),

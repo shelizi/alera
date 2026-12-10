@@ -237,7 +237,7 @@ class AiDictationService({
           ? _provider
           : _remoteProvider;
       _activeProvider = provider;
-      final result = await provider.transcribe(
+      Future<AiDictationResult> transcribe() async => provider.transcribe(
         AiDictationRequest(
           requestId: requestId,
           audioPath: path,
@@ -264,8 +264,16 @@ class AiDictationService({
           timeout: Duration(seconds: settings.timeoutSeconds),
         ),
       );
+      // The model cannot be removed/repaired by another desktop while the
+      // actual native inference owns it, even if cancellation is requested.
+      final result =
+          settings.transcriptionEngine ==
+              AiDictationTranscriptionEngine.localWhisper
+          ? await _modelStore.withModelAccess(settings.localModelId, transcribe)
+          : await transcribe();
       return await _finishTranscript(targetId, result);
     } finally {
+      if (_requestId == requestId) _resetSession();
       final audioFile = File(path);
       if (await audioFile.exists()) await audioFile.delete();
     }

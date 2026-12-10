@@ -7,9 +7,7 @@ import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/forms/alera_text_field.dart';
 import 'package:alera/src/design_system/layout/alera_dialog.dart';
-import 'package:alera/src/features/agent_profiles/application/agent_profile_providers.dart';
 import 'package:alera/src/features/automations/presentation/automations_dialog.dart';
-import 'package:alera/src/features/agent_profiles/domain/agent_profile.dart';
 import 'package:alera/src/features/external_editor/application/external_editor_providers.dart';
 import 'package:alera/src/features/external_editor/domain/external_editor_spec.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
@@ -18,12 +16,8 @@ import 'package:alera/src/features/settings/presentation/settings_dialog.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_creation_result.dart';
 import 'package:alera/src/features/workbench/presentation/create_workspace_dialog.dart';
-import 'package:alera/src/features/workbench/infra/prompt_workspace_runtime_client.dart';
-import 'package:alera/src/features/workbench/presentation/prompt_workspace_dialog.dart';
 import 'package:alera/src/features/workbench/presentation/quick_open_dialog.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
-import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
-import 'package:alera/src/shared/infra/runtime/runtime_state_migration.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -233,205 +227,72 @@ Future<void> showCreateWorkspaceFlow(
   final resolvedInitialProject =
       initialProject?.supportsLinkedWorkspaces == true ? initialProject : null;
 
-  List<AgentProfile> profiles;
-  try {
-    profiles = await ref.read(agentProfilesProvider.future);
-  } catch (_) {
-    profiles = const <AgentProfile>[];
-  }
-  final runtime = PromptWorkspaceRuntimeClient(
-    ref.read(runtimeHostClientProvider),
-    beforeAccess: ref.read(runtimeStateMigrationProvider).ensureMigrated,
-  );
-  if (!context.mounted) {
-    return;
-  }
-  final promptResult = await showDialog<PromptWorkspaceDialogResult>(
+  final result = await showDialog<WorkspaceCreationResult>(
     context: context,
-    builder: (_) => PromptWorkspaceDialog(
+    builder: (_) => CreateWorkspaceDialog(
       projects: projects,
-      agentProfiles: profiles,
-      defaultAgentProfileId: ref
-          .read(settingsControllerProvider)
-          .agents
-          .defaultAgentProfileId,
       initialProject: resolvedInitialProject,
+      parentCandidates: parentCandidates,
       loadBranches: controller.listSourceBranches,
-      checkBranchExists: (project, branchName) {
-        return ref
-            .read(gitBackendProvider)
-            .branchExists(project.repoPath, branchName);
+      getProjectActiveBranch: (project) {
+        final state = ref.read(workbenchControllerProvider);
+        final workspaces = state.workspacesFor(project.id);
+        if (workspaces.isEmpty) return null;
+        try {
+          final activeWorkspace = workspaces.firstWhere(
+            (w) => w.id == state.activeWorkspaceId,
+            orElse: () => workspaces.firstWhere(
+              (w) => w.isMain,
+              orElse: () => workspaces.first,
+            ),
+          );
+          return activeWorkspace.branch;
+        } catch (_) {
+          return null;
+        }
       },
-      workspaceBranches: (project) {
-        return ref
-            .read(workbenchControllerProvider)
+      getProjectWorkspaceBranches: (project) {
+        final state = ref.read(workbenchControllerProvider);
+        return state
             .workspacesFor(project.id)
             .where((workspace) => workspace.isActive)
             .map((workspace) => workspace.branch?.trim() ?? '')
             .where((branch) => branch.isNotEmpty)
             .toSet();
       },
-      parentWorkspaces: <Workspace>[
-        for (final candidate in parentCandidates) candidate.workspace,
-      ],
-      generateIdentity: runtime.generateIdentity,
-      cancelGeneration: runtime.cancel,
-      createWorkspace:
+      checkBranchExists: (project, branchName) async {
+        final gitBackend = ref.read(gitBackendProvider);
+        return gitBackend.branchExists(project.repoPath, branchName);
+      },
+      onCreateWorkspace:
           ({
             required project,
             required sourceBranch,
             required newBranchName,
-            required name,
+            required reuseExistingBranch,
+            name,
             parentWorkspaceId,
-          }) {
-            return controller.createWorkspaceForPrompt(
+          }) async {
+            return controller.createWorkspace(
               project: project,
               sourceBranch: sourceBranch,
               newBranchName: newBranchName,
+              reuseExistingBranch: reuseExistingBranch,
               name: name,
               parentWorkspaceId: parentWorkspaceId,
             );
           },
-      launchAgent:
-          ({
-            required workspaceId,
-            required profileId,
-            required prompt,
-            required clientMutationId,
-            required requireIdempotency,
-          }) async {
-            final profile = profiles
-                .where((entry) => entry.id == profileId)
-                .firstOrNull;
-            final isAgy =
-                profile?.agentType == 'agy' ||
-                profile?.agentType == 'antigravity';
-            final workbench = ref.read(workbenchControllerProvider);
-            final selectedWorkspace = workbench.workspacesByProject.values
-                .expand((entries) => entries)
-                .where((entry) => entry.id == workspaceId)
-                .firstOrNull;
-            if (isAgy) {
-              await ref.read(settingsControllerProvider.notifier).load();
-            }
-            final accountId = isAgy
-                ? ref
-                      .read(settingsControllerProvider)
-                      .agents
-                      .quotas
-                      .forHost(selectedWorkspace?.hostId ?? 'local')
-                      .selectedAgyAccountId
-                : null;
-            return await runtime.launchAgent(
-              workspaceId: workspaceId,
-              profileId: profileId,
-              prompt: prompt,
-              clientMutationId: clientMutationId,
-              requireIdempotency: requireIdempotency,
-              agyAccountId: accountId,
-            );
-          },
-      supportsIdempotentAgentLaunch: () =>
-          runtime.supportsIdempotentAgentLaunch().catchError((_) => false),
-      onCreateAnother: ({required creation, required agentTabId}) async {
-        await controller.completePromptWorkspaceCreation(
-          creation: creation,
-          agentTabId: agentTabId,
-        );
+      onAddProject: () {
+        Navigator.of(context).pop();
+        unawaited(showAddProjectFlow(context, ref));
+      },
+      onWorkspaceCreated: (creation) {
         if (context.mounted) {
-          await _maybeAutoOpenCreatedWorkspaceExternally(
-            context,
-            ref,
-            creation,
-          );
-          if (context.mounted) {
-            _showWorkspaceCreationToast(context, creation);
-          }
+          _showWorkspaceCreationToast(context, creation);
         }
       },
     ),
   );
-  if (!context.mounted || promptResult == null) {
-    return;
-  }
-
-  WorkspaceCreationResult? result = promptResult.creation;
-  if (promptResult.openManual) {
-    result = await showDialog<WorkspaceCreationResult>(
-      context: context,
-      builder: (_) => CreateWorkspaceDialog(
-        projects: projects,
-        initialProject: resolvedInitialProject,
-        parentCandidates: parentCandidates,
-        loadBranches: controller.listSourceBranches,
-        getProjectActiveBranch: (project) {
-          final state = ref.read(workbenchControllerProvider);
-          final workspaces = state.workspacesFor(project.id);
-          if (workspaces.isEmpty) return null;
-          try {
-            final activeWorkspace = workspaces.firstWhere(
-              (w) => w.id == state.activeWorkspaceId,
-              orElse: () => workspaces.firstWhere(
-                (w) => w.isMain,
-                orElse: () => workspaces.first,
-              ),
-            );
-            return activeWorkspace.branch;
-          } catch (_) {
-            return null;
-          }
-        },
-        getProjectWorkspaceBranches: (project) {
-          final state = ref.read(workbenchControllerProvider);
-          return state
-              .workspacesFor(project.id)
-              .where((workspace) => workspace.isActive)
-              .map((workspace) => workspace.branch?.trim() ?? '')
-              .where((branch) => branch.isNotEmpty)
-              .toSet();
-        },
-        checkBranchExists: (project, branchName) async {
-          final gitBackend = ref.read(gitBackendProvider);
-          return gitBackend.branchExists(project.repoPath, branchName);
-        },
-        onCreateWorkspace:
-            ({
-              required project,
-              required sourceBranch,
-              required newBranchName,
-              required reuseExistingBranch,
-              name,
-              parentWorkspaceId,
-            }) async {
-              return controller.createWorkspace(
-                project: project,
-                sourceBranch: sourceBranch,
-                newBranchName: newBranchName,
-                reuseExistingBranch: reuseExistingBranch,
-                name: name,
-                parentWorkspaceId: parentWorkspaceId,
-              );
-            },
-        onAddProject: () {
-          Navigator.of(context).pop();
-          unawaited(showAddProjectFlow(context, ref));
-        },
-        onWorkspaceCreated: (creation) {
-          if (context.mounted) {
-            _showWorkspaceCreationToast(context, creation);
-          }
-        },
-      ),
-    );
-  } else {
-    final creation = promptResult.creation;
-    if (creation != null) {
-      await controller.completePromptWorkspaceCreation(
-        creation: creation,
-        agentTabId: promptResult.agentTabId,
-      );
-    }
-  }
 
   if (result != null && context.mounted) {
     await _maybeAutoOpenCreatedWorkspaceExternally(context, ref, result);

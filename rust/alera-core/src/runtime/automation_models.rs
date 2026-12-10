@@ -80,11 +80,11 @@ pub enum AutomationSchedule {
     Recurring {
         cron: String,
         timezone: String,
-        #[serde(default)]
+        #[serde(default, alias = "startAt")]
         start_at: Option<DateTime<Utc>>,
-        #[serde(default)]
+        #[serde(default, alias = "endAt")]
         end_at: Option<DateTime<Utc>>,
-        #[serde(default)]
+        #[serde(default, alias = "maxScheduledRuns")]
         max_scheduled_runs: Option<i64>,
     },
 }
@@ -117,20 +117,27 @@ impl AutomationSchedule {
 #[serde(rename_all = "camelCase")]
 pub enum AutomationTarget {
     ExistingTab {
+        #[serde(alias = "workspaceId")]
         workspace_id: String,
+        #[serde(alias = "tabId")]
         tab_id: String,
-        #[serde(default)]
+        #[serde(default, alias = "conversationId")]
         conversation_id: Option<String>,
     },
     FreshTab {
+        #[serde(alias = "workspaceId")]
         workspace_id: String,
+        #[serde(alias = "agentProfileId")]
         agent_profile_id: String,
     },
     ManagedWorkspace {
+        #[serde(alias = "sourceWorkspaceId")]
         source_workspace_id: String,
+        #[serde(alias = "sourceBranch")]
         source_branch: String,
-        #[serde(default = "default_name_template")]
+        #[serde(default = "default_name_template", alias = "nameTemplate")]
         name_template: String,
+        #[serde(alias = "agentProfileId")]
         agent_profile_id: String,
     },
 }

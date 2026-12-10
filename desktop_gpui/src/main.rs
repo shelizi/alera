@@ -41,11 +41,35 @@ mod native_project_sidebar_modal_ui;
 mod native_sidebar_view_options;
 mod native_review_links;
 mod native_settings_catalog_ui;
+mod native_text_action_settings_ui;
+mod native_ai_assist_settings_ui;
+mod native_semantic_navigation_ui;
+mod native_external_editor_ui;
+mod native_powershell_ui;
 mod native_settings_ui;
+mod native_workspace_directory_ui;
+#[path = "../../rust/src/api/keep_alive.rs"]
+mod keep_alive_backend;
+mod native_keep_alive_ui;
+mod native_runtime_quit_ui;
+mod native_diagnostics;
+mod native_diagnostics_ui;
+mod native_updates_ui;
+mod native_pull_request_ui;
+mod native_archive_sweep_ui;
+mod native_account_mobile_ui;
+mod native_remote_hosts_ui;
+mod native_quota_settings_ui;
+mod native_skill_install_ui;
+mod native_privacy_support_ui;
+mod native_automations_ui;
+mod native_whisper_models_ui;
 mod native_private_cloud_ui;
 mod native_shared_settings_ui;
 #[cfg(windows)]
 mod native_tray;
+#[cfg(windows)]
+mod native_document_preview_ui;
 mod native_text_references;
 mod native_tab_file_actions;
 mod native_ui_icons;
@@ -54,12 +78,15 @@ mod native_workbench_shortcuts;
 mod native_keyboard_settings_ui;
 mod native_command_palette_ui;
 mod native_terminal_tools_ui;
+mod native_microphone;
+mod native_local_dictation_ui;
+mod native_remote_dictation_ui;
 mod native_workspace_replace_ui;
 mod quick_open_ui;
 mod win_ime;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
 use native_history_sync_ui::AgyAccountEdit;
-use native_project_sidebar_ui::{SidebarOrderDrag, SidebarOrderKind};
+use native_project_sidebar_ui::{SidebarOrderDrag, SidebarOrderKind, SidebarPathDrag};
 
 // GPUI Kit re-exports its pinned GPUI runtime. Use a single version of all
 // GPUI types throughout Native instead of mixing gpui 0.2.x and gpui-pre.
@@ -168,7 +195,7 @@ use alera_gpui_desktop::sidebar_manual_order::{order_project_groups, SidebarOrde
 use alera_gpui_desktop::terminal::{
     encode_terminal_key, raw_key_reply_may_drain,
     resolve_registered_host_workspace_path, select_registered_host_workspace,
-    terminal_clipboard_payload, terminal_ime_anchor_with_cell_metrics, terminal_key_dispatch,
+    terminal_clipboard_payload, terminal_key_dispatch,
     TerminalAutoResizeGate, TerminalClipboardShortcut, TerminalCreateFlow, TerminalCreateTick,
     TerminalDock, TerminalKeyDispatch, TerminalLineSelection, TerminalPollCadence,
     TerminalPollGate, TerminalResizeOutcome, TerminalSession, TerminalTabContextTarget, TerminalViewMode,
@@ -286,6 +313,8 @@ actions!(
         OpenGlobalAgentHistory,
         RunContentSearch,
         FindTextReferences,
+        GoToDefinition,
+        GoToImplementation,
         ExplorerCopy,
         ExplorerCut,
         ExplorerPaste,
@@ -978,6 +1007,7 @@ struct Workbench {
     explorer_context_menu: Option<ExplorerContextMenu>,
     show_project_management: bool,
     host_tab_closing: HashSet<(String, String, String)>,
+    host_tab_close_review_pending: bool,
     tree: Option<WorkspaceTree>,
     tree_mode: bool,
     explorer_visibility: ExplorerVisibilityOptions,
@@ -986,6 +1016,8 @@ struct Workbench {
     /// A read-only Explorer preview can cover an editor viewport without
     /// dropping its existing dirty buffer, tab identity, or undo history.
     explorer_preview_active: bool,
+    #[cfg(windows)]
+    native_document_preview: native_document_preview_ui::SharedSurface,
     explorer_keyboard_focus: gpui::FocusHandle,
     /// Persistent GPUI virtual viewport shared by the filtered/tree/flat
     /// presentations; keyboard movement can reveal an unpainted logical row.
@@ -1109,6 +1141,9 @@ struct Workbench {
     references_error: Option<String>,
     references_truncated: bool,
     references_request: u64,
+    semantic_navigation: native_semantic_navigation_ui::SemanticNavigationUi,
+    external_editor_ui: native_external_editor_ui::ExternalEditorUi,
+    powershell_ui: native_powershell_ui::PowerShellUi,
     review_browser_url: Option<String>,
     review_browser_error: Option<String>,
     git_snapshot: Option<GitSnapshot>,
@@ -1328,8 +1363,28 @@ struct Workbench {
     native_settings_store: Option<NativeSettingsStore>,
     native_settings: NativeSettings,
     native_settings_error: Option<String>,
+    keep_alive_busy: bool,
+    keep_alive_active: bool,
+    keep_alive_status: String,
+    runtime_quit: native_runtime_quit_ui::RuntimeQuitUi,
+    diagnostics_ui: native_diagnostics_ui::DiagnosticsUi,
+    native_updates_ui: native_updates_ui::NativeUpdatesUi,
+    pull_request_ui: native_pull_request_ui::PullRequestUi,
+    archive_sweep_ui: native_archive_sweep_ui::ArchiveSweepUi,
+    account_mobile_ui: native_account_mobile_ui::AccountMobileUi,
+    remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi,
+    quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi,
+    skill_install_ui: native_skill_install_ui::SkillInstallUi,
+    privacy_support_ui: native_privacy_support_ui::PrivacySupportUi,
+    automations_ui: native_automations_ui::AutomationsUi,
     native_scrollback_busy: bool,
     native_scrollback_status: String,
+    native_code_copy_busy: bool,
+    native_code_copy_status: String,
+    native_close_confirmation_busy: bool,
+    native_close_confirmation_status: String,
+    shell_environment_reload_busy: bool,
+    shell_environment_reload_status: String,
     private_cloud_snapshot: Option<serde_json::Value>,
     private_cloud_busy: bool,
     private_cloud_status: String,
@@ -1363,6 +1418,8 @@ struct Workbench {
     settings_shared_last_refresh: Instant,
     settings_shared_error: Option<String>,
     settings_menu_search: Entity<QuickOpenInput>,
+    text_action_settings: native_text_action_settings_ui::TextActionSettingsUi,
+    ai_assist_settings: native_ai_assist_settings_ui::AiAssistSettingsUi,
     /// Prevent Host locale/placeholder refreshes from resetting the content scroll.
     settings_menu_last_query: String,
     settings_shortcut_search: Entity<QuickOpenInput>,
@@ -1375,6 +1432,16 @@ struct Workbench {
     settings_font_family_input: Entity<QuickOpenInput>,
     /// Last authoritative Host font, used to preserve unsaved edits on refresh.
     settings_font_family_last_synced: String,
+    /// Saved locale and explicit draft for shared AI Dictation preferences.
+    settings_dictation_language_input: Entity<QuickOpenInput>,
+    settings_dictation_language_base: Option<serde_json::Value>,
+    settings_word_separators_input: Entity<QuickOpenInput>,
+    settings_word_separators_base: Option<serde_json::Value>,
+    settings_terminal_color_inputs: [Entity<QuickOpenInput>;4],
+    settings_terminal_color_base: Option<serde_json::Value>,
+    workspace_directory_ui: native_workspace_directory_ui::WorkspaceDirectoryUi,
+    remote_dictation:native_remote_dictation_ui::RemoteDictationUi,
+    whisper_models: native_whisper_models_ui::WhisperModelsUi,
     /// Queried once from GPUI's platform text system on first Terminal Settings visit.
     settings_terminal_fonts: Option<Vec<String>>,
     last_auto_git_fetch: Instant,
@@ -1506,7 +1573,9 @@ struct Workbench {
     terminal_panes: TerminalPaneLayout,
     terminal_input: Entity<QuickOpenInput>,
     terminal_tool: Option<native_terminal_tools_ui::NativeTerminalTool>,
+    local_dictation: native_local_dictation_ui::LocalDictationUi,
     terminal_tool_ticket: u64,
+    terminal_cursor_blink: native_terminal_grid_ui::CursorBlinkClock,
     composer_drafts: Vec<native_terminal_tools_ui::NativeComposerDraft>,
     secondary_terminal_input: Entity<QuickOpenInput>,
     terminal_keyboard_focus: gpui::FocusHandle,
@@ -1615,17 +1684,43 @@ impl Workbench {
         }
     }
 
-    fn click_explorer_file(
-        &mut self,
-        path: &Path,
-        _permanent: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn prepare_explorer_file_open(&mut self, path: &Path) {
         self.explorer_context_menu = None;
         self.explorer_selection = Some(path.to_path_buf());
         self.explorer_delete_confirmed = false;
         self.explorer_delete_pending = None;
+    }
+
+    fn click_explorer_file(
+        &mut self,
+        path: &Path,
+        permanent: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prepare_explorer_file_open(path);
+        if self.request_explorer_code_open(path, permanent, window, cx) {
+            return;
+        }
+        self.click_explorer_file_internal(path, window, cx);
+    }
+
+    /// The explicit Open in Alera action and preview promotion must never
+    /// honor the implicit external-editor preference.
+    fn open_explorer_file_in_alera(
+        &mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        self.cancel_implicit_code_open();
+        self.prepare_explorer_file_open(path);
+        self.click_explorer_file_internal(path, window, cx);
+    }
+
+    fn click_explorer_file_internal(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Classic's ordinary file activation is editable. Keep existing dirty
         // buffers and pane ownership; never create a read-only duplicate.
         if self.focus_detached_editor_path(path, None, cx).is_some() {
@@ -1650,6 +1745,8 @@ impl Workbench {
             }
             self.persist_session();
         } else if let Some(reason) = self.model.external_open_reason(path) {
+            #[cfg(windows)]
+            if self.try_open_native_document_preview(path, window, cx) { return; }
             self.offer_default_application(path.to_path_buf(), reason, window, cx);
         }
         cx.notify();
@@ -2122,7 +2219,7 @@ impl Workbench {
             ExplorerMenuAction::Paste => self.paste_explorer_clipboard(cx),
             ExplorerMenuAction::OpenInAlera => {
                 if let Some(path) = self.explorer_selection.clone() {
-                    self.click_explorer_file(&path, true, window, cx);
+                    self.open_explorer_file_in_alera(&path, window, cx);
                 }
             }
             ExplorerMenuAction::OpenDefaultApplication => {
@@ -3323,6 +3420,10 @@ impl Workbench {
                     .get("editor.externalEditor")
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned);
+                if let Some(editor) = selected_editor.as_ref() {
+                    self.open_local_external_files(vec![relative], editor.clone(), false, cx);
+                    return;
+                }
                 cx.spawn(async move |view, cx| {
                     let result = cx
                         .background_spawn(async move {
@@ -3424,6 +3525,7 @@ impl Workbench {
     }
 
     fn pump_git_watch(&mut self, cx: &mut Context<Self>) {
+        self.pump_semantic_freshness(cx);
         let changes = self
             .git_watch_service
             .as_mut()
@@ -4536,39 +4638,7 @@ impl Workbench {
                     cx.notify();
                     return;
                 }
-                let root = self.model.root().to_path_buf();
-                let generation = self.workspace_generation;
-                self.git_action_status = "Opening changed files in configured external editor...".into();
-                cx.spawn(async move |view, cx| {
-                    let result = cx.background_spawn(async move {
-                        let mut opened = 0usize;
-                        for relative in paths {
-                            if alera_gpui_desktop::git_external_open::checked_workspace_file(
-                                &root, &relative,
-                            ).is_err() {
-                                continue;
-                            }
-                            alera_gpui_desktop::git_external_open::launch_mcp_external_editor(
-                                &root, &relative, &editor, None, None,
-                            )?;
-                            opened += 1;
-                        }
-                        if opened == 0 {
-                            Err("No changed files exist on disk to open externally".to_owned())
-                        } else {
-                            Ok(opened)
-                        }
-                    }).await;
-                    view.update(cx, |view, cx| {
-                        if view.workspace_generation != generation { return; }
-                        view.git_action_status = match result {
-                            Ok(count) => format!("Opened {count} changed files in external editor"),
-                            Err(error) => format!("Could not open changed files: {error}"),
-                        };
-                        cx.notify();
-                    }).ok();
-                }).detach();
-                cx.notify();
+                self.open_local_external_files(paths, editor, true, cx);
             }
             GitSourceControlMenuAction::StashSave => {
                 self.confirm_sensitive_git_action(ConfirmGitAction::StashSave, cx);
@@ -6026,10 +6096,10 @@ impl Workbench {
     fn find_text_references_action(
         &mut self,
         _: &FindTextReferences,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.find_text_references(cx);
+        self.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::References, window, cx);
     }
 
     fn toggle_file_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -6044,6 +6114,7 @@ impl Workbench {
             self.cancel_explorer_action(cx);
             window.close_dialog(cx);
         }
+        self.cancel_implicit_code_open();
         let input = cx.new(QuickOpenInput::new);
         self.quick_open_selected_index = 0;
         self.quick_open_selection_query.clear();
@@ -6054,6 +6125,7 @@ impl Workbench {
             }
             let query = observed.read(cx).query().to_owned();
             if view.quick_open_selection_query != query {
+                view.cancel_implicit_code_open();
                 view.quick_open_selection_query = query;
                 view.quick_open_selected_index = 0;
                 view.quick_open_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
@@ -6275,6 +6347,7 @@ impl Workbench {
     /// No LSP provider is connected yet; this cannot distinguish definitions,
     /// comments, strings, shadowing or language-specific symbols.
     fn find_text_references(&mut self, cx: &mut Context<Self>) {
+        self.semantic_navigation.reset();
         self.open_references_panel(cx);
         let Some(owner) = self.focused_editor() else {
             self.references_error =
@@ -6647,6 +6720,15 @@ impl Workbench {
             cx.notify();
             return;
         }
+        if let Ok(path) = hit.checked_path() {
+            let source = native_external_editor_ui::CodeOpenSource::Search {
+                hit: hit.clone(), ticket: self.content_request,
+                inputs: self.content_search_input_snapshot(cx),
+            };
+            if self.request_default_code_open(&path, source, false, window, cx) {
+                return;
+            }
+        }
         self.open_checked_search_hit(hit, window, cx);
     }
 
@@ -6672,7 +6754,8 @@ impl Workbench {
         hit: &WorktreeContentMatch,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
+        self.cancel_implicit_code_open();
         let path = match hit.checked_path() {
             Ok(path) => path,
             Err(error) => {
@@ -6680,7 +6763,7 @@ impl Workbench {
                     "Search result is unavailable: {error}; rerun search"
                 ));
                 cx.notify();
-                return;
+                return false;
             }
         };
         let owner = hit.root.clone();
@@ -6692,14 +6775,14 @@ impl Workbench {
             self.switch_workspace(owner.clone(), cx);
             if self.model.root() != owner {
                 cx.notify();
-                return;
+                return false;
             }
         }
-        if self.focus_detached_editor_path(&path, Some((line, column)), cx).is_some() {
-            return;
+        if let Some(opened) = self.focus_detached_editor_path(&path, Some((line, column)), cx) {
+            return opened;
         }
         if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
-            if !self.focus_editor_instance(pane, instance, cx) { return; }
+            if !self.focus_editor_instance(pane, instance, cx) { return false; }
             self.release_primary_center_overlays(pane);
             self.explorer_preview_active = false;
         } else {
@@ -6708,7 +6791,7 @@ impl Workbench {
                     "Search result belongs to this worktree but could not be opened; rerun search",
                 );
                 cx.notify();
-                return;
+                return false;
             }
             self.open_editor(cx);
         }
@@ -6718,18 +6801,25 @@ impl Workbench {
         }) else {
             self.model.set_status("Search result could not activate its exact Native Editor");
             cx.notify();
-            return;
+            return false;
         };
-        match editor.update(cx, |editor, cx| {
+        let opened = match editor.update(cx, |editor, cx| {
             editor.navigate_to_content_hit_in_window(&path, line, column, window, cx)
         }) {
-            Ok(()) => window.focus(&editor.read(cx).focus_handle(cx), cx),
-            Err(error) => self.model.set_status(format!(
-                "Cannot navigate to search result {line}:{column}: {error}; rerun search"
-            )),
-        }
+            Ok(()) => {
+                window.focus(&editor.read(cx).focus_handle(cx), cx);
+                true
+            }
+            Err(error) => {
+                self.model.set_status(format!(
+                    "Cannot navigate to search result {line}:{column}: {error}; rerun search"
+                ));
+                false
+            }
+        };
         self.persist_session();
         cx.notify();
+        opened
     }
 
     fn editor_dirty(&self, cx: &mut Context<Self>) -> bool {
@@ -7206,8 +7296,9 @@ impl Workbench {
                         view.worktree_create_input = None;
                         view.worktree_create_root = None;
                         view.worktree_create_from_existing = false;
-                        view.switch_workspace(path, cx);
+                        view.switch_workspace(path.clone(), cx);
                         view.refresh_worktrees(cx);
+                        view.auto_open_created_workspace(&path, cx);
                     }
                     Err(error) => {
                         view.worktree_error = Some(error.to_string());
@@ -7502,7 +7593,7 @@ impl Workbench {
             .reset(self.workspace_generation.wrapping_add(1));
         self.mixed_panes.reset();
         self.mixed_tab_context = None;
-        self.tree = WorkspaceTree::new_with_options(&canonical, self.explorer_visibility).ok();
+        self.tree = WorkspaceTree::new_with_persisted_expansion(&canonical, self.explorer_visibility, self.session_store.as_ref()).ok();
         self.explorer_multi_selection = ExplorerMultiSelection::new(&canonical);
         // Never inherit a remote worktree's vertical list position.
         self.explorer_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
@@ -7550,6 +7641,7 @@ impl Workbench {
         self.content_truncated = false;
         self.content_searched_query.clear();
         self.content_request = self.content_request.wrapping_add(1);
+        self.semantic_navigation.reset();
         self.references_request = self.references_request.wrapping_add(1);
         self.references_symbol = None;
         self.clear_reference_search_matches();
@@ -7709,6 +7801,7 @@ impl Workbench {
         // Terminal preview tabs are local UI state, never PTY owners. Drop
         // them on workspace changes to prevent cross-project output leakage.
         // Existing Host sessions remain alive and under Host ownership.
+        self.cancel_local_dictation(cx);
         self.terminal_tool = None;
         self.composer_drafts.clear();
         self.terminals = TerminalDock::for_workspace(self.workspace_generation);
@@ -9197,13 +9290,24 @@ impl Workbench {
         .into();
         self.model.set_status(self.terminals.status.clone());
         cx.notify();
+        let shell_setting = self.native_settings.powershell7_executable_path.clone();
+        let shell_store = self.native_settings_store.clone();
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
                     // New Terminal or intentional Workspace selection may
                     // start the CLI Host and register an existing checkout.
                     // Passive refresh/read/write never start a Host or PTY.
-                    if initial_only {
+                    if cfg!(windows) && agent_id.is_none() {
+                        if let Some(store)=shell_store {
+                            let saved=store.read().map_err(alera_gpui_desktop::terminal_bootstrap::HostCreateFailure::NotSubmitted)?;
+                            if saved.powershell7_executable_path!=shell_setting {
+                                return Err(alera_gpui_desktop::terminal_bootstrap::HostCreateFailure::NotSubmitted(
+                                    std::io::Error::other("PowerShell setting changed in another window; reopen settings")));
+                            }
+                        }
+                        bridge.create_workbench_desktop_shell_tracked(&root,shell_setting.as_deref().unwrap_or("auto"),initial_only)
+                    } else if initial_only {
                         bridge.ensure_initial_workbench_terminal_tracked(&root)
                     } else {
                         bridge.create_workbench_terminal_tracked(
@@ -9574,6 +9678,9 @@ impl Workbench {
                         // A failed list must not mark every PTY stopped or
                         // erase the old VT preview. The Host may restart
                         // and re-expose the same running Session later.
+                        if !view.terminals.session_list_is_stale() {
+                            native_diagnostics::record(native_diagnostics::Level::Warning, "runtime.session_list_failed");
+                        }
                         view.terminals.note_session_list_failure();
                         view.agent_notification_delivery.on_host_reconnected();
                         // A stale Host list cannot substantiate a live
@@ -9709,6 +9816,9 @@ impl Workbench {
                 "first"
             }
         );
+        // The two callers of this path have verified a newly-created Host
+        // session. Do not apply Composer defaults to passive restoration.
+        self.open_default_composer_for_created_terminal(&identity, cx);
         cx.notify();
         Some(identity)
     }
@@ -9727,7 +9837,12 @@ impl Workbench {
 
     /// Explicit tab close is a Host mutation, not a preview detach. Keep both
     /// sidebar and Tab visible until the Host acknowledges the exact target.
-    fn close_verified_host_tab(&mut self, target: TerminalTabContextTarget, cx: &mut Context<Self>) {
+    fn close_verified_host_tab(&mut self, target: TerminalTabContextTarget, reviewed: bool, cx: &mut Context<Self>) {
+        if self.native_settings.terminal_confirm_close_running_processes && !reviewed {
+            self.terminals.status="Terminal close requires busy-session review".into();
+            cx.notify();
+            return;
+        }
         if self.host_tab_is_detached(&target) {
             self.model.set_status(tr(self.settings_menu_locale, "Return the detached terminal before closing its tab"));
             cx.notify();
@@ -10007,6 +10122,17 @@ impl Workbench {
         cx.notify();
     }
 
+    fn begin_terminal_word_selection_for_pane(&mut self,pane:PaneSlot,row:usize,column:u16,cx:&mut Context<Self>){
+        let selection=self.terminal_index_in_pane(pane).and_then(|index|{
+            let target=self.terminals.context_target_at(index)?;
+            let tab=self.terminals.tabs.get(index)?;
+            let separators=self.settings_extra_values.get("terminal.wordSeparators").and_then(serde_json::Value::as_str);
+            TerminalLineSelection::begin_word(target,tab.next_cursor,&tab.screen,row,column,separators)
+        });
+        self.terminal_line_selection=selection;
+        cx.notify();
+    }
+
     fn extend_terminal_line_selection(&mut self, row: usize, cx: &mut Context<Self>) {
         if self
             .terminal_line_selection
@@ -10048,7 +10174,7 @@ impl Workbench {
                                         .zip(self.terminals.tabs.get(i))
                                 })
                                 .is_some_and(|(target, tab)| {
-                                    selection.is_current(&target, tab.next_cursor)
+                                    selection.is_current_on_screen(&target, tab.next_cursor,&tab.screen)
                                 })
                         })
                 });
@@ -10122,7 +10248,7 @@ impl Workbench {
         };
         let text = if let Some(selection) = self.terminal_line_selection.as_ref().filter(|s| {
             self.terminals.view_mode == TerminalViewMode::Screen
-                && s.is_current(&target, tab.next_cursor)
+                && s.is_current_on_screen(&target, tab.next_cursor,&tab.screen)
         }) {
             selection.selected_text()
         } else if selected_only {
@@ -11848,6 +11974,108 @@ impl Workbench {
         cx.notify();
     }
 
+    /// One review covers the exact requested tabs, including Close Others
+    /// and Close to Right. All process inspection is off the UI thread.
+    fn request_close_tabs_with_terminal_review(&mut self,ids:Vec<WorkbenchTabIdentity>,window:&mut Window,cx:&mut Context<Self>){
+        use alera_gpui_desktop::terminal::TerminalCloseInspection;
+        if ids.is_empty() || self.host_tab_close_review_pending || window.has_active_dialog(cx){return;}
+        let targets=ids.iter().filter_map(|id|if let WorkbenchTabIdentity::Host(target)=id{Some(target.clone())}else{None}).collect::<Vec<_>>();
+        if targets.is_empty() || !self.native_settings.terminal_confirm_close_running_processes {
+            for id in &ids{self.close_mixed_tab(id,cx);}
+            return;
+        }
+        if self.terminals.session_list_is_stale() || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
+            self.terminals.status="Refresh Host sessions before closing tabs".into();
+            self.refresh_terminals(cx);cx.notify();return;
+        }
+        let Some(bridge)=self.runtime_bridge.clone() else {
+            self.terminals.status="Host CLI unavailable; tabs were not closed".into();cx.notify();return;
+        };
+        let window_handle=window.window_handle();
+        self.host_tab_close_review_pending=true;
+        self.terminals.status="Checking running terminal processes...".into();
+        cx.spawn(async move|owner,cx|{
+            let reports=cx.background_spawn(async move{
+                targets.into_iter().map(|target|{
+                    let report=bridge.inspect_verified_terminal_close(&target).unwrap_or(TerminalCloseInspection::Unknown);
+                    (target,report)
+                }).collect::<Vec<_>>()
+            }).await;
+            let _=owner.update(cx,|view,cx|{
+                // Release the Workbench entity borrow before opening a
+                // dialog on its original window.
+                view.host_tab_close_review_pending=false;
+                cx.notify();
+                let owner=cx.entity().downgrade();
+                cx.defer(move|cx|{
+                    let _=window_handle.update(cx,|_,window,cx|{
+                        let _=owner.update(cx,|view,cx|{
+                            view.finish_terminal_close_review(ids,reports,window,cx);
+                        });
+                    });
+                });
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    fn finish_terminal_close_review(&mut self,ids:Vec<WorkbenchTabIdentity>,reports:Vec<(TerminalTabContextTarget,alera_gpui_desktop::terminal::TerminalCloseInspection)>,window:&mut Window,cx:&mut Context<Self>){
+        use alera_gpui_desktop::terminal::TerminalCloseInspection;
+        if !self.workbench_shortcut_ready(window,cx) || self.terminals.session_list_is_stale()
+            || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
+            self.terminals.status="Close review expired; retry from the current tabs".into();cx.notify();return;
+        }
+        let mut warnings=Vec::new();
+        for (target,report) in reports{
+            let active=self.terminals.sessions.iter().any(|session|session.running
+                && session.handle==target.handle && session.workspace_id==target.workspace_id()
+                && session.tab_id==target.tab_id()
+                && session.agent_state==Some(alera_gpui_desktop::terminal::AgentActivityState::Working));
+            let description=if active{Some("Agent is actively working".to_owned())}else{
+                match report{
+                    TerminalCloseInspection::Idle=>None,
+                    TerminalCloseInspection::BusyAgent=>Some("Agent is actively working".into()),
+                    TerminalCloseInspection::BusyProcesses(names)=>Some(if names.is_empty(){"A command is still running".into()}else{format!("Running processes: {}",names.join(", "))}),
+                    TerminalCloseInspection::Unknown=>Some("Running processes could not be verified".into()),
+                }
+            };
+            if let Some(description)=description{warnings.push(format!("{}: {description}",target.handle));}
+        }
+        if warnings.is_empty(){self.close_reviewed_tabs(&ids,cx);return;}
+        let owner=cx.entity().downgrade();
+        let locale=self.settings_menu_locale;
+        self.terminals.status="Waiting for busy terminal close confirmation".into();
+        window.open_alert_dialog(cx,move|dialog,_,_|{
+            let owner=owner.clone();
+            let ids=ids.clone();
+            dialog.title(tr(locale,"Close Busy Terminals?")).width(px(480.)).confirm()
+                .ok_text(tr(locale,"Stop And Close"))
+                .description(div().flex().flex_col().gap_2()
+                    .child(format!("Closing {} selected tab(s) will terminate their terminal sessions. Stop and close?",ids.len()))
+                    .children(warnings.iter().take(12).cloned().map(|warning|div().text_sm().child(warning)))
+                    .children((warnings.len()>12).then(||div().text_sm().child(format!("{} more busy or unverified terminal(s)",warnings.len()-12)))))
+                .on_ok(move|_,_,cx|{
+                    let _=owner.update(cx,|view,cx|view.close_reviewed_tabs(&ids,cx));
+                    true
+                })
+        });
+        cx.notify();
+    }
+
+    fn close_reviewed_tabs(&mut self,ids:&[WorkbenchTabIdentity],cx:&mut Context<Self>){
+        if self.terminals.session_list_is_stale() || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
+            self.terminals.status="Close review no longer matches the current tabs".into();cx.notify();return;
+        }
+        for id in ids{
+            if let WorkbenchTabIdentity::Host(target)=id{
+                self.close_verified_host_tab(target.clone(),true,cx);
+            }else{
+                // Existing Editor owner still refuses dirty-buffer discard.
+                self.close_mixed_tab(id,cx);
+            }
+        }
+    }
+
     fn request_close_mixed_tab(
         &mut self,
         id: &WorkbenchTabIdentity,
@@ -11855,6 +12083,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if !self.mixed_tab_is_current(id, cx) {
+            return;
+        }
+        if matches!(id,WorkbenchTabIdentity::Host(_)){
+            self.request_close_tabs_with_terminal_review(vec![id.clone()],window,cx);
             return;
         }
         let dirty = match id {
@@ -11914,7 +12146,7 @@ impl Workbench {
         self.mixed_tab_context = None;
         match id {
             WorkbenchTabIdentity::Host(target) => {
-                self.close_verified_host_tab(target.clone(), cx);
+                self.close_verified_host_tab(target.clone(), false, cx);
                 return;
             }
             WorkbenchTabIdentity::GitHistory => {
@@ -12161,15 +12393,9 @@ impl Workbench {
             },
             MixedContextAction::Close => self.request_close_mixed_tab(&id, window, cx),
             MixedContextAction::CloseOthers | MixedContextAction::CloseToRight => {
-                for target in self.mixed_panes.close_unpinned_candidates(
-                    &id,
-                    matches!(action, MixedContextAction::CloseToRight),
-                    self.mixed_tabs.pinned(),
-                ) {
-                    // Editor dirty-buffer protection and Host PTY ownership
-                    // are enforced by the original owners for every close.
-                    self.close_mixed_tab(&target, cx);
-                }
+                let targets=self.mixed_panes.close_unpinned_candidates(
+                    &id,matches!(action,MixedContextAction::CloseToRight),self.mixed_tabs.pinned());
+                self.request_close_tabs_with_terminal_review(targets,window,cx);
             }
             MixedContextAction::MoveLeft | MixedContextAction::MoveRight => {
                 if let Some(other) = self
@@ -12404,7 +12630,7 @@ impl Workbench {
         enabled: bool,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(agent, "codex" | "claude") || self.agent_hook_write_loading {
+        if !alera_gpui_desktop::settings_menu_catalog::agent_hook_setting_id_supported(agent) || self.agent_hook_write_loading {
             return;
         }
         let Some(observed) = self.agent_hook_switches.clone() else {
@@ -12500,6 +12726,14 @@ impl Workbench {
     }
 
     fn observe_agent_notification_status(&mut self) {
+        #[cfg(windows)]
+        {
+            let count=alera_gpui_desktop::agent_status_visual::desktop_attention_count(
+                &self.terminals.sessions,!self.terminals.session_list_is_stale());
+            let show_badge=self.settings_shared_error.is_none()
+                &&self.settings_extra_values.get("general.showDockBadge").and_then(serde_json::Value::as_bool)==Some(true);
+            crate::native_tray::set_presence(count,show_badge);
+        }
         let policy = self.native_agent_notification_policy();
         let now_ms = self.agent_notification_clock.elapsed().as_millis() as u64;
         let enabled_sessions = enabled_notice_sessions(
@@ -13226,12 +13460,7 @@ impl Render for Workbench {
         }
         // Classic and GPUI read the same Host preference. Repaint the
         // existing screen with its palette; never reset PTY/VT state here.
-        let terminal_theme = alera_gpui_desktop::terminal_theme::theme_for_name(
-            self.settings_extra_values
-                .get("terminal.themeName")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("Alera Dark"),
-        );
+        let terminal_theme = alera_gpui_desktop::terminal::terminal_theme_from_shared(&self.settings_extra_values);
         let terminal_theme_bg = terminal_theme.background;
         let terminal_theme_fg = terminal_theme.foreground;
         let terminal_theme_selection = terminal_theme.selection;
@@ -13247,8 +13476,20 @@ impl Render for Workbench {
             .get("terminal.lineHeight")
             .and_then(serde_json::Value::as_f64)
             .unwrap_or(1.3) as f32;
+        let terminal_appearance = alera_gpui_desktop::terminal::TerminalGridAppearance::from_shared(&self.settings_extra_values);
+        let can_blink = terminal_appearance.cursor_blink && terminal_appearance.cursor_opacity > 0.0
+            && window.is_window_active() && self.center_view == CenterView::Terminal
+            && self.terminals.view_mode == TerminalViewMode::Screen && !self.global_agent_maximized
+            && self.workbench_shortcut_ready(window, cx);
+        let primary_blinks = can_blink && (self.terminal_input.read(cx).focus_handle(cx).is_focused(window)
+            || self.terminal_keyboard_focus.is_focused(window));
+        let secondary_blinks = can_blink && (self.secondary_terminal_input.read(cx).focus_handle(cx).is_focused(window)
+            || self.secondary_terminal_keyboard_focus.is_focused(window));
+        let blink_phase = self.terminal_cursor_blink.phase(primary_blinks || secondary_blinks, cx, |view| &mut view.terminal_cursor_blink);
+        let primary_cursor = terminal_appearance.cursor(!primary_blinks || blink_phase);
+        let secondary_cursor = terminal_appearance.cursor(!secondary_blinks || blink_phase);
         let terminal_cell_width_px = native_terminal_grid_ui::cell_width(
-            window, &terminal_font_family, terminal_font_size,
+            window, &terminal_font_family, terminal_font_size, terminal_appearance,
         );
         let terminal_row_height_px = terminal_font_size * terminal_line_height;
         let mixed_tabs = self.mixed_tabs.entries().to_vec();
@@ -13264,20 +13505,21 @@ impl Render for Workbench {
         // Legacy read-only original tabs occupy the primary content surface.
         // A selected mixed tab remains intact underneath and is revealed
         // again when the original closes.
-        let graph_in_primary = !git_original_is_active && mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
+        let native_doc_in_primary = cfg!(windows) && self.explorer_preview_active && self.model.active_native_document().is_some();
+        let graph_in_primary = !native_doc_in_primary && !git_original_is_active && mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
         let graph_in_secondary = mixed_secondary_active == Some(WorkbenchTabIdentity::GitHistory);
         let compare_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitFileCompare(instance)) if !git_original_is_active => Some(*instance),
+            Some(WorkbenchTabIdentity::GitFileCompare(instance)) if !git_original_is_active && !native_doc_in_primary => Some(*instance),
             _ => None,
         };
         let compare_in_secondary = match &mixed_secondary_active {
             Some(WorkbenchTabIdentity::GitFileCompare(instance)) => Some(*instance),
             _ => None,
         };
-        let branch_range_in_primary = match &mixed_primary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) if !git_original_is_active => Some(*instance), _ => None };
+        let branch_range_in_primary = match &mixed_primary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) if !git_original_is_active && !native_doc_in_primary => Some(*instance), _ => None };
         let branch_range_in_secondary = match &mixed_secondary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) => Some(*instance), _ => None };
         let conflict_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) if !git_original_is_active => Some(*instance),
+            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) if !git_original_is_active && !native_doc_in_primary => Some(*instance),
             _ => None,
         };
         let conflict_in_secondary = match &mixed_secondary_active {
@@ -13350,7 +13592,7 @@ impl Render for Workbench {
                     .as_ref()
                     .and_then(|target| self.terminals.index_for_context(target))
                     .and_then(|index| self.terminals.tabs.get(index))
-                    .map(|terminal| terminal.screen.styled_rows_themed(terminal_theme))
+                    .map(|terminal| terminal.screen.styled_rows_with_cursor(&terminal_theme, secondary_cursor, self.native_settings.terminal_show_code_block_copy_button))
             } else {
                 None
             };
@@ -13475,6 +13717,7 @@ impl Render for Workbench {
         let showing_explorer_preview = !git_original_is_active
             && (self.explorer_preview_active || self.mixed_tabs.entries().is_empty())
             && self.model.active_document().is_some();
+        let native_document_selected = cfg!(windows) && showing_explorer_preview && self.model.active_native_document().is_some();
         let center_is_editor = if compare_in_primary.is_some() || branch_range_in_primary.is_some() {
             false
         } else if git_original_is_active {
@@ -13756,7 +13999,7 @@ impl Render for Workbench {
                     target,
                     match self.terminals.view_mode {
                         TerminalViewMode::Screen => {
-                            Some(tab.screen.styled_rows_themed(terminal_theme))
+                            Some(tab.screen.styled_rows_with_cursor(&terminal_theme, secondary_cursor, self.native_settings.terminal_show_code_block_copy_button))
                         }
                         TerminalViewMode::Transcript => None,
                     },
@@ -13774,7 +14017,7 @@ impl Render for Workbench {
         let terminal_is_vt = self.terminals.view_mode == TerminalViewMode::Screen;
         let terminal_screen_rows = if terminal_is_vt {
             primary_terminal
-                .map(|tab| tab.screen.styled_rows_themed(terminal_theme))
+                .map(|tab| tab.screen.styled_rows_with_cursor(&terminal_theme, primary_cursor, self.native_settings.terminal_show_code_block_copy_button))
                 .unwrap_or_default()
         } else {
             Vec::new()
@@ -13789,11 +14032,11 @@ impl Render for Workbench {
             .and_then(|(target, tab)| {
                 self.terminal_line_selection
                     .as_ref()
-                    .filter(|selection| selection.is_current(target, tab.next_cursor))
+                    .filter(|selection| selection.is_current_on_screen(target, tab.next_cursor,&tab.screen))
             })
             .map(|selection| {
                 (0..terminal_screen_rows.len())
-                    .map(|row| selection.includes_row(row))
+                    .map(|row| (selection.includes_row(row),selection.word_columns(row)))
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
@@ -13806,13 +14049,13 @@ impl Render for Workbench {
                     .and_then(|tab| {
                         self.terminal_line_selection
                             .as_ref()
-                            .filter(|selection| selection.is_current(target, tab.next_cursor))
+                            .filter(|selection| selection.is_current_on_screen(target, tab.next_cursor,&tab.screen))
                     })
             })
             .map(|selection| {
                 let count = mixed_secondary_vt_rows.as_ref().map(Vec::len).unwrap_or(0);
                 (0..count)
-                    .map(|row| selection.includes_row(row))
+                    .map(|row| (selection.includes_row(row),selection.word_columns(row)))
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
@@ -13851,6 +14094,10 @@ impl Render for Workbench {
             self.center_git_diff_is_current(),
         );
         let show_center_git_conflict = !git_original_is_active && self.center_git_conflict_visible();
+        #[cfg(windows)]
+        self.prepare_native_document_preview(native_document_selected && !self.global_agent_maximized
+            && !graph_in_primary && compare_in_primary.is_none() && branch_range_in_primary.is_none()
+            && conflict_in_primary.is_none() && !show_center_git_diff && !show_center_git_conflict, window, cx);
         let editor_toolbar_visible = show_editor_toolbar && !graph_in_primary
             && compare_in_primary.is_none() && branch_range_in_primary.is_none() && conflict_in_primary.is_none()
             && !show_center_git_diff && !show_center_git_conflict;
@@ -13872,29 +14119,31 @@ impl Render for Workbench {
         // visual anchor moves, without altering Host PTY geometry.
         let primary_ime_anchor = primary_terminal
             .and_then(|tab| {
-                terminal_ime_anchor_with_cell_metrics(
+                alera_gpui_desktop::terminal::terminal_ime_anchor_with_appearance(
                     tab.screen.cursor(),
                     primary_terminal_width,
                     primary_terminal_height,
                     terminal_cell_width_px,
                     terminal_row_height_px,
+                    terminal_appearance,
                 )
             })
-            .unwrap_or((12.0, 12.0));
+            .unwrap_or((terminal_appearance.padding_x, terminal_appearance.padding_y));
         let secondary_ime_anchor = mixed_secondary_host
             .as_ref()
             .and_then(|target| self.terminals.index_for_context(target))
             .and_then(|index| self.terminals.tabs.get(index))
             .and_then(|tab| {
-                terminal_ime_anchor_with_cell_metrics(
+                alera_gpui_desktop::terminal::terminal_ime_anchor_with_appearance(
                     tab.screen.cursor(),
                     primary_width,
                     secondary_workbench_height,
                     terminal_cell_width_px,
                     terminal_row_height_px,
+                    terminal_appearance,
                 )
             })
-            .unwrap_or((12.0, 12.0));
+            .unwrap_or((terminal_appearance.padding_x, terminal_appearance.padding_y));
         // Observe actual scroll viewport masks in the paint pass, rather
         // than inferring pane sizes from the outer window's chrome.
         let viewport_observations = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -13966,7 +14215,7 @@ impl Render for Workbench {
         } else if let Some(error) = references_error {
             error
         } else if reference_symbol.is_none() {
-            "Select a symbol in an Editor and choose Find Text References (Shift+F12).".to_owned()
+            "Select a symbol in an Editor and choose Find References (Shift+F12).".to_owned()
         } else if reference_count == 0 {
             "No textual occurrences found in saved workspace files.".to_owned()
         } else {
@@ -14261,6 +14510,12 @@ impl Render for Workbench {
                     cx.notify();
                 }
             }))
+            .when(cfg!(windows), |root| {
+                #[cfg(windows)]
+                { root.on_action(cx.listener(Self::show_document_find_action)) }
+                #[cfg(not(windows))]
+                { root }
+            })
             .on_action(cx.listener(Self::reload_document_shortcut))
             .on_action(cx.listener(Self::close_split_shortcut))
             .on_action(cx.listener(|view, _: &SplitWorkbenchRight, window, cx| view.directional_split_shortcut(PaneDirection::Right, window, cx)))
@@ -14295,6 +14550,8 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::open_global_agent_history_action))
             .on_action(cx.listener(Self::run_content_search_action))
             .on_action(cx.listener(Self::find_text_references_action))
+            .on_action(cx.listener(Self::go_to_definition_action))
+            .on_action(cx.listener(Self::go_to_implementation_action))
             .on_action(cx.listener(Self::explorer_copy_action))
             .on_action(cx.listener(Self::explorer_cut_action))
             .on_action(cx.listener(Self::explorer_paste_action))
@@ -15100,7 +15357,8 @@ impl Render for Workbench {
                                     }),
                             )
                             ))
-                            .when(self.right_sidebar_view == RightSidebarView::References, |sidebar| sidebar.child(
+                            .when(self.right_sidebar_view == RightSidebarView::References && self.semantic_navigation.visible(), |sidebar| sidebar.child(self.render_semantic_navigation(cx)))
+                            .when(self.right_sidebar_view == RightSidebarView::References && !self.semantic_navigation.visible(), |sidebar| sidebar.child(
                                 div()
                                     .id("right-references-panel")
                                     .flex_1()
@@ -15129,9 +15387,9 @@ impl Render for Workbench {
                                                 }))
                                             .child(icon_button(
                                                 "references-run", UiIcon::Search,
-                                                "Find text references at Editor cursor (Shift+F12)", references_loading,
-                                            ).on_click(cx.listener(|this, _, _, cx| {
-                                                this.find_text_references(cx);
+                                                "Find References at Editor cursor (Shift+F12)", references_loading,
+                                            ).on_click(cx.listener(|this, _, window, cx| {
+                                                this.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::References, window, cx);
                                             })))
                                             .child(icon_button(
                                                 "references-clear", UiIcon::Close, "Clear References", false,
@@ -16422,7 +16680,7 @@ impl Render for Workbench {
                                                                 this.release_primary_center_overlays(PaneSlot::Primary);
                                                                 if event.click_count() >= 2 && transient {
                                                                     if let Some(path) = this.model.selected_path().map(PathBuf::from) {
-                                                                        this.click_explorer_file(&path, true, window, cx);
+                                                                        this.open_explorer_file_in_alera(&path, window, cx);
                                                                     }
                                                                 } else {
                                                                     this.mixed_panes.focus_pane(PaneSlot::Primary);
@@ -16497,7 +16755,6 @@ impl Render for Workbench {
                                                     })),
                                             ),
                                     )
-                                    .child(self.render_terminal_tool_buttons(PaneSlot::Primary, cx))
                                     .child(
                                         icon_button("native-terminal-history-up-primary", UiIcon::ChevronUp,
                                             tr(self.settings_menu_locale, "Scroll terminal history up one page (Shift+PageUp)"), false)
@@ -16639,7 +16896,6 @@ impl Render for Workbench {
                                                                 }
                                                             })
                                                     })
-                                                    .child(self.render_terminal_tool_buttons(PaneSlot::Secondary, cx))
                                                     .child(
                                                         icon_button("native-terminal-history-up-secondary", UiIcon::ChevronUp,
                                                             tr(self.settings_menu_locale, "Scroll second-pane terminal history up (Shift+PageUp)"), false)
@@ -16710,8 +16966,17 @@ impl Render for Workbench {
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.open_editor(cx);
                                                     }))
-                                                    .when(has_native_editor, |button| button.hidden()),
+                                                    .when(has_native_editor || native_document_selected, |button| button.hidden()),
                                             )
+                                            .when(native_document_selected, |toolbar| toolbar.child(
+                                                native_components::compact_action("native-document-open-default",
+                                                    tr(self.settings_menu_locale, "Open with Default Application"), true)
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        if let Some(path) = this.model.active_native_document().map(PathBuf::from) {
+                                                            this.open_default_workspace_file(&path, cx);
+                                                        }
+                                                    }))
+                                            ))
                                             .when(editor.is_some() && !showing_explorer_preview, |toolbar| {
                                                 toolbar
                                                     .child(
@@ -16820,6 +17085,11 @@ impl Render for Workbench {
                                         .into_any_element()
                                 } else if show_center_git_diff {
                                     self.render_center_git_diff(cx)
+                                } else if native_document_selected {
+                                    #[cfg(windows)]
+                                    { self.render_native_document_preview(window, cx) }
+                                    #[cfg(not(windows))]
+                                    { div().into_any_element() }
                                 } else if let Some(editor) = editor.clone().filter(|_| !showing_explorer_preview) {
                                     div()
                                         .flex_1()
@@ -16871,6 +17141,7 @@ impl Render for Workbench {
                                             .min_w_0()
                                             .min_h_0()
                                             .flex()
+                                            .relative()
                                             .bg(rgb(terminal_theme_bg))
                                             .when(terminal_split_horizontal, |layout| layout.flex_row())
                                             .when(!terminal_split_horizontal, |layout| layout.flex_col())
@@ -16878,11 +17149,14 @@ impl Render for Workbench {
                                         div()
                                             .id("terminal-colored-grid")
                                             .relative()
-                                            .child(native_terminal_grid_ui::probe(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px))
+                                            .child(native_terminal_grid_ui::probe(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
                                             .min_w_0()
                                             .bg(rgb(terminal_theme_bg))
                                             .key_context("AleraGpuiTerminalRaw")
                                             .track_focus(&terminal_keyboard_focus)
+                                            .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
+                                                this.drop_sidebar_path(drag, PaneSlot::Primary, false, window, cx);
+                                            }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
                                                 if !this.terminal_input.read(cx).focus_handle(cx).is_focused(window) {
                                                     this.clear_terminal_text_inputs(cx);
@@ -16911,9 +17185,10 @@ impl Render for Workbench {
                                             .min_h_0()
                                             .overflow_x_scroll()
                                             .overflow_y_scroll()
-                                            .px_3()
-                                            .py_3()
+                                            .px(px(terminal_appearance.padding_x))
+                                            .py(px(terminal_appearance.padding_y))
                                             .font_family(terminal_font_family.clone())
+                                            .font_weight(gpui::FontWeight(terminal_appearance.font_weight as f32))
                                             .text_size(px(terminal_font_size))
                                             .whitespace_nowrap()
                                             .child(div()
@@ -16925,7 +17200,11 @@ impl Render for Workbench {
                                                 .child(terminal_input.clone()))
                                             .children(terminal_screen_rows.into_iter().enumerate().map(
                                                 |(row_index, row)| {
-                                                    let selected = terminal_selected_rows.get(row_index).copied().unwrap_or(false) || terminal_search_primary_row == Some(row_index);
+                                                    let (line_selected,word)=terminal_selected_rows.get(row_index).cloned().unwrap_or_default();
+                                                    let selected=line_selected || terminal_search_primary_row==Some(row_index);
+                                                    let hit=native_terminal_grid_ui::RowHit::default();
+                                                    let mouse_hit=hit.clone();
+                                                    let columns=row.columns;
                                                     div()
                                                         .id(("terminal-colored-row", row_index))
                                                         .whitespace_nowrap()
@@ -16933,21 +17212,25 @@ impl Render for Workbench {
                                                         .h(px(terminal_font_size * terminal_line_height))
                                                         .line_height(px(terminal_font_size * terminal_line_height))
                                                         .bg(rgb(if selected { terminal_theme_selection } else { terminal_theme_bg }))
-                                                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                                                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, event:&gpui::MouseDownEvent, window, cx| {
                                                             // Text rows consume the pointer event; explicitly
                                                             // restore the Terminal IME sink, not the old Explorer.
                                                             this.focus_primary_mixed_terminal(cx);
                                                             let focus = this.terminal_input.read(cx).focus_handle(cx);
                                                             window.focus(&focus, cx);
-                                                            this.begin_terminal_line_selection(row_index, cx);
+                                                            if event.click_count==2 {
+                                                                if let Some(column)=mouse_hit.column(event.position,terminal_cell_width_px,columns){
+                                                                    this.begin_terminal_word_selection_for_pane(PaneSlot::Primary,row_index,column,cx);
+                                                                }
+                                                            }else{this.begin_terminal_line_selection(row_index,cx);}
                                                         }))
                                                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                                                             this.extend_terminal_line_selection(row_index, cx);
                                                         }))
                                                         .child(
-                                                            native_terminal_grid_ui::row(
+                                                            native_terminal_grid_ui::row_with_hit(
                                                                 row, terminal_cell_width_px, terminal_row_height_px,
-                                                                terminal_font_size, terminal_theme_bg, selected,
+                                                                terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),word.map(|range|(range,terminal_theme_selection)),
                                                             ),
                                                         )
                                                 },
@@ -16956,13 +17239,16 @@ impl Render for Workbench {
                                         div()
                                             .id("terminal-output-scroll")
                                             .relative()
-                                            .child(native_terminal_grid_ui::probe(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px))
+                                            .child(native_terminal_grid_ui::probe(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
                                             .min_w_0()
                                             .min_h_0()
                                             .bg(rgb(terminal_theme_bg))
                                             .text_color(rgb(terminal_theme_fg))
                                             .key_context("AleraGpuiTerminalRaw")
                                             .track_focus(&terminal_keyboard_focus)
+                                            .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
+                                                this.drop_sidebar_path(drag, PaneSlot::Primary, false, window, cx);
+                                            }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
                                                 this.focus_primary_mixed_terminal(cx);
                                                 window.focus(&this.terminal_input.read(cx).focus_handle(cx), cx);
@@ -16981,9 +17267,10 @@ impl Render for Workbench {
                                             .flex()
                                             .flex_col()
                                             .overflow_hidden()
-                                            .px_3()
-                                            .py_3()
+                                            .px(px(terminal_appearance.padding_x))
+                                            .py(px(terminal_appearance.padding_y))
                                             .font_family(terminal_font_family.clone())
+                                            .font_weight(gpui::FontWeight(terminal_appearance.font_weight as f32))
                                             .text_size(px(terminal_font_size))
                                             .child(terminal_input)
                                             .child(self.render_terminal_transcript(primary_transcript_target, "primary-transcript", cx))
@@ -17042,8 +17329,11 @@ impl Render for Workbench {
                                                         })))
                                                     .child(div()
                                                         .id("terminal-secondary-scroll")
+                                                        .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
+                                                            this.drop_sidebar_path(drag, PaneSlot::Primary, true, window, cx);
+                                                        }))
                                                         .relative()
-                                                        .child(native_terminal_grid_ui::probe(inner_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px))
+                                                        .child(native_terminal_grid_ui::probe(inner_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
                                                         .flex_1()
                                                         .min_h_0()
                                                         .min_w_0()
@@ -17051,9 +17341,10 @@ impl Render for Workbench {
                                                         .text_color(rgb(terminal_theme_fg))
                                                         .when(styled_rows.is_some(), |pane| pane.overflow_x_scroll().overflow_y_scroll().whitespace_nowrap())
                                                         .when(styled_rows.is_none(), |pane| pane.flex().flex_col().overflow_hidden())
-                                                        .px_3()
-                                                        .py_3()
+                                                        .px(px(terminal_appearance.padding_x))
+                                                        .py(px(terminal_appearance.padding_y))
                                                         .font_family(terminal_font_family.clone())
+                                                        .font_weight(gpui::FontWeight(terminal_appearance.font_weight as f32))
                                                         .text_size(px(terminal_font_size))
                                                         .child(if let Some(rows) = styled_rows {
                                                             div()
@@ -17072,7 +17363,7 @@ impl Render for Workbench {
                                                                         .child(
                                                                             native_terminal_grid_ui::row(
                                                                                 row, terminal_cell_width_px, terminal_row_height_px,
-                                                                                terminal_font_size, terminal_theme_bg, false,
+                                                                                terminal_font_size, terminal_theme_bg, false, terminal_appearance,
                                                                             ),
                                                                         )
                                                                 }))
@@ -17083,7 +17374,8 @@ impl Render for Workbench {
                                                     .into_any_element()
                                             } else {
                                                 div().h(px(0.0)).into_any_element()
-                                            }),
+                                            })
+                                            .children(self.render_terminal_corner_tools(PaneSlot::Primary, cx)),
                                     )
                                     .into_any_element()
                             } else {
@@ -17239,7 +17531,6 @@ impl Render for Workbench {
                                                                 }
                                                             })
                                                     })
-                                                    .child(self.render_terminal_tool_buttons(PaneSlot::Secondary, cx))
                                                     .child(
                                                         icon_button("native-terminal-history-up-secondary", UiIcon::ChevronUp,
                                                             tr(self.settings_menu_locale, "Scroll second-pane terminal history up (Shift+PageUp)"), false)
@@ -17293,10 +17584,11 @@ impl Render for Workbench {
                                                     .child(editor)
                                                     .into_any_element()
                                             } else {
-                                                div()
+                                                div().relative().flex_1().min_h_0().min_w_0().flex().flex_col()
+                                                    .child(div()
                                                     .id("mixed-secondary-content")
                                                     .relative()
-                                                    .child(native_terminal_grid_ui::probe(mixed_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px))
+                                                    .child(native_terminal_grid_ui::probe(mixed_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
                                                     .flex_1()
                                                     .min_h_0()
                                                     .min_w_0()
@@ -17306,6 +17598,9 @@ impl Render for Workbench {
                                                     .border_color(rgb(BORDER))
                                                     .key_context("AleraGpuiTerminalRaw")
                                                     .track_focus(&secondary_terminal_keyboard_focus)
+                                                    .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
+                                                        this.drop_sidebar_path(drag, PaneSlot::Secondary, false, window, cx);
+                                                    }))
                                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
                                                         if !this.secondary_terminal_input.read(cx).focus_handle(cx).is_focused(window) {
                                                             this.clear_terminal_text_inputs(cx);
@@ -17345,8 +17640,10 @@ impl Render for Workbench {
                                                     }))
                                                     .when(mixed_secondary_transcript_target.is_none(), |pane| pane.overflow_x_scroll().overflow_y_scroll())
                                                     .when(mixed_secondary_transcript_target.is_some(), |pane| pane.flex().flex_col().overflow_hidden())
-                                                    .p_3()
+                                                    .px(px(terminal_appearance.padding_x))
+                                                    .py(px(terminal_appearance.padding_y))
                                                     .font_family(terminal_font_family.clone())
+                                                    .font_weight(gpui::FontWeight(terminal_appearance.font_weight as f32))
                                                     .text_size(px(terminal_font_size))
                                                     .child(div()
                                                         .absolute()
@@ -17362,7 +17659,11 @@ impl Render for Workbench {
                                                             .flex_col()
                                                             .whitespace_nowrap()
                                                             .children(rows.into_iter().enumerate().map(|(index, row)| {
-                                                                let selected = terminal_secondary_selected_rows.get(index).copied().unwrap_or(false) || terminal_search_secondary_row == Some(index);
+                                                                let (line_selected,word)=terminal_secondary_selected_rows.get(index).cloned().unwrap_or_default();
+                                                                let selected=line_selected || terminal_search_secondary_row==Some(index);
+                                                                let hit=native_terminal_grid_ui::RowHit::default();
+                                                                let mouse_hit=hit.clone();
+                                                                let columns=row.columns;
                                                                 div()
                                                                     .id(("mixed-secondary-colored-row", index))
                                                                     .whitespace_nowrap()
@@ -17370,7 +17671,7 @@ impl Render for Workbench {
                                                                     .h(px(terminal_font_size * terminal_line_height))
                                                                     .line_height(px(terminal_font_size * terminal_line_height))
                                                                     .bg(rgb(if selected { terminal_theme_selection } else { terminal_theme_bg }))
-                                                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                                                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, event:&gpui::MouseDownEvent, window, cx| {
                                                                         if let Some(WorkbenchTabIdentity::Host(target)) =
                                                                             this.mixed_panes.active_in(PaneSlot::Secondary).cloned()
                                                                         {
@@ -17380,7 +17681,11 @@ impl Render for Workbench {
                                                                                     this.terminals.activate(tab_index);
                                                                                     this.center_view = CenterView::Terminal;
                                                                                     window.focus(&this.secondary_terminal_input.read(cx).focus_handle(cx), cx);
-                                                                                    this.begin_terminal_line_selection_for_pane(PaneSlot::Secondary, index, cx);
+                                                                                    if event.click_count==2 {
+                                                                                        if let Some(column)=mouse_hit.column(event.position,terminal_cell_width_px,columns){
+                                                                                            this.begin_terminal_word_selection_for_pane(PaneSlot::Secondary,index,column,cx);
+                                                                                        }
+                                                                                    }else{this.begin_terminal_line_selection_for_pane(PaneSlot::Secondary,index,cx);}
                                                                                 }
                                                                             }
                                                                         }
@@ -17392,9 +17697,9 @@ impl Render for Workbench {
                                                                         this.finish_terminal_line_selection(cx);
                                                                     }))
                                                                     .child(
-                                                                        native_terminal_grid_ui::row(
+                                                                        native_terminal_grid_ui::row_with_hit(
                                                                             row, terminal_cell_width_px, terminal_row_height_px,
-                                                                            terminal_font_size, terminal_theme_bg, selected,
+                                                                            terminal_font_size, terminal_theme_bg, selected, terminal_appearance,Some(hit),word.map(|range|(range,terminal_theme_selection)),
                                                                         ),
                                                                     )
                                                             }))
@@ -17407,6 +17712,8 @@ impl Render for Workbench {
                                                             .child(preview)
                                                             .into_any_element()
                                                     })
+                                                    .into_any_element())
+                                                    .children(self.render_terminal_corner_tools(PaneSlot::Secondary, cx))
                                                     .into_any_element()
                                             })
                                             .children(self.render_terminal_tool(PaneSlot::Secondary, cx))
@@ -17832,6 +18139,7 @@ impl Render for Workbench {
                                                                 let workspace_drop_visible = visible_worktree_ids.clone();
                                                                 let workspace_pinned = metadata.is_some_and(|workspace| workspace.is_pinned);
                                                                 let workspace_archived = metadata.is_some_and(|workspace| workspace.is_archived);
+                                                                let pr_badge = (!workspace_archived).then(|| this.render_workspace_pull_request_badge(&target, entry.branch.as_deref())).flatten();
                                                                 let label = metadata.map(|workspace| workspace.name.clone())
                                                                     .unwrap_or_else(|| entry.branch.unwrap_or_else(|| {
                                                                         if entry.detached { "Detached HEAD".into() } else { "Unnamed".into() }
@@ -17877,8 +18185,17 @@ impl Render for Workbench {
                                                                                 }),
                                                                         )
                                                                         .child(div().flex_1().min_w_0().truncate()
+                                                                            .id(("worktree-path-drag", index * 128 + child_index))
                                                                             .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::NORMAL })
+                                                                            .on_drag(
+                                                                                SidebarPathDrag { path: target.clone(), generation: sidebar_drag_generation },
+                                                                                {
+                                                                                    let caption = label.clone();
+                                                                                    move |_, _, _, cx| cx.new(|_| TerminalTabDragPreview { label: caption.clone() })
+                                                                                },
+                                                                            )
                                                                             .child(label))
+                                                                        .children(pr_badge)
                                                                         .when(workspace_pinned, |row| row.child(icon(UiIcon::Pin, 12.0, MUTED)))
                                                                         .child(icon(if is_primary_workspace { UiIcon::Folder } else { UiIcon::Branch }, 12.0, MUTED)),
                                                                 )
@@ -18293,6 +18610,10 @@ impl Render for Workbench {
                                         })),
                                     )
                                     .child(
+                                        icon_button("native-automations-open", UiIcon::History, "Automations", false)
+                                            .on_click(cx.listener(|view, _, window, cx| view.open_automations(window, cx))),
+                                    )
+                                    .child(
                                         icon_button("native-command-palette-open", UiIcon::Keyboard, tr(self.settings_menu_locale, "Command Palette"), false)
                                             .on_click(cx.listener(|view, _, window, cx| view.open_command_palette(window, cx))),
                                     )
@@ -18354,6 +18675,10 @@ impl Render for Workbench {
                                         ).on_click(cx.listener(|view, _, _, cx| {
                                             view.open_global_agent_dashboard(cx);
                                         })),
+                                    )
+                                    .child(
+                                        icon_button("native-automations-open-collapsed", UiIcon::History, "Automations", false)
+                                            .on_click(cx.listener(|view, _, window, cx| view.open_automations(window, cx))),
                                     )
                                     .child(
                                         icon_button("native-command-palette-open-collapsed", UiIcon::Keyboard, tr(self.settings_menu_locale, "Command Palette"), false)
@@ -18444,7 +18769,8 @@ fn install_native_windows_app_identity() {
 
 /// Opt-in cold-start phase timings. Normal releases never emit these logs,
 /// and no workspace path, Session ID or Agent message is included.
-fn trace_native_startup(started: Instant, stage: &str) {
+fn trace_native_startup(started: Instant, stage: &'static str) {
+    native_diagnostics::record(native_diagnostics::Level::Debug, stage);
     if std::env::var_os("ALERA_GPUI_STARTUP_TRACE").is_some() {
         eprintln!(
             "ALERA_GPUI_STARTUP stage={stage} elapsed_ms={}",
@@ -18454,9 +18780,15 @@ fn trace_native_startup(started: Instant, stage: &str) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if let Some(code) = alera_native_preview::dispatch_worker(std::env::args_os().skip(1)) {
+        std::process::exit(code);
+    }
     let startup_started = Instant::now();
-    let graph_smoke = cfg!(all(feature = "workbench-graph-smoke", debug_assertions))
-        && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1");
+    let native_preview_smoke = cfg!(all(windows, feature = "workbench-graph-smoke", debug_assertions))
+        && std::env::var("ALERA_GPUI_NATIVE_PREVIEW_SMOKE").as_deref() == Ok("1");
+    let graph_smoke = native_preview_smoke || (cfg!(all(feature = "workbench-graph-smoke", debug_assertions))
+        && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1"));
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     let graph_fixture = if graph_smoke {
         Some(Arc::new(native_git_graph_workbench_smoke::Fixture::new().expect("create isolated Git fixture")))
@@ -18562,6 +18894,18 @@ fn main() {
             Some("Native state directory unavailable".into()),
         ),
     };
+    if !graph_smoke {
+        if let Some(store) = session_store.as_ref() {
+            native_diagnostics::init(store.state_dir().join("logs"), native_settings.diagnostics_log_level);
+            native_diagnostics::record(native_diagnostics::Level::Info, "app.started");
+            if native_settings_error.is_some() {
+                native_diagnostics::record(native_diagnostics::Level::Warning, "settings.load_failed");
+            }
+            if runtime_bridge.is_none() {
+                native_diagnostics::record(native_diagnostics::Level::Warning, "runtime.cli_missing");
+            }
+        }
+    }
     // Do not spawn Git just to find a PR link before the Native window opens.
     // The review URL is discovered on a background worker after first paint.
     let initial_review_url: Option<String> = None;
@@ -18599,6 +18943,8 @@ fn main() {
             }
             trace_native_startup(startup_started, "fonts_and_theme_loaded");
             bind_editor_keys(cx);
+            #[cfg(windows)]
+            native_document_preview_ui::bind_document_find_keys(cx);
             cx.bind_keys(native_workbench_shortcuts::classic_workbench_key_bindings());
             cx.bind_keys([
                 KeyBinding::new("ctrl-p", ToggleFileSearch, None),
@@ -18848,6 +19194,17 @@ fn main() {
                         });
                         cx.observe(&settings_font_family_input, |_, _, cx| cx.notify())
                             .detach();
+                        let settings_dictation_language_input = cx.new(|cx| {
+                            QuickOpenInput::with_placeholder("en-US · blank = automatic", cx)
+                        });
+                        cx.observe(&settings_dictation_language_input, |_, _, cx| cx.notify()).detach();
+                        let settings_word_separators_input=cx.new(|cx|QuickOpenInput::with_placeholder("Blank = Classic defaults",cx));
+                        cx.observe(&settings_word_separators_input,|_,_,cx|cx.notify()).detach();
+                        let settings_terminal_color_inputs=std::array::from_fn(|_|{
+                            let input=cx.new(|cx|QuickOpenInput::with_placeholder("Theme default / #RRGGBB",cx));
+                            cx.observe(&input,|_,_,cx|cx.notify()).detach();
+                            input
+                        });
                         // GPUI only repaints an observed child by default. The
                         // Classic primary action label depends on message text:
                         // refresh the parent whenever the commit input changes.
@@ -18857,13 +19214,15 @@ fn main() {
                         cx.observe(&git_commit_input, |_: &mut Workbench, _, cx| cx.notify())
                             .detach();
                         let mut workbench = Workbench {
-                            tree: WorkspaceTree::new_with_options(model.root(), initial_visibility)
+                            tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
                                 .ok(),
                             tree_mode: true,
                             explorer_visibility: initial_visibility,
                             explorer_selection: None,
                             explorer_multi_selection: ExplorerMultiSelection::new(model.root()),
                             explorer_preview_active: false,
+                            #[cfg(windows)]
+                            native_document_preview: Default::default(),
                             explorer_keyboard_focus: cx.focus_handle(),
                             explorer_scroll: UniformListScrollHandle::new(),
                             explorer_clipboard: None,
@@ -18902,6 +19261,7 @@ fn main() {
                             explorer_context_menu: None,
                             show_project_management: false,
                             host_tab_closing: HashSet::new(),
+                            host_tab_close_review_pending: false,
                             editor: None,
                             secondary_editor: None,
                             detached_editor_window: None,
@@ -19011,6 +19371,9 @@ fn main() {
                             references_error: None,
                             references_truncated: false,
                             references_request: 0,
+                            semantic_navigation: native_semantic_navigation_ui::SemanticNavigationUi::new(cx),
+                            external_editor_ui: native_external_editor_ui::ExternalEditorUi::new(cx),
+                            powershell_ui: native_powershell_ui::PowerShellUi::new(cx),
                             review_browser_url: initial_review_url,
                             review_browser_error: None,
                             git_snapshot: None,
@@ -19221,8 +19584,28 @@ fn main() {
                             native_settings_store,
                             native_settings,
                             native_settings_error,
+                            keep_alive_busy: false,
+                            keep_alive_active: false,
+                            keep_alive_status: String::new(),
+                            runtime_quit: Default::default(),
+                            diagnostics_ui: Default::default(),
+                            native_updates_ui: Default::default(),
+                            pull_request_ui: Default::default(),
+                            archive_sweep_ui: Default::default(),
+                            account_mobile_ui: native_account_mobile_ui::AccountMobileUi::new(cx),
+                            remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi::new(cx),
+                            quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi::new(cx),
+                            skill_install_ui: Default::default(),
+                            privacy_support_ui: Default::default(),
+                            automations_ui: native_automations_ui::AutomationsUi::new(cx),
                             native_scrollback_busy: false,
                             native_scrollback_status: String::new(),
+                            native_code_copy_busy: false,
+                            native_code_copy_status: String::new(),
+                            native_close_confirmation_busy: false,
+                            native_close_confirmation_status: String::new(),
+                            shell_environment_reload_busy: false,
+                            shell_environment_reload_status: String::new(),
                             private_cloud_snapshot: None,
                             private_cloud_busy: false,
                             private_cloud_status: String::new(),
@@ -19265,6 +19648,8 @@ fn main() {
                                 .unwrap_or_else(Instant::now),
                             settings_shared_error: None,
                             settings_menu_search,
+                            text_action_settings: native_text_action_settings_ui::TextActionSettingsUi::new(cx),
+                            ai_assist_settings: native_ai_assist_settings_ui::AiAssistSettingsUi::new(cx),
                             settings_menu_last_query: String::new(),
                             settings_shortcut_search,
                             keyboard_settings: Default::default(),
@@ -19273,6 +19658,15 @@ fn main() {
                             settings_exclusion_input,
                             settings_font_family_input,
                             settings_font_family_last_synced: String::new(),
+                            settings_dictation_language_input,
+                            settings_dictation_language_base: None,
+                            settings_word_separators_input,
+                            settings_word_separators_base: None,
+                            settings_terminal_color_inputs,
+                            settings_terminal_color_base: None,
+                            workspace_directory_ui: native_workspace_directory_ui::WorkspaceDirectoryUi::new(cx),
+                            remote_dictation:native_remote_dictation_ui::RemoteDictationUi::new(cx),
+                            whisper_models: Default::default(),
                             settings_terminal_fonts: None,
                             last_auto_git_fetch: Instant::now(),
                             agent_profiles: Vec::new(),
@@ -19421,7 +19815,9 @@ fn main() {
                             terminal_panes: TerminalPaneLayout::default(),
                             terminal_input,
                             terminal_tool: None,
+                            local_dictation: Default::default(),
                             terminal_tool_ticket: 0,
+                            terminal_cursor_blink: Default::default(),
                             composer_drafts: Vec::new(),
                             secondary_terminal_input,
                             terminal_keyboard_focus: cx.focus_handle(),
@@ -19523,7 +19919,11 @@ fn main() {
                         // All visible form controls now own their composition
                         // cancellation through the standard Input / Textarea adapter.
                         if graph_smoke { return; }
+                        view.restore_keep_alive(cx);
                         view.start_terminal_polling(cx);
+                        view.start_pull_request_monitor(cx);
+                        view.start_archive_sweep(cx);
+                        view.start_remote_hosts_polling(cx);
                         // Restore saved Host tab previews immediately after
                         // Native window startup, rather than waiting for the
                         // first 1.5s housekeeping session-list tick.
@@ -19569,30 +19969,26 @@ fn main() {
             )
             .expect("create native GPUI desktop window");
             trace_native_startup(startup_started, "native_window_created");
-            #[cfg(windows)]
             if !graph_smoke {
                 let owner = _view.downgrade();
                 if let Err(error) = _handle.update(cx, |_, window, cx| {
+                    #[cfg(windows)]
                     if let Err(error) = native_tray::install(window) {
                         eprintln!("Alera Native: system tray unavailable: {error}");
                     }
-                    window.on_window_should_close(cx, move |_, cx| {
+                    window.on_window_should_close(cx, move |window, cx| {
+                        #[cfg(windows)]
                         let hide = native_tray::request_hide_on_close();
+                        #[cfg(not(windows))]
+                        let hide = false;
                         if let Some(owner) = owner.upgrade() {
-                            owner.update(cx, |view, cx| {
+                            return owner.update(cx, |view, cx| {
                                 view.persist_session();
                                 view.save_mixed_pane_layout(cx);
+                                if hide { false } else { view.request_runtime_quit(window, cx) }
                             });
                         }
-                        if hide {
-                            false
-                        } else {
-                            native_tray::shutdown();
-                            // Explicit Quit (or closing without a tray) exits
-                            // the application, including detached windows.
-                            cx.quit();
-                            true
-                        }
+                        !hide
                     });
                 }) {
                     eprintln!("Alera Native: could not bind tray lifecycle: {error}");
@@ -19608,22 +20004,29 @@ fn main() {
                     .expect("resize isolated Graph smoke window");
                 cx.spawn(async move |cx| {
                     let mut scenario = native_git_graph_workbench_smoke::Scenario::new();
+                    #[cfg(windows)]
+                    let mut preview_scenario = native_document_preview_ui::PreviewSmoke::new();
+                    let label = if native_preview_smoke { "WORKBENCH_NATIVE_PREVIEW_SMOKE" } else { "WORKBENCH_GRAPH_SMOKE" };
                     loop {
                         cx.background_executor().timer(Duration::from_millis(80)).await;
                         match _handle.update(cx, |_, window, cx| {
                             native_components::clear_review_probes();
                             native_git_graph_workbench_smoke::clear_sidebar_badges();
                             window.draw(cx).clear(cx);
+                            #[cfg(windows)]
+                            if native_preview_smoke {
+                                return preview_scenario.tick(&fixture.root, &_view, window, cx);
+                            }
                             scenario.tick(&fixture, &_view, window, cx)
                         }) {
                             Ok(Ok(true)) => {
-                                println!("WORKBENCH_GRAPH_SMOKE PASS");
+                                println!("{label} PASS");
                                 smoke_result.store(0, std::sync::atomic::Ordering::Release);
                                 break;
                             }
                             Ok(Ok(false)) => {}
-                            Ok(Err(error)) => { eprintln!("WORKBENCH_GRAPH_SMOKE FAIL: {error}"); break; }
-                            Err(error) => { eprintln!("WORKBENCH_GRAPH_SMOKE window error: {error}"); break; }
+                            Ok(Err(error)) => { eprintln!("{label} FAIL: {error}"); break; }
+                            Err(error) => { eprintln!("{label} window error: {error}"); break; }
                         }
                     }
                     let _ = cx.update(|cx| cx.quit());

@@ -614,7 +614,7 @@ impl RuntimeCliBridge {
                                     && s.bytes().all(|b| b.is_ascii_alphanumeric()
                                         || matches!(b, b'-' | b'_' | b'.' | b':')))
                         })
-                    && args[4] == OsString::from("--confirm-close")
+                    && matches!(args[4].to_str(),Some("--confirm-close"|"--inspect-only"))
             },
             _ => false,
         };
@@ -711,6 +711,164 @@ impl RuntimeCliBridge {
     /// already running Host; this does not read RuntimeStore SQLite directly.
     pub fn desktop_settings_snapshot(&self) -> io::Result<Value> {
         self.desktop_settings_command(&[OsString::from("get")])
+    }
+
+    pub fn prepare_runtime_quit(&self, force_instance: Option<&str>) -> io::Result<Value> {
+        if !self.runtime_dir.join("host.json").is_file() && !self.runtime_dir.join("runtime-host.json").is_file() {
+            return Ok(serde_json::json!({"status":"notRunning"}));
+        }
+        let mut args = vec![OsString::from("runtime-quit")];
+        if let Some(instance) = force_instance {
+            if uuid::Uuid::parse_str(instance).is_err() { return Err(io::Error::other("Invalid Runtime identity")); }
+            args.extend([OsString::from("--force-instance"), OsString::from(instance)]);
+        }
+        self.desktop_settings_command(&args)
+    }
+
+    pub fn archive_idle_workspaces(&self, expected_days: u64, ids: &[String]) -> io::Result<Vec<String>> {
+        if !(1..=36_500).contains(&expected_days) || ids.len() > 32 { return Err(io::Error::other("Invalid archive candidates")); }
+        for id in ids { validate_catalog_identifier(id)?; }
+        let response = self.desktop_settings_command(&[
+            OsString::from("auto-archive-idle"), OsString::from("--expected-days"), OsString::from(expected_days.to_string()),
+            OsString::from("--workspace-ids"), OsString::from(serde_json::to_string(ids)?),
+        ])?;
+        let archived: Vec<String> = serde_json::from_value(response["archivedWorkspaceIds"].clone())?;
+        if archived.len() > ids.len() || archived.iter().any(|id| !ids.contains(id)) { return Err(io::Error::other("Unexpected archive readback")); }
+        Ok(archived)
+    }
+
+    pub fn account_local_status(&self) -> io::Result<Value> {
+        self.desktop_settings_command(&[OsString::from("account-status")])
+    }
+
+    pub fn local_mobile_status(&self) -> io::Result<Value> {
+        self.desktop_settings_command(&[OsString::from("mobile-status")])
+    }
+
+    pub fn local_mobile_gateway_set(&self, expected: &Value, enabled: bool) -> io::Result<Value> {
+        self.desktop_settings_command(&[OsString::from("mobile-gateway-set"), OsString::from("--expected"),
+            OsString::from(serde_json::to_string(expected)?), OsString::from("--enabled"), OsString::from(enabled.to_string())])
+    }
+
+    pub fn local_mobile_gateway_configure(&self, expected:&Value, mode:&str, host:&str,port:u16,netbird:&str)->io::Result<Value>{
+        let mut args=vec![OsString::from("mobile-gateway-configure"),OsString::from("--expected"),OsString::from(serde_json::to_string(expected)?),OsString::from("--mode"),OsString::from(mode),OsString::from("--port"),OsString::from(port.to_string()),OsString::from("--netbird"),OsString::from(netbird)];
+        if !host.trim().is_empty(){args.push(OsString::from(format!("--host={host}")));}
+        self.desktop_settings_command(&args)
+    }
+
+    pub fn local_mobile_pairing_create(&self,expected:&Value,name:&str,endpoint:&str,minutes:u16)->io::Result<Value>{
+        let mut args=vec![OsString::from("mobile-pairing-create"),OsString::from("--expected"),OsString::from(serde_json::to_string(expected)?),OsString::from("--minutes"),OsString::from(minutes.to_string())];
+        if !name.trim().is_empty(){args.push(OsString::from(format!("--name={name}")));}
+        if !endpoint.trim().is_empty(){args.push(OsString::from(format!("--endpoint={endpoint}")));}
+        self.desktop_settings_command(&args)
+    }
+
+    pub fn install_skill(&self,skill:&str,runner:&str)->io::Result<Value>{
+        if crate::skill_install::package(skill).is_none() || !matches!(runner,"auto"|"npx"|"bunx") {return Err(io::Error::other("Invalid skill or runner"));}
+        let value=self.desktop_settings_command(&[OsString::from("skill-install"),OsString::from("--skill"),OsString::from(skill),OsString::from("--runner"),OsString::from(runner)])?;
+        if value["skill"]!=skill{return Err(io::Error::other("Skill installation result did not match request"));}
+        Ok(value)
+    }
+
+    pub fn automations(&self,operation:&str,id:Option<&str>,review:Option<&Value>,include_trashed:bool)->io::Result<Value>{
+        if !matches!(operation,"list"|"show"|"pause"|"pauseCancel"|"resume"|"approve"|"trash"|"restore"){return Err(io::Error::other("Invalid Automation operation"));}
+        let mut args=vec![OsString::from("automations"),OsString::from("--operation"),OsString::from(operation)];
+        if let Some(id)=id{validate_catalog_identifier(id)?;args.push(OsString::from(format!("--id={id}")));}
+        if let Some(review)=review{
+            let revision=review["revision"].as_i64().filter(|v|*v>=0).ok_or_else(||io::Error::other("Invalid reviewed revision"))?;
+            let updated=review["updatedAt"].as_str().ok_or_else(||io::Error::other("Invalid reviewed timestamp"))?;
+            args.push(OsString::from(format!("--revision={revision}")));args.push(OsString::from(format!("--updated={updated}")));
+        }
+        if include_trashed{args.push(OsString::from("--include-trashed"));}
+        self.desktop_settings_command(&args)
+    }
+
+    pub fn automation_policy_settings(&self,kind:&str,id:&str,request:Option<&Value>)->io::Result<Value>{
+        validate_catalog_identifier(id)?;
+        let operation=match(kind,request.is_some()){
+            ("agent",false)=>"agentPolicy",("project",false)=>"projectPolicy",("agent",true)=>"saveAgentPolicy",("project",true)=>"saveProjectPolicy",
+            _=>return Err(io::Error::other("Invalid automation policy scope")),
+        };
+        let bytes=request.map(serde_json::to_vec).transpose()?;
+        let response=self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from(operation),OsString::from(format!("--id={id}"))],bytes.as_deref())?;
+        if response["id"]!=id||response["policyKind"]!=kind{return Err(io::Error::other("Automation policy identity mismatch"));}
+        if let Some(request)=request{if response["policy"]!=request["policy"]{return Err(io::Error::other("Automation policy result not confirmed"));}}
+        Ok(response)
+    }
+
+    pub fn automation_run_action(&self,operation:&str,id:&str,review:&Value)->io::Result<Value>{
+        if !matches!(operation,"cancelRun"|"resumeWaiting"|"extendWaiting"){return Err(io::Error::other("Invalid run control"));}
+        validate_catalog_identifier(id)?;
+        let run_id=review["id"].as_str().ok_or_else(||io::Error::other("Missing run ID"))?;
+        validate_catalog_identifier(run_id)?;
+        let token=review["controlToken"].as_str().filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or_else(||io::Error::other("Missing run review token"))?;
+        let bytes=serde_json::to_vec(&serde_json::json!({"id":run_id,"controlToken":token}))?;
+        self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from(operation),OsString::from(format!("--id={id}"))],Some(&bytes))
+    }
+
+    pub fn automation_transfer(&self,operation:&str,request:Option<&Value>)->io::Result<Value>{
+        if !matches!(operation,"export"|"inspectImport"|"import"){return Err(io::Error::other("Invalid automation transfer operation"));}
+        let bytes=request.map(serde_json::to_vec).transpose()?;
+        self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from(operation)],bytes.as_deref())
+    }
+
+    pub fn run_automation_now(&self,id:&str,review:&Value,options:&Value)->io::Result<Value>{
+        validate_catalog_identifier(id)?;
+        let revision=review["revision"].as_i64().ok_or_else(||io::Error::other("Invalid automation revision"))?;
+        let updated=review["updatedAt"].as_str().ok_or_else(||io::Error::other("Invalid automation revision time"))?;
+        let bytes=serde_json::to_vec(options)?;
+        self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from("runNow"),
+            OsString::from(format!("--id={id}")),OsString::from(format!("--revision={revision}")),OsString::from(format!("--updated={updated}"))],Some(&bytes))
+    }
+
+    pub fn save_automation(&self,id:Option<&str>,review:Option<&Value>,document:&Value)->io::Result<Value>{
+        let mut args=vec![OsString::from("automations"),OsString::from("--operation"),OsString::from("save")];
+        if let Some(id)=id{
+            validate_catalog_identifier(id)?;
+            let review=review.ok_or_else(||io::Error::other("Missing automation revision"))?;
+            let revision=review["revision"].as_i64().ok_or_else(||io::Error::other("Invalid automation revision"))?;
+            let updated=review["updatedAt"].as_str().ok_or_else(||io::Error::other("Invalid automation revision time"))?;
+            args.extend([OsString::from(format!("--id={id}")),OsString::from(format!("--revision={revision}")),OsString::from(format!("--updated={updated}"))]);
+        }
+        let bytes=serde_json::to_vec(document)?;
+        self.desktop_settings_command_with_input(&args,Some(&bytes))
+    }
+
+    pub fn quota_settings(&self,edit:Option<&Value>)->io::Result<Value>{
+        let mut args=vec![OsString::from("quota-settings")];
+        let bytes=edit.map(serde_json::to_vec).transpose()?;
+        if edit.is_some(){args.push(OsString::from("--edit"));}
+        self.desktop_settings_command_with_input(&args,bytes.as_deref())
+    }
+
+    pub fn remote_hosts(&self,operation:&str,request:Option<&Value>)->io::Result<Value>{
+        if !matches!(operation,"list"|"save"|"remove"|"plan"|"bootstrap"|"cancel"){return Err(io::Error::other("Invalid Remote Hosts operation"));}
+        let input=request.map(serde_json::to_vec).transpose()?;
+        self.desktop_settings_command_with_input(&[OsString::from("remote-hosts"),OsString::from("--operation"),OsString::from(operation)],input.as_deref())
+    }
+
+    pub fn local_mobile_device_action(&self, action: &str, id: &str, name: Option<&str>) -> io::Result<Value> {
+        validate_catalog_identifier(id)?;
+        if !matches!(action,"cancel"|"revoke"|"delete"|"rename") { return Err(io::Error::other("Invalid mobile action")); }
+        let mut args = vec![OsString::from("mobile-device-action"),OsString::from("--action"),OsString::from(action),OsString::from("--id"),OsString::from(id)];
+        if let Some(name) = name { args.push(OsString::from(format!("--name={name}"))); }
+        self.desktop_settings_command(&args)
+    }
+
+    pub fn reload_shell_environment(&self)->io::Result<Value>{
+        self.desktop_settings_command(&[OsString::from("shell-environment-reload")])
+    }
+
+    pub fn workspace_directory_snapshot(&self) -> io::Result<Value> {
+        self.desktop_settings_command(&[OsString::from("workspace-directory-get")])
+    }
+
+    pub fn workspace_directory_set(&self, expected_revision: i64, value: Option<&str>) -> io::Result<Value> {
+        self.desktop_settings_command(&[
+            OsString::from("workspace-directory-set"),
+            OsString::from("--expected-revision"), OsString::from(expected_revision.to_string()),
+            OsString::from("--value"), OsString::from(serde_json::to_string(&value)?),
+        ])
     }
 
     /// Read-only Host Hook flags, through a secret-free CLI projection.
@@ -1147,7 +1305,7 @@ impl RuntimeCliBridge {
                 return Err(error);
             }
         }
-        let limit = if args.iter().any(|arg| arg == "--include-titles") { 512 * 1024 } else { MAX_RESPONSE_BYTES };
+        let limit = if args.first().and_then(|arg|arg.to_str())==Some("automations") { 1024 * 1024 } else if args.iter().any(|arg| arg == "--include-titles") { 512 * 1024 } else { MAX_RESPONSE_BYTES };
         let stdout = child
             .stdout
             .take()
@@ -1159,7 +1317,9 @@ impl RuntimeCliBridge {
                 .read_to_end(&mut bytes)?;
             Ok(bytes)
         });
-        let timeout = match args.first().and_then(|arg| arg.to_str()) {
+        let timeout=match args.first().and_then(|arg|arg.to_str()){
+            Some("skill-install")=>Duration::from_secs(190),
+            Some("shell-environment-reload")=>Duration::from_secs(35),
             Some("private-cloud-sign-in-local")=>Duration::from_secs(25),
             Some("private-cloud-preferences")=>Duration::from_secs(70),
             _=>PROBE_TIMEOUT,
@@ -2050,10 +2210,42 @@ impl RuntimeCliBridge {
     /// Never start a host on behalf of the GPUI preview, and never read its
     /// control file's token. The CLI itself performs authenticated requests.
     pub fn probe(&self) -> io::Result<RuntimeStatus> {
+        let bytes = self.runtime_status_bytes()?;
+        parse_status(&bytes)
+    }
+
+    /// Read only policy bits from the authenticated, no-start Host probe.
+    /// Older Hosts omit configurationCloudSyncEnabled; absence is unknown,
+    /// never proof that cloud operations are enabled.
+    pub fn privacy_policy_snapshot(&self) -> io::Result<(Option<bool>,Option<bool>)> {
+        let payload: Value = serde_json::from_slice(&self.runtime_status_bytes()?).map_err(io::Error::other)?;
+        if payload["running"] != true || !payload["host"].is_object() {
+            return Err(io::Error::other("Runtime Host unavailable"));
+        }
+        Ok((payload["host"]["configurationCloudSyncEnabled"].as_bool(),
+            payload["host"]["crashReportingEnabled"].as_bool()))
+    }
+
+    /// Export only version facts, never the complete Host status document.
+    pub fn diagnostics_metadata(&self) -> Value {
+        let payload: Value = self.runtime_status_bytes().ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        let host = &payload["host"];
+        serde_json::json!({
+            "version": host["runtimeHostVersion"].as_str(),
+            "commit": host["runtimeHostCommit"].as_str(),
+            "protocolVersion": host["protocolVersion"].as_u64(),
+            "capabilities": host["runtimeCapabilities"].as_array().map(|values| values.iter().filter_map(Value::as_str).collect::<Vec<_>>()).unwrap_or_default(),
+        })
+    }
+
+    pub fn diagnostics_log_directory(&self) -> PathBuf { self.runtime_dir.join("logs") }
+
+    fn runtime_status_bytes(&self) -> io::Result<Vec<u8>> {
         if !self.runtime_dir.join("host.json").is_file()
             && !self.runtime_dir.join("runtime-host.json").is_file()
         {
-            return Ok(RuntimeStatus::Stopped);
+            return Ok(br#"{"running":false}"#.to_vec());
         }
         let mut command = windowless_command(&self.executable);
         command
@@ -2099,7 +2291,7 @@ impl RuntimeCliBridge {
                 "CLI output exceeded 128 KiB",
             ));
         }
-        parse_status(&bytes)
+        Ok(bytes)
     }
 }
 
@@ -2133,15 +2325,39 @@ fn validate_display_name(name: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// `create` reaches the CLI only in the exact two-argument form produced by
-/// `terminal::create_terminal_verb`; every other shape is rejected before a
-/// process is spawned.
+/// Only exact terminal create forms; never accept arbitrary CLI arguments.
 fn is_create_terminal_args(args: &[OsString]) -> bool {
-    const FLAG: &str = "--workspace-id=";
-    args.len() == 2
-        && args[1]
-            .to_str()
-            .is_some_and(|arg| arg.len() > FLAG.len() && arg.starts_with(FLAG))
+    let valid=args.get(1).and_then(|arg|arg.to_str()).and_then(|arg|arg.strip_prefix("--workspace-id="))
+        .is_some_and(crate::external_terminal::valid_id);
+    if !valid{return false;}
+    let mut tail=args[2..].iter();
+    let first=tail.next();
+    let shell=if first.is_some_and(|arg|arg=="--if-empty"){tail.next()}else{first};
+    if tail.next().is_some(){return false;}
+    match shell {
+        None=>true,
+        Some(value)=>value.to_str().and_then(|arg|arg.strip_prefix("--desktop-shell="))
+            .is_some_and(|shell|shell=="auto"||alera_core::windows_terminal_shell::valid_pwsh_shape(shell)),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn powershell7_terminal_create_allowlist_only_accepts_fixed_desktop_shell_shapes(){
+    use crate::terminal::{create_terminal_verb,create_desktop_shell_terminal_verb};
+    assert!(is_create_terminal_args(&create_terminal_verb("ws-123").unwrap()));
+    for initial in [true,false]{
+        let args=create_desktop_shell_terminal_verb("ws-123","auto",initial).unwrap();
+        assert!(is_create_terminal_args(&args));
+        let mut injected=args.clone();
+        injected.push("--command=echo nope".into());
+        assert!(!is_create_terminal_args(&injected));
+    }
+    for invalid in ["pwsh","pwsh.exe","cmd.exe","auto --command=bad","../pwsh.exe"] {
+        assert!(create_desktop_shell_terminal_verb("ws-123",invalid,false).is_err());
+    }
+    let legacy=vec!["create".into(),"--workspace-id=ws-123".into(),"--if-empty".into()];
+    assert!(is_create_terminal_args(&legacy));
 }
 
 fn is_create_agent_terminal_args(args: &[OsString]) -> bool {
@@ -2242,7 +2458,7 @@ fn parse_status(bytes: &[u8]) -> io::Result<RuntimeStatus> {
     }
 }
 
-fn default_runtime_dir() -> PathBuf {
+pub fn default_runtime_dir() -> PathBuf {
     // Classic Flutter stores its active Host under the app support directory,
     // NOT at the standalone CLI fallback ~/.alera/runtime. Prefer that
     // existing Host when no explicit runtime was requested. GPUI still never
@@ -2532,6 +2748,71 @@ fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> i
         Some("private-cloud-cancel-sign-in") => response["cancelled"].is_boolean(),
         Some("sidebar-order-get" | "sidebar-order-move" | "sidebar-sort-set") => {
             SidebarOrderPrefs::from_json(response).is_ok()
+        }
+        Some("account-status") => response.as_object().is_some_and(|o| o.len() == 4)
+            && response["cloudEnabled"] == false && response["signInPending"].is_boolean()
+            && response.get("identity").is_some_and(|v| v.is_null() || (v["email"].is_string() && v["runtimeId"].is_string() && v["providers"].is_array()))
+            && response["push"]["enabled"] == false && ["attention","done","terminalExit"].iter().all(|k| response["push"][*k].is_boolean()),
+        Some("automations") => {
+            let row=|v:&Value| v["id"].as_str().is_some_and(|s|validate_catalog_identifier(s).is_ok())
+                && v["name"].is_string() && v["revision"].as_i64().is_some_and(|r|r>=0)
+                && v["updatedAt"].is_string() && v["approved"].is_boolean() && v["circuitOpened"].is_boolean()
+                && matches!(v["state"].as_str(),Some("draft"|"active"|"paused"|"blocked"|"archived"|"trashed"));
+            let policy=response.as_object().is_some_and(|o|o.len()==4)
+                &&response["id"].as_str().is_some_and(|id|validate_catalog_identifier(id).is_ok())
+                &&response["policy"].as_object().is_some_and(|p|p.len()==2&&match response["policyKind"].as_str(){
+                    Some("agent")=>response["repoDeclared"].is_null()&&["mayActivateOrEditActive","mayExecute"].iter().all(|k|p.get(*k).is_some_and(Value::is_boolean)),
+                    Some("project")=>response["repoDeclared"].is_boolean()&&["restrictive","localApproved"].iter().all(|k|p.get(*k).is_some_and(Value::is_boolean)),
+                    _=>false,
+                });
+            policy||(response["bundle"].is_object()&&response["bundle"]["schemaVersion"]=="1"&&response["bundle"]["definitions"].is_array())
+                || (response["keys"].as_array().is_some_and(|a|a.len()<=800&&a.iter().all(Value::is_string))&&["definitions","templates","tags"].iter().all(|k|response[*k].as_u64().is_some_and(|n|n<=200)))
+                || (response["items"].as_array().is_some_and(|a|a.len()<=200&&a.iter().all(row)&&response["imported"].as_u64()==Some(a.len() as u64)))
+                || (response["items"].as_array().is_some_and(|a|a.len()<=200&&a.iter().all(row)&&response["total"].as_u64().is_some_and(|t|t>=a.len() as u64)))
+                || (row(&response["automation"])&&response["runs"].as_array().is_some_and(|a|a.len()<=100)
+                    &&response["audit"].as_array().is_some_and(|a|a.len()<=100)&&response["occurrences"].as_array().is_some_and(|a|a.len()<=6))
+        },
+        Some("quota-settings") => response.as_object().is_some_and(|o|o.len()==5)
+            && response["revision"].as_i64().is_some_and(|n|n>=0)
+            && response["claudeDefaultEnabled"].is_boolean() && response["claudeDefaultShowInUsage"].is_boolean()
+            && response["claudeProfiles"].as_array().is_some_and(|rows|rows.len()<=128&&rows.iter().all(|r|r["alias"].is_string()&&r["profile"].is_string()&&r["showInUsage"].is_boolean()&&(r["usageDisplayName"].is_null()||r["usageDisplayName"].is_string())))
+            && response["environment"].as_object().is_some_and(|v|v.len()==5&&["kimiApiKey","zaiApiKey","zaiBaseUrl","minimaxApiKey","minimaxApiHost"].iter().all(|k|v.get(*k).is_some_and(Value::is_string))),
+        Some("skill-install") => response.as_object().is_some_and(|o|o.len()==4)
+            && response["skill"].as_str().is_some_and(|s|crate::skill_install::package(s).is_some())
+            && response["succeeded"].is_boolean()
+            && (response["hookWarningCount"].is_null()||response["hookWarningCount"].as_u64().is_some_and(|n|n<=128))
+            && response["attempts"].as_array().is_some_and(|rows|(1..=2).contains(&rows.len())
+                &&rows.iter().all(|a|matches!(a["runner"].as_str(),Some("npx"|"bunx"))&&a["exitCode"].as_i64().is_some()&&a["runnerMissing"].is_boolean()&&a["output"].as_str().is_some_and(|s|s.len()<=4096))
+                &&(rows.last().and_then(|a|a["exitCode"].as_i64())==Some(0))==(response["succeeded"]==true)),
+        Some("remote-hosts") => response.as_object().is_some_and(|o|o.len()==3)
+            && response["targets"].as_array().is_some_and(|rows|rows.len()<=256&&rows.iter().all(|r|r["id"].as_str().is_some_and(|s|validate_catalog_identifier(s).is_ok())&&r["alias"].is_string()&&r["host"].is_string()&&r["updatedAt"].is_string()&&r["port"].as_u64().is_some_and(|p|(1..=65535).contains(&p))))
+            && (response["plan"].is_null()||response["plan"].is_object())
+            && (response["selectedId"].is_null()||response["selectedId"].is_string()),
+        Some("mobile-pairing-create") => crate::mobile_pairing::valid_grant(response),
+        Some("mobile-status" | "mobile-gateway-set" | "mobile-device-action" | "mobile-gateway-configure") => response.as_object().is_some_and(|o| o.len() == 5)
+            && response["lanAddresses"].as_array().is_some_and(|rows|rows.len()<=256&&rows.iter().all(|v|v.as_str().and_then(|s|s.parse::<std::net::Ipv4Addr>().ok()).is_some_and(|ip|ip.is_private())))
+            && response["gatewayRunning"].is_boolean() && response["gateway"]["enabled"].is_boolean()
+            && response["gateway"]["bindHost"].is_string() && response["gateway"]["port"].as_u64().is_some_and(|p| (1..=65535).contains(&p))
+            && response["gateway"]["endpointMode"].is_string()
+            && response["devices"].as_array().is_some_and(|rows| rows.len() <= 512 && rows.iter().all(|r| r["id"].as_str().is_some_and(|s| validate_catalog_identifier(s).is_ok()) && r["displayName"].is_string()))
+            && response["activePairings"].as_array().is_some_and(|rows| rows.len() <= 128 && rows.iter().all(|r|r["id"].as_str().is_some_and(|s|validate_catalog_identifier(s).is_ok()) && r["expiresAt"].is_string())),
+        Some("auto-archive-idle") => response.as_object().is_some_and(|o| o.len() == 1)
+            && response["archivedWorkspaceIds"].as_array().is_some_and(|ids| ids.len() <= 32 && ids.iter().all(|id| id.as_str().is_some_and(|s| validate_catalog_identifier(s).is_ok()))),
+        Some("runtime-quit") => match response["status"].as_str() {
+            Some("notRunning" | "leftOpen" | "stopped" | "unknown") => response.as_object().is_some_and(|o| o.len() == 1),
+            Some("busy") => response["instance"].as_str().is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+                && ["agents","sessions","jobs","push"].iter().all(|key| response[*key].as_u64().is_some())
+                && response.as_object().is_some_and(|o| o.len() == 6),
+            _ => false,
+        },
+        Some("shell-environment-reload")=>response.as_object().is_some_and(|o|o.len()==3)
+            && response["supported"].is_boolean() && response["pathEntryCount"].as_u64().is_some()
+            && response["variableCount"].as_u64().is_some()
+            && (response["supported"]==true || (response["pathEntryCount"]==0 && response["variableCount"]==0)),
+        Some("workspace-directory-get" | "workspace-directory-set") => {
+            response.as_object().is_some_and(|object| object.len() == 2)
+                && response["revision"].as_i64().is_some_and(|revision| revision >= 0)
+                && response.get("workspaceDirectory").is_some_and(|value| value.is_null() || value.as_str().is_some_and(|path| !path.trim().is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control)))
         }
         Some("agent-hooks-get") => parse_agent_hook_settings_snapshot(response).is_ok(),
         Some("agent-hooks-cas") => parse_versioned_agent_hook_settings(response).is_ok(),

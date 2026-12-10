@@ -3,8 +3,199 @@ part of 'workspace_tabs_screen.dart';
 // ignore_for_file: invalid_use_of_protected_member
 
 extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
+  Future<void> _closeReviewedTabs(MobileTabClosePlan plan) async {
+    if (!mounted ||
+        _closingTabs ||
+        plan.targets.isEmpty ||
+        _savingEditors.isNotEmpty) {
+      return;
+    }
+    final scope = _scope;
+    final epoch = _scopeEpoch;
+    final observedWorkspace = ref.read(workspaceClientProvider(scope.$1)).value;
+    final observedTerminal = ref.read(terminalClientProvider(scope.$1)).value;
+    if (observedWorkspace is! MobileObservedTabRemoval ||
+        observedTerminal == null) {
+      return;
+    }
+    final remover = observedWorkspace as MobileObservedTabRemoval;
+    final title = plan.scope == MobileTabCloseScope.others
+        ? 'Close other tabs?'
+        : 'Close tabs to the right?';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        scrollable: true,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Keep ${plan.anchor.displayTitle}. Close the following ${plan.targets.length} shared Host tabs. Running terminal and Agent processes will stop.',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${plan.skipped} excluded · pins, unsent work, transferred or unsupported tabs are kept. Editors are kept because desktop unsaved edits cannot be verified.',
+            ),
+            const Divider(),
+            for (final tab in plan.targets)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  tab.displayTitle,
+                  style: Theme.of(dialogContext).textTheme.bodyMedium,
+                ),
+              ),
+            const SizedBox(height: 8),
+            const Text(
+              'Closes are sequential. If the list changes or a reply is not confirmed, remaining closes stop.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text('Close ${plan.targets.length} tabs'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        !_sameScope(scope, epoch) ||
+        _closingTabs ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+
+    bool currentConnection() =>
+        _sameScope(scope, epoch) &&
+        ref.read(workspaceClientProvider(scope.$1)) is AsyncData &&
+        identical(
+          ref.read(workspaceClientProvider(scope.$1)).value,
+          observedWorkspace,
+        ) &&
+        ref.read(terminalClientProvider(scope.$1)) is AsyncData &&
+        identical(
+          ref.read(terminalClientProvider(scope.$1)).value,
+          observedTerminal,
+        );
+    bool checkRemaining(
+      List<WorkspaceTabSummary> fresh,
+      List<WorkspaceTabSummary> remaining,
+    ) {
+      final ordered = _orderedTabs(fresh);
+      final seen = <String>{};
+      if (ordered.any(
+        (tab) => tab.workspaceId != scope.$2 || !seen.add(tab.id),
+      )) {
+        return false;
+      }
+      final index = ordered.indexWhere(
+        (tab) => _sameTabIdentity(plan.anchor, tab),
+      );
+      if (index < 0) return false;
+      final protected = _protectedTabIds();
+      for (final target in remaining) {
+        final targetIndex = ordered.indexWhere((tab) => tab.id == target.id);
+        if (targetIndex < 0 ||
+            (plan.scope == MobileTabCloseScope.right && targetIndex <= index)) {
+          return false;
+        }
+        final actual = ordered[targetIndex];
+        if (!canBatchCloseMobileTab(actual, protected) ||
+            !matchesMobileTabCloseObservation(target, actual)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    _cancelPendingSwipeAttach();
+    setState(() => _closingTabs = true);
+    var closed = 0;
+    var stopped = false;
+    var uncertain = false;
+    // Leave the active view until last, avoiding intermediate PTY attachments.
+    final current = ref.read(tabsControllerProvider(scope.$1, scope.$2)).value;
+    final active = current == null ? null : _selectedTab(current)?.id;
+    final remaining = [
+      ...plan.targets.where((tab) => tab.id != active),
+      ...plan.targets.where((tab) => tab.id == active),
+    ];
+    try {
+      if (!currentConnection()) {
+        stopped = true;
+        return;
+      }
+      var fresh = await observedTerminal.listTabs(scope.$2);
+      while (remaining.isNotEmpty) {
+        if (!currentConnection() || !checkRemaining(fresh, remaining)) {
+          stopped = true;
+          break;
+        }
+        final target = remaining.first;
+        // The existing serialized tab.remove effect also terminates the
+        // matching PTY. Do not issue a separate terminate or invent a lease.
+        // Its ownership check is not a revision/pin CAS; the fresh-list check
+        // above is a client-side guard only.
+        uncertain = true;
+        await remover.removeObservedTab(target);
+        if (!currentConnection()) {
+          stopped = true;
+          break;
+        }
+        fresh = await observedTerminal.listTabs(scope.$2);
+        if (!currentConnection() || fresh.any((tab) => tab.id == target.id)) {
+          stopped = true;
+          break;
+        }
+        uncertain = false;
+        closed++;
+        remaining.removeAt(0);
+        _drafts.remove(target.id);
+        _visits.forgetTab(scope, target.id);
+        if (_rememberedSelection?.tabId == target.id)
+          _rememberedSelection = null;
+        _replayCache.invalidateTabs([_cacheKey(target.id)]);
+        if (active == target.id && _canOpenTab(plan.anchor)) {
+          _selectedTabId = plan.anchor.id;
+        }
+      }
+    } on Object catch (error, stack) {
+      stopped = true;
+      _WorkspaceTabsScreenState._logger.warning(
+        'Reviewed tab close stopped: ${error.runtimeType}',
+        null,
+        stack,
+      );
+    } finally {
+      if (mounted && _sameScope(scope, epoch)) {
+        ref.invalidate(tabsControllerProvider(scope.$1, scope.$2));
+        setState(() => _closingTabs = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              stopped
+                  ? 'Closed $closed of ${plan.targets.length}. ${uncertain ? 'Last close unconfirmed.' : 'Tab list changed or connection unavailable.'} Review before retrying.'
+                  : 'Closed $closed tabs · ${plan.skipped} kept',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _closeTab(WorkspaceTabSummary tab) async {
-    if (!mounted) return;
+    if (!mounted || _closingTabs || _savingEditors.isNotEmpty) return;
+    final scope = _scope;
+    final epoch = _scopeEpoch;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -22,7 +213,7 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
         ],
       ),
     );
-    if (confirmed != true || !mounted) {
+    if (confirmed != true || !_sameScope(scope, epoch)) {
       return;
     }
     final tabsController = ref.read(
@@ -30,8 +221,11 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
     );
     try {
       final closed = await tabsController.closeTab(tab);
-      if (!closed) return;
+      if (!closed || !_sameScope(scope, epoch)) return;
       _drafts.remove(tab.id);
+      _visits.forgetTab(scope, tab.id);
+      if (_rememberedSelection?.tabId == tab.id) _rememberedSelection = null;
+      _replayCache.invalidateTabs([_cacheKey(tab.id)]);
       if (mounted && _selectedTabId == tab.id) {
         setState(() {
           _selectedTabId = null;

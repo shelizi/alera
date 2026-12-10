@@ -2,7 +2,7 @@ import 'package:alera_mobile/src/core/json_payload_fields.dart';
 
 enum MobileWorkspaceGroupBy { none, project, section }
 
-enum MobileWorkbenchSortBy { name, recent, activity }
+enum MobileWorkbenchSortBy { name, recent, activity, manual }
 
 enum MobileWorkspaceKindFilter { all, defaultOnly, nonDefaultOnly }
 
@@ -18,6 +18,9 @@ class const MobileViewPrefs({
   final bool showPinnedWorkspacesBelow = true,
   final MobileWorkbenchSortBy projectSort = MobileWorkbenchSortBy.name,
   final MobileWorkbenchSortBy workspaceSort = MobileWorkbenchSortBy.name,
+  final List<String> projectOrder = const <String>[],
+  final List<String> workspaceOrder = const <String>[],
+  final bool supportsManualOrder = false,
   final MobileWorkspaceKindFilter workspaceKindFilter =
       MobileWorkspaceKindFilter.all,
   final bool showActiveWorkspacesOnly = false,
@@ -38,6 +41,9 @@ class const MobileViewPrefs({
     bool? othersSectionCollapsed,
     MobileWorkbenchSortBy? projectSort,
     MobileWorkbenchSortBy? workspaceSort,
+    List<String>? projectOrder,
+    List<String>? workspaceOrder,
+    bool? supportsManualOrder,
     MobileWorkspaceKindFilter? workspaceKindFilter,
     bool? showActiveWorkspacesOnly,
     Set<String>? selectedProjectIds,
@@ -60,6 +66,9 @@ class const MobileViewPrefs({
           othersSectionCollapsed ?? this.othersSectionCollapsed,
       projectSort: projectSort ?? this.projectSort,
       workspaceSort: workspaceSort ?? this.workspaceSort,
+      projectOrder: projectOrder ?? this.projectOrder,
+      workspaceOrder: workspaceOrder ?? this.workspaceOrder,
+      supportsManualOrder: supportsManualOrder ?? this.supportsManualOrder,
       workspaceKindFilter: workspaceKindFilter ?? this.workspaceKindFilter,
       showActiveWorkspacesOnly:
           showActiveWorkspacesOnly ?? this.showActiveWorkspacesOnly,
@@ -74,6 +83,8 @@ class const MobileViewPrefs({
   }
 
   factory fromJson(Map<String, Object?> json) {
+    final projectOrder = _orderedIds(json['projectOrder']);
+    final workspaceOrder = _orderedIds(json['workspaceOrder']);
     return MobileViewPrefs(
       groupBy:
           MobileWorkspaceGroupBy.values
@@ -91,15 +102,16 @@ class const MobileViewPrefs({
       allSectionCollapsed: json['allSectionCollapsed'] == true,
       showPinnedWorkspacesBelow:
           json['showPinnedWorkspacesBelow'] as bool? ?? true,
-      projectSort: MobileWorkbenchSortBy.values.byName(
-        json.optionalString('projectSort') ?? 'name',
-      ),
-      workspaceSort: MobileWorkbenchSortBy.values.byName(
-        json.optionalString('workspaceSort') ?? 'name',
-      ),
-      workspaceKindFilter: MobileWorkspaceKindFilter.values.byName(
-        json.optionalString('workspaceKindFilter') ?? 'all',
-      ),
+      projectSort: _sortBy(json['projectSort']),
+      workspaceSort: _sortBy(json['workspaceSort']),
+      projectOrder: projectOrder ?? const [],
+      workspaceOrder: workspaceOrder ?? const [],
+      supportsManualOrder: projectOrder != null && workspaceOrder != null,
+      workspaceKindFilter:
+          MobileWorkspaceKindFilter.values
+              .where((value) => value.name == json['workspaceKindFilter'])
+              .firstOrNull ??
+          MobileWorkspaceKindFilter.all,
       showActiveWorkspacesOnly: json['showActiveWorkspacesOnly'] == true,
       selectedProjectIds: json.stringList('selectedProjectIds').toSet(),
       selectedTagIds: json.stringList('selectedTagIds').toSet(),
@@ -117,6 +129,22 @@ class const MobileViewPrefs({
     );
   }
 
+  static MobileWorkbenchSortBy _sortBy(Object? raw) =>
+      MobileWorkbenchSortBy.values
+          .where((value) => value.name == raw)
+          .firstOrNull ??
+      MobileWorkbenchSortBy.name;
+
+  static List<String>? _orderedIds(Object? raw) {
+    if (raw is! List ||
+        raw.any((value) => value is! String || value.trim().isEmpty)) {
+      return null;
+    }
+    final ids = raw.cast<String>();
+    if (ids.toSet().length != ids.length) return null;
+    return List.unmodifiable(ids);
+  }
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'groupBy': groupBy.name,
@@ -128,6 +156,8 @@ class const MobileViewPrefs({
       'othersSectionCollapsed': othersSectionCollapsed,
       'projectSort': projectSort.name,
       'workspaceSort': workspaceSort.name,
+      if (supportsManualOrder) 'projectOrder': projectOrder,
+      if (supportsManualOrder) 'workspaceOrder': workspaceOrder,
       'workspaceKindFilter': workspaceKindFilter.name,
       'showActiveWorkspacesOnly': showActiveWorkspacesOnly,
       'selectedProjectIds': selectedProjectIds.toList(),

@@ -32,7 +32,7 @@ jobs:
       - name: Build Native desktop release binary
         run: cargo build --manifest-path desktop_gpui/Cargo.toml --release --locked
       - name: Build companion Alera Runtime CLI
-        run: cargo build --manifest-path rust/Cargo.toml -p alera-cli --bin alera --release --locked
+        run: cargo build --manifest-path rust/Cargo.toml -p alera-cli --bin alera --release --locked --features local-whisper
       - name: Package Native-only preview and checksum
         shell: pwsh
         run: |

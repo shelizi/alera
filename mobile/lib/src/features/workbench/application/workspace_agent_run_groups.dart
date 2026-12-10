@@ -17,7 +17,7 @@ List<WorkspaceAgentRunGroup> groupWorkspaceAgentRuns(
 ) {
   final byKind = <WorkspaceAgentGroupKind, List<AgentPresenceSummary>>{};
   for (final run in runs) {
-    final kind = _groupKindOf(run);
+    final kind = workspaceAgentGroupKind(run);
     byKind.putIfAbsent(kind, () => <AgentPresenceSummary>[]).add(run);
   }
   return <WorkspaceAgentRunGroup>[
@@ -27,7 +27,7 @@ List<WorkspaceAgentRunGroup> groupWorkspaceAgentRuns(
   ];
 }
 
-WorkspaceAgentGroupKind _groupKindOf(AgentPresenceSummary status) {
+WorkspaceAgentGroupKind workspaceAgentGroupKind(AgentPresenceSummary status) {
   if (status.interrupted ?? false) {
     return WorkspaceAgentGroupKind.interrupted;
   }

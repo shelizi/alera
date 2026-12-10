@@ -93,7 +93,7 @@ impl ServerActor {
             return false;
         };
         match request_type {
-            "terminal.create" | "terminal.ensureInitial" => {
+            "terminal.create" | "terminal.ensureInitial" | "terminal.createDesktopShell" => {
                 self.mutation_queue.permits_workspace_execution(
                     &self.runtime_store, workspace_id, None,
                 ).await
@@ -167,6 +167,7 @@ impl ServerActor {
                     | "agent.writeVerified"
                     | "agent.interruptVerified"
                     | "mobile.agent.interruptVerified"
+                    | "mobile.agent.steerVerified"
                     | "terminal.writeObserved"
                     | "terminal.resizeObserved"
                     | "terminal.externalAttach.inspect"
@@ -436,6 +437,11 @@ impl ServerActor {
                         "Mobile clients cannot stop the runtime host.",
                     ));
                 }
+                if let Some(expected) = payload.get("appQuitInstance") {
+                    if expected.as_str() != Some(super::host_status::app_quit_instance()) || self.config.persistent {
+                        return Err(HostError::state("App quit no longer owns this non-persistent runtime."));
+                    }
+                }
                 let force = payload
                     .get("force")
                     .and_then(Value::as_bool)
@@ -520,6 +526,7 @@ impl ServerActor {
                 Ok(json!({}))
             }
             "mobile.agent.interruptVerified" => Err(HostError::state("Mobile interrupt was not queued.")),
+            "mobile.agent.steerVerified" => Err(HostError::state("Mobile Agent instruction was not queued.")),
             "terminal.externalAttach.inspect" => self.inspect_external_attach(payload).await,
             "terminal.read" | "terminal.externalAttach.read" => {
                 self.require_auth(client_id)?;
@@ -644,6 +651,26 @@ impl ServerActor {
             "terminal.runningProcesses" => {
                 self.require_auth(client_id)?;
                 let session_id = self.require_session_id(payload)?;
+                // Legacy Classic callers retain the original payload. The
+                // Native inspection requires both exact owner IDs; a missing
+                // session or a timed-out sweep cannot be mistaken for idle.
+                if payload.get("expectedWorkspaceId").is_some() || payload.get("expectedTabId").is_some(){
+                    let session=self.sessions.get(&session_id).ok_or_else(||HostError::state("Terminal no longer exists"))?;
+                    if payload.get("expectedWorkspaceId").and_then(Value::as_str)!=Some(session.workspace_id.as_str())
+                        || payload.get("expectedTabId").and_then(Value::as_str)!=Some(session.tab_id.as_str()){
+                        return Err(HostError::state("Terminal inspection identity changed"));
+                    }
+                    let workspace=session.workspace_id.clone();
+                    let tab=session.tab_id.clone();
+                    let running=session.running();
+                    let shell=session.shell();
+                    let working=running && self.agent_presence.get(&session_id).is_some_and(|presence|presence.state.as_str()=="working");
+                    let processes=if !running || working {Some(Vec::new())}
+                        else if let Some(shell)=shell {crate::terminal_host::resources::inspect_session_running_processes(shell).await}
+                        else {None};
+                    return Ok(json!({"sessionId":session_id,"workspaceId":workspace,"tabId":tab,
+                        "running":running,"agentWorking":working,"checked":processes.is_some(),"processes":processes.unwrap_or_default()}));
+                }
                 let shell = self.sessions.get(&session_id).and_then(|s| s.shell());
                 let processes =
                     crate::terminal_host::resources::sweep_session_running_processes(shell).await;
@@ -834,6 +861,11 @@ impl ServerActor {
             "terminal.create" => {
                 self.require_auth(client_id)?;
                 self.create_mobile_terminal(client_id, payload).await
+            }
+            "terminal.createDesktopShell" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.create_desktop_shell_terminal(client_id, payload).await
             }
             "terminal.ensureInitial" => {
                 self.require_auth(client_id)?;
@@ -1153,6 +1185,36 @@ impl ServerActor {
                 self.upsert_workspace_activity(client_id, payload).await
             }
             "workspaceActivity.remove" => self.remove_workspace_activity(client_id, payload).await,
+            "workspace.autoArchiveIdle" => {
+                self.require_auth(client_id)?;
+                if self.is_mobile_client(client_id) {
+                    return Err(HostError::unauthorized("Automatic archival is local only."));
+                }
+                let days = payload["expectedDays"].as_i64().filter(|n| (1..=36_500).contains(n))
+                    .ok_or_else(|| HostError::format("Invalid archive threshold."))?;
+                let ids: Vec<String> = serde_json::from_value(payload["workspaceIds"].clone())
+                    .map_err(|_| HostError::format("Invalid workspace ID list."))?;
+                if ids.len() > 32 || ids.iter().any(|id| id.is_empty() || id.len() > 128 || id.chars().any(char::is_control)) {
+                    return Err(HostError::format("Invalid workspace ID list."));
+                }
+                let mut archived = Vec::new();
+                // Automatic archival must not join destructive workspace
+                // cleanup or terminate a running Agent/PTY.
+                if self.managed_workspace_jobs == 0 && self.mutation_queue.outstanding() == 0 && self.coordinators.is_empty() {
+                    let now = chrono::Utc::now();
+                    let mut seen = std::collections::HashSet::new();
+                    for id in ids {
+                        if !seen.insert(id.clone()) || self.sessions.values().any(|session| session.workspace_id == id) {
+                            continue;
+                        }
+                        let changed = self.runtime_store.archive_idle_workspace_if_safe(&id, days, now)
+                            .await.map_err(|error| HostError::state(error.to_string()))?;
+                        if changed { archived.push(id); }
+                    }
+                }
+                if !archived.is_empty() { self.broadcast_workspaces_changed(None); }
+                Ok(json!({"archivedWorkspaceIds":archived}))
+            }
             "agentPresence.list" => {
                 self.require_auth(client_id)?;
                 Ok(self.agent_presence_items())
@@ -1298,6 +1360,9 @@ impl ServerActor {
             "tab.upsert" => {
                 self.require_auth(client_id)?;
                 let mut tab: WorkspaceTabRecord = parse_payload(payload)?;
+                if tab.payload.get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY).is_some() {
+                    return Err(HostError::state("Only the local desktop shell creation route may record a terminal shell"));
+                }
                 if let Some(stored) = WorkspaceTabStoreHandler::new(&self.runtime_store)
                     .find(&tab.id)
                     .await?
@@ -1442,6 +1507,11 @@ impl ServerActor {
                 self.require_request_allowed(client_id, request_type)?;
                 super::mobile_agent_terminal_requests::publish_desktop_overrides(&self.runtime_store, payload).await
             }
+            "mobile.agentTerminal.receipt" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.read_mobile_agent_terminal_receipt(client_id, payload).await
+            }
             "mobile.agentTerminal.open" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
@@ -1512,6 +1582,22 @@ impl ServerActor {
                 self.require_request_allowed(client_id, request_type)?;
                 super::ai_dictation_requests::cancel(payload)
             }
+            "aiText.nativeSpeech.plan" => {
+                self.require_authenticated_local_request(client_id, request_type)?;
+                self.native_speech_plan().await
+            }
+            "aiDictation.nativeSettings.get" => {
+                self.require_authenticated_local_request(client_id, request_type)?;
+                self.native_remote_dictation_settings(None).await
+            }
+            "aiDictation.nativeSettings.cas" => {
+                self.require_authenticated_local_request(client_id, request_type)?;
+                self.native_remote_dictation_settings(Some(payload)).await
+            }
+            "aiDictation.nativeCredentials.edit" => {
+                self.require_authenticated_local_request(client_id, request_type)?;
+                self.edit_native_remote_credential(payload).await
+            }
             "aiDictation.credentials.status" => {
                 self.require_authenticated_local_request(client_id, request_type)?;
                 self.ai_dictation_credential_status(payload).await
@@ -1562,11 +1648,13 @@ impl ServerActor {
             "sshTarget.bootstrap.start" => {
                 self.require_auth(client_id)?;
                 let request: SshTargetBootstrapRequest = parse_payload(payload)?;
+                self.verify_ssh_target_revision(&request.target_id,payload,false).await?;
                 self.start_ssh_bootstrap_job(client_id, request).await
             }
             "sshTarget.bootstrap.cancel" => {
                 self.require_auth(client_id)?;
                 let id = require_string_key(payload, "id")?;
+                self.verify_ssh_target_revision(&id,payload,false).await?;
                 self.cancel_ssh_bootstrap_job(&id).await
             }
             "sshTarget.bootstrap.jobs" => {

@@ -328,6 +328,21 @@ impl QuickOpenInput {
 
     /// Host-owned Custom Prompt requires real newlines, not Quick Open query
     /// filtering. This mode is opt-in and does not alter search or Terminal.
+    pub fn text_action_prompt(cx: &mut Context<Self>) -> Self {
+        let mut input = Self::with_placeholder("Instruction (up to 16 KiB)", cx);
+        input.multiline_mode = true;
+        input.max_input_bytes = 16 * 1024;
+        input
+    }
+
+    /// Automation prompt and advanced policy documents preserve multiline text.
+    pub fn automation_input(placeholder: impl Into<String>, multiline: bool, cx: &mut Context<Self>) -> Self {
+        let mut input=Self::with_placeholder(placeholder,cx);
+        input.multiline_mode=multiline;
+        input.max_input_bytes=if multiline {128*1024}else{4096};
+        input
+    }
+
     pub fn profile_multiline(cx: &mut Context<Self>) -> Self {
         let mut input =
             Self::with_placeholder("Custom Prompt (up to 8 KiB, Enter for newline)…", cx);
@@ -552,7 +567,7 @@ impl QuickOpenInput {
         cx.notify();
     }
 
-    fn render_native_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn ensure_native_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.native_form.is_none() {
             let initial = self.text.clone();
             let placeholder = self.placeholder.clone();
@@ -604,6 +619,17 @@ impl QuickOpenInput {
             }
         }
 
+    }
+
+    /// Mount the real Kit input before requesting focus from an action.
+    pub(super) fn focus_native_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal_mode { return; }
+        self.ensure_native_form(window, cx);
+        window.focus(&self.focus_handle(cx), cx);
+    }
+
+    fn render_native_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        self.ensure_native_form(window, cx);
         let value_dirty = std::mem::take(&mut self.native_value_dirty);
         let placeholder_dirty = std::mem::take(&mut self.native_placeholder_dirty);
         let form = self.native_form.as_ref().expect("native form initialized");

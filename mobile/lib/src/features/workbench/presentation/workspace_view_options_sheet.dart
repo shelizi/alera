@@ -4,6 +4,8 @@ import 'package:alera_mobile/src/features/runtime/domain/project_selection_order
 import 'package:alera_mobile/src/features/workbench/application/mobile_view_prefs_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_manual_sidebar_order.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/manual_sidebar_order_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -30,6 +32,66 @@ class const _WorkspaceViewOptions({
     AleraDropdownFieldEntry(value: .recent, label: 'Recent'),
     AleraDropdownFieldEntry(value: .activity, label: 'Agent Activity'),
   ];
+
+  List<AleraDropdownFieldEntry<MobileWorkbenchSortBy>> _entries(
+    MobileViewPrefs prefs,
+    MobileWorkbenchSortBy selected, {
+    bool section = false,
+  }) => [
+    ..._sortEntries,
+    if ((!section && prefs.supportsManualOrder) || selected == .manual)
+      const AleraDropdownFieldEntry(value: .manual, label: 'Manual'),
+  ];
+
+  Future<void> _editOrder(
+    BuildContext context,
+    WidgetRef ref,
+    MobileViewPrefs prefs, {
+    required bool projects,
+  }) async {
+    final controller = ref.read(
+      mobileViewPrefsControllerProvider(hostId).notifier,
+    );
+    final positions = manualSidebarPositions(
+      projects ? prefs.projectOrder : prefs.workspaceOrder,
+    );
+    final projectNames = {
+      for (final project in data.projects) project.id: project.name,
+    };
+    final items =
+        <ManualSidebarItem>[
+          if (projects)
+            for (final project in data.projects)
+              (id: project.id, name: project.name, subtitle: project.repoPath)
+          else
+            for (final workspace in data.workspaces)
+              if (!workspace.isArchived)
+                (
+                  id: workspace.id,
+                  name: workspace.name,
+                  subtitle:
+                      '${projectNames[workspace.projectId] ?? workspace.projectId} · ${workspace.branch ?? workspace.path}',
+                ),
+        ]..sort(
+          (a, b) =>
+              compareManualSidebarItems(a.id, b.id, a.name, b.name, positions),
+        );
+    if (items.isEmpty) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ManualSidebarOrderScreen(
+          title: projects ? 'Project Order' : 'Workspace Order',
+          items: items,
+          onSave: (ids) => controller.saveManualOrder(
+            projects: projects,
+            observed: prefs,
+            originalIds: items.map((item) => item.id).toList(),
+            orderedIds: ids,
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -86,21 +148,44 @@ class const _WorkspaceViewOptions({
                 onChanged: groupByProject
                     ? controller.setProjectSort
                     : controller.setSectionSort,
-                entries: _sortEntries,
+                entries: _entries(
+                  prefs,
+                  groupByProject ? prefs.projectSort : prefs.sectionSort,
+                  section: !groupByProject,
+                ),
               ),
+              if (groupByProject &&
+                  prefs.supportsManualOrder &&
+                  prefs.projectSort == .manual)
+                OutlinedButton.icon(
+                  onPressed: data.projects.isEmpty
+                      ? null
+                      : () => _editOrder(context, ref, prefs, projects: true),
+                  icon: const Icon(Icons.reorder),
+                  label: const Text('Edit Project Order'),
+                ),
               const SizedBox(height: AleraTokens.space12),
               AleraDropdownField<MobileWorkbenchSortBy>(
                 labelText: 'Then Workspaces By',
                 value: prefs.workspaceSort,
                 onChanged: controller.setWorkspaceSort,
-                entries: _sortEntries,
+                entries: _entries(prefs, prefs.workspaceSort),
               ),
             ] else
               AleraDropdownField<MobileWorkbenchSortBy>(
                 labelText: 'Sort Workspaces By',
                 value: prefs.workspaceSort,
                 onChanged: controller.setWorkspaceSort,
-                entries: _sortEntries,
+                entries: _entries(prefs, prefs.workspaceSort),
+              ),
+            if (prefs.supportsManualOrder && prefs.workspaceSort == .manual)
+              OutlinedButton.icon(
+                onPressed:
+                    data.workspaces.every((workspace) => workspace.isArchived)
+                    ? null
+                    : () => _editOrder(context, ref, prefs, projects: false),
+                icon: const Icon(Icons.reorder),
+                label: const Text('Edit Workspace Order'),
               ),
             const SizedBox(height: AleraTokens.space12),
             AleraDropdownField<MobileWorkspaceKindFilter>(

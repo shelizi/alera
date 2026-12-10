@@ -27,6 +27,17 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(error.to_string()))?
             .ok_or_else(|| HostError::state(format!("automation not found: {id}")))?;
+        // Optional reviewed definition binding for the native desktop. The
+        // existing run-mode and actor authorization below remain authoritative.
+        if payload.get("expectedRevision").is_some() || payload.get("expectedUpdatedAt").is_some() || payload.get("expectedState").is_some() {
+            if payload["expectedRevision"].as_i64()!=Some(definition.revision)
+                || payload["expectedState"].as_str()!=Some(definition.state.as_str())
+                || !definition.state.is_editable() || definition.circuit_opened
+                || !payload["expectedUpdatedAt"].as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok())
+                    .is_some_and(|t|t.with_timezone(&Utc)==definition.updated_at) {
+                return Err(HostError::state("Automation changed; review before running."));
+            }
+        }
         let draft_test = payload
             .get("draftTest")
             .and_then(Value::as_bool)

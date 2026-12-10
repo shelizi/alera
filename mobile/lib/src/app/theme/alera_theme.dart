@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/horizontal_page_transition.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:flutter/material.dart';
 
@@ -122,7 +123,7 @@ ThemeData buildAleraMobileDarkTheme() {
     pageTransitionsTheme: PageTransitionsTheme(
       builders: {
         ...base.pageTransitionsTheme.builders,
-        TargetPlatform.android: const PredictiveBackPageTransitionsBuilder(),
+        TargetPlatform.android: const AleraHorizontalPageTransitionsBuilder(),
       },
     ),
     textTheme: textTheme,

@@ -186,10 +186,35 @@ try{
                 Copy-DesktopSharedCli $shared $cli
             }else{
                 Write-Host '==> Compile matching Runtime CLI sidecar from the same source'
-                Cargo-Logged @('+1.98.0','build','--manifest-path','rust/Cargo.toml','-p','alera-cli','--bin','alera','--release','--locked','--target','x86_64-pc-windows-msvc','--target-dir',$cliTarget) $cliLog
+                # Native voice input requires the CPU baseline. Reuse the
+                # installed Visual Studio CMake if it is not already on PATH.
+                $oldPath=$env:PATH
+                $oldGenerator=$env:CMAKE_GENERATOR
+                try{
+                    if(-not (Get-Command cmake.exe -ErrorAction SilentlyContinue)){
+                        $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+                        if(-not (Test-Path -LiteralPath $vswhere)){throw 'CMake is required to compile the local Whisper sidecar'}
+                        $vs=@(& $vswhere -latest -products '*' -format json | ConvertFrom-Json)
+                        if($vs.Count -ne 1){throw 'Visual Studio CMake installation unavailable'}
+                        $cmake=Join-Path $vs[0].installationPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin'
+                        if(-not (Test-Path -LiteralPath (Join-Path $cmake 'cmake.exe'))){throw 'Visual Studio CMake missing'}
+                        $env:PATH="$cmake;$env:PATH"
+                        if(-not $env:CMAKE_GENERATOR){
+                            if(([version]$vs[0].installationVersion).Major -eq 18){$env:CMAKE_GENERATOR='Visual Studio 18 2026'}
+                            else{$env:CMAKE_GENERATOR='Visual Studio 17 2022'}
+                        }
+                    }
+                    Cargo-Logged @('+1.98.0','build','--manifest-path','rust/Cargo.toml','-p','alera-cli','--bin','alera','--release','--locked','--features','local-whisper','--target','x86_64-pc-windows-msvc','--target-dir',$cliTarget) $cliLog
+                }finally{$env:PATH=$oldPath;$env:CMAKE_GENERATOR=$oldGenerator}
                 $cli=Join-Path $cliTarget 'x86_64-pc-windows-msvc\release\alera.exe'
                 if(-not (Test-Path -LiteralPath $cli -PathType Leaf)){throw 'Missing CLI sidecar'}
             }
+            # A reused Classic executable must expose the same local-only
+            # capability; do not publish an apparently enabled but inert UI.
+            $probeText=@(& $cli native-local-dictation --probe --model whisper-base)
+            if($LASTEXITCODE -ne 0){throw 'Matching local Whisper CLI capability probe failed'}
+            $probe=($probeText -join [Environment]::NewLine) | ConvertFrom-Json
+            if($probe.status -ne 'capabilities' -or $probe.available -ne $true){throw 'Matching Runtime CLI was built without local-whisper'}
         }finally{Pop-Location}
         Write-Host '==> Export genuine native Final-Link inputs, excluding compiled UI EXE'
         $kit=Join-Path $run 'kit'

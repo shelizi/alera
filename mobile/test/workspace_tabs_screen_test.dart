@@ -1,10 +1,16 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/theme/alera_theme.dart';
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
-import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
@@ -13,6 +19,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:xterm2/xterm.dart';
 
 import 'support/fake_terminal_client.dart';
@@ -50,7 +57,146 @@ class _PinClient extends FakeTerminalClient
   }
 }
 
+class _GraphTabClient extends FakeTerminalClient {
+  @override
+  bool get supportsWorkspaceGitHistory => true;
+}
+
+class _GraphRuntime implements MobileRuntimeClient {
+  final requests = <(String, MobileGitBranchScope, String?, int)>[];
+  @override
+  bool get supportsWorkspaceGitHistory => true;
+  @override
+  bool get supportsWorkspaceGitHistoryPaging => true;
+  @override
+  bool get supportsWorkspaceGitIntegrate => false;
+  @override
+  bool get supportsWorkspaceGitBranchHistory => true;
+  @override
+  bool get supportsWorkspaceGitCompare => false;
+
+  @override
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
+    String workspaceId, {
+    required MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selectedBranch,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    requests.add((workspaceId, scope, selectedBranch?.name, limit));
+    return MobileWorkspaceGitHistory(
+      branch: 'main',
+      branchScope: scope.wireName,
+      selectedBranch: selectedBranch,
+      paged: true,
+      refs: const [
+        MobileWorkspaceGitRef(
+          name: 'feature/topic',
+          commitId: 'abc',
+          remote: false,
+        ),
+      ],
+      commits: const [
+        MobileWorkspaceGitCommit(
+          id: 'abc',
+          summary: 'A real commit',
+          message: 'A real commit',
+          author: 'Author',
+          timestamp: 10,
+          parents: [],
+        ),
+      ],
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _GraphConnection extends HostConnectionController {
+  _GraphConnection(this.client);
+  final MobileRuntimeClient client;
+  @override
+  Future<MobileRuntimeClient> build(String hostId) async => client;
+}
+
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('active tab has an explicit outline, fill and title emphasis', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = FakeTerminalClient()
+      ..tabs = [
+        fakeTab(id: 'a', title: 'Agent'),
+        fakeTab(id: 'b', title: 'Terminal'),
+      ];
+    addTearDown(client.dispose);
+    final theme = buildAleraMobileDarkTheme();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalClientProvider('host-1').overrideWith((ref) async => client),
+          workspaceClientProvider('host-1').overrideWith((ref) async => client),
+        ],
+        child: MaterialApp(
+          theme: theme,
+          home: const WorkspaceTabsScreen(
+            hostId: 'host-1',
+            initialTabId: 'b',
+            workspace: WorkspaceSummary(
+              id: 'workspace-1',
+              projectId: 'project-1',
+              name: 'Workspace',
+              path: '/repo',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    InputChip chip(String id) => tester.widget<InputChip>(
+      find.byKey(ValueKey('workspace-tab-chip-$id')),
+    );
+    void expectSelection(String activeId, String inactiveId) {
+      final active = chip(activeId);
+      final inactive = chip(inactiveId);
+      final colors = theme.colorScheme;
+      expect(active.selected, isTrue);
+      expect(inactive.selected, isFalse);
+      expect(active.side?.color, colors.primary);
+      expect(inactive.side?.color, colors.outlineVariant);
+      expect(active.side?.width, AleraTokens.strokeSm);
+      expect(
+        active.color?.resolve({WidgetState.selected}),
+        isNot(inactive.color?.resolve({})),
+      );
+      expect(
+        active.color?.resolve({WidgetState.selected, WidgetState.disabled}),
+        active.color?.resolve({WidgetState.selected}),
+      );
+      expect(active.labelStyle?.fontWeight, FontWeight.w600);
+      expect(inactive.labelStyle?.fontWeight, FontWeight.w400);
+      expect(active.labelStyle?.color, colors.onSurface);
+      expect(inactive.labelStyle?.color, colors.onSurfaceVariant);
+      expect(active.onDeleted, isNotNull);
+      expect(inactive.onDeleted, isNull);
+    }
+
+    expectSelection('b', 'a');
+    await tester.tap(find.text('Agent').hitTestable());
+    await tester.pumpAndSettle();
+    expectSelection('a', 'b');
+    expect(
+      tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+      'a',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'horizontal swipe follows pinned order, skips unsupported tabs and preserves drafts',
     (tester) async {
@@ -98,17 +244,41 @@ void main() {
       await tester.enterText(field, 'unsent first draft');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
-      Future<void> swipeBody(double delta) async {
+      Future<void> swipeBody(double delta, {bool verifyMotion = false}) async {
         final center = tester.getCenter(find.byType(TerminalView));
         await tester.timedDragFrom(
           center,
           Offset(delta, 0),
           const Duration(milliseconds: 500),
         );
+        if (verifyMotion) {
+          await tester.pump();
+          final slide = find.byKey(const ValueKey('directional-tab-slide'));
+          expect(
+            tester.widget<FractionalTranslation>(slide).translation.dx * delta,
+            lessThan(0),
+          );
+          expect(find.byType(TerminalTabView), findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 60));
+          final translation = tester
+              .widget<FractionalTranslation>(slide)
+              .translation
+              .dx;
+          expect(translation.abs(), inExclusiveRange(0, .32));
+          expect(translation * delta, lessThan(0));
+        }
         await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<FractionalTranslation>(
+                find.byKey(const ValueKey('directional-tab-slide')),
+              )
+              .translation,
+          Offset.zero,
+        );
       }
 
-      await swipeBody(-130);
+      await swipeBody(-130, verifyMotion: true);
       expect(selected(), 'tab-2');
       await tester.enterText(field, 'second draft');
       FocusManager.instance.primaryFocus?.unfocus();
@@ -118,7 +288,7 @@ void main() {
       expect(find.text('Third terminal').hitTestable(), findsOneWidget);
       await swipeBody(-130);
       expect(selected(), 'tab-3', reason: 'no wrapping at end');
-      await swipeBody(130);
+      await swipeBody(130, verifyMotion: true);
       expect(selected(), 'tab-2');
       expect(tester.widget<TextField>(field).controller!.text, 'second draft');
       await swipeBody(130);
@@ -129,6 +299,18 @@ void main() {
       );
       await swipeBody(25);
       expect(selected(), 'tab-1');
+      final cancelled = await tester.startGesture(
+        tester.getCenter(find.byType(TerminalView)),
+      );
+      await cancelled.moveBy(const Offset(-130, 0));
+      await tester.pump();
+      await cancelled.cancel();
+      await tester.pumpAndSettle();
+      expect(
+        selected(),
+        'tab-1',
+        reason: 'platform-cancelled swipe never switches',
+      );
       expect(find.text('1/3'), findsOneWidget);
       await tester.tap(find.byTooltip('Switch To Direct Input'));
       await tester.pumpAndSettle();
@@ -175,6 +357,105 @@ void main() {
         ),
         isEmpty,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'rapid swipes attach only the final tab and explicit taps bypass delay',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = FakeTerminalClient()
+        ..tabs = [
+          fakeTab(id: 'a', title: 'A'),
+          fakeTab(id: 'b', title: 'B'),
+          fakeTab(id: 'c', title: 'C'),
+        ];
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            workspaceClientProvider('host-1')
+                .overrideWith((ref) async => client),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceTabsScreen(
+              hostId: 'host-1',
+              initialTabId: 'a',
+              workspace: WorkspaceSummary(
+                id: 'workspace-1',
+                projectId: 'project-1',
+                name: 'Workspace',
+                path: '/repo',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceTabsScreen)),
+      );
+      final middle = terminalSessionControllerProvider('host-1', 'b');
+      List<String> attachedTabs() =>
+          client.attachments.map((item) => item.tabId).toList();
+      TerminalTabView selected() =>
+          tester.widget<TerminalTabView>(find.byType(TerminalTabView));
+      Future<void> swipe(Finder target, double delta) async {
+        await tester.timedDragFrom(
+          tester.getCenter(target),
+          Offset(delta, 0),
+          const Duration(milliseconds: 50),
+        );
+        await tester.pump();
+      }
+
+      expect(attachedTabs(), ['a']);
+      await swipe(find.byType(TerminalView), -120);
+      expect(selected().tabId, 'b');
+      expect(selected().deferAttachment, isTrue);
+      expect(find.text('Switching terminal'), findsOneWidget);
+      expect(container.exists(middle), isFalse);
+      expect(find.byType(TerminalView), findsNothing);
+
+      // Cold intermediate tabs remain swipeable even before a session exists.
+      await swipe(find.text('Switching terminal'), -120);
+      expect(selected().tabId, 'c');
+      expect(selected().deferAttachment, isTrue);
+      expect(attachedTabs(), ['a']);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(attachedTabs(), ['a']);
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.pumpAndSettle();
+      expect(selected().tabId, 'c');
+      expect(selected().deferAttachment, isFalse);
+      expect(attachedTabs(), ['a', 'c']);
+      expect(container.exists(middle), isFalse);
+
+      await swipe(find.byType(TerminalView), 120);
+      expect(selected().tabId, 'b');
+      expect(selected().deferAttachment, isTrue);
+      await tester.tap(find.text('B').hitTestable());
+      await tester.pump();
+      await tester.pump();
+      expect(selected().deferAttachment, isFalse);
+      expect(attachedTabs(), ['a', 'c', 'b']);
+      await tester.pumpAndSettle();
+      expect(attachedTabs(), ['a', 'c', 'b']);
+
+      // Disposing the route while a target is pending never attaches that tab.
+      await swipe(find.byType(TerminalView), -120);
+      expect(selected().tabId, 'c');
+      expect(selected().deferAttachment, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(attachedTabs(), ['a', 'c', 'b']);
+      expect(client.writes, isEmpty);
       expect(tester.takeException(), isNull);
     },
   );
@@ -420,6 +701,137 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TerminalTabView), findsOneWidget);
   });
+
+  testWidgets(
+    'desktop Git Graph opens in the tab strip without attaching a PTY',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final runtime = _GraphRuntime();
+      final client = _GraphTabClient()
+        ..tabs = [
+          fakeTab(id: 'term', title: 'Terminal'),
+          const WorkspaceTabSummary(
+            id: 'graph',
+            workspaceId: 'workspace-1',
+            kind: 'gitHistory',
+            title: 'Commit Graph',
+            payload: {},
+          ),
+          const WorkspaceTabSummary(
+            id: 'branch',
+            workspaceId: 'workspace-1',
+            kind: 'gitHistory',
+            title: 'Saved branch',
+            payload: {
+              'gitHistoryAllBranches': false,
+              'gitHistorySelectedRef': 'feature/topic',
+            },
+          ),
+          const WorkspaceTabSummary(
+            id: 'file',
+            workspaceId: 'workspace-1',
+            kind: 'gitHistory',
+            title: 'File history',
+            payload: {'gitHistoryFilePath': 'src/main.dart'},
+          ),
+        ];
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            workspaceClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _GraphConnection(runtime),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceTabsScreen(
+              hostId: 'host-1',
+              initialTabId: 'graph',
+              selectFallbackTab: false,
+              workspace: WorkspaceSummary(
+                id: 'workspace-1',
+                projectId: 'project-1',
+                name: 'Workspace',
+                path: '/repo',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(WorkspaceGitHistoryScreen), findsOneWidget);
+      expect(find.byType(TerminalTabView), findsNothing);
+      expect(find.text('A real commit'), findsOneWidget);
+      expect(runtime.requests, [
+        ('workspace-1', MobileGitBranchScope.all, null, 60),
+      ]);
+      expect(client.attachments, isEmpty);
+      expect(find.text('2/4'), findsOneWidget);
+
+      // Graph navigation uses the title to avoid stealing graph lane panning.
+      await tester.timedDragFrom(
+        tester.getCenter(find.text('Workspace')),
+        const Offset(-110, 0),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('3/4'), findsOneWidget);
+      expect(runtime.requests.skip(1), [
+        ('workspace-1', MobileGitBranchScope.all, null, 1),
+        ('workspace-1', MobileGitBranchScope.all, 'feature/topic', 60),
+      ]);
+      expect(client.attachments, isEmpty);
+
+      await tester.timedDragFrom(
+        tester.getCenter(find.text('Workspace')),
+        const Offset(-110, 0),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('File history and nested repository graphs'),
+        findsOneWidget,
+      );
+      expect(
+        runtime.requests.length,
+        3,
+        reason: 'do not substitute repository history for file history',
+      );
+      expect(client.attachments, isEmpty);
+
+      await tester.ensureVisible(find.text('Terminal'));
+      await tester.tap(find.text('Terminal'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TerminalTabView), findsOneWidget);
+      expect(client.attachments.map((item) => item.tabId), ['term']);
+      await tester.ensureVisible(find.text('Commit Graph'));
+      await tester.tap(find.text('Commit Graph'));
+      await tester.pumpAndSettle();
+      expect(find.byType(WorkspaceGitHistoryScreen), findsOneWidget);
+      expect(find.byType(TerminalTabView), findsNothing);
+      expect(client.attachments.map((item) => item.tabId), ['term']);
+      expect(runtime.requests.last, (
+        'workspace-1',
+        MobileGitBranchScope.all,
+        null,
+        60,
+      ));
+      expect(
+        client.calls.where((call) => call.startsWith('terminate ')),
+        isEmpty,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('Renders a commit graph tab chip without a terminal body', (
     tester,

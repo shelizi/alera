@@ -104,31 +104,31 @@ class _AutomationEditorDialogState
       text: schedule['timezone']?.toString() ?? 'UTC',
     );
     _startAt = TextEditingController(
-      text: schedule['startAt']?.toString() ?? '',
+      text: schedule['startAt']?.toString() ?? schedule['start_at']?.toString() ?? '',
     );
-    _endAt = TextEditingController(text: schedule['endAt']?.toString() ?? '');
+    _endAt = TextEditingController(text: schedule['endAt']?.toString() ?? schedule['end_at']?.toString() ?? '');
     _maxScheduledRuns = TextEditingController(
-      text: schedule['maxScheduledRuns']?.toString() ?? '',
+      text: schedule['maxScheduledRuns']?.toString() ?? schedule['max_scheduled_runs']?.toString() ?? '',
     );
     _workspaceId = TextEditingController(
       text:
-          target['workspaceId']?.toString() ??
-          target['sourceWorkspaceId']?.toString() ??
+          target['workspaceId']?.toString() ?? target['workspace_id']?.toString() ??
+          target['sourceWorkspaceId']?.toString() ?? target['source_workspace_id']?.toString() ??
           '',
     );
-    _tabId = TextEditingController(text: target['tabId']?.toString() ?? '');
+    _tabId = TextEditingController(text: target['tabId']?.toString() ?? target['tab_id']?.toString() ?? '');
     _conversationId = TextEditingController(
-      text: target['conversationId']?.toString() ?? '',
+      text: target['conversationId']?.toString() ?? target['conversation_id']?.toString() ?? '',
     );
     _profileId = TextEditingController(
-      text: target['agentProfileId']?.toString() ?? '',
+      text: target['agentProfileId']?.toString() ?? target['agent_profile_id']?.toString() ?? '',
     );
     _sourceBranch = TextEditingController(
-      text: target['sourceBranch']?.toString() ?? 'main',
+      text: target['sourceBranch']?.toString() ?? target['source_branch']?.toString() ?? 'main',
     );
     _nameTemplate = TextEditingController(
       text:
-          target['nameTemplate']?.toString() ??
+          target['nameTemplate']?.toString() ?? target['name_template']?.toString() ??
           'auto-{{automation.slug}}-{{run.number}}',
     );
     final precheck = initial?.precheck;

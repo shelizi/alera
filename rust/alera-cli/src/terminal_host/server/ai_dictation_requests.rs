@@ -124,6 +124,10 @@ async fn transcribe_whisper(
     let started = std::time::Instant::now();
     let worker_cancelled = Arc::clone(&cancelled);
     let result = tokio::task::spawn_blocking(move || {
+        // Keep the actual managed model locked until the worker exits, even
+        // if the requesting connection disappears during inference.
+        let _model_lease=alera_core::whisper_models::StoreLock::for_managed_model_file(std::path::Path::new(&model_path))
+            .map_err(|_|HostError::state("Whisper model is busy or no longer installed"))?;
         transcribe_inner(
             &audio_path,
             &model_path,
@@ -280,27 +284,50 @@ fn transcribe_inner(
             "runtime dictation requires 16-bit mono 16 kHz WAV audio",
         ));
     }
+    if reader.duration() > crate::local_dictation_commands::MAX_AUDIO_SAMPLES as u32 {
+        return Err(HostError::format("audio recording is too large"));
+    }
     let samples = reader
         .samples::<i16>()
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| HostError::format(format!("invalid audio samples: {error}")))?;
+    transcribe_samples(&samples, model, language, prompt, cancelled)
+}
+
+/// Shared actual Whisper inference for paired devices and the bounded Native
+/// desktop PCM command. Neither path performs network transcription.
+#[cfg(feature = "local-whisper")]
+pub(crate) fn transcribe_samples(
+    samples: &[i16],
+    model: &str,
+    language: Option<&str>,
+    prompt: Option<&str>,
+    cancelled: &Arc<AtomicBool>,
+) -> HostResult<(String, Option<String>, i64)> {
+    if samples.is_empty() || samples.len()>crate::local_dictation_commands::MAX_AUDIO_SAMPLES {
+        return Err(HostError::format("empty or oversized audio recording"));
+    }
+    if cancelled.load(Ordering::Relaxed) {
+        return Err(HostError::state("dictation was cancelled"));
+    }
     let duration = ((samples.len() as u128 * 1000) / 16_000).min(i64::MAX as u128) as i64;
     let mut audio = vec![0.0; samples.len()];
-    convert_integer_to_float_audio(&samples, &mut audio)
-        .map_err(|error| HostError::state(format!("audio decode failed: {error:?}")))?;
+    convert_integer_to_float_audio(samples, &mut audio)
+        .map_err(|_| HostError::state("audio decode failed"))?;
+    // Suppress native Whisper/GGML logs before model initialization.
+    // Logging backend features are disabled in this workspace; native log
+    // messages can contain private paths, prompts or recognized speech.
+    whisper_rs::install_logging_hooks();
     let context = WhisperContext::new_with_params(model, desktop_whisper_context_parameters())
-        .map_err(|error| {
-            HostError::state(format!("Whisper model could not be loaded: {error:?}"))
-        })?;
-    let mut state = context.create_state().map_err(|error| {
-        HostError::state(format!("Whisper state could not be created: {error:?}"))
-    })?;
+        .map_err(|_| HostError::state("Whisper model could not be loaded"))?;
+    let mut state = context.create_state().map_err(|_| HostError::state("Whisper state could not be created"))?;
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 0 });
     params.set_n_threads(
         std::thread::available_parallelism()
             .map(|value| value.get().clamp(1, 8) as i32)
             .unwrap_or(2),
     );
+    params.set_translate(false);
     params.set_print_special(false);
     params.set_print_progress(false);
     params.set_print_realtime(false);
@@ -312,17 +339,20 @@ fn transcribe_inner(
     let abort_flag = Arc::clone(cancelled);
     let callback: Box<dyn FnMut() -> bool> = Box::new(move || abort_flag.load(Ordering::Relaxed));
     params.set_abort_callback_safe::<_, Box<dyn FnMut() -> bool>>(Some(callback));
-    state.full(params, &audio).map_err(|error| {
+    state.full(params, &audio).map_err(|_| {
         if cancelled.load(Ordering::Relaxed) {
             HostError::state("dictation was cancelled")
         } else {
-            HostError::state(format!("Whisper inference failed: {error:?}"))
+            HostError::state("Whisper inference failed")
         }
     })?;
+    if cancelled.load(Ordering::Relaxed) {
+        return Err(HostError::state("dictation was cancelled"));
+    }
     let mut text = String::new();
     for segment in state.as_iter() {
-        text.push_str(&segment.to_str_lossy().map_err(|error| {
-            HostError::state(format!("Whisper returned invalid text: {error:?}"))
+        text.push_str(&segment.to_str_lossy().map_err(|_| {
+            HostError::state("Whisper returned invalid text")
         })?);
     }
     let text = text.trim().to_string();
@@ -337,6 +367,7 @@ fn desktop_whisper_context_parameters() -> WhisperContextParameters<'static> {
     WhisperContextParameters {
         use_gpu: cfg!(target_os = "macos")
             || cfg!(all(
+                feature = "local-whisper-vulkan",
                 target_arch = "x86_64",
                 any(target_os = "linux", target_os = "windows")
             )),
@@ -344,8 +375,7 @@ fn desktop_whisper_context_parameters() -> WhisperContextParameters<'static> {
     }
 }
 
-#[cfg(feature = "local-whisper")]
-fn normalize_whisper_language(language: Option<&str>) -> Option<String> {
+pub(crate) fn normalize_whisper_language(language: Option<&str>) -> Option<String> {
     language
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -440,6 +470,23 @@ mod tests {
                 any(target_os = "linux", target_os = "windows")
             ));
         assert_eq!(desktop_whisper_context_parameters().use_gpu, expected);
+    }
+
+    #[test]
+    fn whisper_model_failure_does_not_expose_private_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let model = directory.path().join("ALERA_PRIVATE_MODEL_PATH_SENTINEL.bin");
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let error = transcribe_samples(
+            &[256; 1600],
+            model.to_str().unwrap(),
+            Some("en"),
+            None,
+            &cancelled,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("Whisper model could not be loaded"));
+        assert!(!error.to_string().contains("ALERA_PRIVATE_MODEL_PATH_SENTINEL"));
     }
 
     #[test]

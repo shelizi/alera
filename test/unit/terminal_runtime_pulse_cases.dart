@@ -1,6 +1,38 @@
 part of 'terminal_runtime_native_test.dart';
 
 void _registerTerminalRuntimePulseTests() {
+  test('input remains ordered across delayed initial pulse status', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    final delayedStatus = Completer<TerminalPulseState>();
+    final pty = _FakeRecoverablePulseTerminalPtySession(
+      delayedStatus,
+      delayInitialStatus: true,
+    );
+    final runtime = XtermTerminalRuntime(
+      ptySessionFactory: _FakeTerminalPtySessionFactory(
+        sessions: <_FakeTerminalPtySession>[pty],
+      ),
+      shellLaunchesBuilder: () => <GhosttyTerminalShellLaunch>[
+        _launch('shell', shell: '/bin/sh'),
+      ],
+    );
+    addTearDown(runtime.dispose);
+    final session = runtime.sessionFor(workspace: _workspace(), tab: _tab());
+    try {
+      final startup = session.ensureStarted();
+      feedTerminalInputForTesting(session, 'a');
+      while (pty.statusCalls == 0) {
+        await Future.pause(.zero);
+      }
+      feedTerminalInputForTesting(session, 'b');
+      delayedStatus.complete(_pulseState);
+      await startup;
+      expect(utf8.decode(pty.writes.expand((bytes) => bytes).toList()), 'ab');
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   test('exit during initial pulse refresh keeps the session stopped', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     final delayedStatus = Completer<TerminalPulseState>();

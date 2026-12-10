@@ -5,6 +5,8 @@ import 'package:alera/src/features/external_editor/domain/external_editor_launch
 import 'package:alera/src/features/settings/domain/settings_ownership.dart';
 import 'package:alera_configuration/alera_configuration.dart';
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
+import 'package:alera/src/features/ai_dictation/domain/ai_dictation_settings.dart';
+import 'package:alera/src/features/ai_dictation/infra/ai_dictation_model_store.dart';
 import 'package:alera/src/features/settings/domain/alera_settings.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/text_actions/domain/text_actions_settings.dart';
@@ -14,6 +16,7 @@ class RuntimeSettingsRepository({
   required final RuntimeHostClient client,
   required final SettingsRepository legacyRepository,
   final Future<void> Function()? beforeAccess,
+  final AiDictationModelStore? modelStore,
 }) implements SettingsRepository {
   Map<String, Object?>? _lastLoadedPortable;
   Map<String, Object?>? _lastLoadedRuntime;
@@ -21,6 +24,8 @@ class RuntimeSettingsRepository({
   bool _sharedQuotaPinsAvailable = false;
   bool _sharedExternalEditorAvailable = false;
   bool _sharedBuiltinMcpAvailable = false;
+  Set<String> _sharedDictationPaths = const {};
+  Set<String> _sharedTerminalAppearancePaths = const {};
   String? _publishedAgentExecutablePaths;
 
   @override
@@ -30,6 +35,8 @@ class RuntimeSettingsRepository({
     _sharedQuotaPinsAvailable = false;
     _sharedExternalEditorAvailable = false;
     _sharedBuiltinMcpAvailable = false;
+    _sharedDictationPaths = const {};
+    _sharedTerminalAppearancePaths = const {};
     // Never show a cached MCP state when the Host cannot confirm it.
     legacy = legacy.copyWith(
       agents: legacy.agents.copyWith(builtinMcpEnabled: null),
@@ -76,6 +83,19 @@ class RuntimeSettingsRepository({
         );
         sharedDesktop = _asMap(imported['values']);
         _sharedDesktopAvailable = true;
+        // Preserve the explicit legacy login-shell choice on first contact.
+        // A late Classic start must not overwrite GPUI's Host-owned value.
+        if (sharedDesktop.containsKey('terminal.loginShell')) {
+          try {
+            final shellSeed = _asMap(await client.runtimeRequest(
+              'desktopSettings.seedLocal',
+              {'values': {'terminal.loginShell': legacy.terminal.loginShell}},
+            ));
+            sharedDesktop = _asMap(shellSeed['values']);
+          } catch (_) {
+            sharedDesktop.remove('terminal.loginShell');
+          }
+        }
         // The external editor choice is local-only and never contains an
         // executable path. Seed it separately so older Hosts that lack this
         // reviewed enum continue to synchronize existing shared fields.
@@ -116,12 +136,46 @@ class RuntimeSettingsRepository({
             // Backward-compatible with older Host versions.
           }
         }
+        // The model choice is local to this machine, not cloud-synced. The
+        // first Classic contact migrates a known legacy choice exactly once.
+        if (sharedDesktop.containsKey('aiDictation.localModelId')) {
+          try {
+            final id = AiDictationModelStore.modelForId(
+              legacy.aiDictation.localModelId,
+            );
+            final modelSeed = _asMap(
+              await client.runtimeRequest('desktopSettings.seedLocal', {
+                'values': {
+                  'aiDictation.localModelId':
+                      AiDictationModelStore.models.any(
+                        (model) => model.id == id,
+                      )
+                      ? id
+                      : AiDictationModelStore.modelId,
+                },
+              }),
+            );
+            sharedDesktop = _asMap(modelSeed['values']);
+          } catch (_) {
+            sharedDesktop.remove('aiDictation.localModelId');
+          }
+        }
       } catch (_) {
         // A running older Host cannot synchronize shared preferences yet.
         // Keep Classic's Drift values rather than breaking Settings startup.
       }
       _sharedBuiltinMcpAvailable =
           sharedDesktop['agents.builtinMcpEnabled'] is bool;
+      // Field-level negotiation keeps older Hosts and malformed legacy
+      // preferences on Classic's existing portable save route.
+      _sharedDictationPaths = {
+        for (final path in _dictationSharedPaths)
+          if (sharedDesktop.containsKey(path)) path,
+      };
+      _sharedTerminalAppearancePaths = {
+        for (final path in _terminalAppearanceSharedPaths)
+          if (sharedDesktop.containsKey(path)) path,
+      };
       final payload = await client.runtimeRequest('runtimeSettings.get');
       final runtime = _asMap(payload);
       if (!runtime.containsKey('workspaceDirectory')) {
@@ -200,7 +254,7 @@ class RuntimeSettingsRepository({
   ) async {
     if (!_sharedDesktopAvailable) return;
     final changes = <Map<String, Object?>>[];
-    for (final path in _sharedDesktopPaths) {
+    for (final path in [..._sharedDesktopPaths, ..._sharedDictationPaths, ..._sharedTerminalAppearancePaths]) {
       if (path == 'editor.externalEditor' && !_sharedExternalEditorAvailable) {
         continue;
       }
@@ -225,9 +279,27 @@ class RuntimeSettingsRepository({
     }
     if (changes.isNotEmpty) {
       // All changed values (local, portable and runtime) commit atomically.
-      await client.runtimeRequest('desktopSettings.compareAndSetBatch', {
-        'changes': changes,
-      });
+      Future<void> commit() async {
+        await client.runtimeRequest('desktopSettings.compareAndSetBatch', {
+          'changes': changes,
+        });
+      }
+
+      final modelChanged = changes.any(
+        (change) => change['path'] == 'aiDictation.localModelId',
+      );
+      final store = modelStore;
+      if (modelChanged && store != null) {
+        // Selection and deletion use the same per-model lease. A preference
+        // may be set to a not-yet-installed default when resetting settings.
+        await store.withModelAccess(
+          next.aiDictation.localModelId,
+          commit,
+          requireInstalled: false,
+        );
+      } else {
+        await commit();
+      }
     }
   }
 
@@ -318,6 +390,7 @@ class RuntimeSettingsRepository({
         _lastLoadedPortable,
         current,
         excludeShared: _sharedDesktopAvailable,
+        excludeDictationPaths: {..._sharedDictationPaths, ..._sharedTerminalAppearancePaths},
       );
       if (patch.isNotEmpty) {
         await client.runtimeRequest('configuration.settings.update', {
@@ -385,6 +458,29 @@ class RuntimeSettingsRepository({
   }
 }
 
+// Only existing portable preferences. Consent, model files, endpoint and
+// credential settings remain outside this reviewed shared projection.
+const _dictationSharedPaths = <String>[
+  'aiDictation.enabled',
+  'aiDictation.transcriptionEngine',
+  'aiDictation.language',
+  'aiDictation.rewriteMode',
+  'aiDictation.timeoutSeconds',
+  'aiDictation.localModelId',
+];
+
+const _terminalAppearanceSharedPaths = <String>[
+  'terminal.fontWeight',
+  'terminal.cursorOpacity',
+  'terminal.paddingX',
+  'terminal.paddingY',
+  'terminal.showComposerByDefault',
+  'terminal.toolbarCorner',
+  'terminal.wordSeparators',
+  'terminal.colorOverrides',
+  'terminal.loginShell',
+];
+
 const _sharedDesktopPaths = <String>[
   'general.language',
   'general.autoGitFetchEnabled',
@@ -443,6 +539,20 @@ Object? _sharedDesktopValue(
   'general.showDockBadge' => settings.general.showDockBadge,
   'general.showTrayBadge' => settings.general.showTrayBadge,
   'terminal.fontFamily' => settings.terminal.fontFamily,
+  'terminal.fontWeight' => settings.terminal.fontWeight,
+  'terminal.cursorOpacity' => settings.terminal.cursorOpacity,
+  'terminal.paddingX' => settings.terminal.paddingX,
+  'terminal.paddingY' => settings.terminal.paddingY,
+  'terminal.showComposerByDefault' => settings.terminal.showComposerByDefault,
+  'terminal.toolbarCorner' => settings.terminal.toolbarCorner.name,
+  'terminal.wordSeparators' => settings.terminal.wordSeparators,
+  'terminal.colorOverrides' => <String,Object?>{
+    'foreground': normalizeTerminalHexColor(settings.terminal.colorOverrides.foreground),
+    'background': normalizeTerminalHexColor(settings.terminal.colorOverrides.background),
+    'cursor': normalizeTerminalHexColor(settings.terminal.colorOverrides.cursor),
+    'selection': normalizeTerminalHexColor(settings.terminal.colorOverrides.selection),
+  },
+  'terminal.loginShell' => settings.terminal.loginShell,
   'terminal.lineHeight' => settings.terminal.lineHeight,
   'terminal.cursorShape' => settings.terminal.cursorShape.name,
   'terminal.cursorBlink' => settings.terminal.cursorBlink,
@@ -463,6 +573,15 @@ Object? _sharedDesktopValue(
     settings.editor.quickOpenExcludedDirectories,
   'agents.quotaUnpinnedKeys' =>
     settings.agents.quotas.forHost('local').unpinnedQuotaKeys,
+  'aiDictation.enabled' => settings.aiDictation.enabled,
+  'aiDictation.transcriptionEngine' =>
+    settings.aiDictation.transcriptionEngine.name,
+  'aiDictation.language' => settings.aiDictation.language,
+  'aiDictation.rewriteMode' => settings.aiDictation.rewriteMode.name,
+  'aiDictation.timeoutSeconds' => settings.aiDictation.timeoutSeconds,
+  'aiDictation.localModelId' => AiDictationModelStore.modelForId(
+    settings.aiDictation.localModelId,
+  ),
   _ => throw ArgumentError.value(path, 'path', 'Unsupported desktop setting'),
 };
 
@@ -496,6 +615,7 @@ Map<String, Object?> _changedPortableFields(
   Map<String, Object?>? before,
   Map<String, Object?> current, {
   required bool excludeShared,
+  Set<String> excludeDictationPaths = const {},
 }) {
   final result = <String, Object?>{};
   for (final section in current.entries) {
@@ -503,6 +623,7 @@ Map<String, Object?> _changedPortableFields(
     final changed = <String, Object?>{};
     for (final field in _asMap(section.value).entries) {
       final path = '${section.key}.${field.key}';
+      if (excludeDictationPaths.contains(path)) continue;
       if (excludeShared &&
           const {
             'terminal.fontSize',
@@ -562,6 +683,10 @@ AleraSettings _applySharedDesktopValues(
   final fontSize = values['terminal.fontSize'];
   final tabSize = values['editor.tabSize'];
   final lineHeight = values['terminal.lineHeight'];
+  final fontWeight = values['terminal.fontWeight'];
+  final cursorOpacity = values['terminal.cursorOpacity'];
+  final paddingX = values['terminal.paddingX'];
+  final paddingY = values['terminal.paddingY'];
   final backgroundOpacity = values['terminal.backgroundOpacity'];
   final scrollSensitivity = values['terminal.tuiScrollSensitivity'];
   final autosaveDelay = values['editor.autosaveDelaySeconds'];
@@ -569,7 +694,14 @@ AleraSettings _applySharedDesktopValues(
   final externalEditor = values['editor.externalEditor'];
   final cursorShape = values['terminal.cursorShape'];
   final quotaPins = values['agents.quotaUnpinnedKeys'];
+  final dictation = current.aiDictation.toMap();
+  for (final path in _dictationSharedPaths) {
+    if (values.containsKey(path)) {
+      dictation[path.split('.').last] = values[path];
+    }
+  }
   return current.copyWith(
+    aiDictation: AiDictationSettings.fromJson(dictation),
     general: current.general.copyWith(
       language: language,
       autoGitFetchEnabled: values['general.autoGitFetchEnabled'] is bool
@@ -606,6 +738,36 @@ AleraSettings _applySharedDesktopValues(
       fontFamily: values['terminal.fontFamily'] is String
           ? values['terminal.fontFamily'] as String
           : current.terminal.fontFamily,
+      fontWeight: fontWeight is int && fontWeight >= 100 && fontWeight <= 900
+          ? fontWeight : current.terminal.fontWeight,
+      cursorOpacity: cursorOpacity is num && cursorOpacity >= 0 && cursorOpacity <= 1
+          ? cursorOpacity.toDouble() : current.terminal.cursorOpacity,
+      paddingX: paddingX is num && paddingX >= 0 && paddingX <= 64
+          ? paddingX.toDouble() : current.terminal.paddingX,
+      paddingY: paddingY is num && paddingY >= 0 && paddingY <= 64
+          ? paddingY.toDouble() : current.terminal.paddingY,
+      showComposerByDefault: values['terminal.showComposerByDefault'] is bool
+          ? values['terminal.showComposerByDefault'] as bool
+          : current.terminal.showComposerByDefault,
+      toolbarCorner: values['terminal.toolbarCorner'] is String
+          ? TerminalToolbarCorner.values.firstWhere(
+              (item) => item.name == values['terminal.toolbarCorner'],
+              orElse: () => current.terminal.toolbarCorner,
+            )
+          : current.terminal.toolbarCorner,
+      wordSeparators: values.containsKey('terminal.wordSeparators') &&
+              (values['terminal.wordSeparators'] == null ||
+               values['terminal.wordSeparators'] is String)
+          ? values['terminal.wordSeparators'] as String?
+          : current.terminal.wordSeparators,
+      colorOverrides: values['terminal.colorOverrides'] is Map
+          ? TerminalColorOverrides.fromJson(_asMap(values['terminal.colorOverrides']))
+          : current.terminal.colorOverrides,
+      loginShell: values.containsKey('terminal.loginShell') &&
+              (values['terminal.loginShell'] == null ||
+               values['terminal.loginShell'] is bool)
+          ? values['terminal.loginShell'] as bool?
+          : current.terminal.loginShell,
       lineHeight: lineHeight is num && lineHeight >= 0.8 && lineHeight <= 2.4
           ? lineHeight.toDouble()
           : current.terminal.lineHeight,

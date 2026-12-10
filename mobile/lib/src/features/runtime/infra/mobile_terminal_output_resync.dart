@@ -13,11 +13,11 @@ mixin MobileRuntimeTerminalOutputResync {
   final Map<String, Future<void>> _pendingOutputResyncs =
       <String, Future<void>>{};
 
-  Future<Map<String, Object?>> requestMap(
-    String type, [
+  Future<Map<String, Object?>> _requestMapAtReply(
+    String type,
     Map<String, Object?> payload,
-    Duration? timeout,
-  ]);
+    void Function(Map<String, Object?>) observer,
+  );
 
   void emitTerminalOutput(MobileTerminalOutputEvent event);
 
@@ -44,30 +44,25 @@ mixin MobileRuntimeTerminalOutputResync {
 
   Future<void> _resumeOutput(String sessionId) async {
     try {
-      final payload = await requestMap('setOutputPaused', <String, Object?>{
-        'sessionId': sessionId,
-        'paused': false,
-      });
-      // A delta resume needs nothing here: the host already pushed the missed
-      // bytes down the terminal lane, ahead of whatever comes next.
-      if (payload['delta'] == true) {
-        return;
-      }
-      // Absent means replace, matching the desktop client. The host could not
-      // place this client in the stream any more, so it answered with a
-      // snapshot instead of a gap it could not prove.
-      final encoded = payload['snapshotBase64'];
-      if (encoded is! String || encoded.isEmpty) {
-        return;
-      }
-      emitTerminalOutput(
-        MobileTerminalOutputEvent(
-          sessionId,
-          base64Decode(encoded),
-          replacesScrollback: true,
-          snapshotCols: payload.optionalPositiveInt('snapshotCols'),
-          snapshotRows: payload.optionalPositiveInt('snapshotRows'),
-        ),
+      await _requestMapAtReply(
+        'setOutputPaused',
+        <String, Object?>{'sessionId': sessionId, 'paused': false},
+        (payload) {
+          // The ordered Host reply itself is the snapshot boundary. Emit
+          // replacement here, before any later live frame can reach the stream.
+          if (payload['delta'] == true) return;
+          final encoded = payload['snapshotBase64'];
+          if (encoded is! String) return;
+          emitTerminalOutput(
+            MobileTerminalOutputEvent(
+              sessionId,
+              base64Decode(encoded),
+              replacesScrollback: true,
+              snapshotCols: payload.optionalPositiveInt('snapshotCols'),
+              snapshotRows: payload.optionalPositiveInt('snapshotRows'),
+            ),
+          );
+        },
       );
     } on Object catch (error, stackTrace) {
       // The host re-arms its own retry, so a failed attempt is picked up by the

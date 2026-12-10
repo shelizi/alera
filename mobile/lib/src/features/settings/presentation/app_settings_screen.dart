@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/diagnostics/presentation/diagnostics_s
 import 'package:alera_mobile/src/features/ai_dictation/presentation/mobile_ai_dictation_settings_screen.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/quota_hosts_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_display_screen.dart';
 import 'package:flutter/material.dart';
 
 /// App-scoped settings (this phone). Host-portable settings stay under
@@ -48,6 +49,20 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
             ),
             const SizedBox(height: AleraTokens.spaceXl),
             Text('Terminal', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: AleraTokens.spaceSm),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.text_fields),
+                title: const Text('Terminal Display'),
+                subtitle: const Text('Font size, line spacing and margins'),
+                trailing: const Icon(AleraIcons.chevronRight, size: 16),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => const MobileTerminalDisplayScreen(),
+                  ),
+                ),
+              ),
+            ),
             const SizedBox(height: AleraTokens.spaceSm),
             Card(
               child: ListTile(

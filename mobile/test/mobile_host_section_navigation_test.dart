@@ -160,8 +160,9 @@ void main() {
               platform: TargetPlatform.android,
             ),
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(systemGestureInsets: EdgeInsets.zero),
+              data: MediaQuery.of(context).copyWith(
+                systemGestureInsets: const EdgeInsets.symmetric(horizontal: 24),
+              ),
               child: AleraEdgeBackNavigation(
                 navigatorKey: navigator,
                 routeObserver: observer,
@@ -188,12 +189,25 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      Future<void> swipe(double delta) async {
+      Future<void> swipe(double delta, {bool verifyMotion = false}) async {
         await tester.timedDragFrom(
           const Offset(160, 420),
           Offset(delta, 0),
           const Duration(milliseconds: 500),
         );
+        if (verifyMotion) {
+          await tester.pump();
+          final slide = find.byKey(const ValueKey('directional-tab-slide'));
+          expect(
+            tester.widget<FractionalTranslation>(slide).translation.dx * delta,
+            lessThan(0),
+          );
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(
+            tester.widget<FractionalTranslation>(slide).translation.dx.abs(),
+            inExclusiveRange(0, .32),
+          );
+        }
         await tester.pumpAndSettle();
       }
 
@@ -223,7 +237,7 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
 
-      await swipe(-110);
+      await swipe(-110, verifyMotion: true);
       expect(find.byType(MobileAgentDashboardScreen), findsOneWidget);
       await tester.enterText(
         query('Search agents, projects, workspaces'),
@@ -273,7 +287,7 @@ void main() {
         findsOneWidget,
         reason: 'no wrapping at end',
       );
-      await swipe(110);
+      await swipe(110, verifyMotion: true);
       expect(find.byType(MobileExistingTabsScreen), findsOneWidget);
       expect(text(query('Search title, agent, project, workspace')), 'Needle');
       expect(

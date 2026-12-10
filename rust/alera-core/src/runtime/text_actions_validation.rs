@@ -1,19 +1,6 @@
 use super::RuntimeTextActionsSettings;
 
-pub const AI_ASSIST_AGENTS: [&str; 12] = [
-    "codex",
-    "claude",
-    "copilot",
-    "cursor",
-    "agy",
-    "opencode",
-    "opencode2",
-    "pi",
-    "amp",
-    "grok",
-    "fx",
-    "custom",
-];
+pub use crate::native_ai_assist_contract::AI_ASSIST_AGENTS;
 
 pub fn validate_text_actions_settings(settings: &RuntimeTextActionsSettings) -> anyhow::Result<()> {
     let mut ids = std::collections::HashSet::new();

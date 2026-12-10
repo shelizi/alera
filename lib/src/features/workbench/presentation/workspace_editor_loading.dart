@@ -27,6 +27,15 @@ extension _WorkspaceEditorLoading on _WorkspaceEditorSurfaceState {
       _loadError = null;
     });
     try {
+      if (Platform.isWindows && workspaceNativeOfficeDocumentPath(filePath)) {
+        // Route Office containers directly to the read-only preview widget.
+        // It validates the actual source in its isolated native worker.
+        // Never load these ZIP/binary files through CodeForge's text limits.
+        throw native.WorkspaceFileError(
+          kind: native.WorkspaceFileErrorKind.unsupported,
+          context: filePath,
+        );
+      }
       final tabSize = _currentEditorTabSize();
       final info = await _openControllerFromWorkspace(
         workspacePath: workspacePath,

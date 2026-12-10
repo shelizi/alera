@@ -87,6 +87,32 @@ impl ServerActor {
         self.enqueue_ai_dictation_job(client_id, response_id, request_id, job)
     }
 
+    /// Native sends only bounded PCM and the exact destination/settings
+    /// explicitly reviewed in the UI. Older clients cannot accidentally use
+    /// this route, and the existing Classic/mobile contract is unchanged.
+    pub(super) async fn start_native_remote_dictation(
+        &mut self,client_id:u64,response_id:i64,payload:&Value
+    )->HostResult<()>{
+        use alera_core::native_remote_dictation_contract::RemoteDictationPlan;
+        if payload["confirmRemote"]!=true{return Err(HostError::format("Explicit remote audio consent required"));}
+        let request_id=required_string(payload,"requestId")?;
+        if uuid::Uuid::parse_str(&request_id).is_err(){return Err(HostError::format("Invalid Native dictation request ID"));}
+        let plan:RemoteDictationPlan=serde_json::from_value(payload["plan"].clone())
+            .map_err(|_|HostError::format("Invalid Native remote plan"))?;
+        let credentials=self.ai_dictation_credentials();
+        // Recheck authoritative settings before opening a Codex server or
+        // accepting the audio for deferred network work.
+        let _=checked_native_plan(&self.runtime_store,&credentials,&plan).await?;
+        let pcm=decode_native_pcm(payload)?;
+        let codex=if plan.engine=="codexSubscription"{
+            let cwd=self.runtime_dir.to_string_lossy().to_string();
+            Some(self.ensure_codex_server(Some(&cwd)).await?)
+        }else{None};
+        self.enqueue_ai_dictation_job(client_id,response_id,request_id,RemoteDictationJob::Native{
+            pcm,plan,store:self.runtime_store.clone(),credentials,codex,runtime_dir:self.runtime_dir.clone()
+        })
+    }
+
     pub(super) async fn try_start_mobile_ai_dictation(
         &mut self,
         client_id: u64,
@@ -195,6 +221,65 @@ impl ServerActor {
         Ok(())
     }
 
+    pub(super) async fn native_remote_dictation_settings(&self,edit:Option<&Value>)->HostResult<Value>{
+        use alera_core::native_remote_dictation_contract::{RemoteDictationEdit,RemoteDictationSnapshot,RemoteCredentialStatus};
+        let config=if let Some(value)=edit{
+            let edit:RemoteDictationEdit=serde_json::from_value(value.clone())
+                .map_err(|_|HostError::format("Invalid remote transcription edit"))?;
+            self.runtime_store.native_remote_dictation_cas(&edit).await
+                .map_err(|_|HostError::state("Remote transcription settings changed or invalid; refresh in Settings"))?
+        }else{
+            self.runtime_store.native_remote_dictation_config().await
+                .map_err(|_|HostError::state("Remote settings contain an unsupported endpoint or are unavailable"))?
+        };
+        let credential=match self.ai_dictation_credentials().load().await{
+            Ok(None)=>RemoteCredentialStatus::Missing,
+            Ok(Some(saved))=>{
+                let origin=config.base_url.as_deref().and_then(|base|super::ai_dictation_openai::provider_origin(base).ok());
+                if origin.is_some()&&saved.origin==origin{RemoteCredentialStatus::Matched}
+                else{RemoteCredentialStatus::OtherOrigin}
+            }
+            Err(_)=>RemoteCredentialStatus::Unavailable,
+        };
+        serde_json::to_value(RemoteDictationSnapshot{config,credential})
+            .map_err(|_|HostError::state("Remote settings reply unavailable"))
+    }
+
+    pub(super) async fn edit_native_remote_credential(&self,payload:&Value)->HostResult<Value>{
+        use alera_core::native_remote_dictation_contract::{RemoteCredentialEdit,RemoteCredentialAction,RemoteCredentialStatus,RemoteDictationSnapshot};
+        if payload["confirmCredential"]!=true{return Err(HostError::format("Explicit credential confirmation required"));}
+        let edit:RemoteCredentialEdit=serde_json::from_value(payload["edit"].clone())
+            .map_err(|_|HostError::format("Invalid credential edit"))?;
+        if !edit.valid_shape(){return Err(HostError::format("Invalid credential edit"));}
+        let snapshot:RemoteDictationSnapshot=serde_json::from_value(self.native_remote_dictation_settings(None).await?)
+            .map_err(|_|HostError::state("Remote credential status unavailable"))?;
+        if snapshot.config!=edit.expected||snapshot.credential!=edit.expected_status{
+            return Err(HostError::state("Remote credential configuration changed; refresh and retry"));
+        }
+        let expected_status=match edit.action{
+            RemoteCredentialAction::Save{token}=>{
+                let base=edit.expected.base_url.as_deref().ok_or_else(||HostError::format("Save an endpoint first"))?;
+                // Do not save a bearer token for a destination that the
+                // existing provider security policy would refuse to use.
+                super::ai_dictation_openai::transcription_endpoint(base,true)?;
+                let origin=super::ai_dictation_openai::provider_origin(base)?;
+                self.ai_dictation_credentials().save(StoredAiDictationCredential{token,origin:Some(origin)}).await
+                    .map_err(|_|HostError::state("Credential could not be saved"))?;
+                RemoteCredentialStatus::Matched
+            }
+            RemoteCredentialAction::Clear=>{
+                self.ai_dictation_credentials().delete().await.map_err(|_|HostError::state("Credential could not be removed"))?;
+                RemoteCredentialStatus::Missing
+            }
+        };
+        let readback:RemoteDictationSnapshot=serde_json::from_value(self.native_remote_dictation_settings(None).await?)
+            .map_err(|_|HostError::state("Credential readback unavailable"))?;
+        if readback.config!=edit.expected||readback.credential!=expected_status{
+            return Err(HostError::state("Credential readback changed; refresh"));
+        }
+        serde_json::to_value(readback).map_err(|_|HostError::state("Credential status unavailable"))
+    }
+
     pub(super) async fn ai_dictation_credential_status(
         &self,
         payload: &Value,
@@ -259,7 +344,81 @@ pub(super) fn cancel(request_id: &str) -> HostResult<bool> {
         .is_some_and(|sender| sender.send(()).is_ok()))
 }
 
+const MAX_NATIVE_PCM_BYTES:usize=16_000*120*2;
+
+fn decode_native_pcm(payload:&Value)->HostResult<Vec<u8>>{
+    let encoded=payload["audioBase64"].as_str().ok_or_else(||HostError::format("Missing Native PCM"))?;
+    if encoded.is_empty()||encoded.len()>MAX_NATIVE_PCM_BYTES.div_ceil(3)*4{
+        return Err(HostError::format("Native audio recording is too large"));
+    }
+    let mut bytes=base64::engine::general_purpose::STANDARD.decode(encoded)
+        .map_err(|_|HostError::format("Invalid Native PCM encoding"))?;
+    if bytes.len()<3200||bytes.len()%2!=0||bytes.len()>MAX_NATIVE_PCM_BYTES{
+        bytes.fill(0);
+        return Err(HostError::format("Invalid Native PCM length"));
+    }
+    if bytes.chunks_exact(2).all(|sample|i16::from_le_bytes([sample[0],sample[1]]).unsigned_abs()<32){
+        bytes.fill(0);
+        return Err(HostError::format("No speech detected"));
+    }
+    Ok(bytes)
+}
+
+fn pcm_wav(mut pcm:Vec<u8>)->Vec<u8>{
+    let n=pcm.len() as u32;
+    let mut wav=Vec::with_capacity(44+pcm.len());
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(n+36).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&16_000u32.to_le_bytes());
+    wav.extend_from_slice(&32_000u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&n.to_le_bytes());
+    wav.extend_from_slice(&pcm);
+    pcm.fill(0);
+    wav
+}
+
+async fn checked_native_plan(
+    store:&alera_core::runtime::RuntimeStore,credentials:&AiDictationCredentialStore,
+    plan:&alera_core::native_remote_dictation_contract::RemoteDictationPlan
+)->HostResult<Option<String>>{
+    use alera_core::native_remote_dictation_contract::{RemoteDictationPlan,RemoteDictationSnapshot,RemoteCredentialStatus};
+    let config=store.native_remote_dictation_config().await
+        .map_err(|_|HostError::state("Remote configuration unavailable"))?;
+    let shared=store.desktop_shared_settings_snapshot().await
+        .map_err(|_|HostError::state("Shared dictation settings unavailable"))?;
+    if config!=plan.config||!plan.matches_shared(&shared){
+        return Err(HostError::state("Remote dictation settings changed; review again"));
+    }
+    let token=if plan.engine=="openAiCompatible"{
+        let base=config.base_url.as_deref().ok_or_else(||HostError::format("Remote endpoint missing"))?;
+        let origin=super::ai_dictation_openai::provider_origin(base)?;
+        let token=token_for_origin(credentials.load().await?,&origin)?;
+        super::ai_dictation_openai::transcription_endpoint(base,token.is_some())?;
+        token
+    }else{None};
+    let credential=if token.is_some(){RemoteCredentialStatus::Matched}else{RemoteCredentialStatus::Missing};
+    let current=RemoteDictationPlan::from_saved(&shared,&RemoteDictationSnapshot{config,credential})
+        .map_err(HostError::format)?;
+    if &current!=plan{return Err(HostError::state("Remote dictation configuration or token status changed; review again"));}
+    Ok(token)
+}
+
 enum RemoteDictationJob {
+    Native {
+        pcm:Vec<u8>,
+        plan:alera_core::native_remote_dictation_contract::RemoteDictationPlan,
+        store:alera_core::runtime::RuntimeStore,
+        credentials:AiDictationCredentialStore,
+        codex:Option<super::codex_app_server::CodexAppServer>,
+        runtime_dir:PathBuf,
+    },
     OpenAi {
         audio: RemoteAudioSource,
         base_url: String,
@@ -282,6 +441,42 @@ impl RemoteDictationJob {
     async fn run(self, request_id: &str, mut cancel: oneshot::Receiver<()>) -> HostResult<Value> {
         let started = std::time::Instant::now();
         match self {
+            RemoteDictationJob::Native{pcm,plan,store,credentials,codex,runtime_dir}=>{
+                // Deferred admission may queue a request. Revalidate at the
+                // actual point of network use, and honor a queued cancellation
+                // before any provider work is polled.
+                let duration=(pcm.len() as u64*1000/32_000) as i64;
+                let token=tokio::select!{
+                    biased;
+                    _=&mut cancel=>return Err(HostError::state("dictation was cancelled")),
+                    result=checked_native_plan(&store,&credentials,&plan)=>result?,
+                };
+                let timeout=Duration::from_secs(plan.timeout_seconds);
+                let result=if plan.engine=="openAiCompatible"{
+                    let base=plan.config.base_url.as_deref().ok_or_else(||HostError::format("Remote endpoint missing"))?;
+                    let model=plan.config.model.as_deref().ok_or_else(||HostError::format("Remote model missing"))?;
+                    let language=super::ai_dictation_requests::normalize_whisper_language(plan.language.as_deref());
+                    let operation=super::ai_dictation_openai::transcribe_bytes(
+                        pcm_wav(pcm),base,model,token.as_deref(),language.as_deref(),None,timeout,true);
+                    tokio::select!{
+                        biased;
+                        _=&mut cancel=>Err(HostError::state("dictation was cancelled")),
+                        result=operation=>result,
+                    }?
+                }else{
+                    let server=codex.as_ref().ok_or_else(||HostError::state("Codex realtime unavailable"))?;
+                    let result=super::codex_dictation::transcribe_pcm(server,pcm,&runtime_dir,
+                        plan.config.codex_model.as_deref(),timeout,cancel).await
+                        .map_err(|_|HostError::state("Codex remote transcription failed or was cancelled"))?;
+                    if result.duration_millis!=duration{return Err(HostError::state("Invalid remote audio duration"));}
+                    json!({"text":result.text,"providerId":"codex-subscription"})
+                };
+                let text=result["text"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=64*1024
+                    &&!s.chars().any(|ch|ch.is_control()&&!matches!(ch,'\n'|'\r'|'\t')))
+                    .ok_or_else(||HostError::format("Invalid remote transcript"))?;
+                Ok(json!({"requestId":request_id,"text":text,"providerId":result["providerId"],
+                    "durationMillis":duration,"elapsedMillis":started.elapsed().as_millis().min(i64::MAX as u128) as i64}))
+            }
             RemoteDictationJob::OpenAi {
                 audio,
                 base_url,

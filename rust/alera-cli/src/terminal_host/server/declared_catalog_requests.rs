@@ -27,7 +27,21 @@ impl ServerActor {
             .await
     }
 
+    pub(super) async fn verify_ssh_target_revision(&self,id:&str,payload:&Value,allow_new:bool)->HostResult<()> {
+        let Some(expected)=payload.get("expectedUpdatedAt")else{return Ok(());};
+        let current=self.runtime_store.find_ssh_target(id).await.map_err(|e|HostError::state(e.to_string()))?;
+        let same=if expected.is_null(){allow_new&&current.is_none()}else{
+            expected.as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).is_some_and(|revision|
+                current.as_ref().is_some_and(|row|row.updated_at==revision.with_timezone(&Utc)))
+        };
+        if !same{return Err(HostError::state("SSH target changed; refresh first."));}
+        Ok(())
+    }
+
     pub(super) async fn ssh_target_upsert(&mut self, payload: &Value) -> HostResult<Value> {
+        let id=require_string_key(payload,"id")?;
+        self.verify_ssh_target_revision(&id,payload,true).await?;
+        if self.ssh_bootstrap_jobs.contains_key(&id){return Err(HostError::state("Cancel bootstrap before editing this host."));}
         let value = SshTargetRequestHandler::new(&self.runtime_store)
             .upsert(payload)
             .await?;
@@ -37,6 +51,8 @@ impl ServerActor {
 
     pub(super) async fn ssh_target_remove(&mut self, payload: &Value) -> HostResult<Value> {
         let id = require_string_key(payload, "id")?;
+        self.verify_ssh_target_revision(&id,payload,false).await?;
+        if payload.get("expectedUpdatedAt").is_some() && self.ssh_bootstrap_jobs.contains_key(&id){return Err(HostError::state("Cancel bootstrap before removing this host."));}
         self.cancel_ssh_bootstrap_job_before_remove(&id).await?;
         SshTargetRequestHandler::new(&self.runtime_store)
             .remove(&id)

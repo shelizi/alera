@@ -16,6 +16,19 @@ void main() {
     expect(lines.last.text, 'body');
   });
 
+  test('saved heading anchors use Classic slugs and skip code fences', () {
+    final lines = parsePassiveMarkdown(
+      '# Title\r\n~~~~text\r\n## **中文 Setup**\r\n```\r\n'
+      '## 中文 Setup\r\n~~~~\r\n## **中文 Setup** ###\r\n',
+    );
+    expect(lines[2].kind, MobileMarkdownLineKind.code);
+    expect(lines[4].kind, MobileMarkdownLineKind.code);
+    expect(mobileMarkdownHeadingIndex(lines, '中文-setup'), 6);
+    expect(lines[6].text, '**中文 Setup**');
+    expect(mobileMarkdownHeadingSlug('A -- B!'), 'a-b');
+    expect(mobileMarkdownHeadingIndex(lines, 'unknown'), isNull);
+  });
+
   test('only matching Markdown extensions enable passive preview', () {
     expect(isMarkdownWorkspaceFile('docs/README.MD'), isTrue);
     expect(isMarkdownWorkspaceFile('README.markdown'), isTrue);

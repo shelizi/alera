@@ -399,7 +399,7 @@ impl ServerActor {
             .take_terminal_restart_state(&session_id, &workspace.id, &tab.id, max_bytes)
             .await;
         let default_launch =
-            default_terminal_launch(&launch_directory, self.config.login_shell).await;
+            default_terminal_launch(&launch_directory, self.effective_login_shell().await).await;
         let opencode_generation = match managed_launch.as_mut() {
             Some(launch) => {
                 adapt_managed_tui(tab_agent_type(tab), launch, &default_launch.launch.environment).await

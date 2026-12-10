@@ -86,6 +86,12 @@ extension _XtermTerminalSessionPty on _XtermTerminalSessionHandle {
         _ptySession = session;
         _ptyOutputPaused = false;
         _ptySessionSub = sub;
+        // start() already completed. Deliver queued keystrokes before the
+        // first await after publishing the session, otherwise a key arriving
+        // during the Pulse status request overtakes the buffered first key.
+        if (!_exitedPtyGenerations.contains(generation)) {
+          _flushPendingTerminalInput();
+        }
         bool isCurrent() =>
             !_disposed &&
             _activePtyGeneration == generation &&
@@ -103,7 +109,6 @@ extension _XtermTerminalSessionPty on _XtermTerminalSessionHandle {
         _flushPendingPtyResize();
         _running = !_exitedPtyGenerations.contains(generation);
         _prunePtyGenerationState();
-        _flushPendingTerminalInput();
         _notifySessionListeners();
         return !_disposed &&
             _activePtyGeneration == generation &&

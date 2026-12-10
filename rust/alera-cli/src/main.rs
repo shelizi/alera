@@ -14,6 +14,9 @@ mod agent_session_history_service;
 mod agent_status;
 mod agy_ssh_route;
 mod ai_commit_commands;
+mod whisper_model_commands;
+mod local_dictation_commands;
+mod native_remote_dictation_commands;
 mod automation_autostart;
 mod automation_commands;
 mod automation_ssh_precheck;
@@ -194,6 +197,24 @@ async fn run(cli: Cli) -> i32 {
         Command::Automation(command) => automation_commands::run(command).await,
         Command::AgentProfile(command) => agent_profile_commands::run(command).await,
         Command::AiAssist(command) => ai_commit_commands::run(command).await,
+        Command::WhisperModelDownload{model,confirm_download,stdin_lease} =>
+            whisper_model_commands::run(&model,confirm_download,stdin_lease).await,
+        Command::NativeRemoteDictationSettings{runtime,save} =>
+            native_remote_dictation_commands::settings(&runtime_dir(&runtime),save).await,
+        Command::NativeRemoteDictationCredential{runtime,confirm_credential} =>
+            native_remote_dictation_commands::credential(&runtime_dir(&runtime),confirm_credential).await,
+        Command::NativeSpeechProcessing{runtime,confirm_processing} =>
+            native_remote_dictation_commands::speech(&runtime_dir(&runtime),confirm_processing).await,
+        Command::NativeRemoteDictation{runtime,confirm_remote} =>
+            native_remote_dictation_commands::transcribe(&runtime_dir(&runtime),confirm_remote).await,
+        Command::NativeLocalDictation{probe,model,language,confirm_transcription} =>
+            local_dictation_commands::run(probe,&model,language.as_deref(),confirm_transcription).await,
+        #[cfg(all(debug_assertions,feature="isolated-host-conformance"))]
+        Command::NativeLocalDictationFixture{probe,model} =>
+            local_dictation_commands::run_fixture(&model,probe),
+        #[cfg(all(debug_assertions,feature="isolated-host-conformance"))]
+        Command::WhisperModelFixtureDownload{model,fixture_root,port} =>
+            whisper_model_commands::run_fixture(&fixture_root,&model,port).await,
         Command::Orchestration(command) => {
             orchestration_commands::run_orchestration_command(command).await
         }
@@ -327,13 +348,17 @@ async fn run_terminal_command(command: TerminalCommand) -> i32 {
                 eprintln!("Invalid registered Host Workspace ID");
                 return USAGE_EXIT_CODE;
             }
-            let route = if args.if_empty {
-                "terminal.ensureInitial"
+            let (route, payload) = if let Some(shell) = args.desktop_shell {
+                if !cfg!(windows) || (shell != "auto" && !alera_core::windows_terminal_shell::valid_pwsh_shape(&shell)) {
+                    eprintln!("Invalid desktop shell: use auto or an absolute local pwsh.exe");
+                    return USAGE_EXIT_CODE;
+                }
+                ("terminal.createDesktopShell", json!({"workspaceId": id, "desktopShell": shell, "ifEmpty": args.if_empty}))
             } else {
-                "terminal.create"
+                (if args.if_empty { "terminal.ensureInitial" } else { "terminal.create" }, json!({"workspaceId": id}))
             };
             match client
-                .request_value(route, &json!({"workspaceId": id}))
+                .request_value(route, &payload)
                 .await
             {
                 Ok(value) => {
@@ -470,11 +495,23 @@ async fn run_terminal_command(command: TerminalCommand) -> i32 {
                 !s.is_empty() && s.len() <= 128 && s.bytes().all(|b|
                     b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
             };
-            if !args.confirm_close || !valid(&args.handle)
+            if (!args.confirm_close && !args.inspect_only) || !valid(&args.handle)
                 || !valid(&args.expected_workspace_id) || !valid(&args.expected_tab_id)
             {
                 eprintln!("Verified close requires exact Session, Workspace and Tab IDs and --confirm-close");
                 return USAGE_EXIT_CODE;
+            }
+            if args.inspect_only {
+                // Older Hosts return only processes; the Native caller must
+                // reject that as an unverified inspection, not an idle result.
+                return match client.request_value("terminal.runningProcesses", &json!({
+                    "sessionId": args.handle,
+                    "expectedWorkspaceId": args.expected_workspace_id,
+                    "expectedTabId": args.expected_tab_id,
+                })).await {
+                    Ok(value) => { print_value(&value,command.output.json,"Verified terminal close inspection"); 0 }
+                    Err(error) => print_error(error),
+                };
             }
             // The existing Host terminate contract verifies ownership and
             // rejects transferred tabs without their original receipt/lease.

@@ -86,6 +86,38 @@ impl RuntimeStore {
         )))
     }
 
+    /// Read-only reconciliation: missing/expired/deleted receipts are unknown,
+    /// not permission to create another tab. Never delete or extend receipts.
+    pub async fn read_agent_profile_launch_receipt(
+        &self,
+        caller_scope: &str,
+        workspace_id: &str,
+        client_mutation_id: &str,
+        payload_digest: &str,
+    ) -> Result<Option<AgentProfileLaunchReceiptOutcome>> {
+        let cutoff = format_timestamp(
+            Utc::now() - Duration::days(AGENT_PROFILE_LAUNCH_RECEIPT_RETENTION_DAYS),
+        );
+        let row = sqlx::query(
+            "SELECT r.payloadDigest, r.resultJson FROM agentProfileLaunchReceipts r \
+             INNER JOIN workspaceTabs t ON t.id = r.tabId AND t.workspaceId = r.workspaceId \
+             WHERE r.callerScope = ? AND r.workspaceId = ? AND r.clientMutationId = ? AND r.createdAt >= ?",
+        )
+        .bind(caller_scope)
+        .bind(workspace_id)
+        .bind(client_mutation_id)
+        .bind(cutoff)
+        .fetch_optional(self.pool())
+        .await?;
+        let Some(row) = row else { return Ok(None) };
+        let digest: String = row.try_get("payloadDigest")?;
+        if digest != payload_digest {
+            return Ok(Some(AgentProfileLaunchReceiptOutcome::Conflict));
+        }
+        let result: String = row.try_get("resultJson")?;
+        Ok(Some(AgentProfileLaunchReceiptOutcome::Replay(serde_json::from_str(&result)?)))
+    }
+
     /// Atomically records both the new tab and its mutation receipt. The host
     /// may safely spawn after this commits: a crash in between is recovered by
     /// normal spawn-on-create reconciliation.

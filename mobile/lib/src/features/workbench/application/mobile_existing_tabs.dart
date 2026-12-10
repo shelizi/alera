@@ -3,6 +3,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snaps
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:logging/logging.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
 
 class const MobileExistingTabEntry({
   required final WorkspaceSummary workspace,
@@ -16,22 +17,22 @@ class const MobileExistingTabEntry({
       : canonicalAgentDisplayNames[canonicalAgentId(agent!.agentType)] ??
             agent!.agentType;
 
+  String get searchDocument => [
+    tab.displayTitle,
+    tab.title,
+    projectName,
+    workspace.name,
+    workspace.branch ?? '',
+    agentName,
+    agent?.agentType ?? '',
+    tab.id,
+    tab.terminalSessionId,
+  ].join('\n');
+
   bool matches(String query) {
-    final terms = query
-        .toLowerCase()
-        .split(RegExp(r'\s+'))
-        .where((term) => term.isNotEmpty);
-    final text = [
-      tab.displayTitle,
-      tab.title,
-      projectName,
-      workspace.name,
-      workspace.branch ?? '',
-      agentName,
-      agent?.agentType ?? '',
-      tab.id,
-      tab.terminalSessionId,
-    ].join('\n').toLowerCase();
+    final terms = MobileSearchIndex.terms(query);
+    if (terms.isEmpty) return true;
+    final text = searchDocument.toLowerCase();
     return terms.every(text.contains);
   }
 }
@@ -40,7 +41,23 @@ class const MobileExistingTabsCatalog({
   required final List<MobileExistingTabEntry> entries,
   required final List<WorkspaceSummary> unavailableWorkspaces,
   required final int scannedWorkspaces,
-});
+  final Object? workspaceSource,
+  final Object? terminalSource,
+  final bool refreshing = false,
+}) {
+  MobileExistingTabsCatalog withSources(
+    Object workspace,
+    Object terminal, {
+    bool refreshing = false,
+  }) => MobileExistingTabsCatalog(
+    entries: entries,
+    unavailableWorkspaces: unavailableWorkspaces,
+    scannedWorkspaces: scannedWorkspaces,
+    workspaceSource: workspace,
+    terminalSource: terminal,
+    refreshing: refreshing,
+  );
+}
 
 /// Read only existing, non-archived workspaces. Use a small worker pool to
 /// avoid flooding the mobile websocket on hosts with many worktrees.

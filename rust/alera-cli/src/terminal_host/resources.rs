@@ -121,6 +121,11 @@ pub fn is_ignored_helper_process(name: &str) -> bool {
 
 /// Collects live descendant processes of a shell, filtering out benign helpers.
 pub fn live_descendant_processes(shell: ShellProcess) -> Vec<RunningProcessInfo> {
+    checked_live_descendant_processes(shell).unwrap_or_default()
+}
+
+/// A missing or recycled shell is not a verified idle session.
+fn checked_live_descendant_processes(shell:ShellProcess)->Option<Vec<RunningProcessInfo>>{
     let mut system = System::new();
     system.refresh_processes_specifics(
         ProcessesToUpdate::All,
@@ -135,7 +140,7 @@ pub fn live_descendant_processes(shell: ShellProcess) -> Vec<RunningProcessInfo>
         )
     }));
     if !index.holds(shell) {
-        return Vec::new();
+        return None;
     }
     let descendants = index.descendants(shell.pid);
     let mut result = Vec::new();
@@ -148,7 +153,12 @@ pub fn live_descendant_processes(shell: ShellProcess) -> Vec<RunningProcessInfo>
             }
         }
     }
-    result
+    Some(result)
+}
+
+pub async fn inspect_session_running_processes(shell:ShellProcess)->Option<Vec<RunningProcessInfo>>{
+    let sweep=tokio::task::spawn_blocking(move||checked_live_descendant_processes(shell));
+    tokio::time::timeout(std::time::Duration::from_secs(1),sweep).await.ok()?.ok()?
 }
 
 /// Asynchronously sweeps the session's shell tree on a blocking task.

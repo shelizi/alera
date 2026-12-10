@@ -7,7 +7,7 @@ use alera_core::process_shell::windowless_shell_command;
 use serde_json::Value;
 use std::io::{self, Read};
 use std::process::Stdio;
-use std::thread;
+use std::{sync::mpsc, thread};
 use std::time::{Duration, Instant};
 
 const MAX_STDOUT_BYTES: u64 = 1024 * 1024;
@@ -33,6 +33,8 @@ pub fn discovery_arguments(
         ("agy", ManagedChoiceKind::Models) => Some(&["models"]),
         ("grok", ManagedChoiceKind::Models) => Some(&["models"]),
         ("opencode" | "opencode2", ManagedChoiceKind::Models) => Some(&["models"]),
+        ("pi", ManagedChoiceKind::Models) => Some(&["--list-models"]),
+        ("fx", ManagedChoiceKind::Models) => Some(&["models", "--json"]),
         ("agy", ManagedChoiceKind::Personas) => Some(&["agents"]),
         ("opencode" | "opencode2", ManagedChoiceKind::Personas) => Some(&["agent", "list"]),
         _ => None,
@@ -41,10 +43,25 @@ pub fn discovery_arguments(
 
 fn allowed_id(value: &str) -> bool {
     !value.is_empty()
+        && !value.starts_with('-')
         && value.len() <= MAX_CHOICE_BYTES
         && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'+')
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'+' | b'@')
         })
+}
+
+fn pi_id_part(value: &str) -> bool {
+    value.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b,b'.'|b'_'|b':'|b'/'|b'-'))
+}
+
+fn pi_token_count(value: &str) -> bool {
+    let value = if value.as_bytes().last().is_some_and(|b|matches!(b,b'K'|b'k'|b'M'|b'm')) { &value[..value.len()-1] } else { value };
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b|b.is_ascii_digit());
+    match value.split_once('.') {
+        Some((whole,fraction)) => digits(whole) && digits(fraction),
+        None => digits(value),
+    }
 }
 
 pub fn parse_discovered_choices(
@@ -102,6 +119,23 @@ pub fn parse_discovered_choices(
         ("opencode" | "opencode2", ManagedChoiceKind::Models) => {
             output.lines().map(|line| line.trim().to_owned()).collect()
         }
+        ("pi", ManagedChoiceKind::Models) => output.lines().filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let provider = parts.next()?;
+            let model = parts.next()?;
+            let context = parts.next()?;
+            let tokens = parts.next()?;
+            let thinking = parts.next()?;
+            let images = parts.next()?;
+            (pi_id_part(provider) && pi_id_part(model)
+                && pi_token_count(context) && pi_token_count(tokens)
+                && [thinking,images].iter().all(|v|v.eq_ignore_ascii_case("yes") || v.eq_ignore_ascii_case("no")))
+                .then(||format!("{provider}/{model}"))
+        }).collect(),
+        ("fx", ManagedChoiceKind::Models) => serde_json::from_str::<Value>(output).ok()
+            .and_then(|json|json.get("models").and_then(Value::as_array).map(|rows|
+                rows.iter().filter_map(|row|row.get("id").and_then(Value::as_str).map(|v|v.trim().to_owned())).collect()))
+            .unwrap_or_default(),
         ("agy", ManagedChoiceKind::Personas) => output
             .lines()
             .filter_map(|line| {
@@ -178,10 +212,11 @@ pub fn discover_choices(
         .stdout
         .take()
         .ok_or_else(|| io::Error::other("Discovery stdout unavailable"))?;
-    let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
+    let (output_tx,output_rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
         let mut buffer = Vec::new();
-        output.take(MAX_STDOUT_BYTES + 1).read_to_end(&mut buffer)?;
-        Ok(buffer)
+        let result = output.take(MAX_STDOUT_BYTES + 1).read_to_end(&mut buffer).map(|_|buffer);
+        let _ = output_tx.send(result);
     });
     let started = Instant::now();
     let status = loop {
@@ -208,12 +243,16 @@ pub fn discover_choices(
     // A timed-out Windows shell shim may have a child holding stdout open:
     // never block the UI waiting for the reader after a failed process wait.
     let status = status?;
-    let output = reader
-        .join()
-        .map_err(|_| io::Error::other("Discovery output reader failed"))??;
     if !status.success() {
         return Err(io::Error::other("Agent discovery command failed"));
     }
+    // A CLI can exit successfully while a child still holds the pipe open.
+    // Bound the receive by the same deadline rather than joining indefinitely.
+    let output = output_rx.recv_timeout(DISCOVERY_TIMEOUT.saturating_sub(started.elapsed()))
+        .map_err(|error| match error {
+            mpsc::RecvTimeoutError::Timeout => io::Error::new(io::ErrorKind::TimedOut,"Agent discovery output timed out"),
+            mpsc::RecvTimeoutError::Disconnected => io::Error::other("Discovery output reader failed"),
+        })??;
     if output.len() as u64 > MAX_STDOUT_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -295,6 +334,19 @@ mod tests {
             ),
             ["gpt-5.6-sol"]
         );
+    }
+
+    #[test]
+    fn pi_and_fx_model_discovery_matches_classic_and_rejects_malformed_rows() {
+        assert_eq!(discovery_arguments("pi",ManagedChoiceKind::Models),Some(&["--list-models"][..]));
+        assert_eq!(discovery_arguments("fx",ManagedChoiceKind::Models),Some(&["models","--json"][..]));
+        assert_eq!(parse_discovered_choices("pi",ManagedChoiceKind::Models,
+            "provider model context max-output thinking images\nopenai gpt-test 200K 32k yes no\nopenai gpt-test 200K 32k yes no\nother id 1.5M 10 yes yes\nnope bad nonsense 2 yes no\n-flag model 10 5 no no\n"),
+            ["openai/gpt-test","other/id"]);
+        assert_eq!(parse_discovered_choices("fx",ManagedChoiceKind::Models,
+            r#"{"models":[{"id":"vendor/model@latest"},{"id":"vendor/model@latest"},{"id":"--unsafe"},{"id":"bad model"},{"id":null}]}"#),
+            ["vendor/model@latest"]);
+        assert!(parse_discovered_choices("fx",ManagedChoiceKind::Models,"not-json").is_empty());
     }
 
     /// Uses an entirely fake local Windows CLI. This tests the actual shim,

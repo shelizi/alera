@@ -150,6 +150,47 @@ void main() {
     expect(find.text('Host list'), findsOneWidget);
   });
 
+  testWidgets('page tracks both edges and reveals the previous route', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.mount(tester, page: _page());
+    final title = find.text('Workspace');
+    final original = tester.getCenter(title);
+    final left = await tester.startGesture(const Offset(4, 300));
+    await left.moveBy(const Offset(56, 0));
+    await tester.pump();
+    expect(tester.getCenter(title).dx, greaterThan(original.dx + 35));
+    expect(find.text('Host list'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_left), findsNothing);
+    await left.moveBy(const Offset(-24, 0));
+    await tester.pump();
+    expect(tester.getCenter(title).dx, closeTo(original.dx + 32, 2));
+    await left.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(tester.getCenter(title).dx, lessThan(original.dx + 32));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(title), original);
+    expect(find.text('Host list'), findsNothing);
+
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    final right = await tester.startGesture(Offset(width - 4, 300));
+    await right.moveBy(const Offset(-150, 0));
+    await tester.pump();
+    expect(tester.getCenter(title).dx, lessThan(original.dx - 100));
+    expect(find.text('Host list'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
+    await right.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(tester.getCenter(title).dx, lessThan(original.dx - 150));
+    await tester.pumpAndSettle();
+    expect(find.text('Workspace'), findsNothing);
+    expect(find.text('Host list'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('short drag and reversal do not navigate', (tester) async {
     final app = _Harness();
     await app.mount(tester, page: _page());
@@ -211,7 +252,7 @@ void main() {
     expect(find.text('Files'), findsOneWidget);
   });
 
-  testWidgets('native gesture insets suppress the application fallback', (
+  testWidgets('delivered edge touches work even with Android gesture insets', (
     tester,
   ) async {
     final app = _Harness();
@@ -220,12 +261,43 @@ void main() {
       page: _page(),
       systemGestureInsets: const EdgeInsets.symmetric(horizontal: 24),
     );
+    await app.push(tester, _page('Terminal'));
+    // Some devices deliver a Flutter touch even within the reported inset.
     await _swipe(tester);
-    await _swipe(tester, right: true);
     expect(find.text('Workspace'), findsOneWidget);
-    await tester.binding.handlePopRoute();
+    // The app-owned strip just inside the system area is also available.
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    await tester.timedDragFrom(
+      Offset(width - 38, 300),
+      const Offset(-150, 0),
+      const Duration(milliseconds: 500),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Host list'), findsOneWidget);
+  });
+
+  testWidgets('system interception cancels the fallback without a double pop', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.mount(
+      tester,
+      page: _page(),
+      systemGestureInsets: const EdgeInsets.symmetric(horizontal: 24),
+    );
+    await app.push(tester, _page('Terminal'));
+    final gesture = await tester.startGesture(const Offset(4, 300));
+    await gesture.moveBy(const Offset(140, 0));
+    await tester.pump();
+    // Android steals the touch, then sends its native back event.
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(find.text('Terminal'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Workspace'), findsOneWidget);
+    expect(find.text('Terminal'), findsNothing);
+    expect(find.text('Host list'), findsNothing);
   });
 
   testWidgets('edge back hides the keyboard before leaving the page', (

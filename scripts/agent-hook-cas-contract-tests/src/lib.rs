@@ -48,6 +48,25 @@ mod tests {
     }
 
     #[test]
+    fn every_classic_hook_provider_can_toggle_without_overwriting_other_providers(){
+        let providers=["codex","claude","copilot","cursor","agy","opencode","opencode2","pi","amp","grok","devin","fx"];
+        for id in providers{
+            let mut current=host(7);
+            current["agentStatusHooks"]=json!({"other-provider":true});
+            let request=native_agent_hook_cas_payload(&current,id,7,false,true).unwrap().unwrap();
+            assert_eq!(request["agentStatusHooks"][id],true);
+            assert_eq!(request["agentStatusHooks"]["other-provider"],true);
+            assert_eq!(request["agentStatusHooks"].as_object().unwrap().len(),2);
+            let updated=json!({"revision":8,"agentStatusHooks":request["agentStatusHooks"]});
+            assert!(native_agent_hook_cas_readback(&updated,&request).is_ok());
+            let disable=native_agent_hook_cas_payload(&updated,id,8,true,false).unwrap().unwrap();
+            assert_eq!(disable["agentStatusHooks"][id],false);
+            assert_eq!(disable["agentStatusHooks"]["other-provider"],true);
+            assert!(native_agent_hook_cas_payload(&updated,id,7,true,false).is_err());
+        }
+    }
+
+    #[test]
     fn classic_concurrent_revision_or_provider_change_cannot_be_overwritten() {
         // Classic updated the Host between the user's observation and the CLI's read.
         assert!(native_agent_hook_cas_payload(&host(8), "codex", 7, false, true).is_err());

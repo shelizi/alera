@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart' as crypto;
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -17,6 +19,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
+/// An unsaved in-memory draft keeps the exact baseline for optimistic saves.
+typedef MobileWorkspaceEditorDraft = ({
+  String originalText,
+  String originalSha256,
+  TextEditingValue value,
+});
+
 /// Edits only a fully downloaded UTF-8 file, and saves with the original
 /// SHA-256 precondition so a simultaneous desktop/agent change isn't lost.
 class WorkspaceTextEditorScreen extends ConsumerStatefulWidget {
@@ -28,6 +37,10 @@ class WorkspaceTextEditorScreen extends ConsumerStatefulWidget {
     required this.originalText,
     required this.originalSha256,
     this.initialSelection,
+    this.embedded = false,
+    this.initialDraft,
+    this.onDraftChanged,
+    this.onSavingChanged,
   });
 
   final String hostId;
@@ -36,6 +49,10 @@ class WorkspaceTextEditorScreen extends ConsumerStatefulWidget {
   final String originalText;
   final String originalSha256;
   final TextSelection? initialSelection;
+  final bool embedded;
+  final TextEditingValue? initialDraft;
+  final ValueChanged<MobileWorkspaceEditorDraft?>? onDraftChanged;
+  final ValueChanged<bool>? onSavingChanged;
 
   @override
   ConsumerState<WorkspaceTextEditorScreen> createState() =>
@@ -57,7 +74,9 @@ class _WorkspaceTextEditorScreenState
     extends ConsumerState<WorkspaceTextEditorScreen> {
   static final Logger _logger = Logger('WorkspaceTextEditor');
   late final MobileWorkspaceSyntaxController _editor;
-  late String _observedDraft;
+  late TextEditingValue _observedDraft;
+  late String _baselineText = widget.originalText;
+  late String _baselineSha256 = widget.originalSha256;
   final _editorFocus = FocusNode();
   final _searchFocus = FocusNode();
   final _undo = UndoHistoryController();
@@ -68,20 +87,18 @@ class _WorkspaceTextEditorScreenState
   bool _discarding = false;
   bool _confirmingDiscard = false;
 
-  bool get _dirty => _editor.text != widget.originalText;
+  bool get _dirty => _editor.text != _baselineText;
 
   @override
   void initState() {
     super.initState();
     _editor = MobileWorkspaceSyntaxController(
       path: widget.relativePath,
-      text: widget.originalText,
+      text: widget.initialDraft?.text ?? widget.originalText,
     );
-    final initial = widget.initialSelection;
+    final initial = widget.initialDraft?.selection ?? widget.initialSelection;
     _editor.selection =
-        initial != null &&
-            initial.isValid &&
-            initial.end <= widget.originalText.length
+        initial != null && initial.isValid && initial.end <= _editor.text.length
         ? initial
         : const TextSelection.collapsed(offset: 0);
     if (initial != null) {
@@ -91,13 +108,26 @@ class _WorkspaceTextEditorScreenState
         WidgetsBinding.instance.scheduleFrame();
       });
     }
-    _observedDraft = _editor.text;
+    _observedDraft = _editor.value;
     _editor.addListener(_draftChanged);
   }
 
   void _draftChanged() {
-    if (!mounted || _observedDraft == _editor.text) return;
-    setState(() => _observedDraft = _editor.text);
+    if (!mounted || _observedDraft == _editor.value) return;
+    final textChanged = _observedDraft.text != _editor.text;
+    _observedDraft = _editor.value;
+    if (textChanged) setState(() {});
+    if (widget.embedded) {
+      widget.onDraftChanged?.call(
+        _dirty
+            ? (
+                originalText: _baselineText,
+                originalSha256: _baselineSha256,
+                value: _editor.value.copyWith(composing: TextRange.empty),
+              )
+            : null,
+      );
+    }
   }
 
   void _toggleFind() {
@@ -317,21 +347,57 @@ class _WorkspaceTextEditorScreenState
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || _saving || !_dirty) return;
+    final submitted = _editor.text;
+    final workspaceId = widget.workspaceId;
+    final expectedSha256 = _baselineSha256;
+    final path = widget.relativePath;
+    final embedded = widget.embedded;
+    final onDraftChanged = widget.onDraftChanged;
+    final onSavingChanged = widget.onSavingChanged;
     setState(() => _saving = true);
+    onSavingChanged?.call(true);
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      await client.saveWorkspaceText(
-        workspaceId: widget.workspaceId,
-        relativePath: widget.relativePath,
-        expectedSha256: widget.originalSha256,
-        text: _editor.text,
-      );
       if (!mounted) return;
-      setState(() => _discarding = true);
-      Navigator.of(context).pop(true);
+      final result = await client.saveWorkspaceText(
+        workspaceId: workspaceId,
+        relativePath: path,
+        expectedSha256: expectedSha256,
+        text: submitted,
+      );
+      if (embedded) {
+        final bytes = utf8.encode(submitted);
+        if (result.relativePath != path ||
+            result.sha256 != crypto.sha256.convert(bytes).toString() ||
+            result.sizeBytes != bytes.length) {
+          throw StateError('Host did not confirm the exact saved file.');
+        }
+        if (mounted) {
+          setState(() {
+            _baselineText = submitted;
+            _baselineSha256 = result.sha256;
+          });
+        }
+        // Preserve a last input-method commit that arrived while the save
+        // was pending, using the newly verified baseline.
+        onDraftChanged?.call(
+          mounted && _dirty
+              ? (
+                  originalText: submitted,
+                  originalSha256: result.sha256,
+                  value: _editor.value.copyWith(composing: TextRange.empty),
+                )
+              : null,
+        );
+        if (mounted) _showError('File saved');
+      } else {
+        if (!mounted) return;
+        setState(() => _discarding = true);
+        Navigator.of(context).pop(true);
+      }
     } on MobileRuntimeConflictException catch (error, trace) {
       _logger.warning('Concurrent workspace edit detected', error, trace);
       if (mounted) {
@@ -343,6 +409,7 @@ class _WorkspaceTextEditorScreenState
       _logger.warning('Could not save mobile text edit', error, trace);
       if (mounted) _showError('Save failed: $error');
     } finally {
+      onSavingChanged?.call(false);
       if (mounted) setState(() => _saving = false);
     }
   }
@@ -376,8 +443,15 @@ class _WorkspaceTextEditorScreenState
       if (discard == true &&
           mounted &&
           ModalRoute.of(context)?.isCurrent == true) {
-        setState(() => _discarding = true);
-        Navigator.of(context).pop(false);
+        if (widget.embedded) {
+          _editor.value = TextEditingValue(
+            text: _baselineText,
+            selection: const TextSelection.collapsed(offset: 0),
+          );
+        } else {
+          setState(() => _discarding = true);
+          Navigator.of(context).pop(false);
+        }
       }
     } finally {
       _confirmingDiscard = false;
@@ -386,12 +460,15 @@ class _WorkspaceTextEditorScreenState
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: _discarding || (!_saving && !_dirty),
+    canPop: widget.embedded || _discarding || (!_saving && !_dirty),
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && mounted && !_saving) _confirmDiscard();
+      if (!widget.embedded && !didPop && mounted && !_saving) _confirmDiscard();
     },
     child: Scaffold(
+      primary: !widget.embedded,
       appBar: AppBar(
+        primary: !widget.embedded,
+        automaticallyImplyLeading: !widget.embedded,
         title: Text(
           'Edit ${widget.relativePath}',
           maxLines: 1,
@@ -416,6 +493,12 @@ class _WorkspaceTextEditorScreenState
             icon: const Icon(Icons.search),
             onPressed: _saving ? null : _toggleFind,
           ),
+          if (widget.embedded && _dirty && !_saving)
+            IconButton(
+              tooltip: 'Discard edits',
+              icon: const Icon(Icons.undo_outlined),
+              onPressed: _confirmDiscard,
+            ),
           if (_saving)
             const Padding(
               padding: AleraTokens.contentPadding,
@@ -525,7 +608,9 @@ class _WorkspaceTextEditorScreenState
               children: <Widget>[
                 if (!_findOpen || constraints.maxHeight > 180) ...[
                   Text(
-                    'Existing UTF-8 file · 256 KiB maximum · conflict protected',
+                    widget.embedded && _dirty
+                        ? 'Unsaved changes · conflict protected'
+                        : 'Existing UTF-8 file · 256 KiB maximum · conflict protected',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),

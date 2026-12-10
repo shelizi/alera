@@ -87,6 +87,7 @@ class const _ExplorerToolbar({
 }
 
 class const _ExplorerRow({
+  super.key,
   required final String name,
   required final String filterQuery,
   required final native.WorkspaceFileEntry? entry,
@@ -96,6 +97,7 @@ class const _ExplorerRow({
   required final VoidCallback onTap,
   final bool filterResult = false,
   final double leadingPadding = 0,
+  final Future<DateTime?> Function()? loadModified,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -134,8 +136,8 @@ class const _ExplorerRow({
                 ),
                 const SizedBox(width: AleraTokens.space6),
                 Expanded(
-                  child: Tooltip(
-                    message: name,
+                  child: _wrapTooltip(
+                    message: _tooltipMessage(context),
                     child: filterResult
                         ? Column(
                             mainAxisSize: MainAxisSize.min,
@@ -203,6 +205,27 @@ class const _ExplorerRow({
     );
   }
 
+  String _tooltipMessage(BuildContext context) {
+    final file = entry;
+    if (file == null || file.kind != native.WorkspaceFileKind.file) {
+      return name;
+    }
+    final millis = file.modifiedMillis.toInt();
+    if (millis == 0) return name;
+    final modified = DateTime.fromMillisecondsSinceEpoch(millis);
+    return _withModifiedTime(context, name, modified);
+  }
+
+  Widget _wrapTooltip({required String message, required Widget child}) {
+    final load = loadModified;
+    if (load == null) return Tooltip(message: message, child: child);
+    return _ExplorerFileTooltip(
+      message: message,
+      loadModified: load,
+      child: child,
+    );
+  }
+
   AleraFileIconKind _iconKindFor(native.WorkspaceFileEntry? entry) {
     if (entry == null) {
       return AleraFileIconKind.generic;
@@ -217,6 +240,52 @@ class const _ExplorerRow({
       'other' => AleraFileIconKind.generic,
       _ => AleraFileIconKind.generic,
     };
+  }
+}
+
+String _withModifiedTime(BuildContext context, String name, DateTime modified) {
+  final timestamp = modified.toLocal().toString().split('.').first;
+  return "$name\n${context.tr('Last Modified')}: $timestamp";
+}
+
+class const _ExplorerFileTooltip({
+  required final String message,
+  required final Future<DateTime?> Function() loadModified,
+  required final Widget child,
+}) extends StatefulWidget {
+  @override
+  State<_ExplorerFileTooltip> createState() => _ExplorerFileTooltipState();
+}
+
+class _ExplorerFileTooltipState extends State<_ExplorerFileTooltip> {
+  DateTime? _modified;
+  int _generation = 0;
+
+  Future<void> _load() async {
+    final generation = ++_generation;
+    final modified = await widget.loadModified();
+    if (!mounted || generation != _generation) return;
+    setState(() => _modified = modified);
+  }
+
+  void _clear() {
+    _generation++;
+    if (_modified != null) setState(() => _modified = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final modified = _modified;
+    return MouseRegion(
+      onEnter: (_) => unawaited(_load()),
+      onExit: (_) => _clear(),
+      child: Tooltip(
+        message: modified == null
+            ? widget.message
+            : _withModifiedTime(context, widget.message, modified),
+        child: widget.child,
+      ),
+    );
   }
 }
 

@@ -18,12 +18,22 @@ pub(super) struct OpenAiDictationRequest<'a> {
 }
 
 pub(super) async fn transcribe(request: OpenAiDictationRequest<'_>) -> HostResult<Value> {
-    let endpoint = transcription_endpoint(request.base_url, request.token.is_some())?;
     let audio_path = request.audio_path.to_path_buf();
     let audio = tokio::task::spawn_blocking(move || std::fs::read(audio_path))
         .await
         .map_err(|error| HostError::state(format!("audio read task failed: {error}")))?
         .map_err(|error| HostError::state(format!("audio could not be read: {error}")))?;
+    transcribe_bytes(audio,request.base_url,request.model,request.token,request.language,request.prompt,request.timeout,false).await
+}
+
+/// Native audio remains in memory; the reviewed endpoint must not redirect
+/// its request body to another destination. Legacy callers retain their URL
+/// compatibility while sharing the response size and error limits.
+pub(super) async fn transcribe_bytes(
+    audio:Vec<u8>,base_url:&str,model:&str,token:Option<&str>,language:Option<&str>,
+    prompt:Option<&str>,timeout:Duration,native:bool,
+)->HostResult<Value>{
+    let endpoint=transcription_endpoint(base_url,token.is_some())?;
     if audio.is_empty() {
         return Err(HostError::format("audio recording is empty"));
     }
@@ -31,7 +41,7 @@ pub(super) async fn transcribe(request: OpenAiDictationRequest<'_>) -> HostResul
         return Err(HostError::format("audio recording is too large"));
     }
     let mut form = Form::new()
-        .text("model", request.model.to_string())
+        .text("model", model.to_string())
         .text("response_format", "json")
         .part(
             "file",
@@ -40,34 +50,35 @@ pub(super) async fn transcribe(request: OpenAiDictationRequest<'_>) -> HostResul
                 .mime_str("audio/wav")
                 .map_err(|error| HostError::state(error.to_string()))?,
         );
-    if let Some(language) = normalized(request.language) {
+    if let Some(language) = normalized(language) {
         form = form.text("language", language.to_string());
     }
-    if let Some(prompt) = normalized(request.prompt) {
+    if let Some(prompt) = normalized(prompt) {
         form = form.text("prompt", prompt.to_string());
     }
-    let client = reqwest::Client::builder()
-        .timeout(request.timeout)
-        .build()
+    let builder=reqwest::Client::builder().timeout(timeout);
+    let builder=if native{builder.redirect(reqwest::redirect::Policy::none())}else{builder};
+    let client = builder.build()
         .map_err(|error| HostError::state(format!("speech provider client failed: {error}")))?;
     let mut outbound = client.post(endpoint).multipart(form);
-    if let Some(token) = normalized(request.token) {
+    if let Some(token) = normalized(token) {
         outbound = outbound.bearer_auth(token);
     }
-    let response = outbound
+    let mut response = outbound
         .send()
         .await
         .map_err(|error| HostError::state(format!("speech provider request failed: {error}")))?;
     let status = response.status();
-    let body = response
-        .bytes()
-        .await
-        .map_err(|error| HostError::state(format!("speech provider response failed: {error}")))?;
+    let mut body=Vec::new();
+    while let Some(chunk)=response.chunk().await.map_err(|_|HostError::state("speech provider response failed"))?{
+        if body.len().saturating_add(chunk.len())>512*1024{return Err(HostError::format("speech provider response too large"));}
+        body.extend_from_slice(&chunk);
+    }
     if !status.is_success() {
         return Err(HostError::state(format!(
             "speech provider returned HTTP {}{}",
             status.as_u16(),
-            provider_error_suffix(&body)
+            if native{String::new()}else{provider_error_suffix(&body)}
         )));
     }
     let decoded: Value = serde_json::from_slice(&body)

@@ -19,6 +19,34 @@ class const WorkspaceTagSummary({
   }
 }
 
+typedef MobileTerminalPinIdentity = ({
+  String workspaceId,
+  String tabId,
+  String sessionId,
+});
+
+/// Missing or malformed catalogs must not be mistaken for an unpinned Host.
+Set<MobileTerminalPinIdentity>? _parsePinnedTerminalTabs(Object? raw) {
+  if (raw is! List) return null;
+  final pins = <MobileTerminalPinIdentity>{};
+  for (final item in raw) {
+    if (item is! Map) return null;
+    final workspace = item['workspaceId'];
+    final tab = item['tabId'];
+    final session = item['sessionId'];
+    if (workspace is! String ||
+        workspace.trim().isEmpty ||
+        tab is! String ||
+        tab.trim().isEmpty ||
+        session is! String ||
+        session.trim().isEmpty) {
+      return null;
+    }
+    pins.add((workspaceId: workspace, tabId: tab, sessionId: session));
+  }
+  return Set.unmodifiable(pins);
+}
+
 class const AgentPresenceSummary({
   required final String terminalSessionId,
   required final String workspaceId,
@@ -33,6 +61,7 @@ class const AgentPresenceSummary({
   final String? toolInput,
   final String? lastAssistantMessage,
   final bool? interrupted,
+  final bool steerAvailable = false,
   final MobileAgentContextOverview? contextOverview,
 }) {
   MobileAgentContextOwner? get contextOwner {
@@ -46,6 +75,18 @@ class const AgentPresenceSummary({
     );
     return owner.valid ? owner : null;
   }
+
+  MobileTerminalPinIdentity get terminalIdentity =>
+      (workspaceId: workspaceId, tabId: tabId, sessionId: terminalSessionId);
+
+  bool get canSteer =>
+      steerAvailable &&
+      state == 'done' &&
+      interrupted != true &&
+      agentType.trim().isNotEmpty &&
+      stateStartedAtRevision != null &&
+      DateTime.tryParse(stateStartedAtRevision!) != null &&
+      contextOwner != null;
 
   bool get canInterrupt =>
       interrupted != true &&
@@ -71,6 +112,7 @@ class const AgentPresenceSummary({
       toolInput: json.optionalString('toolInput'),
       lastAssistantMessage: json.optionalString('lastAssistantMessage'),
       interrupted: json['interrupted'] as bool?,
+      steerAvailable: json['canSteer'] == true,
       contextOverview: json['contextOverview'] is Map
           ? MobileAgentContextOverview.fromJson(
               json.mapValue('contextOverview'),
@@ -92,6 +134,7 @@ class const WorkspaceSidebarSnapshot({
   final List<AgentPresenceSummary> agentPresence =
       const <AgentPresenceSummary>[],
   final Map<String, int> terminalTabCountByWorkspaceId = const <String, int>{},
+  final Set<MobileTerminalPinIdentity>? pinnedTerminalTabs,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final activity = <String, DateTime>{};
@@ -132,6 +175,7 @@ class const WorkspaceSidebarSnapshot({
         for (final item in json.objectList('agentPresence'))
           AgentPresenceSummary.fromJson(asJsonMap(item)),
       ],
+      pinnedTerminalTabs: _parsePinnedTerminalTabs(json['pinnedTerminalTabs']),
       terminalTabCountByWorkspaceId: <String, int>{
         for (final entry
             in json.mapValue('terminalTabCountByWorkspaceId').entries)

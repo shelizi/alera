@@ -4,6 +4,10 @@ use crate::editor::{byte_to_utf16, EditorDocument, MAX_EDITOR_BYTES};
 use std::{io, ops::Range};
 use unicode_segmentation::UnicodeSegmentation;
 
+#[path = "editor_advanced_search.rs"]
+mod advanced;
+pub use advanced::EditorFindPattern;
+
 /// Non-overlapping literal matches, expressed as original UTF-8 byte ranges.
 ///
 /// Insensitive matching uses locale-independent Unicode scalar lowercase,

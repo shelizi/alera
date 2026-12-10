@@ -141,18 +141,21 @@ fn transcribe_inner(
         return Err(cancelled_error());
     }
 
+    // Install process-wide Whisper/GGML hooks before model loading. This
+    // build does not enable either native logging backend.
+    whisper_rs::install_logging_hooks();
     let context =
         WhisperContext::new_with_params(&request.model_path, desktop_whisper_context_parameters())
-            .map_err(|native_error| {
+            .map_err(|_| {
                 error(
                     AiDictationErrorKind::Model,
-                    format!("The Whisper model could not be loaded: {native_error:?}"),
+                    "The Whisper model could not be loaded.",
                 )
             })?;
-    let mut state = context.create_state().map_err(|native_error| {
+    let mut state = context.create_state().map_err(|_| {
         error(
             AiDictationErrorKind::Model,
-            format!("The Whisper state could not be created: {native_error:?}"),
+            "The Whisper state could not be created.",
         )
     })?;
 
@@ -182,13 +185,13 @@ fn transcribe_inner(
         Box::new(move || abort_flag.load(Ordering::Relaxed));
     params.set_abort_callback_safe::<_, Box<dyn FnMut() -> bool>>(Some(abort_callback));
 
-    state.full(params, &audio).map_err(|native_error| {
+    state.full(params, &audio).map_err(|_| {
         if cancelled.load(Ordering::Relaxed) {
             cancelled_error()
         } else {
             error(
                 AiDictationErrorKind::Inference,
-                format!("Whisper could not transcribe the recording: {native_error:?}"),
+                "Whisper could not transcribe the recording.",
             )
         }
     })?;
@@ -198,10 +201,10 @@ fn transcribe_inner(
 
     let mut text = String::new();
     for segment in state.as_iter() {
-        text.push_str(&segment.to_str_lossy().map_err(|native_error| {
+        text.push_str(&segment.to_str_lossy().map_err(|_| {
             error(
                 AiDictationErrorKind::Inference,
-                format!("Whisper returned an invalid segment: {native_error:?}"),
+                "Whisper returned an invalid segment.",
             )
         })?);
     }

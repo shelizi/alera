@@ -8,27 +8,22 @@ part of 'mobile_existing_tabs_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// The catalog is a deliberately on-demand snapshot, not a background
-/// history index. Typing into the search field never makes new Host requests.
+/// The catalog remains on-demand. A mounted view tracks invalidations, but
+/// events alone never start a scan. Explicit refresh/reconnect performs a full
+/// scan; returning to a retained view can reconcile only changed workspaces.
 
-@ProviderFor(mobileExistingTabs)
+@ProviderFor(MobileExistingTabs)
 final mobileExistingTabsProvider = MobileExistingTabsFamily._();
 
-/// The catalog is a deliberately on-demand snapshot, not a background
-/// history index. Typing into the search field never makes new Host requests.
-
+/// The catalog remains on-demand. A mounted view tracks invalidations, but
+/// events alone never start a scan. Explicit refresh/reconnect performs a full
+/// scan; returning to a retained view can reconcile only changed workspaces.
 final class MobileExistingTabsProvider
     extends
-        $FunctionalProvider<
-          AsyncValue<MobileExistingTabsCatalog>,
-          MobileExistingTabsCatalog,
-          FutureOr<MobileExistingTabsCatalog>
-        >
-    with
-        $FutureModifier<MobileExistingTabsCatalog>,
-        $FutureProvider<MobileExistingTabsCatalog> {
-  /// The catalog is a deliberately on-demand snapshot, not a background
-  /// history index. Typing into the search field never makes new Host requests.
+        $AsyncNotifierProvider<MobileExistingTabs, MobileExistingTabsCatalog> {
+  /// The catalog remains on-demand. A mounted view tracks invalidations, but
+  /// events alone never start a scan. Explicit refresh/reconnect performs a full
+  /// scan; returning to a retained view can reconcile only changed workspaces.
   MobileExistingTabsProvider._({
     required MobileExistingTabsFamily super.from,
     required String super.argument,
@@ -52,15 +47,7 @@ final class MobileExistingTabsProvider
 
   @$internal
   @override
-  $FutureProviderElement<MobileExistingTabsCatalog> $createElement(
-    $ProviderPointer pointer,
-  ) => $FutureProviderElement(pointer);
-
-  @override
-  FutureOr<MobileExistingTabsCatalog> create(Ref ref) {
-    final argument = this.argument as String;
-    return mobileExistingTabs(ref, argument);
-  }
+  MobileExistingTabs create() => MobileExistingTabs();
 
   @override
   bool operator ==(Object other) {
@@ -74,14 +61,21 @@ final class MobileExistingTabsProvider
 }
 
 String _$mobileExistingTabsHash() =>
-    r'90e243ab5a92861c49475d3652b0874d04b4b326';
+    r'4266b2aafc5eae934504c169918bbd9fa26c9b12';
 
-/// The catalog is a deliberately on-demand snapshot, not a background
-/// history index. Typing into the search field never makes new Host requests.
+/// The catalog remains on-demand. A mounted view tracks invalidations, but
+/// events alone never start a scan. Explicit refresh/reconnect performs a full
+/// scan; returning to a retained view can reconcile only changed workspaces.
 
 final class MobileExistingTabsFamily extends $Family
     with
-        $FunctionalFamilyOverride<FutureOr<MobileExistingTabsCatalog>, String> {
+        $ClassFamilyOverride<
+          MobileExistingTabs,
+          AsyncValue<MobileExistingTabsCatalog>,
+          MobileExistingTabsCatalog,
+          FutureOr<MobileExistingTabsCatalog>,
+          String
+        > {
   MobileExistingTabsFamily._()
     : super(
         retry: null,
@@ -91,12 +85,47 @@ final class MobileExistingTabsFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// The catalog is a deliberately on-demand snapshot, not a background
-  /// history index. Typing into the search field never makes new Host requests.
+  /// The catalog remains on-demand. A mounted view tracks invalidations, but
+  /// events alone never start a scan. Explicit refresh/reconnect performs a full
+  /// scan; returning to a retained view can reconcile only changed workspaces.
 
   MobileExistingTabsProvider call(String hostId) =>
       MobileExistingTabsProvider._(argument: hostId, from: this);
 
   @override
   String toString() => r'mobileExistingTabsProvider';
+}
+
+/// The catalog remains on-demand. A mounted view tracks invalidations, but
+/// events alone never start a scan. Explicit refresh/reconnect performs a full
+/// scan; returning to a retained view can reconcile only changed workspaces.
+
+abstract class _$MobileExistingTabs
+    extends $AsyncNotifier<MobileExistingTabsCatalog> {
+  late final _$args = ref.$arg as String;
+  String get hostId => _$args;
+
+  FutureOr<MobileExistingTabsCatalog> build(String hostId);
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref =
+        this.ref
+            as $Ref<
+              AsyncValue<MobileExistingTabsCatalog>,
+              MobileExistingTabsCatalog
+            >;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<
+                AsyncValue<MobileExistingTabsCatalog>,
+                MobileExistingTabsCatalog
+              >,
+              AsyncValue<MobileExistingTabsCatalog>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, () => build(_$args));
+  }
 }

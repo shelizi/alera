@@ -44,6 +44,7 @@ extension _WorkspaceExplorerActions on _WorkspaceExplorerState {
         if (relativePath != null) {
           _expandedDirectoryPaths.remove(relativePath);
         }
+        _saveWorkspaceUiState(widget.workspace);
       case _ExplorerAction.newFile:
         await _createEntry(parentPath: targetDir, directory: false);
       case _ExplorerAction.newFolder:

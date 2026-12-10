@@ -52,7 +52,7 @@ final class ProjectsControllerProvider
 }
 
 String _$projectsControllerHash() =>
-    r'e402582e6feb60743d92271f327acd5876767562';
+    r'2c4b194e0de1d5fea9897dcef768700d5071f54f';
 
 final class ProjectsControllerFamily extends $Family
     with
