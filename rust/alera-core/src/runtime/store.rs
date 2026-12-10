@@ -33,6 +33,37 @@ pub struct RuntimeStore {
     pool: SqlitePool,
 }
 
+/// Minimal registry observation for single-workspace, read-only Git routes.
+/// Not a full Workspace receipt and not suitable for mutation/navigation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitReadWorkspace {
+    pub id: String,
+    pub instance_id: String,
+    pub project_id: String,
+    pub name: String,
+    pub branch: Option<String>,
+    pub path: String,
+    pub status: WorkspaceStatus,
+    pub source_branch: Option<String>,
+    pub archived: bool,
+}
+
+impl GitReadWorkspace {
+    fn from_row(row: sqlx::sqlite::SqliteRow) -> Result<Self> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            instance_id: row.try_get("instanceId")?,
+            project_id: row.try_get("projectId")?,
+            name: row.try_get("name")?,
+            branch: empty_to_none(row.try_get("branch")?),
+            path: row.try_get("path")?,
+            status: WorkspaceStatus::from_db(row.try_get::<String, _>("status")?.as_str()),
+            source_branch: empty_to_none(row.try_get("sourceBranch")?),
+            archived: row.try_get::<i64, _>("archived")? != 0,
+        })
+    }
+}
+
 pub struct SshTargetBootstrapStateUpdate<'a> {
     pub status: SshBootstrapStatus,
     pub install_dir: Option<&'a str>,
@@ -977,6 +1008,54 @@ impl RuntimeStore {
         .fetch_all(&self.pool)
         .await?;
         self.workspace_rows(rows).await
+    }
+
+    /// Candidates for validating one Git Status root. If the exact active
+    /// path is registered, its canonical directory is the deepest possible
+    /// boundary. Otherwise return every active root for the legacy canonical
+    /// containment check. This is a single SQLite snapshot, with no workspace
+    /// metadata hydration, and must only be used for the supplied candidate.
+    pub async fn git_status_root_candidates(&self, candidate: &str) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "WITH exact_root AS (SELECT path FROM workspaces WHERE status = 'active' AND path COLLATE BINARY = ? LIMIT 1)
+             SELECT path FROM exact_root
+             UNION ALL
+             SELECT path FROM workspaces WHERE status = 'active' AND NOT EXISTS (SELECT 1 FROM exact_root)",
+        )
+        .bind(candidate)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Keep the same identity and status semantics as find_workspace, without
+    /// loading display tags, relations, section and other unrelated metadata.
+    pub async fn find_git_read_workspace(&self, workspace_id: &str) -> Result<Option<GitReadWorkspace>> {
+        sqlx::query(
+            "SELECT id, instanceId, projectId, name, branch, path, status, sourceBranch,
+             archivedAt IS NOT NULL AS archived FROM workspaces WHERE id = ?",
+        )
+        .bind(workspace_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(GitReadWorkspace::from_row)
+        .transpose()
+    }
+
+    /// Active project registrations for branch protection and navigation
+    /// hints only. Archived registrations still protect their branch.
+    pub async fn list_git_read_workspaces(&self, project_id: &str) -> Result<Vec<GitReadWorkspace>> {
+        sqlx::query(
+            "SELECT id, instanceId, projectId, name, branch, path, status, sourceBranch,
+             archivedAt IS NOT NULL AS archived FROM workspaces
+             WHERE projectId = ? AND status = 'active'
+             ORDER BY CASE kind WHEN 'main' THEN 0 ELSE 1 END, createdAt ASC, name COLLATE NOCASE ASC",
+        )
+        .bind(project_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(GitReadWorkspace::from_row)
+        .collect()
     }
 
     pub async fn find_workspace(&self, workspace_id: &str) -> Result<Option<Workspace>> {

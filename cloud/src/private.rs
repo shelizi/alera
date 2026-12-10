@@ -1,0 +1,493 @@
+//! Private server and operator CLI, independent of the database driver.
+//! No Cloudflare, FCM or KMS configuration is needed for this mode.
+use crate::{
+    api_models::ProviderKind,
+    auth::TokenService,
+    config::{github_config_with_credentials, google_config_with_credentials},
+    database::{DatabaseDriver, StartupSelection},
+    mcp_relay::McpAccess,
+    mobile_relay::Role,
+    oauth::{HttpOAuthProvider, OAuthProvider, OAuthProviderRegistry},
+    private_postgres_store::PrivatePostgresStore,
+    signing::LocalEd25519Signer,
+    sqlite_store::SqliteStore,
+};
+use anyhow::{bail, ensure, Context};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
+use std::{
+    env,
+    io::Read,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use url::{Host, Url};
+use uuid::Uuid;
+
+#[path = "private_migration.rs"]
+mod migration;
+#[path = "private_store.rs"]
+mod storage;
+use storage::PrivateStore;
+
+const HELP: &str = "alera-cloud private init
+alera-cloud private serve
+alera-cloud private account-add <email> <google|github> <provider-subject>
+alera-cloud private local-account-add <email> (password from stdin)
+alera-cloud private account-link <account-uuid> <google|github> <provider-subject>
+alera-cloud private accounts
+alera-cloud private devices <account-uuid>
+alera-cloud private device-policy <account-uuid> <runtime|mobile> <device-id> <off|relay|read|full>
+alera-cloud private device-revoke <account-uuid> <runtime|mobile> <device-id>
+alera-cloud private account-revoke <account-uuid>
+alera-cloud private migrate-from-sqlite <source-path> <dry-run|confirm-offline>
+alera-cloud private migrate-from-postgres <dry-run|confirm-offline> (source URL via ALERA_MIGRATION_SOURCE_POSTGRES_URL_FILE)
+
+Select DATABASE_DRIVER=sqlite (default) or postgres in private mode.\nSQLite requires ALERA_SQLITE_PATH or a SQLite DATABASE_URL; PostgreSQL requires a dedicated PostgreSQL DATABASE_URL.
+serve also requires ALERA_PUBLIC_BASE_URL, ALERA_SIGNING_KEY_ID,
+ALERA_SIGNING_SEED_B64URL (or ALERA_SIGNING_SEED_B64URL_FILE) and
+at least one configured OAuth provider or an existing local account. OAuth secrets also accept a _FILE variable.
+ALERA_BIND defaults to 127.0.0.1:6769 (loopback only).";
+
+fn required(name: &str) -> anyhow::Result<String> {
+    let value = env::var(name).with_context(|| format!("{name} is required"))?;
+    ensure!(!value.trim().is_empty(), "{name} must not be empty");
+    Ok(value)
+}
+fn database_path() -> anyhow::Result<PathBuf> {
+    crate::database::sqlite_path_from_env()
+}
+// Keep secret values out of Compose interpolation, process arguments and
+// configuration errors. A file is read only if explicitly configured.
+fn secret_from_sources(
+    name: &str,
+    value: Option<String>,
+    path: Option<&Path>,
+) -> anyhow::Result<Option<String>> {
+    let value = value.filter(|value| !value.is_empty());
+    let path = path.filter(|path| !path.as_os_str().is_empty());
+    ensure!(
+        value.is_none() || path.is_none(),
+        "set either {name} or {name}_FILE, not both"
+    );
+    let secret = match (value, path) {
+        (Some(value), None) => value,
+        (None, Some(path)) => {
+            let file = std::fs::File::open(path).with_context(|| format!("read {name}_FILE"))?;
+            ensure!(
+                file.metadata()?.is_file(),
+                "{name}_FILE must be a regular file"
+            );
+            let mut bytes = Vec::new();
+            file.take(8193).read_to_end(&mut bytes)?;
+            ensure!(bytes.len() <= 8192, "{name}_FILE is too large");
+            let value =
+                String::from_utf8(bytes).with_context(|| format!("{name}_FILE must be UTF-8"))?;
+            value.trim_end_matches(['\r', '\n']).to_owned()
+        }
+        (None, None) => return Ok(None),
+        _ => unreachable!(),
+    };
+    ensure!(
+        !secret.trim().is_empty() && secret.len() <= 8192 && !secret.chars().any(char::is_control),
+        "{name} must be a nonempty single-line secret"
+    );
+    Ok(Some(secret))
+}
+
+fn optional_value(name: &str) -> anyhow::Result<Option<String>> {
+    match env::var(name) {
+        Ok(value) => Ok(Some(value).filter(|value| !value.is_empty())),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(_) => bail!("{name} must be valid UTF-8"),
+    }
+}
+
+fn configured_secret(name: &str) -> anyhow::Result<Option<String>> {
+    let file = env::var_os(format!("{name}_FILE")).map(PathBuf::from);
+    secret_from_sources(name, optional_value(name)?, file.as_deref())
+}
+
+fn valid(value: &str, max: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max
+        && value.trim() == value
+        && !value.chars().any(char::is_control)
+}
+fn account_id(value: &str) -> anyhow::Result<Uuid> {
+    let id = Uuid::parse_str(value).context("invalid account UUID")?;
+    ensure!(!id.is_nil(), "invalid account UUID");
+    Ok(id)
+}
+fn role(value: &str) -> anyhow::Result<Role> {
+    match value {
+        "runtime" => Ok(Role::Runtime),
+        "mobile" => Ok(Role::Mobile),
+        _ => bail!("expected runtime or mobile"),
+    }
+}
+fn policy(value: &str) -> anyhow::Result<(bool, McpAccess)> {
+    match value {
+        "off" => Ok((false, McpAccess::Off)),
+        "relay" => Ok((true, McpAccess::Off)),
+        "read" => Ok((true, McpAccess::Read)),
+        "full" => Ok((true, McpAccess::Full)),
+        _ => bail!("expected off, relay, read or full"),
+    }
+}
+fn public_urls(value: &str) -> anyhow::Result<(String, Url)> {
+    let url = Url::parse(value).context("invalid ALERA_PUBLIC_BASE_URL")?;
+    let loopback = match url.host() {
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(Host::Domain(host)) => host == "localhost",
+        None => false,
+    };
+    ensure!(
+        url.host().is_some()
+            && (url.scheme() == "https" || (url.scheme() == "http" && loopback))
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && url.path() == "/",
+        "ALERA_PUBLIC_BASE_URL must be an HTTPS origin (HTTP only on loopback)"
+    );
+    let issuer = url.as_str().trim_end_matches('/').to_owned();
+    let mut relay = url.clone();
+    let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
+    relay
+        .set_scheme(scheme)
+        .map_err(|_| anyhow::anyhow!("invalid relay scheme"))?;
+    relay.set_path("/v1/relay");
+    Ok((issuer, relay))
+}
+async fn existing_store(path: &Path) -> anyhow::Result<SqliteStore> {
+    ensure!(
+        path.is_file(),
+        "SQLite database does not exist; run private init first"
+    );
+    // Check the first migration in read-only mode before running migrations.
+    // This prevents accidentally treating a desktop or unrelated DB as ours.
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true)
+        .create_if_missing(false)
+        .busy_timeout(Duration::from_secs(5));
+    let mut conn = SqliteConnection::connect_with(&options)
+        .await
+        .context("inspect private database")?;
+    let private:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM _sqlx_migrations WHERE version=1 AND description='relay storage' AND success=1)")
+        .fetch_one(&mut conn).await.context("not an initialized private cloud database")?;
+    conn.close().await?;
+    ensure!(private, "not an initialized private cloud database");
+    Ok(SqliteStore::open(path).await?)
+}
+async fn init(path: &Path) -> anyhow::Result<()> {
+    // Never truncate or overwrite an existing file.
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options
+        .open(path)
+        .context("create new private database (parent directory must exist)")?;
+    drop(file);
+    let store = SqliteStore::open(path).await.context(
+        "initialize private database; inspect the newly created file if initialization fails",
+    )?;
+    store.close().await;
+    println!("Private SQLite database initialized.");
+    Ok(())
+}
+async fn serve<S: PrivateStore>(store: S) -> anyhow::Result<()> {
+    let bind: SocketAddr = env::var("ALERA_BIND")
+        .unwrap_or_else(|_| "127.0.0.1:6769".into())
+        .parse()
+        .context("invalid ALERA_BIND")?;
+    ensure!(
+        bind.ip().is_loopback(),
+        "private server binds only to loopback; use a trusted TLS reverse proxy"
+    );
+    let (issuer, relay) = public_urls(&required("ALERA_PUBLIC_BASE_URL")?)?;
+    if let Ok(configured) = env::var("ALERA_ISSUER") {
+        ensure!(
+            configured == issuer,
+            "ALERA_ISSUER must equal the configured public origin"
+        );
+    }
+    let kid = required("ALERA_SIGNING_KEY_ID")?;
+    ensure!(valid(&kid, 128), "invalid signing key ID");
+    let signer = Arc::new(LocalEd25519Signer::from_seed_b64url(
+        kid,
+        &configured_secret("ALERA_SIGNING_SEED_B64URL")?
+            .context("ALERA_SIGNING_SEED_B64URL or its _FILE is required")?,
+    )?);
+    let tokens = TokenService::new(signer, issuer, "alera-cloud".into());
+    let mut providers: Vec<Arc<dyn OAuthProvider>> = Vec::new();
+    for (kind, id, secret) in [
+        (
+            ProviderKind::Google,
+            "ALERA_GOOGLE_CLIENT_ID",
+            "ALERA_GOOGLE_CLIENT_SECRET",
+        ),
+        (
+            ProviderKind::Github,
+            "ALERA_GITHUB_CLIENT_ID",
+            "ALERA_GITHUB_CLIENT_SECRET",
+        ),
+    ] {
+        let client_id = optional_value(id)?;
+        let client_secret = configured_secret(secret)?;
+        if client_id.is_some() || client_secret.is_some() {
+            let client_id = client_id.context(format!("{id} is required for this provider"))?;
+            ensure!(valid(&client_id, 2048), "invalid {id}");
+            let client_secret =
+                client_secret.context(format!("{secret} or its _FILE is required"))?;
+            let cfg = match kind {
+                ProviderKind::Google => google_config_with_credentials(client_id, client_secret)?,
+                ProviderKind::Github => github_config_with_credentials(client_id, client_secret)?,
+            };
+            providers.push(Arc::new(HttpOAuthProvider::new(
+                kind,
+                cfg,
+                Duration::from_secs(15),
+            )?));
+        }
+    }
+    ensure!(
+        !providers.is_empty() || crate::local_credentials::has_live_accounts(&store).await?,
+        "configure an OAuth provider or create a local account"
+    );
+    let trust_local_proxy = match optional_value("ALERA_PRIVATE_PROXY_SOURCE")?.as_deref() {
+        None | Some("direct") => false,
+        Some("local") => true,
+        Some(_) => bail!("ALERA_PRIVATE_PROXY_SOURCE must be direct or local"),
+    };
+    let app = store.router(
+        tokens,
+        OAuthProviderRegistry::new(providers),
+        relay,
+        trust_local_proxy,
+    )?;
+    let listener = tokio::net::TcpListener::bind(bind)
+        .await
+        .with_context(|| format!("bind {bind}"))?;
+    store.cleanup().await?;
+    let maintenance = store.spawn_cleanup();
+    tracing::info!(address=%listener.local_addr()?, storage=store.driver().as_str(), "Alera private server listening");
+    let listener =
+        crate::private_listener::BoundedListener::new(listener, crate::private_listener::TCP_LIMIT);
+    let result = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<crate::private_listener::PrivatePeer>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await;
+    maintenance.abort();
+    let _ = maintenance.await;
+    result?;
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        if let Ok(mut terminate) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+async fn add_account<S: PrivateStore>(
+    store: &S,
+    email: &str,
+    provider: &str,
+    subject: &str,
+) -> anyhow::Result<Uuid> {
+    ensure!(
+        valid(email, 320)
+            && email.contains('@')
+            && matches!(provider, "google" | "github")
+            && valid(subject, 512),
+        "invalid account identity"
+    );
+    let id = Uuid::new_v4();
+    store
+        .add_identity_account(id, email, provider, subject)
+        .await?;
+    Ok(id)
+}
+async fn admin<S: PrivateStore>(store: &S, args: &[String]) -> anyhow::Result<serde_json::Value> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["account-add", email, provider, subject] => {
+            Ok(json!({"accountId":add_account(store,email,provider,subject).await?}))
+        }
+        ["local-account-add", email] => {
+            // The password is never a command-line argument or environment variable.
+            let mut password = String::new();
+            std::io::stdin().take(1027).read_to_string(&mut password)?;
+            ensure!(password.len() < 1027, "password input exceeds the limit");
+            if password.ends_with('\n') {
+                password.pop();
+                if password.ends_with('\r') {
+                    password.pop();
+                }
+            }
+            Ok(json!({"accountId":crate::local_credentials::add(store, email, password).await?}))
+        }
+        ["account-link", account, provider, subject] => {
+            store.link(account_id(account)?, provider, subject).await?;
+            Ok(json!({"linked":true}))
+        }
+        ["accounts"] => {
+            let rows = store.accounts().await?;
+            Ok(json!(rows
+                .into_iter()
+                .map(|(id, email, revoked)| json!({"id":id,"email":email,"revokedAt":revoked}))
+                .collect::<Vec<_>>()))
+        }
+        ["devices", account] => {
+            let id = account_id(account)?;
+            let rows = store.devices(id).await?;
+            Ok(json!(rows.into_iter().map(|(kind,id,name,key,version,enabled,mcp,revoked)|json!({
+                "kind":kind,"id":id,"name":name,"keyFingerprintSha256":key.map(|key|hex::encode(Sha256::digest(key))),
+                "keyVersion":version,"relayEnabled":enabled,"mcpAccess":mcp,"revokedAt":revoked
+            })).collect::<Vec<_>>()))
+        }
+        ["device-policy", account, device_kind, id, value] => {
+            let account = account_id(account)?;
+            let role = role(device_kind)?;
+            ensure!(valid(id, 128), "invalid device ID");
+            let (enabled, mcp) = policy(value)?;
+            store
+                .set_device_policy(account, role, id, enabled, mcp)
+                .await?;
+            Ok(json!({"updated":true}))
+        }
+        ["device-revoke", account, device_kind, id] => {
+            let account = account_id(account)?;
+            let role = role(device_kind)?;
+            ensure!(valid(id, 128), "invalid device ID");
+            store.revoke_device_checked(account, role, id).await?;
+            Ok(json!({"revoked":true}))
+        }
+        ["account-revoke", account] => {
+            let account = account_id(account)?;
+            store.revoke_account_checked(account).await?;
+            Ok(json!({"revoked":true}))
+        }
+        _ => bail!("invalid private command; use alera-cloud private help"),
+    }
+}
+
+pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
+    if args.is_empty()
+        || matches!(args.as_slice(),[help] if matches!(help.as_str(),"help"|"--help"|"-h"))
+    {
+        println!("{HELP}");
+        return Ok(());
+    }
+    let selection = StartupSelection::from_env(true)?;
+    selection.require_supported()?;
+    // Migration is deliberately an explicit operator command; never a side
+    // effect of changing DATABASE_DRIVER. Both servers must be stopped.
+    if matches!(
+        args.first().map(String::as_str),
+        Some("migrate-from-sqlite" | "migrate-from-postgres")
+    ) {
+        return migrate_storage(selection.driver, &args).await;
+    }
+    let initialize = matches!(args.as_slice(),[command] if command=="init");
+    match selection.driver {
+        DatabaseDriver::Sqlite => {
+            let path = database_path()?;
+            if initialize {
+                return init(&path).await;
+            }
+            run_with_store(existing_store(&path).await?, &args).await
+        }
+        DatabaseDriver::Postgres => {
+            ensure!(
+                optional_value("ALERA_SQLITE_PATH")?.is_none(),
+                "unset ALERA_SQLITE_PATH when using PostgreSQL"
+            );
+            let url = configured_secret("DATABASE_URL")?
+                .context("DATABASE_URL or DATABASE_URL_FILE is required")?;
+            if initialize {
+                let store = PrivatePostgresStore::init(&url).await?;
+                store.close().await;
+                println!("Private PostgreSQL database initialized.");
+                return Ok(());
+            }
+            run_with_store(PrivatePostgresStore::open(&url).await?, &args).await
+        }
+    }
+}
+
+async fn migrate_storage(driver: DatabaseDriver, args: &[String]) -> anyhow::Result<()> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let dry_run=match args.last().copied(){
+        Some("dry-run")=>true,
+        Some("confirm-offline")=>false,
+        _=>bail!("migration requires dry-run or confirm-offline; stop both services and back up databases"),
+    };
+    let report = match (driver, args.as_slice()) {
+        (DatabaseDriver::Postgres, ["migrate-from-sqlite", source, _]) => {
+            ensure!(
+                optional_value("ALERA_SQLITE_PATH")?.is_none(),
+                "unset ALERA_SQLITE_PATH when using PostgreSQL"
+            );
+            let url = configured_secret("DATABASE_URL")?
+                .context("DATABASE_URL or DATABASE_URL_FILE is required")?;
+            let destination = PrivatePostgresStore::open_existing(&url).await?;
+            let result =
+                migration::sqlite_to_postgres(Path::new(source), &destination, dry_run).await;
+            destination.close().await;
+            result?
+        }
+        (DatabaseDriver::Sqlite, ["migrate-from-postgres", _]) => {
+            let url = configured_secret("ALERA_MIGRATION_SOURCE_POSTGRES_URL")?
+                .context("ALERA_MIGRATION_SOURCE_POSTGRES_URL or its _FILE is required")?;
+            let source = PrivatePostgresStore::open_existing(&url).await?;
+            let destination = database_path()?;
+            let result = migration::postgres_to_sqlite(&source, &destination, dry_run).await;
+            source.close().await;
+            result?
+        }
+        _ => bail!("migration direction must match destination DATABASE_DRIVER; see private help"),
+    };
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+async fn run_with_store<S: PrivateStore>(store: S, args: &[String]) -> anyhow::Result<()> {
+    let result = if matches!(args,[command] if command=="serve") {
+        serve(store.clone()).await
+    } else {
+        admin(&store, args).await.and_then(|value| {
+            println!("{}", serde_json::to_string_pretty(&value)?);
+            Ok(())
+        })
+    };
+    store.close_store().await;
+    result
+}
+
+#[cfg(test)]
+#[path = "private_tests.rs"]
+mod tests;

@@ -2,48 +2,58 @@ part of 'terminal_session_controller.dart';
 
 extension TerminalSessionInput on TerminalSessionController {
   /// Raw accessory/direct keys are never pasted or deferred.
-  Future<void> write(List<int> bytes) => _runAttachedOperation(
-    (client, sessionId) => client.writeTerminal(sessionId, bytes),
-    input: true,
-  );
+  Future<void> write(List<int> bytes) {
+    final revision = inputAttachmentRevision;
+    if (revision == null) {
+      return Future<void>.error(StateError('Terminal input attachment is not ready.'));
+    }
+    return _inputBatcher.write(bytes, revision: revision);
+  }
 
   /// Explicit paste never submits and brackets only when the text needs it.
-  Future<void> pasteText(String text) =>
-      _writeToObservedAttachment(inputAttachmentRevision, (client, id) {
-        final delivery = TerminalComposeDelivery.forText(
-          text,
-          withEnter: false,
-          hostSupportsDeferredInput: client.supportsDeferredTerminalInput,
-        );
-        return client.writeTerminal(
-          id,
-          delivery.bytes,
-          bracketedPaste: delivery.bracketedPaste,
-        );
-      });
+  Future<void> pasteText(String text) {
+    _inputBatcher.flush();
+    return _writeToObservedAttachment(inputAttachmentRevision, (client, id) {
+      final delivery = TerminalComposeDelivery.forText(
+        text,
+        withEnter: false,
+        hostSupportsDeferredInput: client.supportsDeferredTerminalInput,
+      );
+      return client.writeTerminal(
+        id,
+        delivery.bytes,
+        bracketedPaste: delivery.bracketedPaste,
+      );
+    });
+  }
 
   /// Explicit compose submissions must be acknowledged by the exact live
   /// attachment. Unlike raw key/resize recovery, never replay a full prompt.
-  Future<void> sendComposedText(String text, {required bool withEnter}) =>
-      _writeToObservedAttachment(inputAttachmentRevision, (client, id) {
-        final delivery = TerminalComposeDelivery.forText(
-          text,
-          withEnter: withEnter,
-          hostSupportsDeferredInput: client.supportsDeferredTerminalInput,
-        );
-        return client.writeTerminal(
-          id,
-          delivery.bytes,
-          bracketedPaste: delivery.bracketedPaste,
-          deferredEnter: delivery.deferredEnter,
-        );
-      });
-
-  Future<void> writeShortcut(List<int> bytes, {required int revision}) =>
-      _writeToObservedAttachment(
-        revision,
-        (client, id) => client.writeTerminal(id, bytes),
+  Future<void> sendComposedText(String text, {required bool withEnter}) {
+    _inputBatcher.flush();
+    return _writeToObservedAttachment(inputAttachmentRevision, (client, id) {
+      final delivery = TerminalComposeDelivery.forText(
+        text,
+        withEnter: withEnter,
+        hostSupportsDeferredInput: client.supportsDeferredTerminalInput,
       );
+      return client.writeTerminal(
+        id,
+        delivery.bytes,
+        bracketedPaste: delivery.bracketedPaste,
+        deferredEnter: delivery.deferredEnter,
+      );
+    });
+  }
+
+  Future<void> writeShortcut(List<int> bytes, {required int revision}) {
+    // Raw keys queued in this microtask must precede the explicit shortcut.
+    _inputBatcher.flush();
+    return _writeToObservedAttachment(
+      revision,
+      (client, id) => client.writeTerminal(id, bytes),
+    );
+  }
 
   Future<void> _writeToObservedAttachment(
     int? revision,

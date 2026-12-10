@@ -133,7 +133,7 @@ impl Workbench {
                         None=>"Local account status not loaded.".into(),
                     };
                     panel=panel.child(div().text_sm().child(text))
-                        .child(div().text_xs().text_color(rgb(MUTED)).child("Google/GitHub sign-in, linking and cloud sign-out are disabled in this privacy portable build. Local features do not require an account."))
+                        .child(div().text_xs().text_color(rgb(MUTED)).child("Official cloud sign-in is disabled in this privacy portable build. Configure your own account under Private Cloud Server. Local features do not require an account."))
                         .child(native_components::compact_action("account-local-refresh","Refresh",!state.busy)
                             .on_click(cx.listener(|view,_,_,cx|view.refresh_account_mobile(true,cx))));
                 }
@@ -160,7 +160,7 @@ impl Workbench {
                     let gateway=&snapshot["gateway"];
                     let enabled=gateway["enabled"]==true;
                     panel=panel.child(div().text_sm().child(format!("{} · {}:{} · {}",if snapshot["gatewayRunning"]==true{"Running"}else{"Stopped"},gateway["bindHost"].as_str().unwrap_or("?"),gateway["port"],gateway["endpointMode"].as_str().unwrap_or("?"))))
-                        .child(div().text_xs().text_color(rgb(MUTED)).child("Configure the local gateway. Applying changes may disconnect phones. Cloud relay remains disabled."))
+                        .child(div().text_xs().text_color(rgb(MUTED)).child("Configure the local gateway. Applying changes may disconnect phones. Private relay is managed under Account."))
                         .child(self.render_mobile_gateway_draft(cx))
                         .child(self.mobile_action_button("gateway",if enabled{"disable"}else{"enable"},if enabled{"Disable"}else{"Enable"},cx))
                         .child(native_components::compact_action("mobile-local-refresh","Refresh",!state.busy)

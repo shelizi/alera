@@ -61,6 +61,29 @@ void main() {
     await expectLater(repository.startSignIn(.google), throwsFormatException);
   });
 
+  test(
+    'local sign-in is origin-bound and uses the local Host request',
+    () async {
+      final client = _FakeRuntimeHostClient(<String, Object?>{
+        'account.signIn.local': <String, Object?>{'connected': true},
+      });
+      final repository = RuntimeAleraAccountRepository(client);
+
+      await repository.signInLocal(
+        expectedOrigin: 'https://private.example.test',
+        login: 'owner@example.test',
+        password: 'fixture passphrase',
+      );
+
+      expect(client.calls.single.type, 'account.signIn.local');
+      expect(client.calls.single.payload, <String, Object?>{
+        'expectedOrigin': 'https://private.example.test',
+        'login': 'owner@example.test',
+        'password': 'fixture passphrase',
+      });
+    },
+  );
+
   test('sends account mutations and complete push preferences', () async {
     final client = _FakeRuntimeHostClient(<String, Object?>{
       'account.signIn.cancel': const <String, Object?>{},

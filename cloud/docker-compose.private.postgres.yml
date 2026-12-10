@@ -1,0 +1,11 @@
+# Optional override for an operator-managed dedicated PostgreSQL database.
+# The connection URL is a secret file, not a Compose interpolation or argv.
+services:
+  cloud:
+    environment:
+      ALERA_DEPLOYMENT_MODE: private
+      DATABASE_DRIVER: postgres
+      ALERA_SQLITE_PATH: ""
+      DATABASE_URL_FILE: /run/secrets/alera/postgres-url
+    volumes:
+      - private-db:/var/lib/alera-cloud:ro

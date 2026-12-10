@@ -64,13 +64,16 @@ pub(super) struct GrantVerifier {
 }
 
 impl GrantVerifier {
-    pub(super) fn new(cloud_url: &str) -> anyhow::Result<Self> {
+    pub(super) fn for_origin(cloud_url: &str) -> anyhow::Result<Self> {
         validate_cloud_base_url(cloud_url)?;
-        let issuer = std::env::var("ALERA_CLOUD_ISSUER").unwrap_or_else(|_| cloud_url.to_owned());
-        Self::with_url(
-            issuer,
-            format!("{}/.well-known/jwks.json", cloud_url.trim_end_matches('/')),
-        )
+        let origin =
+            crate::terminal_host::alera_account::cloud_base_url::normalize_cloud_origin(cloud_url)?;
+        let issuer = std::env::var("ALERA_CLOUD_ISSUER").unwrap_or_else(|_| origin.clone());
+        anyhow::ensure!(
+            issuer == origin,
+            "private relay issuer must match the selected origin"
+        );
+        Self::with_url(issuer, format!("{origin}/.well-known/jwks.json"))
     }
 
     pub(super) fn with_url(issuer: String, url: String) -> anyhow::Result<Self> {
@@ -193,11 +196,23 @@ async fn verify_grant(verifier: &GrantVerifier, token: &str) -> anyhow::Result<G
     {
         anyhow::bail!("relay grant is expired or invalid");
     }
-    let jwks = verifier.keys(&header.kid).await?;
+    verify_signature(verifier, &header.kid, &segments).await?;
+    if claims.exp <= chrono::Utc::now().timestamp() {
+        anyhow::bail!("relay grant expired during verification");
+    }
+    Ok(claims)
+}
+
+async fn verify_signature(
+    verifier: &GrantVerifier,
+    kid: &str,
+    segments: &[&str],
+) -> anyhow::Result<()> {
+    let jwks = verifier.keys(kid).await?;
     let key = jwks
         .keys
         .into_iter()
-        .find(|key| key.kid == header.kid)
+        .find(|key| key.kid == kid)
         .ok_or_else(|| anyhow::anyhow!("relay grant signing key is unavailable"))?;
     if key.kty != "OKP" || key.crv != "Ed25519" || key.alg != "EdDSA" {
         anyhow::bail!("relay grant signing key is invalid");
@@ -214,10 +229,89 @@ async fn verify_grant(verifier: &GrantVerifier, token: &str) -> anyhow::Result<G
         format!("{}.{}", segments[0], segments[1]).as_bytes(),
         &Signature::from_bytes(&signature),
     )?;
-    if claims.exp <= chrono::Utc::now().timestamp() {
-        anyhow::bail!("relay grant expired during verification");
+    Ok(())
+}
+
+/// Authorization for one call, separate from mobile relay grants. Only the
+/// gateway may mint these, and a verified grant is not itself permission to
+/// execute: local tool policy and single-use admission are checked separately.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CallGrantClaims {
+    pub(super) iss: String,
+    pub(super) sub: String,
+    pub(super) aud: String,
+    pub(super) exp: i64,
+    pub(super) iat: i64,
+    pub(super) nbf: i64,
+    pub(super) jti: String,
+    pub(super) account_id: String,
+    pub(super) runtime_id: String,
+    pub(super) grant_id: String,
+    pub(super) client_id: String,
+    pub(super) client_name: String,
+    pub(super) tool: String,
+    pub(super) access: super::remote_mcp_policy::ToolAccess,
+}
+
+#[allow(dead_code)]
+pub(super) const CALL_GRANT_AUDIENCE: &str = "alera-runtime-mcp";
+#[allow(dead_code)]
+pub(super) const CALL_GRANT_MAX_LIFETIME: i64 = 120;
+
+fn valid_call_field(value: &str, limit: usize) -> bool {
+    !value.trim().is_empty() && value.len() <= limit && !value.chars().any(char::is_control)
+}
+
+impl GrantVerifier {
+    #[allow(dead_code)] // Connected to relay admission in the next integration stage.
+    pub(super) async fn verify_call(&self, token: &str) -> anyhow::Result<CallGrantClaims> {
+        if token.len() > 16 * 1024 {
+            anyhow::bail!("MCP call grant is malformed");
+        }
+        let segments = token.split('.').collect::<Vec<_>>();
+        if segments.len() != 3 {
+            anyhow::bail!("MCP call grant is malformed");
+        }
+        let header: GrantHeader = decode_json_part(segments[0])?;
+        if header.alg != "EdDSA"
+            || header.typ != "mcp-call+jwt"
+            || !valid_call_field(&header.kid, 256)
+        {
+            anyhow::bail!("MCP call grant header is invalid");
+        }
+        let claims: CallGrantClaims = decode_json_part(segments[1])?;
+        let now = chrono::Utc::now().timestamp();
+        if claims.aud != CALL_GRANT_AUDIENCE
+            || claims.iss != self.issuer
+            || claims.exp <= now
+            || claims.exp <= claims.iat
+            || claims.exp.saturating_sub(claims.iat) > CALL_GRANT_MAX_LIFETIME
+            || claims.nbf > claims.exp
+            || claims.nbf > now.saturating_add(30)
+            || claims.iat > now.saturating_add(30)
+            || claims.sub != claims.account_id
+            || ![
+                &claims.jti,
+                &claims.account_id,
+                &claims.runtime_id,
+                &claims.grant_id,
+                &claims.tool,
+                &claims.client_name,
+            ]
+            .iter()
+            .all(|value| valid_call_field(value, 256))
+            || !valid_call_field(&claims.client_id, 2048)
+        {
+            anyhow::bail!("MCP call grant is expired or invalid");
+        }
+        verify_signature(self, &header.kid, &segments).await?;
+        if claims.exp <= chrono::Utc::now().timestamp() {
+            anyhow::bail!("MCP call grant expired during verification");
+        }
+        Ok(claims)
     }
-    Ok(claims)
 }
 
 fn decode_json_part<T: for<'de> Deserialize<'de>>(value: &str) -> anyhow::Result<T> {

@@ -15,6 +15,7 @@ void main() {
         final requests = <Map<String, Object?>>[];
         var malformed = false;
         var acknowledged = true;
+        var conditionalMode = 'unchanged';
         addTearDown(() async {
           for (final socket in sockets) {
             await socket.close();
@@ -27,12 +28,20 @@ void main() {
           socket.listen((raw) {
             final message = jsonDecode(raw as String) as Map<String, Object?>;
             final type = message['type'];
-            if (type != 'mobile.hello' && type != 'mobile.workspaceGit.history') {
+            if (type != 'mobile.hello' &&
+                type != 'mobile.workspaceGit.history') {
               return;
             }
             requests.add(message);
             final input = message['payload'] as Map;
             final next = input['cursor'] != null;
+            final conditional =
+                input['knownSnapshot'] != null && conditionalMode != 'fallback';
+            Map<String, Object?> snapshot(int count) => {
+              'count': count,
+              'rootsFingerprint': 'c' * 64,
+              'fingerprint': (count == 1 ? 'd' : 'e') * 64,
+            };
             final response = <String, Object?>{
               if (type == 'mobile.hello')
                 'runtimeCapabilities': [
@@ -46,13 +55,21 @@ void main() {
                 'paged': acknowledged,
                 'selectedBranch': input['selectedBranch'],
                 'commits': [
-                  {
-                    'id': next ? 'b' : 'a',
-                    'parents': next ? [] : ['b'],
-                  },
+                  if (!conditional)
+                    {
+                      'id': next ? 'b' : 'a',
+                      'parents': next ? [] : ['b'],
+                    },
                 ],
-                'truncated': !next,
-                if (!next)
+                'truncated': !next && !conditional,
+                if (conditional) ...{
+                  'unchanged': true,
+                  'snapshot': conditionalMode == 'wrongProof'
+                      ? snapshot(1)
+                      : input['knownSnapshot'],
+                } else if (conditionalMode != 'fallback')
+                  'snapshot': snapshot(next ? 2 : 1),
+                if (!next && !conditional)
                   'nextCursor': {
                     'offset': malformed ? 2 : 1,
                     'fingerprint': 'a' * 64,
@@ -121,6 +138,38 @@ void main() {
         expect(combined.commits.map((commit) => commit.id), ['a', 'b']);
         expect(combined.nextCursor, isNull);
         expect(() => appendMobileGitHistoryPage(page, page), throwsStateError);
+        expect(combined.snapshot!.count, 2);
+        final refreshed = await client.refreshWorkspaceGitHistorySnapshot(
+          'ws',
+          previous: combined,
+          limit: 1,
+        );
+        expect(refreshed.commits, same(combined.commits));
+        expect(refreshed.unchanged, isFalse);
+        expect(refreshed.snapshot!.matches(combined.snapshot), isTrue);
+        expect(
+          (requests.last['payload'] as Map)['knownSnapshot'],
+          combined.snapshot!.toJson(),
+        );
+        conditionalMode = 'wrongProof';
+        await expectLater(
+          client.refreshWorkspaceGitHistorySnapshot(
+            'ws',
+            previous: combined,
+            limit: 1,
+          ),
+          throwsStateError,
+        );
+        // Legacy/changed Host returns an ordinary first page and no proof.
+        conditionalMode = 'fallback';
+        final fallback = await client.refreshWorkspaceGitHistorySnapshot(
+          'ws',
+          previous: combined,
+          limit: 1,
+        );
+        expect(fallback.commits.map((commit) => commit.id), ['a']);
+        expect(fallback.snapshot, isNull);
+        expect(fallback.nextCursor!.offset, 1);
       },
     );
   }

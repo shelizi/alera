@@ -35,7 +35,7 @@ class const AleraConfigurationReview({
         const SizedBox(height: AleraTokens.space12),
         Text(
           context.tr(
-            'Configuration is stored in your Alera account and can be read by the service. Review custom commands and prompts for embedded secrets. Credentials and device permissions stay local.',
+            'Preferences are stored on your selected private server and can be read by its operator. Commands, prompts, credentials and device permissions stay local.',
           ),
         ),
         const SizedBox(height: AleraTokens.space12),

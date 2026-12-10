@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import 'package:alera_configuration/alera_configuration.dart';
 import 'package:test/test.dart';
 
@@ -87,7 +89,54 @@ class Target implements ConfigurationLocalTarget {
   }
 }
 
+// ReceivePort is intentionally unsendable, like a production HTTP client or
+// live Runtime connection. Neither it nor its owning service may enter Isolate.run.
+class LiveCloud extends Cloud {
+  final connection = ReceivePort();
+}
+
+class LiveTarget extends Target {
+  final connection = ReceivePort();
+}
+
 void main() {
+  test(
+    'sync isolates never capture a live transport or local target',
+    () async {
+      for (final privateOnly in [false, true]) {
+        final cloud = LiveCloud();
+        final target = LiveTarget()
+          ..document = ConfigurationDocument.empty().withBlocks({
+            'desktop': {
+              'settings': {
+                'terminal': {'fontSize': 18},
+              },
+            },
+          });
+        try {
+          final service = ConfigurationSyncService(
+            cloud: cloud,
+            target: target,
+            preferencesOnly: privateOnly,
+            privateOrigin: 'https://private.example.test',
+          );
+          final review = await service.review();
+          review.merge.chooseAll(.local);
+          await service.apply(review, upload: true);
+          expect(cloud.current!.document.json['desktop'], {
+            'settings': {
+              'terminal': {'fontSize': 18},
+            },
+          });
+          expect(target.pending, isNull);
+        } finally {
+          cloud.connection.close();
+          target.connection.close();
+        }
+      }
+    },
+  );
+
   test(
     'restoring history preserves newer opaque fields and appends a revision',
     () async {
@@ -199,4 +248,248 @@ void main() {
       expect(target.backup, isNull);
     },
   );
+
+  test(
+    'private preference sync preserves local commands, prompts and URLs',
+    () async {
+      final target = Target()
+        ..document = ConfigurationDocument.empty().withBlocks({
+          'desktop': {
+            'settings': {
+              'terminal': {'fontSize': 12, 'fontFamily': 'local font'},
+              'aiTextGeneration': {'customCommand': 'fixture local command'},
+              'aiDictation': {'remoteBaseUrl': 'https://local.example.test'},
+              'futureSection': {'futureField': 'local'},
+            },
+          },
+          'shared': {
+            'agentProfiles': {
+              'items': {
+                'fixture': {'command': 'local command'},
+              },
+            },
+          },
+          'mobile': {
+            'dictation': {
+              'language': 'en',
+              'providerBaseUrl': 'https://local.example.test',
+            },
+          },
+        });
+      final original = target.document;
+      final cloud = Cloud()
+        ..current = ConfigurationRevision(
+          revision: 1,
+          document: ConfigurationDocument.empty().withBlocks({
+            'desktop': {
+              'settings': {
+                'terminal': {'fontSize': 18},
+              },
+            },
+            'mobile': {
+              'dictation': {'language': 'ja'},
+            },
+          }),
+        );
+      final sync = ConfigurationSyncService(
+        cloud: cloud,
+        target: target,
+        preferencesOnly: true,
+        privateOrigin: 'https://private.example.test',
+      );
+      final review = await sync.review();
+      review.merge.chooseAll(.remote);
+      await sync.apply(review, upload: true);
+      final remote = cloud.current!.document;
+      expect(remote.json['shared'], isEmpty);
+      expect(jsonMap(jsonMap(remote.json['desktop'])['settings']), {
+        'terminal': {'fontSize': 18},
+      });
+      expect(remote.json['mobile'], {
+        'dictation': {'language': 'ja'},
+      });
+      expect(target.document.json['shared'], original.json['shared']);
+      expect(target.document.json['mobile'], original.json['mobile']);
+      final settings = jsonMap(
+        jsonMap(target.document.json['desktop'])['settings'],
+      );
+      expect(settings['terminal'], {
+        'fontSize': 18,
+        'fontFamily': 'local font',
+      });
+      expect(settings['aiTextGeneration'], {
+        'customCommand': 'fixture local command',
+      });
+      expect(settings['aiDictation'], {
+        'remoteBaseUrl': 'https://local.example.test',
+      });
+      expect(settings['futureSection'], {'futureField': 'local'});
+    },
+  );
+
+  test(
+    'private sync refuses broad remote snapshots and legacy unsafe retries',
+    () async {
+      final unsafe = ConfigurationDocument.empty().withBlocks({
+        'desktop': {
+          'settings': {
+            'aiTextGeneration': {'customCommand': 'fixture command'},
+          },
+        },
+      });
+      final cloud = Cloud()
+        ..current = ConfigurationRevision(revision: 1, document: unsafe);
+      final target = Target()
+        ..pending = {
+          'operationId': 'legacy',
+          'document': unsafe.json,
+          '_privateOrigin': 'https://private.example.test',
+        };
+      final sync = ConfigurationSyncService(
+        cloud: cloud,
+        target: target,
+        preferencesOnly: true,
+        privateOrigin: 'https://private.example.test',
+      );
+      await expectLater(sync.review(), throwsStateError);
+      await expectLater(sync.retryPending(), throwsStateError);
+      expect(cloud.writes, 0);
+      expect(target.backup, isNull);
+    },
+  );
+
+  test('private pending upload is scoped to the reviewed server', () async {
+    final cloud = Cloud()..loseResponse = true;
+    final target = Target()
+      ..document = ConfigurationDocument.empty().withBlocks({
+        'desktop': {
+          'settings': {
+            'terminal': {'fontSize': 12},
+          },
+        },
+      });
+    final original = ConfigurationSyncService(
+      cloud: cloud,
+      target: target,
+      preferencesOnly: true,
+      privateOrigin: 'https://private.example.test',
+    );
+    final review = await original.review();
+    await expectLater(original.apply(review, upload: true), throwsStateError);
+    expect(target.pending!['_privateOrigin'], 'https://private.example.test');
+    final other = Cloud();
+    final switched = ConfigurationSyncService(
+      cloud: other,
+      target: target,
+      preferencesOnly: true,
+      privateOrigin: 'https://other.example.test',
+    );
+    await expectLater(switched.retryPending(), throwsStateError);
+    expect(other.writes, 0);
+    await original.retryPending();
+    expect(cloud.writes, 1);
+    expect(target.pending, isNull);
+  });
+
+  test(
+    'private review cannot be applied through another server or account',
+    () async {
+      final target = Target()
+        ..document = ConfigurationDocument.empty().withBlocks({
+          'desktop': {
+            'settings': {
+              'terminal': {'fontSize': 16},
+            },
+          },
+        });
+      final original = ConfigurationSyncService(
+        cloud: Cloud(),
+        target: target,
+        preferencesOnly: true,
+        privateOrigin: 'https://private.example.test',
+      );
+      final review = await original.review();
+      final other = Cloud();
+      final switched = ConfigurationSyncService(
+        cloud: other,
+        target: target,
+        preferencesOnly: true,
+        privateOrigin: 'https://other.example.test',
+      );
+      await expectLater(switched.apply(review, upload: true), throwsStateError);
+      await expectLater(
+        switched.apply(review, upload: false),
+        throwsStateError,
+      );
+      expect(other.writes, 0);
+      expect(target.backup, isNull);
+    },
+  );
+
+  test('private numeric preferences obey desktop limits and preserve local invalid values', () {
+    for (final (section, key, value) in [
+      ('terminal', 'fontSize', 0),
+      ('terminal', 'fontSize', 49),
+      ('terminal', 'lineHeight', 0.5),
+      ('terminal', 'backgroundOpacity', 2),
+      ('terminal', 'tuiScrollSensitivity', 11),
+      ('editor', 'tabSize', 0),
+      ('editor', 'autosaveDelaySeconds', 61),
+    ]) {
+      final local = ConfigurationDocument.empty().withBlocks({
+        'desktop': {
+          'settings': {
+            section: {key: value},
+          },
+        },
+      });
+      expect(() => requirePrivatePreferences(local), throwsStateError);
+      final projected = privatePreferences(local);
+      expect(projected.json['desktop'], isEmpty);
+      final applied = applyPrivatePreferences(local, projected, {'desktop'});
+      expect(applied.digest, local.digest);
+    }
+  });
+
+  test('private historical restore never introduces excluded fields', () async {
+    final cloud = Cloud()
+      ..current = ConfigurationRevision(
+        revision: 2,
+        document: ConfigurationDocument.empty().withBlocks({
+          'desktop': {
+            'settings': {
+              'terminal': {'fontSize': 20, 'cursorBlink': true},
+            },
+          },
+        }),
+      )
+      ..historical = ConfigurationRevision(
+        revision: 1,
+        document: ConfigurationDocument.empty().withBlocks({
+          'desktop': {
+            'settings': {
+              'terminal': {'fontSize': 12},
+            },
+          },
+        }),
+      );
+    final target = Target()
+      ..document = cloud.current!.document
+      ..base = cloud.current;
+    final sync = ConfigurationSyncService(
+      cloud: cloud,
+      target: target,
+      preferencesOnly: true,
+      privateOrigin: 'https://private.example.test',
+    );
+    final review = await sync.review(historicalRevision: 1);
+    review.merge.chooseAll(.remote);
+    await sync.apply(review, upload: true);
+    expect(cloud.current!.document.json['desktop'], {
+      'settings': {
+        'terminal': {'fontSize': 12},
+      },
+    });
+    requirePrivatePreferences(cloud.current!.document);
+  });
 }

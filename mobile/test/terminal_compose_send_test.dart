@@ -10,6 +10,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/fake_terminal_client.dart';
 
 void main() {
+  test('Same-turn raw keys coalesce and precede composed input', () async {
+    final client = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')];
+    final notifier = await _notifier(client);
+    final first = notifier.write([0x61]);
+    final second = notifier.write([0x62]);
+    final composed = notifier.sendComposedText('c', withEnter: true);
+    await Future.wait([first, second, composed]);
+    expect(client.writes, [utf8.encode('ab'), utf8.encode('c')]);
+    expect(
+      client.calls,
+      containsAllInOrder([
+        'write session-tab-1 2 paste=false enter=false',
+        'write session-tab-1 1 paste=false enter=true',
+      ]),
+    );
+  });
+
   test('A composed prompt defers the Enter instead of appending it', () async {
     final client = FakeTerminalClient()
       ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')];

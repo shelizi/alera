@@ -8,6 +8,43 @@ import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
 import 'package:http/http.dart' as http;
+import 'package:alera_configuration/alera_configuration.dart';
+
+/// Only an explicit HTTPS origin or literal loopback HTTP is accepted.
+Uri normalizeCloudOrigin(String value) {
+  final raw = value.trim();
+  final uri = Uri.tryParse(raw);
+  if (uri == null ||
+      raw.length > 2048 ||
+      raw.contains(RegExp(r'[\s\\\x00-\x1f\x7f]')) ||
+      !uri.hasAuthority ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      raw.contains('@') ||
+      uri.hasQuery ||
+      uri.hasFragment ||
+      (uri.path.isNotEmpty && uri.path != '/')) {
+    throw const FormatException(
+      'Enter an HTTPS server origin, without a path or credentials.',
+    );
+  }
+  final host = uri.host.toLowerCase();
+  final loopback = host == 'localhost' || host == '::1' || host == '127.0.0.1';
+  if (uri.scheme != 'https' && !(uri.scheme == 'http' && loopback)) {
+    throw const FormatException(
+      'HTTPS is required (HTTP is allowed only on loopback).',
+    );
+  }
+  if (uri.port <= 0 || uri.port > 65535) {
+    throw const FormatException('Invalid server port.');
+  }
+  return Uri(
+    scheme: uri.scheme,
+    host: host,
+    port: uri.hasPort ? uri.port : null,
+    path: '/',
+  );
+}
 
 class const AleraCloudConfiguration({
   required final Uri baseUri,
@@ -21,9 +58,32 @@ class const AleraCloudConfiguration({
       'ALERA_CLOUD_BASE_URL',
       defaultValue: defaultBaseUrl,
     );
-    final normalized = configured.isEmpty || configured.endsWith('/') ? configured : '$configured/';
-    return AleraCloudConfiguration(baseUri: Uri.parse(normalized));
+    if (configured.trim().isEmpty) {
+      return AleraCloudConfiguration(baseUri: Uri());
+    }
+    try {
+      final candidate = AleraCloudConfiguration(
+        baseUri: normalizeCloudOrigin(configured),
+      );
+      return candidate.isPrivateOrigin
+          ? candidate
+          : AleraCloudConfiguration(baseUri: Uri());
+    } on FormatException {
+      return AleraCloudConfiguration(baseUri: Uri());
+    }
   }
+
+  bool get isPrivateOrigin {
+    try {
+      final host = normalizeCloudOrigin(baseUri.toString())
+          .host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
+      return host != 'alera.build' && !host.endsWith('.alera.build');
+    } on FormatException {
+      return false;
+    }
+  }
+
+  bool get supportsHostedServices => false;
 }
 
 class const AleraCloudException(
@@ -115,6 +175,12 @@ class HttpAleraCloudApi({
 
   final http.Client _client;
 
+  Uri get _origin => _canonicalSelfHostedBase(configuration.baseUri);
+
+  void _requireSession(CloudAccountSession session) {
+    _boundSession(session);
+  }
+
   void close() => _client.close();
 
   @override
@@ -123,6 +189,17 @@ class HttpAleraCloudApi({
     String action,
     Map<String, Object?> payload,
   ) {
+    if (!configuration.isPrivateOrigin) {
+      throw const AleraCloudException(
+        'Configuration sync requires your own private server.',
+      );
+    }
+    _requireSession(session);
+    if (action == 'publish') {
+      requirePrivatePreferences(
+        ConfigurationDocument(jsonMap(payload['document'])),
+      );
+    }
     final path = switch (action) {
       'head' || 'publish' => 'v1/configuration',
       'history' => 'v1/configuration/history',
@@ -156,13 +233,14 @@ class HttpAleraCloudApi({
     // Only our authenticated transport, never a response-supplied field,
     // establishes the deployment identity for a newly enrolled session.
     return CloudEnrollmentResult(
-      session: result.session.copyWith(cloudBaseUrl: _canonicalSelfHostedBase(configuration.baseUri)),
+      session: result.session.copyWith(cloudOrigin: _origin.toString()),
       runtimeId: result.runtimeId,
     );
   }
 
   @override
   Future<CloudAccountProfile> accountStatus(CloudAccountSession session) async {
+    _requireSession(session);
     final payload = await _sendJson(
       'GET',
       'v1/account',
@@ -176,6 +254,7 @@ class HttpAleraCloudApi({
   Future<CloudAccountSession> refreshSession(
     CloudAccountSession session,
   ) async {
+    _requireSession(session);
     final payload = await _sendJson(
       'POST',
       'v1/auth/refresh',
@@ -195,6 +274,7 @@ class HttpAleraCloudApi({
 
   @override
   Future<void> revokeSession(CloudAccountSession session) async {
+    _requireSession(session);
     await _sendJson(
       'POST',
       'v1/auth/revoke',
@@ -208,6 +288,7 @@ class HttpAleraCloudApi({
     required String token,
     required String platform,
   }) async {
+    _requireSession(session);
     await _sendJson(
       'PUT',
       'v1/mobile/push-token',
@@ -218,6 +299,7 @@ class HttpAleraCloudApi({
 
   @override
   Future<void> deletePushToken(CloudAccountSession session) async {
+    _requireSession(session);
     await _sendJson(
       'DELETE',
       'v1/mobile/push-token',
@@ -231,6 +313,7 @@ class HttpAleraCloudApi({
     required String runtimeId,
     required RuntimePushPreferences preferences,
   }) async {
+    _requireSession(session);
     await _sendJson(
       'PUT',
       'v1/mobile/subscriptions/${Uri.encodeComponent(runtimeId)}',
@@ -250,6 +333,7 @@ class HttpAleraCloudApi({
     required CloudAccountSession session,
     required String runtimeId,
   }) async {
+    _requireSession(session);
     await _sendJson(
       'DELETE',
       'v1/mobile/subscriptions/${Uri.encodeComponent(runtimeId)}',
@@ -261,6 +345,7 @@ class HttpAleraCloudApi({
   Future<List<CloudRuntimeProfile>> discoverRuntimes(
     CloudAccountSession session,
   ) async {
+    _requireSession(session);
     final payload = await _sendJson(
       'GET',
       'v1/mobile/runtimes',
@@ -279,6 +364,7 @@ class HttpAleraCloudApi({
     required String publicKey,
     required int keyVersion,
   }) async {
+    _requireSession(session);
     final payload = await _sendJson(
       'POST',
       'v1/relay/identity',
@@ -293,6 +379,7 @@ class HttpAleraCloudApi({
     required CloudAccountSession session,
     required String runtimeId,
   }) async {
+    _requireSession(session);
     final payload = await _sendJson(
       'POST',
       'v1/relay/grants',
@@ -300,16 +387,15 @@ class HttpAleraCloudApi({
       body: <String, Object?>{'runtimeId': runtimeId},
     );
     final grant = CloudRelayGrant.fromJson(payload);
-    final base = configuration.baseUri;
-    final relay = grant.relayUrl;
-    int port(Uri uri) => uri.hasPort ? uri.port
-        : (uri.scheme == 'https' || uri.scheme == 'wss' ? 443 : 80);
-    if (relay.scheme != (base.scheme == 'https' ? 'wss' : 'ws') ||
-        relay.host.toLowerCase() != base.host.toLowerCase() ||
-        port(relay) != port(base) || relay.userInfo.isNotEmpty ||
-        relay.hasQuery || relay.hasFragment) {
-      throw const AleraCloudException('Relay must use the configured self-hosted Cloud origin.',
-          code: 'relay_origin_mismatch');
+    final expected = _origin.replace(
+      scheme: _origin.scheme == 'https' ? 'wss' : 'ws',
+      pathSegments: ['v1', 'relay', runtimeId],
+    );
+    if (grant.relayUrl != expected) {
+      throw const AleraCloudException(
+        'Relay must use the configured self-hosted Cloud origin and runtime.',
+        code: 'relay_origin_mismatch',
+      );
     }
     return grant;
   }
@@ -341,25 +427,26 @@ class HttpAleraCloudApi({
     );
   }
 
-  static String _canonicalSelfHostedBase(Uri base) {
-    final host = base.host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
-    final loopback = host == 'localhost' || host == '127.0.0.1' || host == '::1';
-    if (host.isEmpty || host == 'alera.build' || host.endsWith('.alera.build') ||
-        base.userInfo.isNotEmpty || base.hasQuery || base.hasFragment ||
-        (base.scheme != 'https' && !(base.scheme == 'http' && loopback))) {
+  static Uri _canonicalSelfHostedBase(Uri base) {
+    try {
+      final origin = normalizeCloudOrigin(base.toString());
+      if (AleraCloudConfiguration(baseUri: origin).isPrivateOrigin) {
+        return origin;
+      }
+    } on FormatException {
+      // A missing or rejected deployment never becomes a network destination.
+    }
       throw const AleraCloudException(
         'Cloud is disabled until an explicit self-hosted HTTPS endpoint is configured.',
         code: 'self_hosted_cloud_required',
       );
-    }
-    return base.toString().replaceFirst(RegExp(r'/+$'), '');
   }
 
   CloudAccountSession _boundSession(CloudAccountSession session) {
     final configured = _canonicalSelfHostedBase(configuration.baseUri);
-    String? saved;
+    Uri? saved;
     try {
-      final origin = session.cloudBaseUrl;
+      final origin = session.cloudOrigin;
       if (origin != null) saved = _canonicalSelfHostedBase(Uri.parse(origin));
     } on Object {
       // A legacy or rejected endpoint is never a trusted credential origin.
@@ -385,7 +472,7 @@ class HttpAleraCloudApi({
     scope?.check();
     final request = http.AbortableRequest(
       method,
-      configuration.baseUri.resolve(path),
+      _origin.resolve(path),
       abortTrigger: scope == null
           ? abort.future
           : Future.any([abort.future, scope.cancelled]),

@@ -119,7 +119,73 @@ pub(crate) async fn run_runtime_command(command: RuntimeCommand) -> i32 {
             }
             Err(error) => print_error(format!("Could not read OS identity: {error}")),
         },
+        RuntimeAction::CloudServer { action } => {
+            match configure_cloud_server(&command.runtime, action).await {
+                Ok(value) => {
+                    print_value(&value, command.output.json, &value.to_string());
+                    0
+                }
+                Err(error) => print_error(error),
+            }
+        }
     }
+}
+
+async fn configure_cloud_server(
+    runtime: &RuntimeDirArgs,
+    action: crate::cli::CloudServerAction,
+) -> anyhow::Result<Value> {
+    use crate::cli::CloudServerAction;
+    use crate::terminal_host::alera_account::cloud_base_url::{
+        configured_cloud_origin, normalize_cloud_origin, PRIVATE_CLOUD_CONSENT_KEY,
+        SERVER_ORIGIN_KEY,
+    };
+    // A running Host owns the live gate. Never change its endpoint behind
+    // its back using the offline metadata path.
+    let next = match &action {
+        CloudServerAction::Show => None,
+        CloudServerAction::Set { origin } => Some(normalize_cloud_origin(origin)?),
+        CloudServerAction::Reset => Some(String::new()),
+        CloudServerAction::Enable { .. } | CloudServerAction::Disable { .. } => None,
+    };
+    if let Some(mut client) = RuntimeHostRpcClient::connect(&runtime_dir(runtime)).await? {
+        let (request, payload) = match &action {
+            CloudServerAction::Show => ("privateCloud.status", json!({})),
+            CloudServerAction::Set { .. } => ("privateCloud.setOrigin", json!({"origin":next})),
+            CloudServerAction::Reset => ("privateCloud.setOrigin", json!({"origin":null})),
+            CloudServerAction::Enable { expected_origin } => (
+                "privateCloud.setEnabled",
+                json!({"expectedOrigin":expected_origin,"enabled":true}),
+            ),
+            CloudServerAction::Disable { expected_origin } => (
+                "privateCloud.setEnabled",
+                json!({"expectedOrigin":expected_origin,"enabled":false}),
+            ),
+        };
+        return client.request_value(request, &payload).await;
+    }
+    anyhow::ensure!(
+        !matches!(
+            action,
+            CloudServerAction::Enable { .. } | CloudServerAction::Disable { .. }
+        ),
+        "A running Runtime Host is required for private cloud enable/disable."
+    );
+    let store = open_store(runtime).await?;
+    let saved = match &next {
+        Some(value) => {
+            store.set_metadata(PRIVATE_CLOUD_CONSENT_KEY, "").await?;
+            store.set_metadata(SERVER_ORIGIN_KEY, value).await?;
+            Some(value.clone())
+        }
+        None => store.get_metadata(SERVER_ORIGIN_KEY).await?,
+    }
+    .filter(|value| !value.is_empty());
+    let environment = std::env::var("ALERA_CLOUD_URL").ok();
+    let effective = configured_cloud_origin(saved.as_deref(), environment.as_deref())?;
+    Ok(
+        json!({"configuredOrigin":saved,"nextStartOrigin":effective,"environmentOverride":environment.is_some(),"restartRequired":next.is_some(),"cloudEnabled":false}),
+    )
 }
 
 async fn run_runtime_agents_command(

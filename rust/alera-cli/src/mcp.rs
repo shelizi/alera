@@ -25,6 +25,10 @@ pub(crate) async fn run(command: McpCommand) -> i32 {
     match command.action {
         McpAction::Serve => serve(&command.runtime).await,
         McpAction::ServeManagement => crate::management_mcp::serve(&command.runtime).await,
+        McpAction::RemoteTools => {
+            println!("{}", crate::terminal_host::remote_mcp_catalog::catalog_json());
+            0
+        }
     }
 }
 

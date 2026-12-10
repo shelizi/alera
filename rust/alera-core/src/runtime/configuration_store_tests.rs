@@ -471,3 +471,41 @@ async fn configuration_cloud_size_limit_does_not_block_local_settings_or_catalog
         .actions
         .is_empty());
 }
+
+#[tokio::test]
+async fn configuration_preference_apply_does_not_rewrite_unchanged_agent_catalog() {
+    let (_dir, store) = fixture().await;
+    store
+        .upsert_agent_profile(profile("one"), None)
+        .await
+        .unwrap();
+    store
+        .set_text_actions_settings(
+            serde_json::from_value(json!({
+                "actions":[{"id":"one","name":"One","prompt":"Local text action"}]
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let profile_before = store.find_agent_profile("one").await.unwrap().unwrap();
+    let actions_before = store.get_metadata("settings.textActions").await.unwrap();
+    let snapshot = store.configuration_snapshot("a").await.unwrap();
+    let mut next = snapshot["document"].clone();
+    next["desktop"]["settings"]["terminal"]["fontSize"] = json!(18);
+    apply(&store, &snapshot, &next).await.unwrap();
+    let after = store.find_agent_profile("one").await.unwrap().unwrap();
+    assert_eq!(after.revision, profile_before.revision);
+    assert_eq!(after.updated_at, profile_before.updated_at);
+    assert_eq!(after.command, profile_before.command);
+    assert_eq!(
+        store.get_metadata("settings.textActions").await.unwrap(),
+        actions_before
+    );
+    assert_eq!(
+        store.desktop_shared_settings_snapshot().await.unwrap()["values"]["terminal.fontSize"],
+        18
+    );
+    let snapshot = store.configuration_snapshot("a").await.unwrap();
+    assert_eq!(snapshot["document"]["shared"], next["shared"]);
+}

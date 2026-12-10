@@ -10,6 +10,8 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_
 import 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_integration.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_stash.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
@@ -53,6 +55,9 @@ import 'package:alera_mobile/src/features/ai_dictation/domain/speech_capabilitie
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_workspace_sidebar_client.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_workspace_client.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_project_client.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_git_list_delta.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_git_history_delta.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_git_diff_snapshot.dart';
 import 'package:alera_mobile/src/core/logging/log_redaction.dart';
 import 'package:logging/logging.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -68,6 +73,8 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_
 export 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigation.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_integration.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_stash.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_line_history.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portable_checkpoint.dart';
@@ -273,6 +280,7 @@ class MobileRuntimeClient._(
     // this phone to the runtime, and exported logs are meant to be shareable.
     registerLogSecret(deviceToken);
     _clearTerminalSnapshotCache();
+    _gitDiffSnapshot.clear();
     final payload = await requestMap('mobile.hello', <String, Object?>{
       ...mobileHelloProtocolFields,
       'deviceId': deviceId,
@@ -286,11 +294,21 @@ class MobileRuntimeClient._(
     return payload;
   }
 
-  Future<String> createCloudEnrollment() async {
+  Future<String> createCloudEnrollment({
+    required Uri expectedCloudOrigin,
+  }) async {
     if (!supportsCloudEnrollment) {
       throw StateError('This host does not support account enrollment');
     }
     final payload = await requestMap('mobile.cloudEnrollment.create');
+    final origin = payload['cloudBaseUrl'];
+    if (origin is! String ||
+        normalizeCloudOrigin(origin) !=
+            normalizeCloudOrigin(expectedCloudOrigin.toString())) {
+      throw StateError(
+        'This host uses a different or unknown cloud server. Check Cloud Server settings.',
+      );
+    }
     return payload.requiredString('code');
   }
 

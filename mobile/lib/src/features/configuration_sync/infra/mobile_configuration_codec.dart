@@ -64,6 +64,10 @@ Map<String, String> encodeMobileConfigurationApplication(
   MobileConfigurationApplication input,
 ) {
   final mobile = jsonMap(input.document.json['mobile']);
+  final beforeMobile = jsonMap(input.before.json['mobile']);
+  // Preference-only sync must not fan out unchanged global Codex defaults
+  // into independent per-Host overrides.
+  final codexChanged = !sameJson(mobile['codex'], beforeMobile['codex']);
   final oldDictation = _decode(input.dictationRaw);
   final dictation = MobileAiDictationSettings.fromJson({
     ...(oldDictation
@@ -94,8 +98,9 @@ Map<String, String> encodeMobileConfigurationApplication(
     }),
     mobileConfigurationCodexKey: jsonEncode(jsonMap(mobile['codex'])),
     'aiDictation.settings': jsonEncode(dictation.toJson()),
-    for (final key in input.hostPreferenceKeys)
-      key: jsonEncode(jsonMap(mobile['codex'])),
+    if (codexChanged)
+      for (final key in input.hostPreferenceKeys)
+        key: jsonEncode(jsonMap(mobile['codex'])),
   };
 }
 

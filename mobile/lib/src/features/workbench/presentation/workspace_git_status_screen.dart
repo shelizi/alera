@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -5,6 +7,8 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_change_selection.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_list_projection.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_switch.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
@@ -56,9 +60,30 @@ class _WorkspaceGitStatusScreenState
   bool? _selectionStage;
   final _selected = <String, MobileWorkspaceGitStatusEntry>{};
   final _filter = TextEditingController();
+  final _projectionCache = MobileGitStatusProjectionCache();
 
   bool get _selecting => _selectionStage != null;
-  bool get _busy => _mutating || _refreshing;
+  late final _readCache = ref.read(mobileGitReadCacheProvider);
+  MobileGitReadKey get _cacheKey => (
+    host: widget.hostId,
+    workspace: widget.workspaceId,
+    view: 'status',
+    perspective: null,
+  );
+  MobileWorkspaceGitStatus? _displayStatus;
+  Object? _displaySource;
+  bool _displayIsPreview = false;
+  bool _statusReady = false;
+  int _readGeneration = 0;
+
+  bool get _busy =>
+      _mutating ||
+      _refreshing ||
+      !_statusReady ||
+      !identical(
+        _displaySource,
+        ref.read(hostConnectionControllerProvider(widget.hostId)).asData?.value,
+      );
 
   @override
   void dispose() {
@@ -73,7 +98,7 @@ class _WorkspaceGitStatusScreenState
   }
 
   void _exitSelection() {
-    if (_busy || _confirmingBatch) return;
+    if (_mutating || _refreshing || _confirmingBatch) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(_clearSelection);
   }
@@ -122,21 +147,111 @@ class _WorkspaceGitStatusScreenState
   @override
   void initState() {
     super.initState();
-    _status = _startStatusRead();
+    final source = ref
+        .read(hostConnectionControllerProvider(widget.hostId))
+        .asData
+        ?.value;
+    _displayStatus = _readCache.peek<MobileWorkspaceGitStatus>(
+      _cacheKey,
+      source,
+    );
+    _displaySource = source;
+    _status = _startStatusRead(initial: true);
   }
 
-  Future<MobileWorkspaceGitStatus> _startStatusRead() {
-    final future = _fetchStatus();
+  Future<MobileWorkspaceGitStatus> _startStatusRead({bool initial = false}) {
+    final generation = ++_readGeneration;
+    _statusReady = false;
+    final future = _fetchStatus(generation, initial: initial);
     future.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return future;
   }
 
-  Future<MobileWorkspaceGitStatus> _fetchStatus() async {
+  Future<MobileWorkspaceGitStatus> _fetchStatus(
+    int generation, {
+    required bool initial,
+  }) async {
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      return await client.loadWorkspaceGitStatus(widget.workspaceId);
+      if (!mounted || generation != _readGeneration) {
+        throw StateError('Git status request retired');
+      }
+      if (!identical(_displaySource, client)) {
+        _displayStatus = _readCache.peek<MobileWorkspaceGitStatus>(
+          _cacheKey,
+          client,
+        );
+        _displaySource = client;
+        _displayIsPreview = false;
+      }
+      final previous = _displayIsPreview ? null : _displayStatus;
+      // An optional preview must never delay or overwrite the full read.
+      bool fullFinished = false;
+      Future<void> loadPreview() async {
+        try {
+          if (client.supportsWorkspaceGitStatusPreview) {
+            final preview = await client.loadWorkspaceGitStatusPreview(
+              widget.workspaceId,
+            );
+            if (!fullFinished &&
+                mounted &&
+                generation == _readGeneration &&
+                identical(
+                  ref
+                      .read(hostConnectionControllerProvider(widget.hostId))
+                      .asData
+                      ?.value,
+                  client,
+                )) {
+              setState(() {
+                _displayStatus = preview;
+                _displaySource = client;
+                _displayIsPreview = true;
+              });
+            }
+          }
+        } on Object catch (error, trace) {
+          _logger.fine('Git status preview unavailable', error, trace);
+        }
+      }
+      if (initial && previous == null) {
+        unawaited(loadPreview());
+      }
+      final MobileWorkspaceGitStatus result;
+      try {
+        result = await _readCache.load<MobileWorkspaceGitStatus>(
+          _cacheKey,
+          client,
+          () async => reuseMobileGitStatusRows(
+            previous,
+            await client.loadWorkspaceGitStatus(
+              widget.workspaceId,
+              initial: initial,
+            ),
+          ),
+          joinInitial: initial,
+        );
+      } finally {
+        fullFinished = true;
+      }
+      if (!mounted ||
+          generation != _readGeneration ||
+          !identical(
+            ref
+                .read(hostConnectionControllerProvider(widget.hostId))
+                .asData
+                ?.value,
+            client,
+          )) {
+        throw StateError('Git status connection changed');
+      }
+      _displayStatus = result;
+      _displaySource = client;
+      _displayIsPreview = false;
+      _statusReady = true;
+      return result;
     } on Object catch (error, stackTrace) {
       _logger.warning('Could not load mobile Git status', error, stackTrace);
       rethrow;
@@ -144,6 +259,8 @@ class _WorkspaceGitStatusScreenState
   }
 
   Future<void> _refresh() async {
+    if (!mounted || _refreshing) return;
+    final previousSource = _displaySource;
     final next = _startStatusRead();
     setState(() {
       _status = next;
@@ -155,7 +272,12 @@ class _WorkspaceGitStatusScreenState
       final stage = _selectionStage;
       if (stage != null &&
           _selected.isNotEmpty &&
-          !matchesGitBatchSelection(_selected.values, current, stage: stage)) {
+          (!identical(previousSource, _displaySource) ||
+              !matchesGitBatchSelection(
+                _selected.values,
+                current,
+                stage: stage,
+              ))) {
         setState(_clearSelection);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -174,7 +296,8 @@ class _WorkspaceGitStatusScreenState
   }
 
   bool _canIgnore(MobileWorkspaceGitStatusEntry item) =>
-      item.untracked && !item.staged &&
+      item.untracked &&
+      !item.staged &&
       item.relativePath.split('/').last.toLowerCase() != '.gitignore';
 
   Future<void> _ignore(MobileWorkspaceGitStatusEntry item) async {
@@ -186,10 +309,14 @@ class _WorkspaceGitStatusScreenState
         hostConnectionControllerProvider(widget.hostId).future,
       );
       final review = await client.reviewWorkspaceGitIgnore(
-        widget.workspaceId, item.relativePath,
+        widget.workspaceId,
+        item.relativePath,
       );
       if (!mounted ||
-          !identical(ref.read(hostConnectionControllerProvider(widget.hostId)).value, client) ||
+          !identical(
+            ref.read(hostConnectionControllerProvider(widget.hostId)).value,
+            client,
+          ) ||
           review.workspaceId != widget.workspaceId ||
           review.relativePath != item.relativePath) {
         return;
@@ -199,13 +326,18 @@ class _WorkspaceGitStatusScreenState
         context: context,
         builder: (_) => AleraConfirmDialog(
           title: 'Add to .gitignore?',
-          message: 'File: ${item.relativePath}\n\nRule: ${review.pattern}\n\n'
+          message:
+              'File: ${item.relativePath}\n\nRule: ${review.pattern}\n\n'
               'Append this rule to the root .gitignore. The file is kept on disk and the index is unchanged.',
           confirmLabel: 'Add rule',
         ),
       );
-      if (!mounted || approved != true ||
-          !identical(ref.read(hostConnectionControllerProvider(widget.hostId)).value, client)) {
+      if (!mounted ||
+          approved != true ||
+          !identical(
+            ref.read(hostConnectionControllerProvider(widget.hostId)).value,
+            client,
+          )) {
         return;
       }
       setState(() => _confirmingIgnore = false);
@@ -213,20 +345,30 @@ class _WorkspaceGitStatusScreenState
       final result = await client.ignoreWorkspaceGitFile(review);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(
-            result.ignored
-                ? (result.added ? 'Added to .gitignore' : 'Already ignored')
-                : 'Rule saved or already present, but a different ignore rule overrides it.',
-          )),
+          SnackBar(
+            content: Text(
+              result.ignored
+                  ? (result.added ? 'Added to .gitignore' : 'Already ignored')
+                  : 'Rule saved or already present, but a different ignore rule overrides it.',
+            ),
+          ),
         );
       }
     } on Object catch (error, trace) {
-      _logger.warning('Git ignore not confirmed (${error.runtimeType})', null, trace);
+      _logger.warning(
+        'Git ignore not confirmed (${error.runtimeType})',
+        null,
+        trace,
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(attempted
-              ? 'Ignore not confirmed. Refresh Git status before retrying.'
-              : 'Cannot review this file for ignore. Refresh Git status.')),
+          SnackBar(
+            content: Text(
+              attempted
+                  ? 'Ignore not confirmed. Refresh Git status before retrying.'
+                  : 'Cannot review this file for ignore. Refresh Git status.',
+            ),
+          ),
         );
       }
     } finally {
@@ -509,17 +651,14 @@ class _WorkspaceGitStatusScreenState
   }
 
   Widget _selectionContent(
-    List<MobileWorkspaceGitStatusEntry> items, {
+    MobileGitStatusProjection projection, {
     required bool stage,
     required bool canDiffArea,
   }) {
     final query = _filter.text.trim().toLowerCase();
-    final visible = items
-        .where((item) => item.relativePath.toLowerCase().contains(query))
-        .toList();
-    final eligible = visible
-        .where((item) => isSelectableGitChange(item, stage))
-        .toList();
+    final selection = projection.selection(stage, query);
+    final visible = selection.visible;
+    final eligible = selection.eligible;
     final allSelected =
         eligible.isNotEmpty &&
         eligible.every((item) => _selected.containsKey(item.relativePath));
@@ -829,6 +968,10 @@ class _WorkspaceGitStatusScreenState
         _refresh();
       });
     }
+    final source = ref
+        .watch(hostConnectionControllerProvider(widget.hostId))
+        .asData
+        ?.value;
     final canDiffArea =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -879,8 +1022,11 @@ class _WorkspaceGitStatusScreenState
             ?.supportsWorkspaceGitSync ==
         true;
     final canIgnore =
-        ref.watch(hostConnectionControllerProvider(widget.hostId)).value
-            ?.supportsWorkspaceGitIgnore == true;
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceGitIgnore ==
+        true;
     final canDiscard =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -957,7 +1103,7 @@ class _WorkspaceGitStatusScreenState
               ),
             IconButton(
               tooltip: 'Refresh Changes',
-              onPressed: _busy ? null : _refresh,
+              onPressed: _mutating || _refreshing ? null : _refresh,
               icon: const Icon(Icons.refresh),
             ),
           ],
@@ -970,17 +1116,31 @@ class _WorkspaceGitStatusScreenState
                 child: FutureBuilder<MobileWorkspaceGitStatus>(
                   future: _status,
                   builder: (context, snapshot) {
-                    if (snapshot.connectionState != ConnectionState.done) {
+                    final status =
+                        source != null && identical(source, _displaySource)
+                        ? _displayStatus
+                        : null;
+                    final fresh =
+                        snapshot.connectionState == ConnectionState.done &&
+                        !snapshot.hasError &&
+                        _statusReady &&
+                        status != null;
+                    if (status == null &&
+                        snapshot.connectionState != ConnectionState.done) {
                       return const Center(child: CircularProgressIndicator());
                     }
-                    if (snapshot.hasError) {
+                    if (status == null && (snapshot.hasError || !fresh)) {
                       return Center(
                         child: Padding(
                           padding: AleraTokens.contentPadding,
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('Cannot read Git status: ${snapshot.error}'),
+                              Text(
+                                snapshot.hasError
+                                    ? 'Cannot read Git status: ${snapshot.error}'
+                                    : 'Host connection changed. Refresh Git status.',
+                              ),
                               TextButton.icon(
                                 onPressed: _refresh,
                                 icon: const Icon(Icons.refresh),
@@ -991,175 +1151,173 @@ class _WorkspaceGitStatusScreenState
                         ),
                       );
                     }
-                    final status = snapshot.data;
-                    if (status == null) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final staged = status.items
-                        .where((item) => item.staged)
-                        .toList();
-                    final unstaged = status.items
-                        .where((item) => item.unstaged || !item.staged)
-                        .toList();
-                    final batchStage = unstaged
-                        .where((item) => isSelectableGitChange(item, true))
-                        .toList();
-                    final batchUnstage = staged
-                        .where((item) => isSelectableGitChange(item, false))
-                        .toList();
+                    final projection = _projectionCache.project(status);
                     if (_selectionStage case final stage?) {
                       return _selectionContent(
-                        stage ? unstaged : staged,
+                        projection,
                         stage: stage,
                         canDiffArea: canDiffArea,
                       );
                     }
+                    // Header controls are small and stable; file rows are built
+                    // only when the viewport asks for them.
+                    final headers = <Widget>[
+                      if (!fresh) ...[
+                        if (!snapshot.hasError) const LinearProgressIndicator(),
+                        Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Text(
+                            _displayIsPreview && !status.recentPreview
+                                ? (snapshot.hasError
+                                      ? 'Staged preview · Full scan failed. Refresh to enable actions.'
+                                      : 'Staged preview · Scanning working tree…')
+                                : (snapshot.hasError
+                                      ? 'Previous changes · Refresh to enable actions.'
+                                      : 'Showing previous changes · Updating…'),
+                          ),
+                        ),
+                      ],
+                      if (status.detachedHead)
+                        ListTile(
+                          leading: const Icon(Icons.commit),
+                          title: const Text('Detached HEAD'),
+                          subtitle: Text(
+                            'Registered branch: ${workspace?.branch ?? "Original branch"}',
+                          ),
+                          trailing: status.checkoutSupported
+                              ? TextButton(
+                                  onPressed: _busy ? null : _restoreCheckout,
+                                  child: const Text('Restore'),
+                                )
+                              : null,
+                        ),
+                      if (!status.detachedHead && workspace?.branch != null)
+                        ListTile(
+                          leading: const Icon(Icons.account_tree_outlined),
+                          title: Text(workspace!.branch!),
+                          subtitle: const Text('Current branch'),
+                          trailing: canSwitch
+                              ? TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _switchBranch(workspace),
+                                  child: const Text('Switch'),
+                                )
+                              : null,
+                        ),
+                      if (!status.detachedHead &&
+                          (canSync ||
+                              canStash ||
+                              canManageBranches ||
+                              canIntegrate))
+                        Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (canManageBranches)
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _openBranches,
+                                  icon: const Icon(Icons.account_tree_outlined),
+                                  label: const Text('Manage branches'),
+                                ),
+                              if (canCommitActions)
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _openGitTags,
+                                  icon: const Icon(Icons.sell_outlined),
+                                  label: const Text('Git tags'),
+                                ),
+                              if (canIntegrate)
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _openIntegration,
+                                  icon: const Icon(Icons.merge_type),
+                                  label: const Text('Merge / conflicts'),
+                                ),
+                              if (canSync)
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _openSync,
+                                  icon: const Icon(Icons.sync),
+                                  label: const Text('Remote Sync'),
+                                ),
+                              if (canStash)
+                                OutlinedButton.icon(
+                                  onPressed: _busy ? null : _openStash,
+                                  icon: const Icon(Icons.inventory_2_outlined),
+                                  label: const Text('Git Stash'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (_mutating && !_confirmingIgnore)
+                        const LinearProgressIndicator(),
+                      if (canCommit && !status.detachedHead)
+                        Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: FilledButton.icon(
+                            onPressed:
+                                _busy ||
+                                    (!status.truncated &&
+                                        !status.items.any(
+                                          (item) => item.staged,
+                                        ))
+                                ? null
+                                : _openCommit,
+                            icon: const Icon(Icons.check),
+                            label: const Text('Review & Commit Staged'),
+                          ),
+                        ),
+                      if (!canDiffArea && status.items.isNotEmpty)
+                        const Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Text(
+                            'This Host shows combined changes. Update it for separate staged and unstaged diffs.',
+                          ),
+                        ),
+                      if (status.truncated)
+                        Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Text(
+                            _displayIsPreview && !status.recentPreview
+                                ? 'Showing the first 200 index changes.'
+                                : 'Showing the first 200 changed files.',
+                          ),
+                        ),
+                      if (_displayIsPreview && status.items.isEmpty)
+                        ListTile(
+                          leading: const Icon(Icons.info_outline),
+                          title: Text(status.recentPreview
+                              ? 'No changes in previous snapshot'
+                              : 'No staged changes in preview'),
+                          subtitle: const Text('Working tree has not been verified.'),
+                        ),
+                      if (status.items.isEmpty && fresh)
+                        const ListTile(
+                          leading: Icon(Icons.check_circle_outline),
+                          title: Text('Working tree clean'),
+                          subtitle: Text('No uncommitted changes.'),
+                        ),
+                    ];
+                    final groups = projection.groups;
+                    final rowCount = headers.length + projection.rowCount;
                     return RefreshIndicator(
                       onRefresh: () async {
-                        if (!_busy) await _refresh();
+                        if (!_mutating && !_refreshing) await _refresh();
                       },
-                      child: ListView(
+                      child: ListView.builder(
                         key: PageStorageKey('git-status-${widget.workspaceId}'),
                         physics: const AlwaysScrollableScrollPhysics(),
-                        children: <Widget>[
-                          if (status.detachedHead)
-                            ListTile(
-                              leading: const Icon(Icons.commit),
-                              title: const Text('Detached HEAD'),
-                              subtitle: Text(
-                                'Registered branch: ${workspace?.branch ?? "Original branch"}',
-                              ),
-                              trailing: status.checkoutSupported
-                                  ? TextButton(
-                                      onPressed: _busy
-                                          ? null
-                                          : _restoreCheckout,
-                                      child: const Text('Restore'),
-                                    )
-                                  : null,
-                            ),
-                          if (!status.detachedHead && workspace?.branch != null)
-                            ListTile(
-                              leading: const Icon(Icons.account_tree_outlined),
-                              title: Text(workspace!.branch!),
-                              subtitle: const Text('Current branch'),
-                              trailing: canSwitch
-                                  ? TextButton(
-                                      onPressed: _mutating
-                                          ? null
-                                          : () => _switchBranch(workspace),
-                                      child: const Text('Switch'),
-                                    )
-                                  : null,
-                            ),
-                          if (!status.detachedHead &&
-                              (canSync ||
-                                  canStash ||
-                                  canManageBranches ||
-                                  canIntegrate))
-                            Padding(
-                              padding: AleraTokens.contentPadding,
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  if (canManageBranches)
-                                    OutlinedButton.icon(
-                                      onPressed: _mutating
-                                          ? null
-                                          : _openBranches,
-                                      icon: const Icon(
-                                        Icons.account_tree_outlined,
-                                      ),
-                                      label: const Text('Manage branches'),
-                                    ),
-                                  if (canCommitActions)
-                                    OutlinedButton.icon(
-                                      onPressed: _mutating
-                                          ? null
-                                          : _openGitTags,
-                                      icon: const Icon(Icons.sell_outlined),
-                                      label: const Text('Git tags'),
-                                    ),
-                                  if (canIntegrate)
-                                    OutlinedButton.icon(
-                                      onPressed: _mutating
-                                          ? null
-                                          : _openIntegration,
-                                      icon: const Icon(Icons.merge_type),
-                                      label: const Text('Merge / conflicts'),
-                                    ),
-                                  if (canSync)
-                                    OutlinedButton.icon(
-                                      onPressed: _mutating ? null : _openSync,
-                                      icon: const Icon(Icons.sync),
-                                      label: const Text('Remote Sync'),
-                                    ),
-                                  if (canStash)
-                                    OutlinedButton.icon(
-                                      onPressed: _mutating ? null : _openStash,
-                                      icon: const Icon(
-                                        Icons.inventory_2_outlined,
-                                      ),
-                                      label: const Text('Git Stash'),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          if (_mutating && !_confirmingIgnore)
-                            const LinearProgressIndicator(),
-                          if (canCommit && !status.detachedHead)
-                            Padding(
-                              padding: AleraTokens.contentPadding,
-                              child: FilledButton.icon(
-                                onPressed:
-                                    _mutating ||
-                                        (!status.truncated &&
-                                            !status.items.any(
-                                              (item) => item.staged,
-                                            ))
-                                    ? null
-                                    : _openCommit,
-                                icon: const Icon(Icons.check),
-                                label: const Text('Review & Commit Staged'),
-                              ),
-                            ),
-                          if (!canDiffArea && status.items.isNotEmpty)
-                            const Padding(
-                              padding: AleraTokens.contentPadding,
-                              child: Text(
-                                'This Host shows combined changes. Update it for separate staged and unstaged diffs.',
-                              ),
-                            ),
-                          if (status.truncated)
-                            const Padding(
-                              padding: AleraTokens.contentPadding,
-                              child: Text(
-                                'Showing the first 200 changed files.',
-                              ),
-                            ),
-                          if (status.items.isEmpty)
-                            const ListTile(
-                              leading: Icon(Icons.check_circle_outline),
-                              title: Text('Working tree clean'),
-                              subtitle: Text('No uncommitted changes.'),
-                            ),
-                          for (final group in [
-                            (
-                              title: 'Staged Changes',
-                              items: staged,
-                              batch: batchUnstage,
-                              stage: false,
-                            ),
-                            (
-                              title: 'Changes',
-                              items: unstaged,
-                              batch: batchStage,
-                              stage: true,
-                            ),
-                          ]) ...[
-                            if (group.items.isNotEmpty)
-                              ListTile(
+                        itemCount: rowCount,
+                        findChildIndexCallback: (key) {
+                          final offset = projection.indexOf(key);
+                          return offset == null ? null : headers.length + offset;
+                        },
+                        itemBuilder: (context, index) {
+                          if (index < headers.length) return headers[index];
+                          var offset = index - headers.length;
+                          for (final group in groups) {
+                            if (offset == 0) {
+                              return ListTile(
                                 title: Text(
                                   '${group.title} (${group.items.length})',
                                   style: Theme.of(context).textTheme.titleSmall,
@@ -1176,9 +1334,12 @@ class _WorkspaceGitStatusScreenState
                                                   _beginSelection(group.stage),
                                       )
                                     : null,
-                              ),
-                            for (final item in group.items)
-                              ListTile(
+                              );
+                            }
+                            offset--;
+                            if (offset < group.items.length) {
+                              final item = group.items[offset];
+                              return ListTile(
                                 key: ValueKey((
                                   group.stage ? 'changes' : 'staged',
                                   item.relativePath,
@@ -1217,13 +1378,15 @@ class _WorkspaceGitStatusScreenState
                                               ? Icons.add
                                               : Icons.remove,
                                         ),
-                                        onPressed: _mutating
+                                        onPressed: _busy
                                             ? null
                                             : () =>
                                                   _setStaged(item, group.stage),
                                       ),
                                     if (group.stage &&
-                                        ((canDiscard && item.unstaged && item.status == 'modified') ||
+                                        ((canDiscard &&
+                                                item.unstaged &&
+                                                item.status == 'modified') ||
                                             (canIgnore && _canIgnore(item))))
                                       PopupMenuButton<String>(
                                         tooltip: 'Git staging actions',
@@ -1236,10 +1399,14 @@ class _WorkspaceGitStatusScreenState
                                           }
                                         },
                                         itemBuilder: (_) => [
-                                          if (canDiscard && item.unstaged && item.status == 'modified')
+                                          if (canDiscard &&
+                                              item.unstaged &&
+                                              item.status == 'modified')
                                             const PopupMenuItem(
                                               value: 'discard',
-                                              child: Text('Discard unstaged changes'),
+                                              child: Text(
+                                                'Discard unstaged changes',
+                                              ),
                                             ),
                                           if (canIgnore && _canIgnore(item))
                                             const PopupMenuItem(
@@ -1263,9 +1430,12 @@ class _WorkspaceGitStatusScreenState
                                         stagedGroup: !group.stage,
                                         scoped: canDiffArea,
                                       ),
-                              ),
-                          ],
-                        ],
+                              );
+                            }
+                            offset -= group.items.length;
+                          }
+                          return null;
+                        },
                       ),
                     );
                   },

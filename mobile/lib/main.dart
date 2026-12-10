@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/alera_mobile_app.dart';
+import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
+import 'package:alera_mobile/src/features/accounts/infra/cloud_server_settings.dart';
 import 'package:alera_mobile/src/core/logging/global_error_handlers.dart';
 import 'package:alera_mobile/src/core/logging/mobile_logger.dart';
 import 'package:alera_mobile/src/features/diagnostics/application/diagnostics_settings.dart';
@@ -28,10 +30,16 @@ Future<void> _bootstrap() async {
     build: info.buildNumber,
   );
   final crashReportingEnabled = await readCrashReportingEnabled();
+  final cloud = await CloudServerSettings().load();
 
   await CrashReporting.run(
     enabled: crashReportingEnabled,
     release: 'alera-mobile@${info.version}+${info.buildNumber}',
-    appRunner: () => runApp(const ProviderScope(child: AleraMobileApp())),
+    appRunner: () => runApp(
+      ProviderScope(
+        overrides: [aleraCloudConfigurationProvider.overrideWithValue(cloud)],
+        child: const AleraMobileApp(),
+      ),
+    ),
   );
 }

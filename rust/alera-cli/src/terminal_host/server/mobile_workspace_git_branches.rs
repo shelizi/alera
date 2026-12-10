@@ -1,12 +1,19 @@
 use super::{
-    known_workspace_paths, open_mobile_git_repository, open_validated_mobile_workspace_root,
-    require_string_key, spawn_blocking_workspace, workspace_for_mobile_file_request, HostError,
+    known_mobile_git_read_roots, known_workspace_paths, open_mobile_git_read_root,
+    open_mobile_git_repository, open_validated_mobile_workspace_root,
+    require_string_key, spawn_blocking_workspace, workspace_for_mobile_file_request,
+    workspace_for_mobile_git_read, HostError,
     HostResult, MobileWorkspaceFileOperation,
 };
 use alera_core::runtime::{RuntimeStore, Workspace, WorkspaceStatus};
 use git2::{Branch, BranchType, ErrorCode, Oid, Repository, RepositoryState};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use super::mobile_workspace_git_ref_scan::CommitPeels;
+
+#[cfg(test)]
+#[path = "mobile_workspace_git_branch_registry_tests.rs"]
+mod registry_tests;
 
 const CAP: usize = 512;
 
@@ -86,9 +93,73 @@ fn protected(name: &str, registered: &HashSet<String>, checked_out: &HashSet<Str
     registered.contains(name) || checked_out.contains(name) || matches!(name, "main" | "master")
 }
 
+// Reuse ancestry by exact commit OID within one authoritative catalog read.
+// A shared walk can resolve many distinct tips in ordinary repositories.
+// Never persist the answers across reads: shallow boundaries, grafts, replace
+// refs and external ref/object changes must not inherit old merge facts.
+const SHARED_WALK_THRESHOLD: usize = 8;
+const SHARED_WALK_BUDGET: usize = 2048;
+
+fn merged_tips(
+    repo: &Repository,
+    head: Oid,
+    tips: &HashSet<Oid>,
+    walk_budget: usize,
+    mut descendant: impl FnMut(Oid) -> HostResult<bool>,
+) -> HostResult<HashMap<Oid, bool>> {
+    let mut merged = HashMap::with_capacity(tips.len());
+    if tips.contains(&head) {
+        merged.insert(head, true);
+    }
+    if tips.len() >= SHARED_WALK_THRESHOLD
+        && super::mobile_workspace_git_history_cache::eligible(repo)
+    {
+        // A bounded optional walk. An incomplete walk proves only visited
+        // positives; absent tips require the original graph query unless
+        // the walk exhausted normally. Any walk error discards its results.
+        let walked = (|| -> Result<(HashSet<Oid>, bool), git2::Error> {
+            let mut walk = repo.revwalk()?;
+            walk.push(head)?;
+            let mut found = HashSet::new();
+            for _ in 0..walk_budget {
+                match walk.next() {
+                    Some(Ok(oid)) => {
+                        if tips.contains(&oid) {
+                            found.insert(oid);
+                        }
+                        if found.len() == tips.len() {
+                            return Ok((found, false));
+                        }
+                    }
+                    Some(Err(error)) => return Err(error),
+                    None => return Ok((found, true)),
+                }
+            }
+            Ok((found, false))
+        })();
+        if let Ok((found, complete)) = walked {
+            for &oid in tips {
+                if found.contains(&oid) {
+                    merged.insert(oid, true);
+                } else if complete {
+                    merged.insert(oid, false);
+                }
+            }
+        }
+    }
+    for &oid in tips {
+        if let std::collections::hash_map::Entry::Vacant(entry) = merged.entry(oid) {
+            entry.insert(descendant(oid)?);
+        }
+    }
+    Ok(merged)
+}
+
 fn catalog(repo: &Repository, registered: &HashSet<String>) -> HostResult<Value> {
     let (head_name, head_oid) = current_head(repo)?;
     let checked_out = checked_out_branches(repo)?;
+    let mut tips = HashSet::new();
+    let mut peels = CommitPeels::default();
     let mut items = Vec::new();
     let mut truncated = false;
     for item in repo.branches(Some(BranchType::Local)).map_err(git_error)? {
@@ -102,19 +173,17 @@ fn catalog(repo: &Repository, registered: &HashSet<String>) -> HostResult<Value>
             .map_err(git_error)?
             .ok_or_else(|| HostError::state("Branch name is not valid UTF-8"))?
             .to_owned();
-        let oid = branch.get().peel_to_commit().map_err(git_error)?.id();
+        let oid = peels.peel(branch.get()).map_err(git_error)?;
         let blocked = protected(&name, registered, &checked_out);
-        let merged =
-            oid == head_oid || repo.graph_descendant_of(head_oid, oid).map_err(git_error)?;
+        tips.insert(oid);
         let upstream = branch
             .upstream()
             .ok()
             .and_then(|upstream| upstream.name().ok().flatten().map(str::to_owned));
-        items.push(
-            json!({"name": name, "oid": oid.to_string(), "protected": blocked, "merged": merged, "upstream": upstream}),
-        );
+        items.push((oid,
+            json!({"name": name, "oid": oid.to_string(), "protected": blocked, "upstream": upstream}),
+        ));
     }
-    items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     let mut remote_items = Vec::new();
     let mut remote_truncated = false;
     for item in repo.branches(Some(BranchType::Remote)).map_err(git_error)? {
@@ -134,15 +203,32 @@ fn catalog(repo: &Repository, registered: &HashSet<String>) -> HostResult<Value>
             remote_truncated = true;
             break;
         }
-        let oid = branch.get().peel_to_commit().map_err(git_error)?.id();
-        let merged =
-            oid == head_oid || repo.graph_descendant_of(head_oid, oid).map_err(git_error)?;
-        remote_items.push(json!({
-            "name": name, "oid": oid.to_string(), "remote": true,
-            "protected": true, "merged": merged
-        }));
+        let oid = peels.peel(branch.get()).map_err(git_error)?;
+        tips.insert(oid);
+        remote_items.push((
+            oid,
+            json!({
+                "name": name, "oid": oid.to_string(), "remote": true,
+                "protected": true
+            }),
+        ));
     }
-    remote_items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    let merged = merged_tips(repo, head_oid, &tips, SHARED_WALK_BUDGET, |oid| {
+        repo.graph_descendant_of(head_oid, oid).map_err(git_error)
+    })?;
+    let finish_rows = |rows: Vec<(Oid, Value)>| {
+        let mut rows = rows
+            .into_iter()
+            .map(|(oid, mut row)| {
+                row["merged"] = json!(merged[&oid]);
+                row
+            })
+            .collect::<Vec<_>>();
+        rows.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        rows
+    };
+    let items = finish_rows(items);
+    let remote_items = finish_rows(remote_items);
     Ok(json!({
         "branch": head_name,
         "headOid": head_oid.to_string(),
@@ -328,22 +414,24 @@ fn mutate(repo: &Repository, registered: &HashSet<String>, payload: &Value) -> H
 
 // Catalog associations are hints from the active project registry. The open
 // request independently proves the branch, destination and common Git dir.
-fn append_workspace_targets(result: &mut Value, workspaces: &[Workspace]) {
+fn append_workspace_targets<'a>(
+    result: &mut Value,
+    workspaces: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
+) {
+    // Build the registry join once. Duplicate active registrations stay
+    // ambiguous rather than choosing whichever workspace appeared first.
+    let mut by_branch = HashMap::<&str, Option<(&str, &str)>>::new();
+    for (branch, id, name) in workspaces {
+        by_branch.entry(branch).and_modify(|item| *item = None).or_insert(Some((id, name)));
+    }
     if let Some(rows) = result["items"].as_array_mut() {
         for row in rows {
             let Some(name) = row["name"].as_str() else {
                 continue;
             };
-            let mut matches = workspaces.iter().filter(|item| {
-                item.status == WorkspaceStatus::Active
-                    && item.archived_at.is_none()
-                    && item.branch.as_deref() == Some(name)
-            });
-            if let Some(workspace) = matches.next() {
-                if matches.next().is_none() {
-                    row["workspaceId"] = json!(workspace.id);
-                    row["workspaceName"] = json!(workspace.name);
-                }
+            if let Some(Some((id, name))) = by_branch.get(name) {
+                row["workspaceId"] = json!(id);
+                row["workspaceName"] = json!(name);
             }
         }
     }
@@ -375,11 +463,60 @@ pub(super) fn verify_destination(
     Ok(())
 }
 
+async fn read_catalog(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    let workspace = workspace_for_mobile_git_read(store, payload).await?;
+    if workspace.status != WorkspaceStatus::Active || workspace.archived {
+        return Err(HostError::state("Select an active workspace"));
+    }
+    let workspaces = store.list_git_read_workspaces(&workspace.project_id)
+        .await.map_err(|_| HostError::state("Workspace registry unavailable"))?;
+    let registered = workspaces.iter()
+        .flat_map(|item| [item.branch.clone(), item.source_branch.clone()])
+        .flatten().collect::<HashSet<_>>();
+    let roots = known_mobile_git_read_roots(store, &workspace.path).await?;
+    // Preserve the second observation of the selected identity; catalog
+    // association hints never authorize a subsequent write or open.
+    let current = store.find_git_read_workspace(&workspace.id)
+        .await.map_err(|_| HostError::state("Workspace registry unavailable"))?
+        .ok_or_else(|| HostError::state("Workspace removed"))?;
+    if current.path != workspace.path
+        || current.project_id != workspace.project_id
+        || current.instance_id != workspace.instance_id
+        || current.branch != workspace.branch
+        || current.archived
+        || current.status != WorkspaceStatus::Active
+    {
+        return Err(HostError::state("Workspace changed; refresh first"));
+    }
+    let payload = payload.clone();
+    spawn_blocking_workspace("Local branch catalog", move || {
+        let root = open_mobile_git_read_root(&workspace.path, roots)?;
+        let repo = open_mobile_git_repository(root.canonical_path())?;
+        let (head, _) = current_head(&repo)?;
+        if workspace.branch.as_deref() != Some(head.as_str()) {
+            return Err(HostError::state("Registered branch differs from Git HEAD; refresh workspace"));
+        }
+        let mut result = catalog(&repo, &registered)?;
+        result["workspaceId"] = json!(workspace.id);
+        result["projectId"] = json!(workspace.project_id);
+        result["instanceId"] = json!(workspace.instance_id);
+        result["remoteActions"] = json!(true);
+        append_workspace_targets(&mut result, workspaces.iter()
+            .filter(|item| item.status == WorkspaceStatus::Active && !item.archived)
+            .filter_map(|item| Some((item.branch.as_deref()?, item.id.as_str(), item.name.as_str()))));
+        let scope = json!(["branches",workspace.id,workspace.project_id,workspace.instance_id,root.canonical_path()]).to_string();
+        Ok(super::mobile_workspace_git_list_delta::response(scope, &payload, result, "name"))
+    }).await
+}
+
 pub(super) async fn handle(
     store: &RuntimeStore,
     operation: MobileWorkspaceFileOperation,
     payload: &Value,
 ) -> HostResult<Value> {
+    if operation == MobileWorkspaceFileOperation::WorkspaceGitBranchList {
+        return read_catalog(store, payload).await;
+    }
     let workspace = workspace_for_mobile_file_request(store, payload).await?;
     if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
         return Err(HostError::state("Select an active workspace"));
@@ -471,7 +608,13 @@ pub(super) async fn handle(
         result["projectId"] = json!(workspace.project_id);
         result["instanceId"] = json!(workspace.instance_id);
         result["remoteActions"] = json!(true);
-        append_workspace_targets(&mut result, &workspaces);
+        append_workspace_targets(&mut result, workspaces.iter()
+            .filter(|item| item.status == WorkspaceStatus::Active && item.archived_at.is_none())
+            .filter_map(|item| Some((item.branch.as_deref()?, item.id.as_str(), item.name.as_str()))));
+        if !write {
+            let scope = json!(["branches",workspace.id,workspace.project_id,workspace.instance_id,root.canonical_path()]).to_string();
+            return Ok(super::mobile_workspace_git_list_delta::response(scope, &payload, result, "name"));
+        }
         Ok(result)
     }).await?;
     if open {
@@ -573,6 +716,107 @@ mod tests {
             fs::read_to_string(dir.path().join("file.txt")).unwrap(),
             "unsaved"
         );
+    }
+
+    #[test]
+    fn mobile_branch_catalog_shared_walk_matches_individual_git_queries() {
+        let dir = tempfile::tempdir().unwrap();
+        let (repo, base) = fixture(dir.path());
+        let mut tips = HashSet::from([base]);
+        let mut head = base;
+        for i in 0..16 {
+            let oid = commit(&repo, &format!("commit {i}"));
+            head = oid;
+            tips.insert(oid);
+            repo.branch(
+                &format!("topic/{i:02}"),
+                &repo.find_commit(oid).unwrap(),
+                false,
+            )
+            .unwrap();
+            repo.reference(
+                &format!("refs/remotes/origin/topic/{i:02}"),
+                oid,
+                false,
+                "fixture",
+            )
+            .unwrap();
+        }
+        let parent = repo.find_commit(base).unwrap();
+        let tree = parent.tree().unwrap();
+        let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        let divergent = repo
+            .commit(None, &sig, &sig, "divergent", &tree, &[&parent])
+            .unwrap();
+        tips.insert(divergent);
+        repo.branch("divergent", &repo.find_commit(divergent).unwrap(), false)
+            .unwrap();
+        let baseline = |head: Oid| {
+            tips.iter()
+                .map(|&oid| {
+                    (
+                        oid,
+                        oid == head || repo.graph_descendant_of(head, oid).unwrap(),
+                    )
+                })
+                .collect::<HashMap<_, _>>()
+        };
+        let expected = baseline(head);
+        let mut calls = 0;
+        let result = merged_tips(&repo, head, &tips, SHARED_WALK_BUDGET, |oid| {
+            calls += 1;
+            repo.graph_descendant_of(head, oid).map_err(git_error)
+        })
+        .unwrap();
+        assert_eq!(result, expected);
+        assert_eq!(
+            calls, 0,
+            "one complete shared walk resolves all distinct tips"
+        );
+        let catalog = catalog(&repo, &HashSet::new()).unwrap();
+        let rows = catalog["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(catalog["remoteItems"].as_array().unwrap())
+            .collect::<Vec<_>>();
+        for row in &rows {
+            let oid = Oid::from_str(row["oid"].as_str().unwrap()).unwrap();
+            assert_eq!(row["merged"], expected[&oid]);
+        }
+        eprintln!("Branch catalog fixture: {} refs, {} distinct tips, {} individual ancestry queries after one shared walk",
+            rows.len(), tips.len(), calls);
+        // Bounded/incomplete walk must not label unvisited ancestors as unmerged.
+        let mut fallback = 0;
+        let partial = merged_tips(&repo, head, &tips, 2, |oid| {
+            fallback += 1;
+            repo.graph_descendant_of(head, oid).map_err(git_error)
+        })
+        .unwrap();
+        assert_eq!(partial, expected);
+        assert!(fallback > 0);
+        assert!(fallback < tips.len());
+        // A moved HEAD changes facts even when the ref inventory is identical.
+        let rewound = merged_tips(&repo, base, &tips, SHARED_WALK_BUDGET, |oid| {
+            repo.graph_descendant_of(base, oid).map_err(git_error)
+        })
+        .unwrap();
+        assert_eq!(rewound, baseline(base));
+        assert!(!rewound[&head]);
+        // Replacement refs are ineligible for the optional shared walk.
+        repo.reference(&format!("refs/replace/{divergent}"), base, false, "fixture")
+            .unwrap();
+        assert!(!super::super::mobile_workspace_git_history_cache::eligible(
+            &repo
+        ));
+        let mut fallback = 0;
+        let replaced = merged_tips(&repo, head, &tips, SHARED_WALK_BUDGET, |oid| {
+            fallback += 1;
+            repo.graph_descendant_of(head, oid).map_err(git_error)
+        })
+        .unwrap();
+        assert_eq!(replaced, baseline(head));
+        assert_eq!(fallback, tips.len() - 1);
     }
 
     #[test]

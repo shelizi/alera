@@ -219,6 +219,8 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitScopePatch,
     WorkspaceGitScopeStageReview,
     WorkspaceGitScopeStageApply,
+    WorkspaceGitScopeGitlinkReview,
+    WorkspaceGitScopeGitlinkApply,
     WorkspaceGitScopeCommitPreview,
     WorkspaceGitScopeCommitPatch,
     WorkspaceGitScopeCommitApply,
@@ -229,6 +231,25 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitScopeRevisionPatch,
     WorkspaceGitScopeFileHistory,
     WorkspaceGitScopeBlame,
+    WorkspaceGitScopeRemoteStatus,
+    WorkspaceGitScopeSyncReview,
+    WorkspaceGitScopeSyncApply,
+    WorkspaceGitScopeStashList,
+    WorkspaceGitScopeStashPreview,
+    WorkspaceGitScopeStashReview,
+    WorkspaceGitScopeStashApply,
+    WorkspaceGitScopeTagList,
+    WorkspaceGitScopeTagReview,
+    WorkspaceGitScopeTagApply,
+    WorkspaceGitScopeRemoteTagList,
+    WorkspaceGitScopeRemoteTagReview,
+    WorkspaceGitScopeRemoteTagApply,
+    WorkspaceGitScopeIntegrateTargets,
+    WorkspaceGitScopeIntegrateReview,
+    WorkspaceGitScopeIntegrateApply,
+    WorkspaceGitScopeRecoveryState,
+    WorkspaceGitScopeRecoveryReview,
+    WorkspaceGitScopeRecoveryApply,
     WorkspaceGitStage,
     WorkspaceGitStageBatch,
     WorkspaceGitBranchList,
@@ -615,6 +636,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "mobile.workspaceGit.scopeStageApply" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeStageApply),
         ),
+        "mobile.workspaceGit.scopeGitlinkReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeGitlinkReview),
+        ),
+        "mobile.workspaceGit.scopeGitlinkApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeGitlinkApply),
+        ),
         "mobile.workspaceGit.scopeCommitPreview" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeCommitPreview),
         ),
@@ -644,6 +671,63 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.scopeBlame" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeBlame),
+        ),
+        "mobile.workspaceGit.scopeRemoteStatus" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteStatus),
+        ),
+        "mobile.workspaceGit.scopeTagList" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeTagList),
+        ),
+        "mobile.workspaceGit.scopeTagReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeTagReview),
+        ),
+        "mobile.workspaceGit.scopeTagApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeTagApply),
+        ),
+        "mobile.workspaceGit.scopeRemoteTagList" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteTagList),
+        ),
+        "mobile.workspaceGit.scopeRemoteTagReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteTagReview),
+        ),
+        "mobile.workspaceGit.scopeRemoteTagApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteTagApply),
+        ),
+        "mobile.workspaceGit.scopeIntegrateTargets" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateTargets),
+        ),
+        "mobile.workspaceGit.scopeIntegrateReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateReview),
+        ),
+        "mobile.workspaceGit.scopeIntegrateApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateApply),
+        ),
+        "mobile.workspaceGit.scopeRecoveryState" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryState),
+        ),
+        "mobile.workspaceGit.scopeRecoveryReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryReview),
+        ),
+        "mobile.workspaceGit.scopeRecoveryApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryApply),
+        ),
+        "mobile.workspaceGit.scopeSyncReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeSyncReview),
+        ),
+        "mobile.workspaceGit.scopeSyncApply" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeSyncApply),
+        ),
+        "mobile.workspaceGit.scopeStashList" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeStashList),
+        ),
+        "mobile.workspaceGit.scopeStashPreview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeStashPreview),
+        ),
+        "mobile.workspaceGit.scopeStashReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeStashReview),
+        ),
+        "mobile.workspaceGit.scopeStashApply" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitScopeStashApply),
         ),
         "mobile.workspaceGit.stage" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStage),

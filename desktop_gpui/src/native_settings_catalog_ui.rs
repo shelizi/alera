@@ -1952,7 +1952,10 @@ impl Workbench {
         if section == "application" && row.title == "Send Crash Reports" {
             return Some(self.render_crash_report_policy(cx));
         }
-        if matches!(section, "account" | "mobileDevices") {
+        if matches!(section, "account" | "mobileDevices")
+            && settings_operational_action(section, row.title)
+                != Some(SettingsOperationalAction::ManagePrivateCloud)
+        {
             return Some(self.render_account_mobile_row(row.title, cx));
         }
         if section == "aiAssist" && matches!(row.title, "Generation" | "Commit Messages" | "Merge Conflicts" | "Pull Request Details" | "Reading Diffs" | "Workspace Identity" | "Agent Titles" | "Agent Work Reports" | "Speech Messages") {
@@ -2010,6 +2013,9 @@ impl Workbench {
             return Some(self.render_external_editor_local_row(row.title, cx));
         }
         match settings_operational_action(section, row.title) {
+            Some(SettingsOperationalAction::ManagePrivateCloud) => {
+                return Some(self.render_private_cloud_settings(cx));
+            }
             Some(SettingsOperationalAction::StarAlera) => {
                 return Some(self.render_github_star(cx));
             }

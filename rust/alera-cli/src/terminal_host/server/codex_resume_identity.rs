@@ -31,12 +31,21 @@ pub(super) fn verified_transcript(
     transcript_path: &str,
     expected_cwd: Option<&str>,
 ) -> bool {
+    open_verified_transcript(session_id, transcript_path, expected_cwd).is_some()
+}
+
+/// Return the verified handle for bounded metadata reads without reopening.
+pub(super) fn open_verified_transcript(
+    session_id: &str,
+    transcript_path: &str,
+    expected_cwd: Option<&str>,
+) -> Option<File> {
     if session_id.len() != 36
         || Uuid::parse_str(session_id).is_err()
         || transcript_path.is_empty()
         || transcript_path.len() > 4096
     {
-        return false;
+        return None;
     }
     let path = Path::new(transcript_path);
     if !path.is_absolute()
@@ -48,23 +57,22 @@ pub(super) fn verified_transcript(
                 name.starts_with("rollout-") && name.ends_with(&format!("-{session_id}.jsonl"))
             })
     {
-        return false;
+        return None;
     }
-    let Ok(file) = File::open(path) else {
-        return false;
-    };
+    let mut file = File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
     const MAX_METADATA_BYTES: u64 = 256 * 1024;
     let mut first_line = String::new();
-    if BufReader::new(file.take(MAX_METADATA_BYTES))
+    if BufReader::new((&mut file).take(MAX_METADATA_BYTES))
         .read_line(&mut first_line)
         .is_err()
         || !first_line.ends_with('\n')
     {
-        return false;
+        return None;
     }
-    let Ok(record) = serde_json::from_str::<Value>(&first_line) else {
-        return false;
-    };
+    let record: Value = serde_json::from_str(&first_line).ok()?;
     if record["type"] != "session_meta"
         || record.pointer("/payload/id").and_then(Value::as_str) != Some(session_id)
         || record
@@ -72,15 +80,16 @@ pub(super) fn verified_transcript(
             .and_then(Value::as_str)
             .is_some_and(|id| id != session_id)
     {
-        return false;
+        return None;
     }
-    match expected_cwd {
+    let matches_cwd = match expected_cwd {
         None => true,
         Some(cwd) => record
             .pointer("/payload/cwd")
             .and_then(Value::as_str)
             .is_some_and(|stored| same_working_directory(stored, cwd)),
-    }
+    };
+    matches_cwd.then_some(file)
 }
 
 /// Codex 0.171 on Windows emits a normal path on startup, then the

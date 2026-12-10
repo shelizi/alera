@@ -402,6 +402,7 @@ class _WorkspaceNativeDocumentPreviewState
             path: widget.relativePath,
             channel: widget.channel,
             previewId: _id,
+            previewReady: _ready,
           ),
         const Divider(height: 1, color: AleraTokens.borderSubtle),
         Expanded(

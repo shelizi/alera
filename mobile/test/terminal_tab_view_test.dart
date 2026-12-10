@@ -27,6 +27,12 @@ import 'support/portable_terminal_checkpoint_fixture.dart';
 part 'terminal_tab_view_clipboard_cases.dart';
 
 void main() {
+  test('large snapshot decodes in the real worker', () async {
+    final text = 'terminal \u4e2d\u6587 \u{1f600}\n' * 10000;
+    final bytes = utf8.encode(text);
+    expect(await decodeTerminalSnapshotInWorker(bytes, bytes.length), text);
+  });
+
   _registerTerminalClipboardSecurityTests();
   testWidgets(
     'two large tabs reuse the same parser on second and third visits',

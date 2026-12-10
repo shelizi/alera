@@ -34,6 +34,7 @@ extension MobileRuntimeClientLifecycle on MobileRuntimeClient {
 
   Future<void> _disposeTransport() async {
     _clearTerminalSnapshotCache();
+    _gitDiffSnapshot.clear();
     _stopRelayRenewal();
     _relayFragmentTimer?.cancel();
     _relayFragments.clear();

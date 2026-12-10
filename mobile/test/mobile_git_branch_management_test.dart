@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -106,6 +107,8 @@ class _Client extends FakeTerminalClient
   bool favoritesConflict = false;
   List<String> favorites = ['desktop-only'];
   int favoriteWrites = 0;
+  Completer<MobileProjectBranchFavorites>? deferredFavorites;
+  Completer<MobileLocalBranchCatalog>? deferredCatalog;
 
   @override
   bool get supportsProjectGitFavorites => favoritesSupported;
@@ -115,6 +118,7 @@ class _Client extends FakeTerminalClient
     String projectId,
   ) async {
     expect(projectId, 'p');
+    if (deferredFavorites case final pending?) return pending.future;
     return MobileProjectBranchFavorites(
       scopeKey: '["p",null]',
       branches: List.of(favorites),
@@ -145,6 +149,7 @@ class _Client extends FakeTerminalClient
   ) async {
     loads++;
     expect(workspaceId, 'ws');
+    if (deferredCatalog case final pending?) return pending.future;
     return MobileLocalBranchCatalog.fromJson(wire);
   }
 
@@ -557,6 +562,73 @@ Future<void> _filter(WidgetTester tester, String value) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets('catalog actions do not wait for optional favorite request', (
+    tester,
+  ) async {
+    final client = _Client()
+      ..favoritesSupported = true
+      ..deferredFavorites = Completer<MobileProjectBranchFavorites>();
+    await _mount(tester, client);
+    final create = find.widgetWithText(FilledButton, 'New branch from HEAD');
+    expect(tester.widget<FilledButton>(create).onPressed, isNotNull);
+    expect(find.byTooltip('Favorite feature/old'), findsNothing);
+    client.deferredFavorites!.complete(
+      MobileProjectBranchFavorites(
+        scopeKey: '["p",null]',
+        branches: ['feature/old'],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(create).onPressed, isNotNull);
+  });
+
+  testWidgets(
+    'branch revisit shows cached rows while fresh catalog blocks mutations',
+    (tester) async {
+      final client = _Client();
+      await _mount(tester, client);
+      client.deferredCatalog = Completer<MobileLocalBranchCatalog>();
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute(
+            builder: (_) => const WorkspaceGitBranchManagerScreen(
+              key: ValueKey('warm-branch-revisit'),
+              hostId: 'host',
+              workspaceId: 'ws',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('Showing previous branches'), findsOneWidget);
+      Finder inRevisit(Finder finder) => find.descendant(
+        of: find.byKey(const ValueKey('warm-branch-revisit')),
+        matching: finder,
+      );
+      final create = inRevisit(
+        find.widgetWithText(FilledButton, 'New branch from HEAD'),
+      );
+      expect(tester.widget<FilledButton>(create).onPressed, isNull);
+      await tester.enterText(inRevisit(_query), 'feature/old');
+      await tester.pump();
+      final row = inRevisit(
+        find.byWidgetPredicate(
+          (widget) => widget is Text && widget.data == 'feature/old',
+        ),
+      );
+      expect(row, findsOneWidget);
+      client.deferredCatalog!.complete(
+        MobileLocalBranchCatalog.fromJson(client.wire),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Showing previous branches'), findsNothing);
+      expect(tester.widget<FilledButton>(create).onPressed, isNotNull);
+      expect(row, findsOneWidget);
+    },
+  );
 
   Map<String, Object?> currentPullWire({
     String upstream = 'origin/topic',
@@ -1009,23 +1081,35 @@ void main() {
     expect(client.creations, isEmpty);
   });
 
-  test('remote worktree review rejects local collision and incomplete catalog', () {
-    final remote = {..._row('origin/topic', _older, held: true), 'remote': true};
-    final catalog = MobileLocalBranchCatalog.fromJson(_wire(remoteItems: [remote]));
-    final source = catalog.find('origin/topic', remote: true)!;
-    expect(catalog.permitsRemoteWorktree(source, 'topic'), isTrue);
-    expect(catalog.permitsRemoteWorktree(source, 'main'), isFalse);
-    expect(catalog.permitsRemoteWorktree(source, 'feature/old'), isFalse);
-    expect(catalog.permitsRemoteWorktree(source, 'bad name'), isFalse);
-    final incomplete = MobileLocalBranchCatalog.fromJson(
-      _wire(remoteItems: [remote], remoteTruncated: true),
-    );
-    expect(incomplete.canOpenRemoteWorktree(source), isFalse);
-    final stale = MobileLocalBranchCatalog.fromJson(
-      _wire(remoteItems: [{...remote, 'oid': _unmerged}]),
-    );
-    expect(stale.canOpenRemoteWorktree(source), isFalse);
-  });
+  test(
+    'remote worktree review rejects local collision and incomplete catalog',
+    () {
+      final remote = {
+        ..._row('origin/topic', _older, held: true),
+        'remote': true,
+      };
+      final catalog = MobileLocalBranchCatalog.fromJson(
+        _wire(remoteItems: [remote]),
+      );
+      final source = catalog.find('origin/topic', remote: true)!;
+      expect(catalog.permitsRemoteWorktree(source, 'topic'), isTrue);
+      expect(catalog.permitsRemoteWorktree(source, 'main'), isFalse);
+      expect(catalog.permitsRemoteWorktree(source, 'feature/old'), isFalse);
+      expect(catalog.permitsRemoteWorktree(source, 'bad name'), isFalse);
+      final incomplete = MobileLocalBranchCatalog.fromJson(
+        _wire(remoteItems: [remote], remoteTruncated: true),
+      );
+      expect(incomplete.canOpenRemoteWorktree(source), isFalse);
+      final stale = MobileLocalBranchCatalog.fromJson(
+        _wire(
+          remoteItems: [
+            {...remote, 'oid': _unmerged},
+          ],
+        ),
+      );
+      expect(stale.canOpenRemoteWorktree(source), isFalse);
+    },
+  );
 
   testWidgets('reviewed local worktree cancels, then opens a new workspace', (
     tester,
@@ -1059,22 +1143,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('worktree entry is unavailable for held branches or older hosts', (
-    tester,
-  ) async {
-    final client = _CreateWorktreeClient();
-    await _mount(tester, client);
-    await _filter(tester, 'feature/held');
-    await _tap(tester, find.byTooltip('Actions for feature/held'));
-    expect(find.text('Open in new worktree'), findsNothing);
-    await tester.tapAt(const Offset(5, 5));
-    await tester.pumpAndSettle();
-    client.supportedWorktree = false;
-    await _filter(tester, 'feature/old');
-    await _tap(tester, find.byTooltip('Actions for feature/old'));
-    expect(find.text('Open in new worktree'), findsNothing);
-    expect(client.creations, isEmpty);
-  });
+  testWidgets(
+    'worktree entry is unavailable for held branches or older hosts',
+    (tester) async {
+      final client = _CreateWorktreeClient();
+      await _mount(tester, client);
+      await _filter(tester, 'feature/held');
+      await _tap(tester, find.byTooltip('Actions for feature/held'));
+      expect(find.text('Open in new worktree'), findsNothing);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      client.supportedWorktree = false;
+      await _filter(tester, 'feature/old');
+      await _tap(tester, find.byTooltip('Actions for feature/old'));
+      expect(find.text('Open in new worktree'), findsNothing);
+      expect(client.creations, isEmpty);
+    },
+  );
 
   testWidgets('unconfirmed worktree creation requires refresh without retry', (
     tester,
@@ -1096,20 +1181,28 @@ void main() {
   test('new worktree review requires an exact eligible local branch', () {
     final catalog = MobileLocalBranchCatalog.fromJson(_wire());
     expect(catalog.canOpenNewWorktree(catalog.find('feature/old')!), isTrue);
-    expect(catalog.canOpenNewWorktree(catalog.find('feature/unmerged')!), isTrue);
+    expect(
+      catalog.canOpenNewWorktree(catalog.find('feature/unmerged')!),
+      isTrue,
+    );
     expect(catalog.canOpenNewWorktree(catalog.find('feature/held')!), isFalse);
     expect(catalog.canOpenNewWorktree(catalog.find('main')!), isFalse);
-    final stale = MobileLocalBranchCatalog.fromJson(_wire(
-      items: [
-        _row('main', _head, held: true),
-        _row('feature/old', _unmerged),
-      ],
-    ));
+    final stale = MobileLocalBranchCatalog.fromJson(
+      _wire(
+        items: [
+          _row('main', _head, held: true),
+          _row('feature/old', _unmerged),
+        ],
+      ),
+    );
     expect(stale.canOpenNewWorktree(catalog.find('feature/old')!), isFalse);
     final busy = MobileLocalBranchCatalog.fromJson(_wire(busy: true));
     expect(busy.canOpenNewWorktree(busy.find('feature/old')!), isFalse);
     final truncated = MobileLocalBranchCatalog.fromJson(_wire(truncated: true));
-    expect(truncated.canOpenNewWorktree(truncated.find('feature/old')!), isFalse);
+    expect(
+      truncated.canOpenNewWorktree(truncated.find('feature/old')!),
+      isFalse,
+    );
   });
 
   test('worktree hints are only accepted on protected local branches', () {
@@ -1586,105 +1679,126 @@ void main() {
     );
   });
 
-  test('authenticated reviewed worktree RPC verifies the Host receipt', () async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final sockets = <WebSocket>[];
-    final requests = <Map<String, Object?>>[];
-    var wrong = false;
-    addTearDown(() async {
-      for (final socket in sockets) {
-        await socket.close();
-      }
-      await server.close(force: true);
-    });
-    server.listen((request) async {
-      final socket = await WebSocketTransformer.upgrade(request);
-      sockets.add(socket);
-      socket.listen((raw) {
-        final req = jsonDecode(raw as String) as Map<String, Object?>;
-        requests.add(req);
-        final payload = Map<String, Object?>.from(req['payload'] as Map);
-        final reply = switch (req['type']) {
-          'mobile.hello' => {
-            'runtimeCapabilities': [
-              mobileWorkspaceGitBranchManageCapability,
-              mobileWorkspaceGitBranchWorktreeCapability,
-              mobileWorkspaceGitRemoteWorktreeCapability,
-            ],
-          },
-          'workspace.createManaged' => {
-            'reviewedExistingBranch': {
-              ...Map<String, Object?>.from(payload['reviewedExistingBranch'] as Map),
-              if (wrong) 'targetOid': _unmerged,
-            },
-            'workspace': {
-              'id': 'new-worktree',
-              'projectId': 'p',
-              'name': payload['branch'],
-              'path': '/fixture/old',
-              'branch': payload['branch'],
-              'reusesExistingBranch': payload['reuseExistingBranch'],
-              'sourceBranch': payload['sourceBranch'],
-            },
-            'setupReport': {'steps': []},
-          },
-          _ => _wire(),
-        };
-        socket.add(jsonEncode({'id': req['id'], 'ok': true, 'payload': reply}));
+  test(
+    'authenticated reviewed worktree RPC verifies the Host receipt',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final sockets = <WebSocket>[];
+      final requests = <Map<String, Object?>>[];
+      var wrong = false;
+      addTearDown(() async {
+        for (final socket in sockets) {
+          await socket.close();
+        }
+        await server.close(force: true);
       });
-    });
-    final client = await MobileRuntimeClient.connect(
-      'ws://${server.address.address}:${server.port}',
-    );
-    addTearDown(client.dispose);
-    final observed = MobileLocalBranchCatalog.fromJson(_wire());
-    final branch = observed.find('feature/old')!;
-    expect(client.supportsWorkspaceGitBranchWorktree, isFalse);
-    await expectLater(
-      client.createWorkspaceGitBranchWorktree(observed, branch),
-      throwsUnsupportedError,
-    );
-    await client.authenticate(deviceId: 'phone', deviceToken: 'token');
-    expect(client.supportsWorkspaceGitBranchWorktree, isTrue);
-    final result = await client.createWorkspaceGitBranchWorktree(observed, branch);
-    expect(result.workspace.id, 'new-worktree');
-    expect(requests.last['type'], 'workspace.createManaged');
-    expect(requests.last['payload'], {
-      'projectId': 'p',
-      'branch': 'feature/old',
-      'reuseExistingBranch': true,
-      'reviewedExistingBranch': observed.reviewNewWorktree(branch),
-      'deferSetup': true,
-    });
-    expect(client.supportsWorkspaceGitRemoteWorktree, isTrue);
-    final remoteCatalog = MobileLocalBranchCatalog.fromJson(
-      _wire(remoteItems: [
-        {..._row('origin/topic', _older, held: true), 'remote': true},
-      ]),
-    );
-    final remote = remoteCatalog.find('origin/topic', remote: true)!;
-    final remoteResult = await client.createWorkspaceGitRemoteWorktree(
-      remoteCatalog, remote, 'custom/topic',
-    );
-    expect(remoteResult.workspace.sourceBranch, 'origin/topic');
-    expect(requests.last['payload'], {
-      'projectId': 'p',
-      'branch': 'custom/topic',
-      'sourceBranch': 'origin/topic',
-      'reuseExistingBranch': false,
-      'reviewedExistingBranch': remoteCatalog.reviewRemoteWorktree(remote, 'custom/topic'),
-      'deferSetup': true,
-    });
-    wrong = true;
-    await expectLater(
-      client.createWorkspaceGitBranchWorktree(observed, branch),
-      throwsStateError,
-    );
-    await expectLater(
-      client.createWorkspaceGitRemoteWorktree(remoteCatalog, remote, 'custom/topic'),
-      throwsStateError,
-    );
-  });
+      server.listen((request) async {
+        final socket = await WebSocketTransformer.upgrade(request);
+        sockets.add(socket);
+        socket.listen((raw) {
+          final req = jsonDecode(raw as String) as Map<String, Object?>;
+          requests.add(req);
+          final payload = Map<String, Object?>.from(req['payload'] as Map);
+          final reply = switch (req['type']) {
+            'mobile.hello' => {
+              'runtimeCapabilities': [
+                mobileWorkspaceGitBranchManageCapability,
+                mobileWorkspaceGitBranchWorktreeCapability,
+                mobileWorkspaceGitRemoteWorktreeCapability,
+              ],
+            },
+            'workspace.createManaged' => {
+              'reviewedExistingBranch': {
+                ...Map<String, Object?>.from(
+                  payload['reviewedExistingBranch'] as Map,
+                ),
+                if (wrong) 'targetOid': _unmerged,
+              },
+              'workspace': {
+                'id': 'new-worktree',
+                'projectId': 'p',
+                'name': payload['branch'],
+                'path': '/fixture/old',
+                'branch': payload['branch'],
+                'reusesExistingBranch': payload['reuseExistingBranch'],
+                'sourceBranch': payload['sourceBranch'],
+              },
+              'setupReport': {'steps': []},
+            },
+            _ => _wire(),
+          };
+          socket.add(
+            jsonEncode({'id': req['id'], 'ok': true, 'payload': reply}),
+          );
+        });
+      });
+      final client = await MobileRuntimeClient.connect(
+        'ws://${server.address.address}:${server.port}',
+      );
+      addTearDown(client.dispose);
+      final observed = MobileLocalBranchCatalog.fromJson(_wire());
+      final branch = observed.find('feature/old')!;
+      expect(client.supportsWorkspaceGitBranchWorktree, isFalse);
+      await expectLater(
+        client.createWorkspaceGitBranchWorktree(observed, branch),
+        throwsUnsupportedError,
+      );
+      await client.authenticate(deviceId: 'phone', deviceToken: 'token');
+      expect(client.supportsWorkspaceGitBranchWorktree, isTrue);
+      final result = await client.createWorkspaceGitBranchWorktree(
+        observed,
+        branch,
+      );
+      expect(result.workspace.id, 'new-worktree');
+      expect(requests.last['type'], 'workspace.createManaged');
+      expect(requests.last['payload'], {
+        'projectId': 'p',
+        'branch': 'feature/old',
+        'reuseExistingBranch': true,
+        'reviewedExistingBranch': observed.reviewNewWorktree(branch),
+        'deferSetup': true,
+      });
+      expect(client.supportsWorkspaceGitRemoteWorktree, isTrue);
+      final remoteCatalog = MobileLocalBranchCatalog.fromJson(
+        _wire(
+          remoteItems: [
+            {..._row('origin/topic', _older, held: true), 'remote': true},
+          ],
+        ),
+      );
+      final remote = remoteCatalog.find('origin/topic', remote: true)!;
+      final remoteResult = await client.createWorkspaceGitRemoteWorktree(
+        remoteCatalog,
+        remote,
+        'custom/topic',
+      );
+      expect(remoteResult.workspace.sourceBranch, 'origin/topic');
+      expect(requests.last['payload'], {
+        'projectId': 'p',
+        'branch': 'custom/topic',
+        'sourceBranch': 'origin/topic',
+        'reuseExistingBranch': false,
+        'reviewedExistingBranch': remoteCatalog.reviewRemoteWorktree(
+          remote,
+          'custom/topic',
+        ),
+        'deferSetup': true,
+      });
+      wrong = true;
+      await expectLater(
+        client.createWorkspaceGitBranchWorktree(observed, branch),
+        throwsStateError,
+      );
+      await expectLater(
+        client.createWorkspaceGitRemoteWorktree(
+          remoteCatalog,
+          remote,
+          'custom/topic',
+        ),
+        throwsStateError,
+      );
+    },
+  );
 
   test('authenticated branch RPC negotiates capability and verifies full mutation receipt', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

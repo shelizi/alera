@@ -8,6 +8,80 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('Legacy explicit origin survives migration, conflicting origins do not', () {
+    final saved = Map<String, Object?>.of(_session().toJson());
+    saved.remove('cloudOrigin');
+    saved['cloudBaseUrl'] = 'https://api.example';
+    final restored = CloudAccountSession.fromJson(saved);
+    expect(restored.cloudOrigin, 'https://api.example');
+    expect(CloudAccountSession.fromJson(restored.toJson()).cloudOrigin,
+        'https://api.example');
+    saved['cloudOrigin'] = 'https://other.example/';
+    expect(CloudAccountSession.fromJson(saved).cloudOrigin, isNull);
+    saved['cloudOrigin'] = 'https://api.example/';
+    expect(CloudAccountSession.fromJson(saved).cloudOrigin,
+        'https://api.example/');
+  });
+
+  test('Private configuration requests never contact hosted origins or send excluded fields', () async {
+    var requests = 0;
+    final transport = MockClient((request) async {
+      requests++;
+      return http.Response('{}', 200);
+    });
+    for (final origin in [
+      'https://api.alera.build/',
+      'https://alera.build/',
+      'https://sub.alera.build/',
+      'https://api.alera.build./',
+    ]) {
+      final api = HttpAleraCloudApi(
+        configuration: AleraCloudConfiguration(baseUri: Uri.parse(origin)),
+        client: transport,
+      );
+      expect(
+        () => api.configurationRequest(
+          _session().copyWith(cloudOrigin: origin),
+          'head',
+          {},
+        ),
+        throwsA(isA<AleraCloudException>()),
+      );
+    }
+    expect(requests, 0);
+    final private = HttpAleraCloudApi(
+      configuration: AleraCloudConfiguration(
+        baseUri: Uri.parse('https://api.example/'),
+      ),
+      client: transport,
+    );
+    expect(
+      () => private.configurationRequest(_session(), 'publish', {
+        'document': {
+          'schemaVersion': 1,
+          'shared': {'agentProfiles': {}},
+          'desktop': {},
+          'mobile': {},
+        },
+      }),
+      throwsStateError,
+    );
+    expect(requests, 0);
+    await private.configurationRequest(_session(), 'publish', {
+      'document': {
+        'schemaVersion': 1,
+        'shared': {},
+        'desktop': {
+          'settings': {
+            'terminal': {'fontSize': 16},
+          },
+        },
+        'mobile': {},
+      },
+    });
+    expect(requests, 1);
+  });
+
   test('No upstream or implicit Cloud endpoint can send a request', () async {
     var calls = 0;
     for (final url in ['', 'https://api.alera.build/', 'https://api.alera.build./',
@@ -56,10 +130,10 @@ void main() {
       client: MockClient((request) async { calls++; return http.Response('{}', 200); }),
     );
     final legacy = CloudAccountSession.fromJson(
-      Map<String, Object?>.of(_session().toJson())..remove('cloudBaseUrl'),
+      Map<String, Object?>.of(_session().toJson())..remove('cloudOrigin'),
     );
-    for (final session in [legacy, _session().copyWith(cloudBaseUrl: 'https://api.alera.build'),
-        _session().copyWith(cloudBaseUrl: 'https://other.example')]) {
+    for (final session in [legacy, _session().copyWith(cloudOrigin: 'https://api.alera.build'),
+        _session().copyWith(cloudOrigin: 'https://other.example')]) {
       await expectLater(api.refreshSession(session), throwsA(isA<AleraCloudException>()
           .having((e) => e.code, 'code', 'cloud_account_origin_mismatch')));
       await expectLater(api.accountStatus(session), throwsA(isA<AleraCloudException>()));
@@ -124,8 +198,8 @@ void main() {
       'deviceName': 'Alera Mobile',
     });
     expect(result.runtimeId, 'runtime-1');
-    expect(result.session.cloudBaseUrl, 'https://api.example');
-    expect(CloudAccountSession.fromJson(result.session.toJson()).cloudBaseUrl, 'https://api.example');
+    expect(result.session.cloudOrigin, 'https://api.example/');
+    expect(CloudAccountSession.fromJson(result.session.toJson()).cloudOrigin, 'https://api.example/');
   });
 
   test('Subscription Carries Bearer And Explicit Categories', () async {
@@ -306,8 +380,8 @@ CloudAccountSession _session() {
       email: 'dev@example.com',
     ),
     accessToken: 'access',
+    cloudOrigin: 'https://api.example/',
     refreshToken: 'refresh',
-    cloudBaseUrl: 'https://api.example',
     accessTokenExpiresAt: .utc(2026, 8),
   );
 }

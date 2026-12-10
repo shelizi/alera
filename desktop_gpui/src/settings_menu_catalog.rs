@@ -186,9 +186,10 @@ pub const SECTIONS: &[SettingsSection] = &[
     },
     SettingsSection {
         id: "account", title: "Account", icon: "◉",
-        description: "Identity, mobile push and runtime ownership.",
+        description: "Private cloud server, sign-in, mobile push and runtime ownership.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
+            group!("Private Cloud" => [row!("Private Cloud Server", "Configure your own server and mobile relay.", Action)]),
             group!("Identity" => [row!("Account", "Manage identity for this device.", Action)]),
             group!("Mobile Push" => [row!("Mobile Push", "Notification configuration.", Toggle)]),
             group!("Ownership" => [row!("Runtime Ownership", "Manage registered runtime owners.", Action)]),
@@ -509,6 +510,7 @@ mod shared_row_tests {
             ("application", "Updates", SettingsOperationalAction::CheckNativeUpdates),
             ("application", "Open Logs Folder", SettingsOperationalAction::OpenLogsFolder),
             ("application", "Export Diagnostics", SettingsOperationalAction::ExportDiagnostics),
+            ("account", "Private Cloud Server", SettingsOperationalAction::ManagePrivateCloud),
             ("projects", "Projects", SettingsOperationalAction::ManageProjects),
             ("projects", "Project Settings", SettingsOperationalAction::ViewHostProjectSettings),
             ("quotas", "Provider Quotas", SettingsOperationalAction::OpenQuotaOverview),
@@ -749,6 +751,7 @@ pub enum SettingsOperationalAction {
     CheckNativeUpdates,
     OpenLogsFolder,
     ExportDiagnostics,
+    ManagePrivateCloud,
     ManageProjects,
     ViewHostProjectSettings,
     OpenQuotaOverview,
@@ -782,6 +785,7 @@ pub fn settings_operational_action(
         ("application", "Star Alera on GitHub") => Some(SettingsOperationalAction::StarAlera),
         ("application", "Open Logs Folder") => Some(SettingsOperationalAction::OpenLogsFolder),
         ("application", "Export Diagnostics") => Some(SettingsOperationalAction::ExportDiagnostics),
+        ("account", "Private Cloud Server") => Some(SettingsOperationalAction::ManagePrivateCloud),
         ("projects", "Projects") => Some(SettingsOperationalAction::ManageProjects),
         ("projects", "Project Settings") => {
             Some(SettingsOperationalAction::ViewHostProjectSettings)

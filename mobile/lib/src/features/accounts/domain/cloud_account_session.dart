@@ -26,8 +26,8 @@ class const CloudAccountSession({
   required final String accessToken,
   required final String refreshToken,
   required final DateTime accessTokenExpiresAt,
-  // Null identifies a legacy session whose Cloud origin was never recorded.
-  final String? cloudBaseUrl,
+  // Null denotes a legacy session without a trusted issuing origin.
+  final String? cloudOrigin,
   final Map<String, RuntimePushPreferences> subscriptions =
       const <String, RuntimePushPreferences>{},
 }) {
@@ -40,7 +40,7 @@ class const CloudAccountSession({
     String? accessToken,
     String? refreshToken,
     DateTime? accessTokenExpiresAt,
-    String? cloudBaseUrl,
+    String? cloudOrigin,
     Map<String, RuntimePushPreferences>? subscriptions,
   }) {
     return CloudAccountSession(
@@ -48,7 +48,7 @@ class const CloudAccountSession({
       accessToken: accessToken ?? this.accessToken,
       refreshToken: refreshToken ?? this.refreshToken,
       accessTokenExpiresAt: accessTokenExpiresAt ?? this.accessTokenExpiresAt,
-      cloudBaseUrl: cloudBaseUrl ?? this.cloudBaseUrl,
+      cloudOrigin: cloudOrigin ?? this.cloudOrigin,
       subscriptions: subscriptions ?? this.subscriptions,
     );
   }
@@ -80,7 +80,7 @@ class const CloudAccountSession({
         'refreshToken',
       ),
       accessTokenExpiresAt: _expiresAt(tokenJson.isEmpty ? json : tokenJson),
-      cloudBaseUrl: _optionalString(json, 'cloudBaseUrl'),
+      cloudOrigin: _savedCloudOrigin(json),
       subscriptions: <String, RuntimePushPreferences>{
         for (final entry in subscriptionsJson.entries)
           if (entry.value is Map)
@@ -95,13 +95,25 @@ class const CloudAccountSession({
       'accessToken': accessToken,
       'refreshToken': refreshToken,
       'accessTokenExpiresAt': accessTokenExpiresAt.toUtc().toIso8601String(),
-      if (cloudBaseUrl != null) 'cloudBaseUrl': cloudBaseUrl,
+      if (cloudOrigin != null) 'cloudOrigin': cloudOrigin,
       'subscriptions': <String, Object?>{
         for (final entry in subscriptions.entries)
           entry.key: entry.value.toJson(),
       },
     };
   }
+}
+
+String? _savedCloudOrigin(Map<String, Object?> json) {
+  final current = _optionalString(json, 'cloudOrigin');
+  final legacy = _optionalString(json, 'cloudBaseUrl');
+  if (current != null &&
+      legacy != null &&
+      current.replaceFirst(RegExp(r'/+$'), '') !=
+          legacy.replaceFirst(RegExp(r'/+$'), '')) {
+    return null;
+  }
+  return current ?? legacy;
 }
 
 class const CloudRuntimeProfile({

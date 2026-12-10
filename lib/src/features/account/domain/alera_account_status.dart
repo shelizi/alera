@@ -80,11 +80,44 @@ final class const MobilePushPreferences({
   };
 }
 
+final class const PrivateCloudStatus({
+  required final String activeOrigin,
+  required final String nextStartOrigin,
+  required final bool enabled,
+  required final bool canEnable,
+  required final bool restartRequired,
+  required final bool environmentOverride,
+  required final bool operationPending,
+  required final String relayState,
+  final String? relayError,
+}) {
+  static PrivateCloudStatus? fromRuntime(Map<String, Object?> json) {
+    final active = json['activeOrigin'];
+    final next = json['nextStartOrigin'];
+    if (active is! String || next is! String) return null;
+    final relay = json['relayStatus'];
+    return PrivateCloudStatus(
+      activeOrigin: active,
+      nextStartOrigin: next,
+      enabled: json['cloudEnabled'] == true,
+      canEnable: json['canEnable'] == true,
+      restartRequired: json['restartRequired'] == true,
+      environmentOverride: json['environmentOverride'] == true,
+      operationPending: json['accountOperationPending'] == true,
+      relayState: relay is Map
+          ? relay['state'] as String? ?? 'unknown'
+          : 'unknown',
+      relayError: relay is Map ? relay['lastError'] as String? : null,
+    );
+  }
+}
+
 final class const AleraAccountStatus({
   required final bool connected,
   required final bool signInPending,
   required final AleraAccountDetails? account,
   required final MobilePushPreferences push,
+  final PrivateCloudStatus? privateCloud,
 }) {
   factory fromRuntime({
     required Map<String, Object?> accountStatus,
@@ -99,6 +132,7 @@ final class const AleraAccountStatus({
       connected: accountStatus['connected'] == true && account != null,
       signInPending: accountStatus['signInPending'] == true,
       account: account,
+      privateCloud: PrivateCloudStatus.fromRuntime(accountStatus),
       push: pushValue is Map
           ? MobilePushPreferences.fromJson(Map<String, Object?>.from(pushValue))
           : MobilePushPreferences.defaults,

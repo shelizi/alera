@@ -11,10 +11,10 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::{
-    checked_mobile_git_commit, known_workspace_paths,
+    checked_mobile_git_commit, known_mobile_git_read_roots,
     mobile_workspace_git_file_history::{changed_parents, file_entry, validate_path},
-    open_mobile_git_repository, open_validated_mobile_workspace_root, require_string_key,
-    spawn_blocking_workspace, workspace_for_mobile_file_request, MobileGitHistoryCursor,
+    open_mobile_git_repository, open_mobile_git_read_root, require_string_key,
+    spawn_blocking_workspace, workspace_for_mobile_git_read, MobileGitHistoryCursor,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
 
@@ -71,7 +71,7 @@ fn preview_line(line: &str, number: usize) -> Value {
 }
 
 pub(super) async fn read(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
-    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    let workspace = workspace_for_mobile_git_read(store, payload).await?;
     let path = require_string_key(payload, "relativePath")?;
     validate_path(&path)?;
     let mode = require_string_key(payload, "mode")?;
@@ -110,9 +110,9 @@ pub(super) async fn read(store: &RuntimeStore, payload: &Value) -> HostResult<Va
     } else {
         return Err(HostError::format("Unknown blame operation."));
     };
-    let roots = known_workspace_paths(store).await?;
+    let roots = known_mobile_git_read_roots(store, &workspace.path).await?;
     spawn_blocking_workspace("Workspace Git blame", move || {
-        let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+        let root = open_mobile_git_read_root(&workspace.path, roots)?;
         let repo = open_mobile_git_repository(root.canonical_path())?;
         let mut result = if let Some((expected, commit, origin)) = detail {
             commit_detail(&repo, &expected, &commit, &origin)?

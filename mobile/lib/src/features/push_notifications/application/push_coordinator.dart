@@ -34,6 +34,12 @@ class PushCoordinator extends _$PushCoordinator {
 
   @override
   Future<PushCoordinationState> build() async {
+    if (!ref.watch(aleraCloudConfigurationProvider).supportsHostedServices) {
+      return const PushCoordinationState(
+        .unavailable,
+        detail: 'Push delivery is not available on private cloud servers.',
+      );
+    }
     final messaging = ref.watch(pushMessagingServiceProvider);
     final notifications = ref.watch(mobileLocalNotificationServiceProvider);
     await notifications.initialize(
@@ -125,6 +131,12 @@ class PushCoordinator extends _$PushCoordinator {
   Future<PushCoordinationState> _synchronize(
     List<CloudAccountSession> sessions,
   ) async {
+    if (!ref.read(aleraCloudConfigurationProvider).supportsHostedServices) {
+      return const PushCoordinationState(
+        .unavailable,
+        detail: 'Push delivery is not available on private cloud servers.',
+      );
+    }
     final messaging = ref.read(pushMessagingServiceProvider);
     final accounts = ref.read(cloudAccountsControllerProvider.notifier);
     final api = ref.read(aleraCloudApiProvider);

@@ -1,10 +1,15 @@
 import 'dart:convert';
 
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 
 const mobileGitScopeHistoryCapability = 'mobileWorkspaceGitScopeHistoryV1';
 const mobileGitScopeFileHistoryCapability =
     'mobileWorkspaceGitScopeFileHistoryV1';
+const mobileGitScopeRemoteCapability = 'mobileWorkspaceGitScopeRemoteV1';
+const mobileGitScopeSyncCapability = 'mobileWorkspaceGitScopeSyncV1';
+const mobileGitScopeRemoteBranchCapability =
+    'mobileWorkspaceGitScopeRemoteBranchV1';
 const nestedBlamePageSize = 60;
 const nestedBlameLineLimit = 10000;
 const nestedHistoryPageSize = 40;
@@ -32,6 +37,7 @@ Map<String, Object?> nestedHistoryAnchor(
     'expectedBranch': scope.branch,
     'expectedHeadOid': head,
     'scopeToken': token,
+    if (scope.readOnly) 'inspectionToken': scope.inspectionToken,
   };
 }
 
@@ -157,19 +163,542 @@ class MobileNestedGitHistoryPage {
   }
 }
 
+const mobileGitScopeTagCapability = 'mobileWorkspaceGitScopeTagV1';
+const maxNestedGitTags = 512;
+
+bool validNestedGitTagName(String name) =>
+    validMobileLocalBranchName(name) &&
+    validNestedGitPath(name) &&
+    name
+        .split('/')
+        .every(
+          (part) =>
+              !part.endsWith('.') &&
+              !part.endsWith(' ') &&
+              !RegExp(
+                r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$',
+                caseSensitive: false,
+              ).hasMatch(part.split('.').first),
+        );
+
+class MobileNestedGitTag {
+  const MobileNestedGitTag._(
+    this.name,
+    this.oid,
+    this.commitOid,
+    this.annotated,
+    this.summary,
+  );
+  final String name, oid, commitOid, summary;
+  final bool annotated;
+  factory MobileNestedGitTag.parse(Object? raw) {
+    if (raw is! Map ||
+        raw['name'] is! String ||
+        !validNestedGitTagName(raw['name'] as String) ||
+        !_oid(raw['oid']) ||
+        !_oid(raw['commitOid']) ||
+        raw['annotated'] is! bool ||
+        raw['summary'] is! String ||
+        utf8.encode(raw['summary'] as String).length > 1200 ||
+        (raw['annotated'] == false && raw['oid'] != raw['commitOid']) ||
+        (raw['annotated'] == true && raw['oid'] == raw['commitOid'])) {
+      throw const FormatException('Invalid nested tag.');
+    }
+    return MobileNestedGitTag._(
+      raw['name'] as String,
+      raw['oid'] as String,
+      raw['commitOid'] as String,
+      raw['annotated'] as bool,
+      raw['summary'] as String,
+    );
+  }
+}
+
+class MobileNestedGitTagCatalog {
+  const MobileNestedGitTagCatalog._(
+    this.anchor,
+    this.token,
+    this.items,
+    this.truncated,
+    this.omitted,
+    this.canMutate,
+  );
+  final MobileNestedGitHistoryPage anchor;
+  final String token;
+  final List<MobileNestedGitTag> items;
+  final bool truncated, canMutate;
+  final int omitted;
+  static Map<String, Object?> request(MobileNestedGitHistoryPage anchor) =>
+      nestedHistoryAnchor(anchor.scope, anchor.scopeToken);
+  factory MobileNestedGitTagCatalog.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitHistoryPage anchor,
+  ) {
+    final rows = raw['items'];
+    if (!_same(raw, request(anchor)) ||
+        !_token(raw['tagToken']) ||
+        rows is! List ||
+        rows.length > maxNestedGitTags ||
+        raw['truncated'] is! bool ||
+        raw['omitted'] is! int ||
+        (raw['omitted'] as int) < 0 ||
+        (raw['omitted'] as int) > 4096 ||
+        raw['canMutate'] is! bool ||
+        (raw['canMutate'] == true &&
+            (raw['truncated'] == true || raw['omitted'] != 0))) {
+      throw const FormatException('Nested tag catalog differs.');
+    }
+    final tags = rows.map(MobileNestedGitTag.parse).toList();
+    if (tags.map((tag) => tag.name).toSet().length != tags.length ||
+        (raw['canMutate'] == true &&
+            tags.map((tag) => tag.name.toLowerCase()).toSet().length !=
+                tags.length)) {
+      throw const FormatException('Duplicate nested tags.');
+    }
+    return MobileNestedGitTagCatalog._(
+      anchor,
+      raw['tagToken'] as String,
+      List.unmodifiable(tags),
+      raw['truncated'] as bool,
+      raw['omitted'] as int,
+      raw['canMutate'] as bool,
+    );
+  }
+}
+
+enum MobileNestedGitTagAction { create, delete }
+
+class MobileNestedGitTagSelection {
+  const MobileNestedGitTagSelection._(
+    this.catalog,
+    this.action,
+    this.name,
+    this.commitOid,
+    this.tagOid,
+    this.message,
+  );
+  final MobileNestedGitTagCatalog catalog;
+  final MobileNestedGitTagAction action;
+  final String name, commitOid;
+  final String? tagOid, message;
+  static MobileNestedGitTagSelection? create(
+    MobileNestedGitTagCatalog catalog,
+    String name,
+    MobileNestedGitCommit commit, {
+    String? message,
+  }) {
+    final folded = name.toLowerCase();
+    if (!catalog.canMutate ||
+        !validNestedGitTagName(name) ||
+        !catalog.anchor.items.contains(commit) ||
+        catalog.items.any((tag) {
+          final other = tag.name.toLowerCase();
+          return other == folded ||
+              other.startsWith('$folded/') ||
+              folded.startsWith('$other/');
+        }) ||
+        (message != null &&
+            (message.trim().isEmpty ||
+                utf8.encode(message).length > 4096 ||
+                message.runes.any(
+                  (r) =>
+                      (r < 32 && r != 10 && r != 9) || (r >= 127 && r <= 159),
+                )))) {
+      return null;
+    }
+    return MobileNestedGitTagSelection._(
+      catalog,
+      MobileNestedGitTagAction.create,
+      name,
+      commit.oid,
+      null,
+      message,
+    );
+  }
+
+  static MobileNestedGitTagSelection? delete(
+    MobileNestedGitTagCatalog catalog,
+    MobileNestedGitTag tag,
+  ) {
+    if (!catalog.canMutate || !catalog.items.contains(tag)) return null;
+    return MobileNestedGitTagSelection._(
+      catalog,
+      MobileNestedGitTagAction.delete,
+      tag.name,
+      tag.commitOid,
+      tag.oid,
+      null,
+    );
+  }
+
+  Map<String, Object?> get request => {
+    ...MobileNestedGitTagCatalog.request(catalog.anchor),
+    'tagToken': catalog.token,
+    'action': action.name,
+    'name': name,
+    'commitOid': commitOid,
+    'tagOid': tagOid,
+    'message': message,
+  };
+}
+
+class MobileNestedGitTagReview {
+  const MobileNestedGitTagReview._(this.selection, this.token);
+  final MobileNestedGitTagSelection selection;
+  final String token;
+  factory MobileNestedGitTagReview.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitTagSelection selection,
+  ) {
+    if (!_same(raw, selection.request) ||
+        !_token(raw['reviewToken']) ||
+        raw['applied'] != false ||
+        raw['createdTag'] != null) {
+      throw const FormatException('Nested tag review differs.');
+    }
+    return MobileNestedGitTagReview._(selection, raw['reviewToken'] as String);
+  }
+  Map<String, Object?> get applyRequest => {
+    ...selection.request,
+    'expectedToken': token,
+    'confirmed': true,
+  };
+  MobileNestedGitTag? verifyReceipt(Map<String, Object?> raw) {
+    if (!_same(raw, selection.request) ||
+        raw['applied'] != true ||
+        raw['reviewToken'] != token) {
+      throw const FormatException('Nested tag receipt differs.');
+    }
+    if (selection.action == MobileNestedGitTagAction.delete) {
+      if (raw['createdTag'] != null) {
+        throw const FormatException('Unexpected tag creation.');
+      }
+      return null;
+    }
+    final tag = MobileNestedGitTag.parse(raw['createdTag']);
+    if (tag.name != selection.name ||
+        tag.commitOid != selection.commitOid ||
+        tag.annotated != (selection.message != null)) {
+      throw const FormatException('Created tag differs from review.');
+    }
+    return tag;
+  }
+}
+
+const mobileGitScopeRemoteTagCapability = 'mobileWorkspaceGitScopeRemoteTagV1';
+
+class MobileNestedRemoteTag {
+  const MobileNestedRemoteTag(this.name, this.oid);
+  final String name, oid;
+}
+
+class MobileNestedRemoteTagRow {
+  const MobileNestedRemoteTagRow(this.name, this.local, this.remote);
+  final String name;
+  final MobileNestedGitTag? local;
+  final MobileNestedRemoteTag? remote;
+  bool get matches =>
+      local != null && remote != null && local!.oid == remote!.oid;
+}
+
+class MobileNestedRemoteTagCatalog {
+  const MobileNestedRemoteTagCatalog._(
+    this.anchor,
+    this.remote,
+    this.token,
+    this.rows,
+    this.canMutate,
+  );
+  final MobileNestedGitHistoryPage anchor;
+  final String remote, token;
+  final List<MobileNestedRemoteTagRow> rows;
+  final bool canMutate;
+  static Map<String, Object?> request(
+    MobileNestedGitHistoryPage anchor,
+    String remote,
+  ) {
+    if (!validNestedGitTagName(remote) || remote.contains('/')) {
+      throw ArgumentError('Select an ordinary configured remote.');
+    }
+    return {
+      ...nestedHistoryAnchor(anchor.scope, anchor.scopeToken),
+      'remote': remote,
+    };
+  }
+
+  static bool _compatible(Iterable<String> names) {
+    final seen = <String>{};
+    for (final name in names) {
+      final folded = name.toLowerCase();
+      if (!seen.add(folded)) {
+        return false;
+      }
+    }
+    for (final name in seen) {
+      for (var i = name.indexOf('/'); i >= 0; i = name.indexOf('/', i + 1)) {
+        if (seen.contains(name.substring(0, i))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  static int _refOrder(String a, String b) {
+    final left = utf8.encode(a), right = utf8.encode(b);
+    for (var i = 0; i < left.length && i < right.length; i++) {
+      if (left[i] != right[i]) {
+        return left[i].compareTo(right[i]);
+      }
+    }
+    return left.length.compareTo(right.length);
+  }
+
+  factory MobileNestedRemoteTagCatalog.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitHistoryPage anchor,
+    String remote,
+  ) {
+    final local = raw['local'];
+    final remoteItems = raw['remoteItems'];
+    if (!_same(raw, request(anchor, remote)) ||
+        !_token(raw['remoteTagToken']) ||
+        local is! Map ||
+        local['items'] is! List ||
+        local['truncated'] is! bool ||
+        local['omitted'] is! int ||
+        (local['omitted'] as int) < 0 ||
+        (local['omitted'] as int) > 4096 ||
+        local['canMutate'] is! bool ||
+        (local['canMutate'] == true &&
+            (local['truncated'] == true || local['omitted'] != 0)) ||
+        remoteItems is! List ||
+        remoteItems.length > maxNestedGitTags ||
+        (local['items'] as List).length > maxNestedGitTags) {
+      throw const FormatException('Remote tag catalog differs.');
+    }
+    final locals = <String, MobileNestedGitTag>{};
+    for (final rawTag in local['items'] as List) {
+      final tag = MobileNestedGitTag.parse(rawTag);
+      if (locals.containsKey(tag.name)) {
+        throw const FormatException('Duplicate local tag.');
+      }
+      locals[tag.name] = tag;
+    }
+    final remotes = <String, MobileNestedRemoteTag>{};
+    for (final row in remoteItems) {
+      if (row is! Map ||
+          row['name'] is! String ||
+          !validNestedGitTagName(row['name'] as String) ||
+          !_oid(row['oid']) ||
+          remotes.containsKey(row['name'])) {
+        throw const FormatException('Invalid remote tag.');
+      }
+      remotes[row['name'] as String] = MobileNestedRemoteTag(
+        row['name'] as String,
+        row['oid'] as String,
+      );
+    }
+    if (!_compatible(remotes.keys) ||
+        (local['canMutate'] == true && !_compatible(locals.keys))) {
+      throw const FormatException('Ambiguous tag names.');
+    }
+    final names = {...locals.keys, ...remotes.keys}.toList()..sort(_refOrder);
+    return MobileNestedRemoteTagCatalog._(
+      anchor,
+      remote,
+      raw['remoteTagToken'] as String,
+      List.unmodifiable(
+        names.map(
+          (name) => MobileNestedRemoteTagRow(name, locals[name], remotes[name]),
+        ),
+      ),
+      local['canMutate'] as bool,
+    );
+  }
+
+  bool canFetch(MobileNestedRemoteTagRow row) =>
+      canMutate &&
+      rows.contains(row) &&
+      row.local == null &&
+      row.remote != null &&
+      rows.where((r) => r.local != null).length < maxNestedGitTags &&
+      _compatible([
+        ...rows.where((r) => r.local != null).map((r) => r.name),
+        row.name,
+      ]);
+  bool canPush(MobileNestedRemoteTagRow row) =>
+      canMutate &&
+      rows.contains(row) &&
+      row.local != null &&
+      row.remote == null &&
+      rows.where((r) => r.remote != null).length < maxNestedGitTags &&
+      _compatible([
+        ...rows.where((r) => r.remote != null).map((r) => r.name),
+        row.name,
+      ]);
+  bool canDelete(MobileNestedRemoteTagRow row) =>
+      canMutate && rows.contains(row) && row.remote != null;
+  List<MobileNestedRemoteTagRow> get fetchable {
+    final missing = rows.where(canFetch).toList();
+    if (rows.where((r) => r.local != null).length + missing.length >
+        maxNestedGitTags) {
+      return const [];
+    }
+    return List.unmodifiable(missing);
+  }
+}
+
+enum MobileNestedRemoteTagAction {
+  fetchTags,
+  fetchTag,
+  pushTag,
+  deleteRemoteTag,
+}
+
+class MobileNestedRemoteTagSelection {
+  const MobileNestedRemoteTagSelection._(this.catalog, this.action, this.row);
+  final MobileNestedRemoteTagCatalog catalog;
+  final MobileNestedRemoteTagAction action;
+  final MobileNestedRemoteTagRow? row;
+  static MobileNestedRemoteTagSelection? select(
+    MobileNestedRemoteTagCatalog catalog,
+    MobileNestedRemoteTagAction action, [
+    MobileNestedRemoteTagRow? row,
+  ]) {
+    final allowed = switch (action) {
+      MobileNestedRemoteTagAction.fetchTags =>
+        row == null && catalog.fetchable.isNotEmpty,
+      MobileNestedRemoteTagAction.fetchTag =>
+        row != null && catalog.canFetch(row),
+      MobileNestedRemoteTagAction.pushTag =>
+        row != null && catalog.canPush(row),
+      MobileNestedRemoteTagAction.deleteRemoteTag =>
+        row != null && catalog.canDelete(row),
+    };
+    return allowed
+        ? MobileNestedRemoteTagSelection._(catalog, action, row)
+        : null;
+  }
+
+  Map<String, Object?> get request => {
+    ...MobileNestedRemoteTagCatalog.request(catalog.anchor, catalog.remote),
+    'remoteTagToken': catalog.token,
+    'action': action.name,
+    'name': row?.name,
+    'localOid': row?.local?.oid,
+    'remoteOid': row?.remote?.oid,
+  };
+  List<Map<String, Object?>> get changes => [
+    for (final item in row == null ? catalog.fetchable : [row!])
+      {
+        'name': item.name,
+        'oldOid': action == MobileNestedRemoteTagAction.deleteRemoteTag
+            ? item.remote!.oid
+            : null,
+        'newOid': switch (action) {
+          MobileNestedRemoteTagAction.fetchTags ||
+          MobileNestedRemoteTagAction.fetchTag => item.remote!.oid,
+          MobileNestedRemoteTagAction.pushTag => item.local!.oid,
+          MobileNestedRemoteTagAction.deleteRemoteTag => null,
+        },
+      },
+  ];
+  Map<String, Object?> get plan => {'action': action.name, 'changes': changes};
+}
+
+class MobileNestedRemoteTagReview {
+  const MobileNestedRemoteTagReview._(this.selection, this.token);
+  final MobileNestedRemoteTagSelection selection;
+  final String token;
+  static bool _planMatches(
+    Object? raw,
+    MobileNestedRemoteTagSelection selection,
+  ) {
+    if (raw is! Map ||
+        raw['action'] != selection.action.name ||
+        raw['changes'] is! List) {
+      return false;
+    }
+    final changes = raw['changes'] as List;
+    final expected = selection.changes;
+    if (changes.length != expected.length) return false;
+    for (var i = 0; i < changes.length; i++) {
+      final row = changes[i];
+      if (row is! Map ||
+          row.length != 3 ||
+          !expected[i].entries.every(
+            (entry) =>
+                row.containsKey(entry.key) && row[entry.key] == entry.value,
+          )) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  factory MobileNestedRemoteTagReview.parse(
+    Map<String, Object?> raw,
+    MobileNestedRemoteTagSelection selection,
+  ) {
+    if (!_same(raw, selection.request) ||
+        !_token(raw['reviewToken']) ||
+        raw['applied'] != false ||
+        !_planMatches(raw['plan'], selection)) {
+      throw const FormatException('Remote tag review differs.');
+    }
+    return MobileNestedRemoteTagReview._(
+      selection,
+      raw['reviewToken'] as String,
+    );
+  }
+  Map<String, Object?> get applyRequest => {
+    ...selection.request,
+    'expectedToken': token,
+    'confirmed': true,
+  };
+  void verifyReceipt(Map<String, Object?> raw) {
+    if (!_same(raw, selection.request) ||
+        raw['reviewToken'] != token ||
+        raw['applied'] != true ||
+        !_planMatches(raw['plan'], selection)) {
+      throw const FormatException('Remote tag receipt differs.');
+    }
+  }
+}
+
 class MobileNestedGitRevisionSelection {
   const MobileNestedGitRevisionSelection._(
     this.page,
     this.kind,
     this.baseCommit,
     this.targetCommit,
-    this.targetBranch,
-  );
+    this.targetBranch, [
+    this.targetTagOid,
+  ]);
   final MobileNestedGitHistoryPage page;
   final String kind;
   final String? baseCommit;
   final String targetCommit;
   final String? targetBranch;
+  final String? targetTagOid;
+
+  factory MobileNestedGitRevisionSelection.tag(
+    MobileNestedGitTagCatalog catalog,
+    MobileNestedGitTag tag,
+  ) {
+    if (!catalog.items.contains(tag)) {
+      throw ArgumentError('Select a verified nested tag.');
+    }
+    return MobileNestedGitRevisionSelection._(
+      catalog.anchor,
+      'tag',
+      catalog.anchor.scope.localBranches!.headOid,
+      tag.commitOid,
+      tag.name,
+      tag.oid,
+    );
+  }
 
   factory MobileNestedGitRevisionSelection.commit(
     MobileNestedGitHistoryPage page,
@@ -203,6 +732,22 @@ class MobileNestedGitRevisionSelection {
     );
   }
 
+  factory MobileNestedGitRevisionSelection.remote(
+    MobileNestedGitRemoteCatalog catalog,
+    MobileNestedGitRemoteBranch branch,
+  ) {
+    if (!catalog.items.contains(branch)) {
+      throw ArgumentError('Select a verified remote-tracking branch.');
+    }
+    return MobileNestedGitRevisionSelection._(
+      catalog.anchor,
+      'remote',
+      catalog.anchor.scope.localBranches!.headOid,
+      branch.oid,
+      branch.name,
+    );
+  }
+
   factory MobileNestedGitRevisionSelection.fileCommit(
     MobileNestedGitFileHistoryPage page,
     MobileNestedGitFileCommit item,
@@ -224,6 +769,7 @@ class MobileNestedGitRevisionSelection {
     'kind': kind,
     'targetCommit': targetCommit,
     'targetBranch': targetBranch,
+    if (kind == 'tag') 'targetTagOid': targetTagOid,
   };
 
   bool matches(Map<String, Object?> raw) =>
@@ -521,5 +1067,349 @@ class MobileNestedGitBlamePage {
       List.unmodifiable(lines),
       next as int?,
     );
+  }
+}
+
+bool _remoteName(Object? value) =>
+    value is String &&
+    validMobileLocalBranchName(value) &&
+    validNestedGitPath(value) &&
+    utf8.encode(value).length <= 240;
+
+class MobileNestedGitRemoteBranch {
+  const MobileNestedGitRemoteBranch._(
+    this.name,
+    this.remote,
+    this.branch,
+    this.oid,
+  );
+  final String name;
+  final String remote;
+  final String branch;
+  final String oid;
+}
+
+class MobileNestedGitRemoteCatalog {
+  const MobileNestedGitRemoteCatalog._(
+    this.anchor,
+    this.remotes,
+    this.items,
+    this.truncated,
+    this.omitted,
+    this.upstreamState,
+    this.upstreamName,
+    this.upstreamOid,
+    this.ahead,
+    this.behind,
+  );
+  final MobileNestedGitHistoryPage anchor;
+  final List<String> remotes;
+  final List<MobileNestedGitRemoteBranch> items;
+  final bool truncated;
+  final int omitted;
+  final String upstreamState;
+  final String? upstreamName;
+  final String? upstreamOid;
+  final int? ahead;
+  final int? behind;
+
+  static Map<String, Object?> request(MobileNestedGitHistoryPage anchor) =>
+      nestedHistoryAnchor(anchor.scope, anchor.scopeToken);
+
+  factory MobileNestedGitRemoteCatalog.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitHistoryPage anchor,
+  ) {
+    final remotes = raw['remotes'];
+    final rows = raw['items'];
+    final state = raw['upstreamState'];
+    final name = raw['upstreamName'];
+    final oid = raw['upstreamOid'];
+    final ahead = raw['ahead'];
+    final behind = raw['behind'];
+    bool count(Object? value) =>
+        value is int && value >= 0 && value <= 0x7fffffff;
+    if (!_same(raw, request(anchor)) ||
+        remotes is! List ||
+        remotes.length > 64 ||
+        remotes.any((name) => !_remoteName(name)) ||
+        remotes.toSet().length != remotes.length ||
+        rows is! List ||
+        rows.length > 512 ||
+        raw['truncated'] is! bool ||
+        raw['omitted'] is! int ||
+        (raw['omitted'] as int) < 0 ||
+        (raw['omitted'] as int) > 4096 ||
+        !const {
+          'tracking',
+          'missing',
+          'noUpstream',
+          'unsupported',
+          'detached',
+        }.contains(state) ||
+        (state == 'detached') != (anchor.scope.branch == null) ||
+        (state == 'tracking' &&
+            (!_remoteName(name) ||
+                !_oid(oid) ||
+                !count(ahead) ||
+                !count(behind))) ||
+        (state == 'missing' &&
+            (!_remoteName(name) ||
+                oid != null ||
+                ahead != null ||
+                behind != null)) ||
+        (state != 'tracking' &&
+            state != 'missing' &&
+            (name != null || oid != null || ahead != null || behind != null))) {
+      throw const FormatException('Nested remote catalog differs.');
+    }
+    final names = remotes.cast<String>();
+    String? remoteFor(String name) {
+      final matches =
+          names.where((remote) => name.startsWith('$remote/')).toList()
+            ..sort((a, b) => b.length.compareTo(a.length));
+      return matches.isEmpty ? null : matches.first;
+    }
+
+    if (name is String) {
+      final remote = remoteFor(name);
+      if (remote == null || !_remoteName(name.substring(remote.length + 1))) {
+        throw const FormatException('Unsupported upstream mapping.');
+      }
+    }
+    final seen = <String>{};
+    final items = <MobileNestedGitRemoteBranch>[];
+    for (final row in rows) {
+      if (row is! Map ||
+          !_remoteName(row['name']) ||
+          !_remoteName(row['branch']) ||
+          !names.contains(row['remote']) ||
+          !_oid(row['oid']) ||
+          row['name'] != "${row['remote']}/${row['branch']}" ||
+          remoteFor(row['name'] as String) != row['remote'] ||
+          !seen.add(row['name'] as String) ||
+          (row['name'] == name && row['oid'] != oid)) {
+        throw const FormatException('Invalid remote-tracking branch.');
+      }
+      items.add(
+        MobileNestedGitRemoteBranch._(
+          row['name'] as String,
+          row['remote'] as String,
+          row['branch'] as String,
+          row['oid'] as String,
+        ),
+      );
+    }
+    if (state == 'tracking' &&
+        raw['truncated'] == false &&
+        !seen.contains(name)) {
+      throw const FormatException('Configured upstream missing from catalog.');
+    }
+    return MobileNestedGitRemoteCatalog._(
+      anchor,
+      List.unmodifiable(names),
+      List.unmodifiable(items),
+      raw['truncated'] as bool,
+      raw['omitted'] as int,
+      state as String,
+      name as String?,
+      oid as String?,
+      ahead as int?,
+      behind as int?,
+    );
+  }
+}
+
+enum MobileNestedGitSyncAction {
+  fetch,
+  pull,
+  push,
+  setUpstream,
+  checkoutRemote,
+  publish,
+  deleteRemote;
+
+  bool get remoteBranchAction =>
+      this == checkoutRemote || this == publish || this == deleteRemote;
+}
+
+bool _conflictingRefName(String a, String b) {
+  final left = a.toLowerCase();
+  final right = b.toLowerCase();
+  return left == right ||
+      left.startsWith('$right/') ||
+      right.startsWith('$left/');
+}
+
+class MobileNestedGitSyncSelection {
+  const MobileNestedGitSyncSelection._(
+    this.catalog,
+    this.action,
+    this.remote,
+    this.target,
+  );
+  final MobileNestedGitRemoteCatalog catalog;
+  final MobileNestedGitSyncAction action;
+  final String remote;
+  final MobileNestedGitRemoteBranch? target;
+
+  static MobileNestedGitSyncSelection? select(
+    MobileNestedGitRemoteCatalog catalog,
+    MobileNestedGitSyncAction action,
+    String remote, {
+    MobileNestedGitRemoteBranch? target,
+  }) {
+    final scope = catalog.anchor.scope;
+    if (scope.detachedHead ||
+        scope.branch == null ||
+        !catalog.remotes.contains(remote) ||
+        remote.contains('/') ||
+        !_remoteName(remote) ||
+        catalog.remotes.any(
+          (other) =>
+              other != remote &&
+              (other.toLowerCase() == remote.toLowerCase() ||
+                  other.toLowerCase().startsWith('${remote.toLowerCase()}/')),
+        )) {
+      return null;
+    }
+    if (action == MobileNestedGitSyncAction.fetch) {
+      return target == null
+          ? MobileNestedGitSyncSelection._(catalog, action, remote, null)
+          : null;
+    }
+    if (action == MobileNestedGitSyncAction.publish) {
+      final branch = scope.branch!;
+      if (target != null ||
+          catalog.upstreamState != 'noUpstream' ||
+          !_remoteName(branch) ||
+          branch.toLowerCase() == 'head' ||
+          catalog.items.any(
+            (item) =>
+                item.remote == remote &&
+                _conflictingRefName(item.branch, branch),
+          )) {
+        return null;
+      }
+      return MobileNestedGitSyncSelection._(catalog, action, remote, null);
+    }
+    if (target == null ||
+        !catalog.items.contains(target) ||
+        target.remote != remote) {
+      return null;
+    }
+    if (action == MobileNestedGitSyncAction.checkoutRemote) {
+      if (scope.truncated ||
+          scope.items.isNotEmpty ||
+          scope.localBranches == null ||
+          scope.localBranches!.truncated ||
+          target.branch.toLowerCase() == 'head' ||
+          scope.localBranches!.items.any(
+            (item) => _conflictingRefName(item.name, target.branch),
+          )) {
+        return null;
+      }
+    } else if (action == MobileNestedGitSyncAction.deleteRemote) {
+      if (const {
+            'head',
+            'main',
+            'master',
+          }.contains(target.branch.toLowerCase()) ||
+          target.name == catalog.upstreamName) {
+        return null;
+      }
+    } else if (action == MobileNestedGitSyncAction.setUpstream) {
+      if (!const {
+            'tracking',
+            'missing',
+            'noUpstream',
+          }.contains(catalog.upstreamState) ||
+          catalog.upstreamName == target.name) {
+        return null;
+      }
+    } else {
+      if (catalog.upstreamState != 'tracking' ||
+          catalog.upstreamName != target.name ||
+          catalog.upstreamOid != target.oid) {
+        return null;
+      }
+      if (action == MobileNestedGitSyncAction.pull &&
+          (catalog.ahead != 0 ||
+              (catalog.behind ?? 0) <= 0 ||
+              scope.truncated ||
+              scope.items.isNotEmpty)) {
+        return null;
+      }
+      if (action == MobileNestedGitSyncAction.push &&
+          (catalog.behind != 0 || (catalog.ahead ?? 0) <= 0)) {
+        return null;
+      }
+    }
+    return MobileNestedGitSyncSelection._(catalog, action, remote, target);
+  }
+
+  Map<String, Object?> get request => {
+    ...MobileNestedGitRemoteCatalog.request(catalog.anchor),
+    'action': action.name,
+    'remote': remote,
+    'remoteBranch': remoteBranch,
+    'expectedTargetOid': target?.oid,
+    'expectedUpstreamState': catalog.upstreamState,
+    'expectedUpstreamName': catalog.upstreamName,
+    'expectedUpstreamOid': catalog.upstreamOid,
+  };
+
+  String get head => catalog.anchor.scope.localBranches!.headOid!;
+  String? get remoteBranch => action == MobileNestedGitSyncAction.publish
+      ? catalog.anchor.scope.branch
+      : target?.branch;
+  String? get remoteTarget =>
+      remoteBranch == null ? null : '$remote/$remoteBranch';
+  String get resultBranch => action == MobileNestedGitSyncAction.checkoutRemote
+      ? target!.branch
+      : catalog.anchor.scope.branch!;
+  String get resultHead =>
+      action == MobileNestedGitSyncAction.pull ||
+          action == MobileNestedGitSyncAction.checkoutRemote
+      ? target!.oid
+      : head;
+}
+
+class MobileNestedGitSyncReview {
+  const MobileNestedGitSyncReview._(this.selection, this.token);
+  final MobileNestedGitSyncSelection selection;
+  final String token;
+
+  factory MobileNestedGitSyncReview.parse(
+    Map<String, Object?> raw,
+    MobileNestedGitSyncSelection selection,
+  ) {
+    if (!_same(raw, selection.request) ||
+        raw['applied'] != false ||
+        raw['resultHeadOid'] != selection.head ||
+        (selection.action.remoteBranchAction &&
+            raw['resultBranch'] != selection.catalog.anchor.scope.branch) ||
+        !_token(raw['reviewToken'])) {
+      throw const FormatException('Nested sync review differs.');
+    }
+    return MobileNestedGitSyncReview._(selection, raw['reviewToken'] as String);
+  }
+
+  Map<String, Object?> get applyRequest => {
+    ...selection.request,
+    'expectedToken': token,
+    'confirmed': true,
+  };
+
+  String verifyReceipt(Map<String, Object?> raw) {
+    if (!_same(raw, selection.request) ||
+        raw['applied'] != true ||
+        raw['reviewToken'] != token ||
+        (selection.action.remoteBranchAction &&
+            raw['resultBranch'] != selection.resultBranch) ||
+        raw['resultHeadOid'] != selection.resultHead) {
+      throw const FormatException('Nested synchronization result differs.');
+    }
+    return raw['resultHeadOid'] as String;
   }
 }

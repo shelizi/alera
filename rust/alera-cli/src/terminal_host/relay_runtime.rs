@@ -1,4 +1,5 @@
 use super::relay_connection::{relay_request, RelayRetryBackoff, CONTROL_PROTOCOL};
+use super::relay_mcp::{McpLink, McpRelayConfig, MCP_CLIENT_ID};
 use super::relay_runtime_auth::{encode, GrantVerifier};
 use super::server::ServerCommand;
 use super::{client_budget, relay_crypto, relay_runtime_auth, relay_wire};
@@ -98,11 +99,7 @@ async fn run(
     mut stop: oneshot::Receiver<()>,
     generation: u64,
 ) {
-    let Some(cloud_url) = service.cloud_base_url() else {
-        report(&inbox, generation, "blocked", Some("configuration_invalid"), None);
-        return;
-    };
-    let Ok(verifier) = GrantVerifier::new(cloud_url) else {
+    let Ok(verifier) = GrantVerifier::for_origin(service.base_url()) else {
         report(
             &inbox,
             generation,
@@ -117,7 +114,7 @@ async fn run(
         report(&inbox, generation, "connecting", None, None);
         let result = tokio::select! {
             _ = &mut stop => return,
-            result = connect_and_serve(service.as_ref(), &runtime_id, &inbox, &next_client_id, &verifier, &mut backoff, generation) => result,
+            result = connect_and_serve(service.as_ref(), &runtime_id, &inbox, &next_client_id, &verifier, &mut backoff, generation, None) => result,
         };
         let Err(error) = result else {
             return;
@@ -149,6 +146,7 @@ async fn connect_and_serve(
     verifier: &GrantVerifier,
     backoff: &mut RelayRetryBackoff,
     generation: u64,
+    mcp_config: Option<McpRelayConfig>,
 ) -> anyhow::Result<()> {
     let established = tokio::time::timeout(Duration::from_secs(30), async {
         let identity = Arc::new(service.relay_identity().await?);
@@ -177,6 +175,12 @@ async fn connect_and_serve(
     let (write, mut read) = socket.split();
     let (output, frames) = mpsc::channel(16);
     let (control, control_rx) = mpsc::channel(16);
+    let mut mcp = McpLink::new(
+        mcp_config,
+        grant.account_id.clone(),
+        runtime_id.to_owned(),
+        verifier.clone(),
+    );
     let mut writer = SocketTask(tokio::spawn(socket_writer::run(write, frames, control_rx)));
     let mut peers = HashMap::<String, peer::Peer>::new();
     let budget = Arc::new(Semaphore::new(client_budget::RELAY_RUNTIME_BYTES));
@@ -199,6 +203,9 @@ async fn connect_and_serve(
     loop {
         tokio::select! {
             result = &mut writer.0 => { result??; anyhow::bail!("relay writer closed"); }
+            result = mcp.next_result(), if mcp.has_pending() => {
+                if let Some(frame) = result? { control.try_send(Message::Binary(frame.into()))?; }
+            }
             _ = tick.tick() => {
                 let now = chrono::Utc::now().timestamp();
                 let retired = peers.iter().filter(|(_, peer)| peer.task.is_finished() || !peer.lifetime.valid() || peer.budget.is_exhausted()).map(|(id, peer)| (id.clone(), peer.lifetime.close_code.load(Ordering::Acquire), peer.lifetime.connection_id.lock().unwrap().clone())).collect::<Vec<_>>();
@@ -273,11 +280,17 @@ async fn connect_and_serve(
                     continue;
                 }
                 let Ok((client_id, payload)) = relay_wire::unwrap(&bytes) else { continue; };
+                // Reserved MCP frames are never treated as mobile peers.
+                if client_id == MCP_CLIENT_ID {
+                    if let Some(frame) = mcp.handle_frame(payload)? { control.try_send(Message::Binary(frame.into()))?; }
+                    continue;
+                }
                 if payload.is_empty() { peers.remove(&client_id); continue; }
                 if payload.len() > 1024 * 1024 { peers.remove(&client_id); continue; }
                 if !peers.contains_key(&client_id) {
                     if peers.len() >= MAX_MOBILE_CLIENTS || payload.len() > 16 * 1024 { continue; }
                     let peer = peer::PeerContext {
+                        generation,
                         control_protocol: negotiated,
                         client_id: client_id.clone(), numeric_id: next_id.fetch_add(1, Ordering::Relaxed),
                         identity: identity.clone(), runtime_id: runtime_id.into(), account_id: grant.account_id.clone(),

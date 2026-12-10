@@ -8,6 +8,12 @@ use alera_core::git_cli::git_in_dir;
 
 mod tracked_discard;
 pub use tracked_discard::{GitTrackedDiscardFile, GitTrackedDiscardPlan};
+mod scoped_trash;
+pub use scoped_trash::ScopedUntrackedTrashPlan;
+mod scoped_conflict;
+pub use scoped_conflict::{ScopedConflictReview, ScopedConflictResolution};
+#[cfg(windows)]
+mod windows_recycle;
 use git2::{build::CheckoutBuilder, BranchType, Delta, Index, Oid, Repository, StatusOptions};
 use std::collections::HashMap;
 use std::fs;
@@ -297,44 +303,7 @@ const MAX_TRASH_BYTES: u64 = 32 * 1024 * 1024;
 /// deletion if the trash provider is missing or refuses the operation.
 fn send_file_to_os_trash(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    {
-        use std::ffi::c_void;
-        use std::os::windows::ffi::OsStrExt;
-        #[repr(C)]
-        struct FileOperation {
-            hwnd: isize,
-            function: u32,
-            from: *const u16,
-            to: *const u16,
-            flags: u16,
-            aborted: i32,
-            name_mappings: *mut c_void,
-            progress_title: *const u16,
-        }
-        #[link(name = "shell32")]
-        unsafe extern "system" {
-            fn SHFileOperationW(operation: *mut FileOperation) -> i32;
-        }
-        let names: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
-        let mut operation = FileOperation {
-            hwnd: 0,
-            function: 3, // FO_DELETE, with FOF_ALLOWUNDO -> recycle bin
-            from: names.as_ptr(),
-            to: std::ptr::null(),
-            flags: 0x0040 | 0x0010 | 0x0400, // ALLOWUNDO, NOCONFIRMATION, NOERRORUI
-            aborted: 0,
-            name_mappings: std::ptr::null_mut(),
-            progress_title: std::ptr::null(),
-        };
-        let result = unsafe { SHFileOperationW(&mut operation) };
-        if result != 0 || operation.aborted != 0 {
-            return Err(format!(
-                "Windows Recycle Bin refused operation (code {result}, aborted {})",
-                operation.aborted
-            ));
-        }
-        Ok(())
-    }
+    { windows_recycle::recycle(path) }
     #[cfg(target_os = "macos")]
     {
         let output = std::process::Command::new("osascript")
@@ -2312,7 +2281,8 @@ impl GitActions {
         if paths.is_empty() || paths.len() > MAX_TRASH_FILES {
             return Err("Select between 1 and 80 untracked files for Trash".into());
         }
-        let index = self.repo.index().map_err(|e| e.to_string())?;
+        let mut index = self.repo.index().map_err(|e| e.to_string())?;
+        index.read(true).map_err(|e| e.to_string())?;
         let mut unique = std::collections::BTreeSet::new();
         for path in paths {
             unique.insert(self.relative(path, false)?);
@@ -2347,7 +2317,12 @@ impl GitActions {
             if total > MAX_TRASH_BYTES {
                 return Err("Trash preview limited to 32 MiB total; use the OS file manager for larger files".into());
             }
-            let bytes = fs::read(&full).map_err(|e| e.to_string())?;
+            // Bound the actual read, not just the preliminary metadata:
+            // the file could grow between stat and opening it.
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            fs::File::open(&full).map_err(|e| e.to_string())?
+                .take(metadata.len() + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
             if bytes.len() as u64 != metadata.len() {
                 return Err("Untracked file changed during Trash preview".into());
             }
@@ -2591,6 +2566,11 @@ impl GitActions {
     }
 
     pub fn commit(&self, message: &str) -> Result<String, String> {
+        // This writer constructs a normal single-parent commit, not a merge
+        // or sequencer continuation. Never discard Git's operation metadata.
+        if self.repo.state() != git2::RepositoryState::Clean {
+            return Err("A Git operation is in progress; use its explicit continue/abort command".into());
+        }
         let message = message.trim();
         if message.is_empty() || message.len() > 4096 || message.contains('\0') {
             return Err("Commit message must be nonempty, NUL-free and bounded".into());

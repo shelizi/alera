@@ -1109,6 +1109,30 @@ pub fn read_git_original_snapshot(
     if root != workspace {
         return Err("Original requires the currently selected worktree root".into());
     }
+    read_repository_original_snapshot(&repo, relative, area)
+}
+
+/// Lookup uses repository-relative paths. The immutable tab identity is
+/// workspace-relative, so parent and child files cannot alias.
+pub fn read_scoped_git_original_snapshot(
+    scope: &GitSourceControlScope,
+    relative: &Path,
+    area: GitChangeArea,
+) -> Result<GitOriginalSnapshot, String> {
+    if !safe_relative(relative) {
+        return Err("Unsafe Git original path".into());
+    }
+    let repo = scope.open_repository()?;
+    let mut snapshot = read_repository_original_snapshot(&repo, relative, area)?;
+    snapshot.relative = scope.to_workspace_relative(relative).ok_or("Unsafe Git original path")?;
+    Ok(snapshot)
+}
+
+fn read_repository_original_snapshot(
+    repo: &git2::Repository,
+    relative: &Path,
+    area: GitChangeArea,
+) -> Result<GitOriginalSnapshot, String> {
     let status = repo.status_file(relative).map_err(|e| e.to_string())?;
     if status.contains(git2::Status::CONFLICTED) {
         return Err("Unresolved conflicts require the merge resolution view".into());
@@ -1239,7 +1263,6 @@ pub fn read_file_diff_page_for_area(
     area: GitChangeArea,
     start_line: usize,
 ) -> Result<GitPatchPage, String> {
-    use git2::Status;
     if !safe_relative(relative) {
         return Err("Unsafe Git path".into());
     }
@@ -1250,6 +1273,31 @@ pub fn read_file_diff_page_for_area(
         return Err("Resolve the Git conflict before opening a file diff".into());
     }
     let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
+    read_repository_file_diff_page_for_area(&repo, relative, area, start_line)
+}
+
+/// Reopen the selected nested worktree for every page; never fall back to
+/// the parent repository when the nested Git metadata disappears.
+pub fn read_scoped_file_diff_page(
+    scope: &GitSourceControlScope,
+    relative: &Path,
+    area: GitChangeArea,
+    start_line: usize,
+) -> Result<GitPatchPage, String> {
+    if !safe_relative(relative) || start_line >= MAX_PAGED_DIFF_LINES || area == GitChangeArea::Conflicts {
+        return Err("Invalid scoped Git page target".into());
+    }
+    let repo = scope.open_repository()?;
+    read_repository_file_diff_page_for_area(&repo, relative, area, start_line)
+}
+
+fn read_repository_file_diff_page_for_area(
+    repo: &git2::Repository,
+    relative: &Path,
+    area: GitChangeArea,
+    start_line: usize,
+) -> Result<GitPatchPage, String> {
+    use git2::Status;
     let status = repo
         .status_file(relative)
         .map_err(|error| error.to_string())?;
@@ -1274,7 +1322,7 @@ pub fn read_file_diff_page_for_area(
         if start_line != 0 {
             return Err("Untracked preview is one page; refresh the selected file".into());
         }
-        let mut text = read_file_diff_for_area(workspace, relative, area)?;
+        let mut text = read_repository_file_diff(repo, relative, area)?;
         let mut clipped = false;
         if text.len() > MAX_PATCH_BYTES {
             text.truncate(text.floor_char_boundary(MAX_PATCH_BYTES));
@@ -1289,7 +1337,7 @@ pub fn read_file_diff_page_for_area(
         });
     }
     let mut opts = git2::DiffOptions::new();
-    opts.pathspec(relative).context_lines(3);
+    opts.pathspec(relative).disable_pathspec_match(true).context_lines(3);
     let patch = match area {
         GitChangeArea::Staged => {
             let tree = repo.head().ok().and_then(|head| head.peel_to_tree().ok());
@@ -1545,6 +1593,80 @@ mod tests {
         writer.commit("scoped commit").unwrap();
         assert_ne!(child.head().unwrap().target(), child_head);
         assert_eq!(parent.head().unwrap().target(), parent_head);
+    }
+
+    #[test]
+    fn scoped_paged_diff_and_originals_use_exact_area_and_child_repository() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let child_root = root.join("nested");
+        fs::create_dir_all(&child_root).unwrap();
+        let parent = git2::Repository::init(&root).unwrap();
+        let child = git2::Repository::init(&child_root).unwrap();
+        let base = "child-head\n".repeat(1600);
+        for (repo, directory, content) in [(&parent, &root, "parent-head\n".to_owned()), (&child, &child_root, base.clone())] {
+            fs::write(directory.join("same.txt"), content).unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("same.txt")).unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let sig = git2::Signature::now("Fixture", "fixture@example.invalid").unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+        }
+        fs::write(root.join("same.txt"), "parent dirty\n").unwrap();
+        let staged = "child-index\n".repeat(1600);
+        let working = "child-worktree\n".repeat(1600);
+        fs::write(child_root.join("same.txt"), &staged).unwrap();
+        let scope = GitSourceControlScope::new(&root, Some(Path::new("nested"))).unwrap();
+        crate::git_actions::GitActions::open_scoped(&scope).unwrap().stage_file(Path::new("same.txt")).unwrap();
+        fs::write(child_root.join("same.txt"), &working).unwrap();
+        let parent_index = fs::read(parent.path().join("index")).unwrap();
+        let child_index = fs::read(child.path().join("index")).unwrap();
+        let path = Path::new("same.txt");
+        let original = read_scoped_git_original_snapshot(&scope, path, GitChangeArea::Staged).unwrap();
+        assert_eq!(original.relative, Path::new("nested/same.txt"));
+        assert_eq!(original.content, base);
+        let indexed = read_scoped_git_original_snapshot(&scope, path, GitChangeArea::Changes).unwrap();
+        assert_eq!(indexed.relative, original.relative);
+        assert_eq!(indexed.content, staged);
+        assert_ne!(indexed.blob_oid, original.blob_oid);
+        for (area, expected, unexpected) in [
+            (GitChangeArea::Staged, "+child-index", "+child-worktree"),
+            (GitChangeArea::Changes, "+child-worktree", "-child-head"),
+        ] {
+            let mut start = 0;
+            let mut pages = 0;
+            let mut saw_expected = false;
+            loop {
+                let page = read_scoped_file_diff_page(&scope, path, area, start).unwrap();
+                assert_eq!(page.start_line, start);
+                assert!(page.text.len() <= MAX_PATCH_BYTES + 128);
+                assert!(!page.text.contains("parent dirty"));
+                assert!(!page.text.contains(unexpected));
+                saw_expected |= page.text.contains(expected);
+                pages += 1;
+                match page.next_line {
+                    Some(next) => { assert!(next > start && pages < 32); start = next; }
+                    None => break,
+                }
+            }
+            assert!(saw_expected && pages > 1);
+        }
+        fs::write(child_root.join("new.txt"), "new child file\n").unwrap();
+        let new_file = Path::new("new.txt");
+        let page = read_scoped_file_diff_page(&scope, new_file, GitChangeArea::Untracked, 0).unwrap();
+        assert!(page.text.contains("new child file") && page.next_line.is_none());
+        assert!(read_scoped_git_original_snapshot(&scope, new_file, GitChangeArea::Untracked).is_err());
+        assert!(read_scoped_file_diff_page(&scope, new_file, GitChangeArea::Untracked, 1).is_err());
+        assert!(read_scoped_file_diff_page(&scope, path, GitChangeArea::Conflicts, 0).is_err());
+        assert!(read_scoped_file_diff_page(&scope, Path::new("../same.txt"), GitChangeArea::Changes, 0).is_err());
+        assert_eq!(fs::read(parent.path().join("index")).unwrap(), parent_index);
+        assert_eq!(fs::read(child.path().join("index")).unwrap(), child_index);
+        assert_eq!(fs::read_to_string(child_root.join("same.txt")).unwrap(), working);
+        drop(child);
+        fs::rename(child_root.join(".git"), child_root.join(".retired-git")).unwrap();
+        assert!(read_scoped_file_diff_page(&scope, path, GitChangeArea::Changes, 0).is_err());
+        assert!(read_scoped_git_original_snapshot(&scope, path, GitChangeArea::Staged).is_err());
     }
 
     #[test]

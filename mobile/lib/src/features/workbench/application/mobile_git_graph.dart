@@ -14,6 +14,14 @@ class const MobileGitGraphSegment({
   required final int colorIndex,
 });
 
+typedef MobileGitGraphEdgeVisitor = void Function(
+  int fromLane,
+  int toLane,
+  double fromY,
+  double toY,
+  int colorIndex,
+);
+
 class const MobileGitGraphRow({
   required final String commitId,
   required final int lane,
@@ -34,6 +42,35 @@ class const MobileGitGraphRow({
           math.max(edge.fromLane, edge.toLane) >= firstLane &&
           math.min(edge.fromLane, edge.toLane) < end,
     );
+  }
+
+  /// Paint directly from compact lane/color pairs. Unlike visibleSegments,
+  /// this does not allocate a segment object for each straight continuation.
+  /// Keep crossing edges and their original drawing order.
+  void visitVisibleSegments(
+    int firstLane,
+    int count,
+    MobileGitGraphEdgeVisitor visit,
+  ) {
+    if (count <= 0) return;
+    final end = firstLane + count;
+    final source = segments;
+    if (source is _CompactSegments) {
+      source.visitVisible(firstLane, end, visit);
+      return;
+    }
+    for (final edge in source) {
+      if (math.max(edge.fromLane, edge.toLane) >= firstLane &&
+          math.min(edge.fromLane, edge.toLane) < end) {
+        visit(
+          edge.fromLane,
+          edge.toLane,
+          edge.fromY,
+          edge.toY,
+          edge.colorIndex,
+        );
+      }
+    }
   }
 }
 
@@ -87,7 +124,7 @@ class _CompactSegments extends ListBase<MobileGitGraphSegment> {
   void operator []=(int index, MobileGitGraphSegment value) =>
       throw UnsupportedError('Immutable graph row');
 
-  Iterable<MobileGitGraphSegment> visible(int first, int end) sync* {
+  int _lowerBound(int first) {
     var low = 0;
     var high = _straight.length;
     while (low < high) {
@@ -98,7 +135,11 @@ class _CompactSegments extends ListBase<MobileGitGraphSegment> {
         high = mid;
       }
     }
-    for (var i = low; i < _straight.length; i++) {
+    return low;
+  }
+
+  Iterable<MobileGitGraphSegment> visible(int first, int end) sync* {
+    for (var i = _lowerBound(first); i < _straight.length; i++) {
       if ((_straight[i] & 1023) >= end) break;
       yield _straightAt(i);
     }
@@ -106,6 +147,27 @@ class _CompactSegments extends ListBase<MobileGitGraphSegment> {
       if (math.max(edge.fromLane, edge.toLane) >= first &&
           math.min(edge.fromLane, edge.toLane) < end) {
         yield edge;
+      }
+    }
+  }
+
+  void visitVisible(int first, int end, MobileGitGraphEdgeVisitor visit) {
+    for (var i = _lowerBound(first); i < _straight.length; i++) {
+      final encoded = _straight[i];
+      final lane = encoded & 1023;
+      if (lane >= end) break;
+      visit(lane, lane, 0.0, 1.0, encoded >> 10);
+    }
+    for (final edge in _edges) {
+      if (math.max(edge.fromLane, edge.toLane) >= first &&
+          math.min(edge.fromLane, edge.toLane) < end) {
+        visit(
+          edge.fromLane,
+          edge.toLane,
+          edge.fromY,
+          edge.toY,
+          edge.colorIndex,
+        );
       }
     }
   }
@@ -128,6 +190,22 @@ class MobileGitGraphBuilder {
   bool _valid = true;
   bool _tooWide = false;
   int get processedRows => _rows.length;
+
+  // Rows, compact edge arrays and lanes are immutable. Only the collections
+  // forming the frontier must be independently copied for another reader.
+  MobileGitGraphBuilder fork() {
+    final copy = MobileGitGraphBuilder();
+    copy._lanes.addAll(_lanes);
+    copy._pending.addAll(_pending);
+    copy._free.addAll(_free);
+    copy._seen.addAll(_seen);
+    copy._rows.addAll(_rows);
+    copy._nextColor = _nextColor;
+    copy._laneCount = _laneCount;
+    copy._valid = _valid;
+    copy._tooWide = _tooWide;
+    return copy;
+  }
 
   MobileGitGraphLayout snapshot() => MobileGitGraphLayout(
     rows: _valid ? List.unmodifiable(_rows) : const [],
@@ -155,6 +233,66 @@ class MobileGitGraphBuilder {
     _pending.clear();
     _free.clear();
     _seen.clear();
+  }
+
+  /// A verified linear chain ending at the previous first row has exactly
+  /// the same lane/color frontier after that first row. Only its incoming
+  /// edge changes; every older row and the append frontier can be retained.
+  /// Merges/reordering/trimming must instead be laid out from scratch.
+  bool tryPrependLinearChain(List<MobileWorkspaceGitCommit> prefix) {
+    if (!_valid ||
+        prefix.isEmpty ||
+        _rows.isEmpty ||
+        _rows.length + prefix.length > maxRows) {
+      return false;
+    }
+    final first = _rows.first;
+    if (first.lane != 0 ||
+        first.colorIndex != 0 ||
+        first.segments.any((edge) => edge.fromY == 0)) {
+      return false;
+    }
+    final ids = <String>{};
+    for (var i = 0; i < prefix.length; i++) {
+      final row = prefix[i];
+      final parent = i + 1 < prefix.length ? prefix[i + 1].id : first.commitId;
+      if (row.id.isEmpty ||
+          !ids.add(row.id) ||
+          _seen.contains(row.id) ||
+          _pending.containsKey(row.id) ||
+          row.parents.length != 1 ||
+          row.parents.single != parent) {
+        return false;
+      }
+    }
+    final head = MobileGitGraphBuilder()..append(prefix);
+    if (!head._valid ||
+        head._pending.length != 1 ||
+        head._pending[first.commitId] != 0 ||
+        head._nextColor != 1 ||
+        head._laneCount != 1 ||
+        head._lanes[0]?.colorIndex != 0) {
+      return false;
+    }
+    _rows[0] = MobileGitGraphRow(
+      commitId: first.commitId,
+      lane: first.lane,
+      colorIndex: first.colorIndex,
+      merge: first.merge,
+      segments: List.unmodifiable([
+        const MobileGitGraphSegment(
+          fromLane: 0,
+          toLane: 0,
+          fromY: 0,
+          toY: 0.5,
+          colorIndex: 0,
+        ),
+        ...first.segments,
+      ]),
+    );
+    _rows.insertAll(0, head._rows);
+    _seen.addAll(ids);
+    return true;
   }
 
   void append(Iterable<MobileWorkspaceGitCommit> commits) {
@@ -231,6 +369,139 @@ class MobileGitGraphBuilder {
       );
     }
   }
+}
+
+typedef MobileGitGraphRead = ({
+  MobileGitGraphBuilder builder,
+  MobileGitGraphLayout layout,
+});
+
+/// Presentation-only memo, scoped to the exact cached read and connection.
+/// A warm graph does not repeat its topology walk. Each reader owns a private
+/// frontier, while all immutable rows and compact edge arrays can be shared.
+class MobileGitGraphCache<K> {
+  MobileGitGraphCache({DateTime Function()? now}) : _now = now ?? DateTime.now;
+  final DateTime Function() _now;
+  static const maxEntries = 4;
+  static const maxEstimatedBytes = 2 * 1024 * 1024;
+  static const maxAge = Duration(minutes: 5);
+  final _entries = <K, _GraphEntry>{};
+
+  int get length => _entries.length;
+
+  void _prune() {
+    final now = _now();
+    _entries.removeWhere(
+      (_, entry) =>
+          entry.source.target == null ||
+          entry.commits.target == null ||
+          now.difference(entry.at) >= maxAge,
+    );
+  }
+
+  MobileGitGraphRead? restore(
+    K key,
+    Object source,
+    List<MobileWorkspaceGitCommit> commits,
+  ) {
+    _prune();
+    final entry = _entries.remove(key);
+    if (entry == null ||
+        !identical(entry.source.target, source) ||
+        !identical(entry.commits.target, commits) ||
+        entry.topology.length != commits.length) {
+      return null;
+    }
+    // Protect even callers that constructed a mutable model. The saved
+    // topology contains independent parent lists, not references to input.
+    for (var i = 0; i < commits.length; i++) {
+      final row = commits[i];
+      final saved = entry.topology[i];
+      if (row.id != saved.$1 || row.parents.length != saved.$2.length) {
+        return null;
+      }
+      for (var j = 0; j < row.parents.length; j++) {
+        if (row.parents[j] != saved.$2[j]) return null;
+      }
+    }
+    _entries[key] = entry;
+    return (builder: entry.builder.fork(), layout: entry.layout);
+  }
+
+  void remember(
+    K key,
+    Object source,
+    List<MobileWorkspaceGitCommit> commits,
+    MobileGitGraphBuilder builder,
+    MobileGitGraphLayout layout,
+  ) {
+    _prune();
+    _entries.remove(key);
+    if (!layout.valid ||
+        commits.isEmpty ||
+        commits.length != layout.rows.length ||
+        builder.processedRows != commits.length) {
+      return;
+    }
+    var bytes =
+        512 +
+        commits.length * 160 +
+        (builder._pending.length + builder._free.length) * 128;
+    for (var i = 0; i < commits.length; i++) {
+      final commit = commits[i];
+      final row = layout.rows[i];
+      if (row.commitId != commit.id) return;
+      bytes +=
+          2 * commit.id.length +
+          commit.parents.fold<int>(0, (sum, id) => sum + 32 + 2 * id.length);
+      final segments = row.segments;
+      bytes += segments is _CompactSegments
+          ? segments._straight.length * 4 + segments._edges.length * 64
+          : segments.length * 64;
+      if (bytes > maxEstimatedBytes) return;
+    }
+    _entries[key] = _GraphEntry(
+      WeakReference(source),
+      WeakReference(commits),
+      [
+        for (final commit in commits)
+          (commit.id, List<String>.unmodifiable(commit.parents)),
+      ],
+      builder.fork(),
+      layout,
+      bytes,
+      _now(),
+    );
+    while (_entries.length > maxEntries ||
+        _entries.values.fold<int>(0, (sum, entry) => sum + entry.bytes) >
+            maxEstimatedBytes) {
+      _entries.remove(_entries.keys.first);
+    }
+  }
+
+  void invalidate(K key) => _entries.remove(key);
+  void invalidateWhere(bool Function(K) test) =>
+      _entries.removeWhere((key, _) => test(key));
+  void clear() => _entries.clear();
+}
+
+class _GraphEntry {
+  const _GraphEntry(
+    this.source,
+    this.commits,
+    this.topology,
+    this.builder,
+    this.layout,
+    this.bytes,
+    this.at,
+  );
+  final WeakReference<Object> source;
+  final WeakReference<List<MobileWorkspaceGitCommit>> commits;
+  final List<(String, List<String>)> topology;
+  final MobileGitGraphBuilder builder;
+  final MobileGitGraphLayout layout;
+  final int bytes;
+  final DateTime at;
 }
 
 MobileGitGraphLayout layoutMobileGitGraph(

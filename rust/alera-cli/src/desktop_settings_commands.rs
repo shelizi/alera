@@ -228,6 +228,70 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
         | DesktopSettingsAction::RemoteHosts { .. } | DesktopSettingsAction::QuotaSettings { .. }
         | DesktopSettingsAction::SkillInstall { .. } | DesktopSettingsAction::Automations { .. } => unreachable!("handled above"),
         DesktopSettingsAction::Get => ("desktopSettings.get", json!({})),
+        DesktopSettingsAction::PrivateCloudGet => ("privateCloud.status", json!({})),
+        DesktopSettingsAction::PrivateCloudSetOrigin { origin } => ("privateCloud.setOrigin", json!({"origin":origin})),
+        DesktopSettingsAction::PrivateCloudSetEnabled { expected_origin, enabled } => ("privateCloud.setEnabled", json!({"expectedOrigin":expected_origin,"enabled":enabled})),
+        DesktopSettingsAction::PrivateCloudSignIn { provider } => ("account.signIn.start", json!({"provider":provider})),
+        DesktopSettingsAction::PrivateCloudSignInLocal { stdin } => {
+            use std::io::Read;
+            if !stdin {
+                return print_error("Local sign-in credentials must be supplied on stdin");
+            }
+            let mut input = String::new();
+            if std::io::stdin().lock().take(8193).read_to_string(&mut input).is_err() || input.len() > 8192 {
+                return print_error("Invalid local sign-in input");
+            }
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct Credentials {
+                expected_origin: String,
+                login: String,
+                password: String,
+            }
+            let credentials: Credentials = match serde_json::from_str(&input) {
+                Ok(value) => value,
+                Err(_) => return print_error("Invalid local sign-in input"),
+            };
+            ("account.signIn.local", json!({
+                "expectedOrigin":credentials.expected_origin,
+                "login":credentials.login,
+                "password":credentials.password,
+            }))
+        }
+        DesktopSettingsAction::PrivateCloudPreferences { action, stdin } => {
+            use std::io::Read;
+            if !stdin { return print_error("Preference request requires stdin"); }
+            let mut input=String::new();
+            if std::io::stdin().lock().take(16385).read_to_string(&mut input).is_err() || input.len()>16384 {
+                return print_error("Invalid preference request");
+            }
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all="camelCase",deny_unknown_fields)]
+            struct Request {
+                account_id:String,
+                expected_origin:String,
+                operation:Value,
+            }
+            let request:Request=match serde_json::from_str(&input) {
+                Ok(value)=>value,
+                Err(_)=>return print_error("Invalid preference request"),
+            };
+            if request.account_id.is_empty() || request.account_id.len()>256
+                || request.expected_origin.is_empty() || request.expected_origin.len()>2048
+                || !request.operation.is_object() {
+                return print_error("Invalid preference request");
+            }
+            let route=match action.as_str(){
+                "review"=>"configuration.cloud.nativeReview",
+                "history"=>"configuration.cloud.nativeHistory",
+                "apply"=>"configuration.cloud.nativeApply",
+                "retry"=>"configuration.cloud.nativeRetry",
+                _=>return print_error("Unsupported preference action"),
+            };
+            (route,json!({"accountId":request.account_id,"expectedOrigin":request.expected_origin,"operation":request.operation}))
+        }
+        DesktopSettingsAction::PrivateCloudSignOut => ("account.signOut", json!({})),
+        DesktopSettingsAction::PrivateCloudCancelSignIn => ("account.signIn.cancel", json!({})),
         DesktopSettingsAction::AgentHooksGet => ("runtimeSettings.get", json!({})),
         DesktopSettingsAction::AgentHooksCas {
             agent_id,
@@ -455,7 +519,14 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
             )
         }
     };
-    match client.request_value(request, &payload).await {
+    let reply=if request.starts_with("configuration.cloud.native") {
+        client.request_value_with_deadline(request,&payload,65_000).await
+    } else if request=="account.signIn.local" {
+        client.request_value_with_deadline(request,&payload,23_000).await
+    } else {
+        client.request_value(request,&payload).await
+    };
+    match reply {
         Ok(data) => {
             // The Host's CAS response is a complete Tab for Classic. The
             // CLI is Native's low-trust readback, so never print its payload.
@@ -496,6 +567,9 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
             // conflict; the UI must fetch fresh Host truth before another CAS.
             let _ = error;
             print_error("Host Hook CAS rejected; refresh and retry")
+        }
+        Err(_) if request.starts_with("configuration.cloud.native") || request=="account.signIn.local" => {
+            print_error("Private cloud operation failed; refresh or review again")
         }
         Err(error) => print_error(error),
     }

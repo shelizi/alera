@@ -1,0 +1,322 @@
+//! Private HTTP and WebSocket boundary, independent of database storage.
+//! The backend MUST enforce private policy; hosted handlers are not adapters.
+use crate::{
+    api_models::*,
+    auth::{AuthContext, TokenService},
+    configuration::PublishConfiguration,
+    database::DatabaseDriver,
+    error::ApiError,
+    mcp_relay::McpRelay,
+    mcp_websocket::{self, RuntimeAuthorizer},
+    private_admission::{self, PrivateAdmission},
+    relay::grant::valid_runtime,
+    signing::JsonWebKeySet,
+};
+use async_trait::async_trait;
+use axum::{
+    extract::{DefaultBodyLimit, Path, Request, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    middleware::{self, Next},
+    response::Response,
+    routing::{get, post},
+    Json, Router,
+};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use url::{Host, Url};
+
+// Password remains an ephemeral request value; deliberately no Debug.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LocalLoginRequest {
+    pub login: String,
+    pub password: String,
+    pub client_id: String,
+    pub client_kind: ClientKind,
+    pub device_name: String,
+}
+
+#[async_trait]
+pub(crate) trait PrivateBackend: Send + Sync {
+    fn driver(&self) -> DatabaseDriver;
+    async fn authenticate(&self, headers: &HeaderMap, scope: &str)
+        -> Result<AuthContext, ApiError>;
+    async fn transaction(
+        &self,
+        request: CreateAuthTransactionRequest,
+    ) -> Result<AuthTransactionResponse, ApiError>;
+    async fn local_login(&self, request: LocalLoginRequest) -> Result<TokenEnvelope, ApiError>;
+    async fn exchange(&self, request: ExchangeAuthRequest) -> Result<TokenEnvelope, ApiError>;
+    async fn refresh(&self, request: RefreshRequest) -> Result<TokenEnvelope, ApiError>;
+    async fn revoke(&self, request: RefreshRequest) -> Result<(), ApiError>;
+    async fn account(&self, auth: &AuthContext) -> Result<AccountDetail, ApiError>;
+    async fn register_identity(
+        &self,
+        auth: &AuthContext,
+        request: RegisterRelayIdentityRequest,
+    ) -> Result<RelayIdentityResponse, ApiError>;
+    async fn grant(
+        &self,
+        auth: &AuthContext,
+        request: RelayGrantRequest,
+    ) -> Result<RelayGrantResponse, ApiError>;
+    async fn discover(&self, auth: &AuthContext) -> Result<RuntimeDiscoveryResponse, ApiError>;
+    async fn create_enrollment(
+        &self,
+        auth: &AuthContext,
+        request: CreateEnrollmentRequest,
+    ) -> Result<EnrollmentResponse, ApiError>;
+    async fn redeem_enrollment(
+        &self,
+        request: RedeemEnrollmentRequest,
+    ) -> Result<MobileEnrollmentTokenResponse, ApiError>;
+    async fn configuration_head(&self, auth: &AuthContext) -> Result<Value, ApiError>;
+    async fn configuration_history(&self, auth: &AuthContext) -> Result<Value, ApiError>;
+    async fn configuration_revision(
+        &self,
+        auth: &AuthContext,
+        request: i64,
+    ) -> Result<Value, ApiError>;
+    async fn configuration_publish(
+        &self,
+        auth: &AuthContext,
+        request: PublishConfiguration,
+    ) -> Result<Value, ApiError>;
+}
+#[derive(Clone)]
+struct ApiState {
+    backend: Arc<dyn PrivateBackend>,
+    tokens: TokenService,
+}
+
+/// Admission, cache policy, request parsing and WebSocket routes are shared.
+/// A backend cannot add hosted-only routes to this boundary.
+pub(crate) fn router(
+    backend: Arc<dyn PrivateBackend>,
+    tokens: TokenService,
+    relay: McpRelay,
+    relay_base: &Url,
+    authorizer: Arc<dyn RuntimeAuthorizer>,
+    admission: PrivateAdmission,
+    socket_limit: usize,
+) -> anyhow::Result<Router> {
+    validate_relay_base(relay_base)?;
+    let state = ApiState { backend, tokens };
+    Ok(Router::new()
+        .route("/health", get(health))
+        .route("/.well-known/jwks.json", get(jwks))
+        .route("/v1/auth/transactions", post(transaction))
+        .route("/v1/auth/exchange", post(exchange))
+        .route("/v1/auth/local/login", post(local_login))
+        .route("/v1/auth/refresh", post(refresh))
+        .route("/v1/auth/revoke", post(revoke))
+        .route("/v1/account", get(account))
+        .route(
+            "/v1/configuration",
+            get(configuration_head).post(configuration_publish),
+        )
+        .route("/v1/configuration/history", get(configuration_history))
+        .route(
+            "/v1/configuration/revisions/{revision}",
+            get(configuration_revision),
+        )
+        .route("/v1/relay/identity", post(register_identity))
+        .route("/v1/relay/grants", post(grant))
+        .route("/v1/mobile/runtimes", get(discover))
+        .route("/v1/mobile/enrollments", post(create_enrollment))
+        .route("/v1/mobile/enrollments/redeem", post(redeem_enrollment))
+        .layer(DefaultBodyLimit::max(
+            private_admission::CONFIGURATION_BODY_LIMIT,
+        ))
+        .with_state(state)
+        .merge(mcp_websocket::router_with_limit(
+            relay,
+            authorizer,
+            socket_limit,
+        ))
+        .route_layer(middleware::from_fn_with_state(
+            admission,
+            private_admission::admit,
+        ))
+        .layer(middleware::from_fn(no_store)))
+}
+
+async fn no_store(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+pub(crate) fn validate_relay_base(url: &Url) -> anyhow::Result<()> {
+    let loopback = match url.host() {
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(Host::Domain(host)) => host == "localhost",
+        None => false,
+    };
+    anyhow::ensure!(
+        url.host().is_some()
+            && (url.scheme() == "wss" || (url.scheme() == "ws" && loopback))
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && url.path().trim_end_matches('/') == "/v1/relay",
+        "relay base must be wss://host/v1/relay (ws only on loopback)"
+    );
+    Ok(())
+}
+
+async fn health(State(s): State<ApiState>) -> Json<Value> {
+    Json(json!({"status":"ok","storage":s.backend.driver().as_str()}))
+}
+async fn jwks(State(s): State<ApiState>) -> Json<JsonWebKeySet> {
+    Json(s.tokens.jwks())
+}
+
+async fn transaction(
+    State(s): State<ApiState>,
+    Json(request): Json<CreateAuthTransactionRequest>,
+) -> Result<Json<AuthTransactionResponse>, ApiError> {
+    if request.client_kind == ClientKind::Runtime && !valid_runtime(&request.client_id) {
+        return Err(ApiError::bad_request(
+            "invalid_runtime_id",
+            "The runtime ID is invalid.",
+        ));
+    }
+    Ok(Json(s.backend.transaction(request).await?))
+}
+
+async fn local_login(
+    State(s): State<ApiState>,
+    Json(request): Json<LocalLoginRequest>,
+) -> Result<Json<TokenEnvelope>, ApiError> {
+    if request.client_kind == ClientKind::Runtime && !valid_runtime(&request.client_id) {
+        return Err(ApiError::bad_request(
+            "invalid_runtime_id",
+            "The runtime ID is invalid.",
+        ));
+    }
+    Ok(Json(s.backend.local_login(request).await?))
+}
+
+async fn exchange(
+    State(s): State<ApiState>,
+    Json(request): Json<ExchangeAuthRequest>,
+) -> Result<Json<TokenEnvelope>, ApiError> {
+    Ok(Json(s.backend.exchange(request).await?))
+}
+
+async fn refresh(
+    State(s): State<ApiState>,
+    Json(request): Json<RefreshRequest>,
+) -> Result<Json<TokenEnvelope>, ApiError> {
+    Ok(Json(s.backend.refresh(request).await?))
+}
+
+async fn revoke(
+    State(s): State<ApiState>,
+    Json(request): Json<RefreshRequest>,
+) -> Result<StatusCode, ApiError> {
+    s.backend.revoke(request).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn account(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<AccountDetail>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "account:read").await?;
+    Ok(Json(s.backend.account(&auth).await?))
+}
+
+async fn register_identity(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<RegisterRelayIdentityRequest>,
+) -> Result<Json<RelayIdentityResponse>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "relay:identity").await?;
+    Ok(Json(s.backend.register_identity(&auth, request).await?))
+}
+
+async fn grant(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<RelayGrantRequest>,
+) -> Result<Json<RelayGrantResponse>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "relay:grant").await?;
+    Ok(Json(s.backend.grant(&auth, request).await?))
+}
+
+async fn discover(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<RuntimeDiscoveryResponse>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "runtime:discover").await?;
+    Ok(Json(s.backend.discover(&auth).await?))
+}
+
+async fn create_enrollment(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateEnrollmentRequest>,
+) -> Result<Json<EnrollmentResponse>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "enrollment:write").await?;
+    Ok(Json(s.backend.create_enrollment(&auth, request).await?))
+}
+
+async fn redeem_enrollment(
+    State(s): State<ApiState>,
+    Json(request): Json<RedeemEnrollmentRequest>,
+) -> Result<Json<MobileEnrollmentTokenResponse>, ApiError> {
+    Ok(Json(s.backend.redeem_enrollment(request).await?))
+}
+
+async fn configuration_head(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let auth = s
+        .backend
+        .authenticate(&headers, "configuration:read")
+        .await?;
+    Ok(Json(s.backend.configuration_head(&auth).await?))
+}
+
+async fn configuration_history(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let auth = s
+        .backend
+        .authenticate(&headers, "configuration:read")
+        .await?;
+    Ok(Json(s.backend.configuration_history(&auth).await?))
+}
+
+async fn configuration_revision(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+    Path(request): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = s
+        .backend
+        .authenticate(&headers, "configuration:read")
+        .await?;
+    Ok(Json(
+        s.backend.configuration_revision(&auth, request).await?,
+    ))
+}
+
+async fn configuration_publish(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<PublishConfiguration>,
+) -> Result<Json<Value>, ApiError> {
+    let auth = s
+        .backend
+        .authenticate(&headers, "configuration:write")
+        .await?;
+    Ok(Json(s.backend.configuration_publish(&auth, request).await?))
+}

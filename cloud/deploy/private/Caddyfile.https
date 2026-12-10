@@ -1,0 +1,45 @@
+{
+	admin off
+	persist_config off
+	http_port 8080
+	https_port 8443
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+		max_header_size 32KiB
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 60s
+		}
+	}
+}
+import /etc/caddy/alera-api.caddy
+
+# The loopback health probe must not need DNS or certificate issuance.
+# All other HTTP traffic redirects to the configured HTTPS hostname.
+http://:8080 {
+	@localHealth {
+		path /health
+		remote_ip 127.0.0.1/32 ::1/128
+	}
+	handle @localHealth {
+		reverse_proxy 127.0.0.1:6769 {
+			header_up X-Alera-Client-IP {client_ip}
+		}
+	}
+	handle {
+		redir https://{$ALERA_PRIVATE_DOMAIN}{uri} 308
+	}
+}
+
+{$ALERA_PRIVATE_DOMAIN} {
+	# Match the actual immediate peer, never client-supplied forwarding headers.
+	@trusted remote_ip {$ALERA_PRIVATE_ALLOWED_CIDRS}
+	handle @trusted {
+		import alera_private_api
+	}
+	handle {
+		respond 403
+	}
+}

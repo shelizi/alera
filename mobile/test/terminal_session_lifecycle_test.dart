@@ -459,6 +459,9 @@ void main() {
     final notifier = container.read(provider.notifier);
 
     final first = notifier.write([1]);
+    // Raw keys in the same microtask are now combined. Await the first
+    // dispatch (not its acknowledgement) to exercise two distinct batches.
+    await _waitUntil(() => client.initialWriteAttempts == 1);
     final second = notifier.write([2]);
     await _waitUntil(() => client.initialWriteAttempts == 2);
     client.firstFailure.complete();

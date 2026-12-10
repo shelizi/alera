@@ -38,6 +38,22 @@ class AleraAccountActions extends _$AleraAccountActions {
     });
   }
 
+  Future<void> signInLocal({
+    required String expectedOrigin,
+    required String login,
+    required String password,
+  }) {
+    return _run(
+      () => ref
+          .read(aleraAccountRepositoryProvider)
+          .signInLocal(
+            expectedOrigin: expectedOrigin,
+            login: login,
+            password: password,
+          ),
+    );
+  }
+
   Future<void> link(AleraIdentityProvider provider) {
     return _run(() async {
       final uri = await ref
@@ -53,6 +69,22 @@ class AleraAccountActions extends _$AleraAccountActions {
 
   Future<void> signOut() {
     return _run(() => ref.read(aleraAccountRepositoryProvider).signOut());
+  }
+
+  Future<void> setPrivateCloudOrigin(String? origin) {
+    return _run(
+      () => ref
+          .read(aleraAccountRepositoryProvider)
+          .setPrivateCloudOrigin(origin),
+    );
+  }
+
+  Future<void> setPrivateCloudEnabled(String expectedOrigin, bool enabled) {
+    return _run(
+      () => ref
+          .read(aleraAccountRepositoryProvider)
+          .setPrivateCloudEnabled(expectedOrigin, enabled),
+    );
   }
 
   Future<void> deleteAccount() {
