@@ -502,6 +502,82 @@ Future<void> _mount(
 
 void main() {
   testWidgets(
+    'History remount restores search, graph zoom and lane for the exact tab',
+    (tester) async {
+      MobileWorkspaceGitCommit row(String id, List<String> parents) =>
+          MobileWorkspaceGitCommit(
+            id: id,
+            summary: id,
+            message: id,
+            author: 'Test',
+            timestamp: 0,
+            parents: parents,
+          );
+      final client = _GitClient()
+        ..customHistory = MobileWorkspaceGitHistory(
+          branch: 'main',
+          commits: [
+            row('merge', List.generate(15, (i) => 'branch-$i')),
+            for (var i = 0; i < 15; i++) row('branch-$i', []),
+          ],
+        );
+      final selectedTab = ValueNotifier('tab-a');
+      addTearDown(selectedTab.dispose);
+      await _mount(
+        tester,
+        client,
+        ValueListenableBuilder<String>(
+          valueListenable: selectedTab,
+          builder: (_, tab, child) => WorkspaceGitHistoryScreen(
+            key: ValueKey(tab),
+            visitScope: tab,
+            hostId: 'host',
+            workspaceId: 'ws',
+            workspaceName: 'Main',
+          ),
+        ),
+      );
+      tester.view.physicalSize = const Size(320, 740);
+      await tester.pumpAndSettle();
+      MobileGitGraphGutter graph() => tester.widget<MobileGitGraphGutter>(
+        find.byType(MobileGitGraphGutter).first,
+      );
+      String query() =>
+          tester.widget<TextField>(find.byType(TextField)).controller!.text;
+      await tester.tap(find.byTooltip('Zoom in graph'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next graph lanes'));
+      await tester.pumpAndSettle();
+      final spacing = graph().spacing;
+      final lane = graph().firstLane;
+      expect(spacing, greaterThan(MobileGitGraphGutter.laneWidth));
+      expect(lane, greaterThan(0));
+      await tester.enterText(find.byType(TextField), 'branch-2');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Show commit list'));
+      await tester.pumpAndSettle();
+      selectedTab.value = 'tab-b';
+      await tester.pumpAndSettle();
+      expect(query(), isEmpty);
+      expect(graph().spacing, MobileGitGraphGutter.laneWidth);
+      expect(graph().firstLane, 0);
+      selectedTab.value = 'tab-a';
+      await tester.pumpAndSettle();
+      expect(query(), 'branch-2');
+      expect(find.byTooltip('Show Git Graph'), findsOneWidget);
+      expect(find.byType(MobileGitGraphGutter), findsNothing);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Show Git Graph'));
+      await tester.pumpAndSettle();
+      expect(graph().spacing, spacing);
+      expect(graph().firstLane, lane);
+      expect(client.historyLimits, [60, 60, 60]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'warm history revisit paints commits before Host reply and gates stale actions',
     (tester) async {
       final client = _GitClient();
@@ -706,7 +782,10 @@ void main() {
       await tester.pumpAndSettle();
       // Stop once automatic loading starts, before completing the deferred page.
       for (var i = 0; i < 100 && client.pendingPage == null; i++) {
-        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await tester.drag(
+          find.byType(CustomScrollView).first,
+          const Offset(0, -500),
+        );
         await tester.pump(const Duration(milliseconds: 50));
       }
       expect(client.pendingPage, isNotNull);

@@ -32,6 +32,22 @@ typedef MobileGitPatchViewport = ({
   double splitOffset,
 });
 
+/// Commit-based reading position, independent of changes above the row.
+typedef MobileGitHistoryAnchor = ({
+  String? commitId,
+  double fraction,
+  double headerOffset,
+});
+
+typedef MobileGitHistoryViewport = ({
+  String query,
+  bool showGraph,
+  bool fitGraph,
+  int firstLane,
+  double laneSpacing,
+  MobileGitHistoryAnchor anchor,
+});
+
 /// A memory-only presentation cache. Cached status, refs and history can be
 /// displayed while a new Host read is pending, but never authorize mutations.
 /// Connection identity is part of every lookup, even when IDs are reused.
@@ -145,6 +161,26 @@ class MobileGitReadCache {
   }
 
   static int? _cost(Object value) {
+    if (value is MobileGitHistoryViewport) {
+      final anchor = value.anchor;
+      if (value.query.length > 1024 ||
+          value.firstLane < 0 ||
+          value.firstLane >= MobileGitGraphBuilder.maxLanes ||
+          !value.laneSpacing.isFinite ||
+          value.laneSpacing < 4 ||
+          value.laneSpacing > 16 ||
+          (anchor.commitId != null &&
+              (anchor.commitId!.isEmpty || anchor.commitId!.length > 128)) ||
+          !anchor.fraction.isFinite ||
+          anchor.fraction < 0 ||
+          anchor.fraction > 1 ||
+          !anchor.headerOffset.isFinite ||
+          anchor.headerOffset < 0 ||
+          anchor.headerOffset > 100000) {
+        return null;
+      }
+      return 192 + value.query.length + (anchor.commitId?.length ?? 0);
+    }
     if (value is MobileGitPatchViewport) {
       if (value.query.length > 1024 ||
           value.match < 0 ||
