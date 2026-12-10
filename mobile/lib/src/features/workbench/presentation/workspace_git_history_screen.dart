@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_graph.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_history_refs.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -125,9 +126,7 @@ class _WorkspaceGitHistoryScreenState
   double _laneSpacing = MobileGitGraphGutter.laneWidth;
   bool _fitGraph = false;
   double _laneDrag = 0;
-  MobileWorkspaceGitHistory? _cachedMetadata;
-  Map<String, List<MobileWorkspaceGitRef>> _refsByCommit = const {};
-  int _unloadedRefs = 0;
+  final _historyRefs = MobileGitHistoryRefs();
   List<MobileWorkspaceGitCommit>? _filteredSource;
   String? _filterText;
   List<MobileWorkspaceGitCommit> _filtered = const [];
@@ -195,20 +194,6 @@ class _WorkspaceGitHistoryScreenState
     _rememberViewport();
   }
 
-  void _updateMetadata(MobileWorkspaceGitHistory history) {
-    if (identical(_cachedMetadata, history)) return;
-    _cachedMetadata = history;
-    final ids = history.commits.map((commit) => commit.id).toSet();
-    final refs = <String, List<MobileWorkspaceGitRef>>{};
-    var unloaded = 0;
-    for (final reference in history.refs) {
-      (refs[reference.commitId] ??= []).add(reference);
-      if (!ids.contains(reference.commitId)) unloaded++;
-    }
-    _refsByCommit = refs;
-    _unloadedRefs = unloaded;
-  }
-
   List<MobileWorkspaceGitCommit> _filter(
     List<MobileWorkspaceGitCommit> commits,
   ) {
@@ -225,8 +210,7 @@ class _WorkspaceGitHistoryScreenState
     _graphSource = null;
     _graph = null;
     _graphBuilder = null;
-    _cachedMetadata = null;
-    _refsByCommit = const {};
+    _historyRefs.clear();
     _filteredSource = null;
     _filtered = const [];
     _searchIndex.clear();
@@ -1065,9 +1049,8 @@ class _WorkspaceGitHistoryScreenState
             final canCheckout = fresh && history.checkoutSupported;
             final detached = history.detachedHead;
             final commits = _filter(history.commits);
-            _updateMetadata(history);
-            final refsByCommit = _refsByCommit;
-            final unloadedRefs = _unloadedRefs;
+            _historyRefs.update(history);
+            final unloadedRefs = _historyRefs.unloaded;
             final hasMore =
                 history.truncated ?? history.commits.length >= _limit;
             final searching = _search.text.trim().isNotEmpty;
@@ -1377,7 +1360,7 @@ class _WorkspaceGitHistoryScreenState
                   title: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (refsByCommit.isNotEmpty)
+                      if (_historyRefs.hasRefs)
                         Text(
                           'Ref',
                           style: Theme.of(context).textTheme.labelMedium,
@@ -1403,21 +1386,11 @@ class _WorkspaceGitHistoryScreenState
                       title: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (refsByCommit[commit.id] case final references?)
+                          if (_historyRefs.labelFor(commit.id) case final reference?)
                             Tooltip(
-                              message: references
-                                  .map(
-                                    (r) =>
-                                        '${r.remote ? 'Remote' : 'Local'}: ${r.name}',
-                                  )
-                                  .join('\n'),
+                              message: reference.tooltip,
                               child: Text(
-                                references
-                                    .map(
-                                      (r) =>
-                                          '${r.favorite ? '★ ' : ''}${r.name}',
-                                    )
-                                    .join(' · '),
+                                reference.label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.labelMedium

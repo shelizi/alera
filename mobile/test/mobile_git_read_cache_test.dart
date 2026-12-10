@@ -38,6 +38,51 @@ MobileWorkspaceGitHistory history(String message, {bool checkout = false}) =>
 
 void main() {
   test(
+    'identical history viewport notifications retain TTL, recency and scope',
+    () {
+      var now = DateTime(2026, 12, 10);
+      final cache = MobileGitReadCache(now: () => now);
+      final source = Object();
+      final view = key('historyViewport', perspective: 'tab-1');
+      const MobileGitHistoryViewport viewport = (
+        query: 'graph',
+        showGraph: true,
+        fitGraph: false,
+        firstLane: 12,
+        laneSpacing: 8.0,
+        anchor: (commitId: 'commit-600', fraction: .25, headerOffset: 0.0),
+      );
+      cache.remember(view, source, viewport);
+      for (var i = 0; i < MobileGitReadCache.maxEntries - 1; i++) {
+        cache.remember(key('status', perspective: i), source, status('file$i'));
+      }
+      now = now.add(const Duration(minutes: 4));
+      for (var i = 0; i < 100; i++) {
+        cache.remember(view, source, viewport);
+      }
+      expect(cache.length, MobileGitReadCache.maxEntries);
+      cache.remember(key('status', perspective: 'new'), source, status('new'));
+      now = now.add(const Duration(minutes: 2));
+      expect(cache.peek<MobileGitHistoryViewport>(view, source), viewport);
+      expect(
+        cache.peek<MobileWorkspaceGitStatus>(
+          key('status', perspective: 0),
+          source,
+        ),
+        isNull,
+      );
+      final replacement = Object();
+      cache.remember(view, replacement, viewport);
+      expect(cache.peek<MobileGitHistoryViewport>(view, replacement), viewport);
+      cache.clear();
+      cache.remember(view, replacement, viewport);
+      expect(cache.length, 1);
+      now = now.add(const Duration(minutes: 6));
+      expect(cache.peek<MobileGitHistoryViewport>(view, replacement), isNull);
+    },
+  );
+
+  test(
     'unchanged status rows are reused but stage flags and metadata are fresh',
     () {
       final old = MobileWorkspaceGitStatus(

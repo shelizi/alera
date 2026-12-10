@@ -149,6 +149,21 @@ class MobileGitReadCache {
   }
 
   void remember(MobileGitReadKey key, Object source, Object value) {
+    // Viewport records are immutable value snapshots. Repeated anchor
+    // notifications can refresh recency/expiry without allocating an entry
+    // or recalculating the cache budget.
+    final saved = _entries[key];
+    if (value is MobileGitHistoryViewport &&
+        saved != null &&
+        identical(saved.source.target, source) &&
+        saved.value == value) {
+      saved.at = _now();
+      if (_entries.keys.last != key) {
+        _entries.remove(key);
+        _entries[key] = saved;
+      }
+      return;
+    }
     _entries.remove(key);
     final cost = _cost(value);
     if (cost == null || cost > maxCodeUnits) return;
@@ -311,7 +326,8 @@ MobileLocalBranchCatalog reuseMobileGitBranchRows(
   MobileLocalBranchCatalog? previous,
   MobileLocalBranchCatalog fresh,
 ) {
-  if (previous == null || identical(previous, fresh) ||
+  if (previous == null ||
+      identical(previous, fresh) ||
       previous.workspaceId != fresh.workspaceId ||
       previous.projectId != fresh.projectId ||
       previous.instanceId != fresh.instanceId) {
@@ -389,11 +405,11 @@ MobileWorkspaceGitHistory reuseMobileGitHistoryRows(
 }
 
 class _GitReadEntry {
-  const _GitReadEntry(this.source, this.value, this.cost, this.at);
+  _GitReadEntry(this.source, this.value, this.cost, this.at);
   final WeakReference<Object> source;
   final Object value;
   final int cost;
-  final DateTime at;
+  DateTime at;
 }
 
 class _GitPending {

@@ -53,19 +53,51 @@ class MobileGitCommitSearch {
     List<MobileWorkspaceGitCommit> commits,
     String query,
   ) {
-    if (!identical(_source, commits)) {
+    // The query is an AND of literal terms. Case, whitespace, duplicate
+    // terms and term order do not change its result.
+    final terms = _terms(query).toSet().toList()..sort();
+    final sameTerms = _equalTerms(_previousTerms, terms);
+    final previous = _source;
+    if (identical(previous, commits) && sameTerms) {
+      lastScannedRows = 0;
+      return _previousMatches;
+    }
+    if (!identical(previous, commits)) {
       final old = _texts;
       _texts = Map.identity();
       _units = 0;
+      // Verified pages and rewrites retain unchanged immutable commit
+      // objects. Re-evaluate only new objects for an unchanged query.
+      final reuseMatches = previous != null && sameTerms && terms.isNotEmpty;
+      final known = reuseMatches
+          ? (Set<MobileWorkspaceGitCommit>.identity()..addAll(previous))
+          : null;
+      final matched = reuseMatches
+          ? (Set<MobileWorkspaceGitCommit>.identity()..addAll(_previousMatches))
+          : null;
+      final matches = <MobileWorkspaceGitCommit>[];
+      lastScannedRows = 0;
       for (final row in commits) {
         final text = old[row];
         if (text != null) _remember(row, text);
+        if (known != null) {
+          if (known.contains(row)) {
+            if (matched!.contains(row)) matches.add(row);
+          } else {
+            lastScannedRows++;
+            if (_matches(row, terms)) matches.add(row);
+          }
+        }
       }
       _source = commits;
+      if (reuseMatches) {
+        _previousTerms = terms;
+        _previousMatches = List.unmodifiable(matches);
+        return _previousMatches;
+      }
       _previousTerms = const [];
       _previousMatches = commits;
     }
-    final terms = _terms(query);
     if (terms.isEmpty) {
       _previousTerms = const [];
       _previousMatches = commits;
@@ -79,16 +111,28 @@ class MobileGitCommitSearch {
     lastScannedRows = candidates.length;
     final matches = <MobileWorkspaceGitCommit>[];
     for (final row in candidates) {
-      var text = _texts[row];
-      if (text == null) {
-        text = _commitText(row);
-        _remember(row, text);
-      }
-      if (terms.every(text.contains)) matches.add(row);
+      if (_matches(row, terms)) matches.add(row);
     }
     _previousTerms = terms;
     _previousMatches = List.unmodifiable(matches);
     return _previousMatches;
+  }
+
+  static bool _equalTerms(List<String> left, List<String> right) {
+    if (left.length != right.length) return false;
+    for (var i = 0; i < left.length; i++) {
+      if (left[i] != right[i]) return false;
+    }
+    return true;
+  }
+
+  bool _matches(MobileWorkspaceGitCommit row, List<String> terms) {
+    var text = _texts[row];
+    if (text == null) {
+      text = _commitText(row);
+      _remember(row, text);
+    }
+    return terms.every(text.contains);
   }
 
   void _remember(MobileWorkspaceGitCommit row, String text) {
