@@ -1832,8 +1832,8 @@ async fn read_mobile_workspace_git_history(
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git history", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        let mut result=workspace_git_history_page(root.canonical_path(), limit, scope, &favorites, &page)?;
         let repo=open_mobile_git_repository(root.canonical_path())?;
+        let mut result=workspace_git_history_page_in_repository(&repo, root.canonical_path(), limit, scope, &favorites, &page)?;
         result["detachedHead"]=json!(repo.head_detached().unwrap_or(false));
         result["checkoutSupported"]=json!(true);
         Ok(result)
@@ -1862,6 +1862,7 @@ fn workspace_git_history_scoped(
     )
 }
 
+#[cfg(test)]
 fn workspace_git_history_page(
     root: &Path,
     limit: usize,
@@ -1870,6 +1871,18 @@ fn workspace_git_history_page(
     page: &MobileGitHistoryPage,
 ) -> HostResult<Value> {
     let repo = open_mobile_git_repository(root)?;
+    workspace_git_history_page_in_repository(&repo, root, limit, scope, favorites, page)
+}
+
+fn workspace_git_history_page_in_repository(
+    repo: &Repository,
+    root: &Path,
+    limit: usize,
+    scope: MobileGitBranchScope,
+    favorites: &[String],
+    page: &MobileGitHistoryPage,
+) -> HostResult<Value> {
+    let favorites: std::collections::HashSet<&str> = favorites.iter().map(String::as_str).collect();
     let reference = repo
         .head()
         .map_err(|_| HostError::state("Workspace has no Git commits."))?;
@@ -1877,11 +1890,11 @@ fn workspace_git_history_page(
     let mut walk = repo
         .revwalk()
         .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
-    let tag_tip = page.selected_tag.as_ref().map(|tag| resolve_mobile_git_tag(&repo, tag)).transpose()?;
+    let tag_tip = page.selected_tag.as_ref().map(|tag| resolve_mobile_git_tag(repo, tag)).transpose()?;
     let refs = if scope == MobileGitBranchScope::Head || tag_tip.is_some() {
         Vec::new()
     } else {
-        mobile_git_branch_refs(&repo)?
+        mobile_git_branch_refs(repo)?
     };
     let selected = refs
         .iter()
@@ -1893,7 +1906,7 @@ fn workspace_git_history_page(
             // Classic stores branch shorthand names. A matching local and remote
             // shorthand is not silently resolved into a different arbitrary ref.
             MobileGitBranchScope::Favorites => {
-                !reference.remote && favorites.contains(&reference.name)
+                !reference.remote && favorites.contains(reference.name.as_str())
             }
         })
         .filter(|reference| {
@@ -1924,6 +1937,9 @@ fn workspace_git_history_page(
         None
     };
     let mut tips = std::collections::HashSet::new();
+    if let Some(oid) = head_oid {
+        tips.insert(oid);
+    }
     for reference in &selected {
         if tips.insert(reference.oid) {
             walk.push(reference.oid)
@@ -1939,7 +1955,7 @@ fn workspace_git_history_page(
             json!({
                 "name": reference.name, "commitId": reference.oid.to_string(),
                 "remote": reference.remote,
-                "favorite": !reference.remote && favorites.contains(&reference.name),
+                "favorite": !reference.remote && favorites.contains(reference.name.as_str()),
             })
         })
         .collect::<Vec<_>>();
@@ -1983,7 +1999,7 @@ fn workspace_git_history_page(
     };
     let roots_digest = fingerprint.clone().finalize();
     let roots_fingerprint = hex::encode(roots_digest);
-    let snapshot_eligible = page.enabled && mobile_workspace_git_history_cache::eligible(&repo);
+    let snapshot_eligible = page.enabled && mobile_workspace_git_history_cache::eligible(repo);
     // Stable scope excludes moving tips but includes the exact registered
     // workspace instance and selected branch/tag. An old proof never grants
     // access to objects; all reused IDs must be in the fresh traversal.
@@ -2042,7 +2058,7 @@ fn workspace_git_history_page(
             for edit in edits {
                 rows.push(match edit {
                     mobile_workspace_git_history_delta::Edit::Reuse(start, len) => json!([start,len]),
-                    mobile_workspace_git_history_delta::Edit::New(id) => mobile_git_history_commit(&repo, id, true)?,
+                    mobile_workspace_git_history_delta::Edit::New(id) => mobile_git_history_commit(repo, id, true)?,
                 });
             }
             let order = mobile_workspace_git_history_delta::order_fingerprint(&proof, truncated, &ids[..count]);
@@ -2077,7 +2093,7 @@ fn workspace_git_history_page(
         if page.enabled {
             fingerprint.update(id.as_bytes());
         }
-        commits.push(mobile_git_history_commit(&repo, id, page.enabled || scope != MobileGitBranchScope::Head)?);
+        commits.push(mobile_git_history_commit(repo, id, page.enabled || scope != MobileGitBranchScope::Head)?);
     }
     let loaded = offset + commits.len();
     response["commits"] = json!(commits);
@@ -2908,6 +2924,27 @@ mod tests {
         let empty =
             workspace_git_history_scoped(&root, 100, MobileGitBranchScope::Favorites, &[]).unwrap();
         assert!(ids(&empty).is_empty());
+        // Many aliases of HEAD must not change the traversed commits, and
+        // favorite lookup must retain exact local-name semantics.
+        for n in 0..128 {
+            repo.reference(&format!("refs/heads/alias/{n:03}"), base, true, "test")
+                .unwrap();
+        }
+        let favorite_names = vec!["feature/local".into(), "feature/local".into(),
+            "alias/007".into(), "origin/feature/remote".into(), "missing".into()];
+        let aliases = workspace_git_history_scoped(&root, 100, MobileGitBranchScope::All, &favorite_names).unwrap();
+        let alias_ids = ids(&aliases);
+        assert_eq!(alias_ids.len(), 3);
+        assert_eq!(alias_ids.last().unwrap(), &base.to_string());
+        assert!(alias_ids.contains(&local.to_string()) && alias_ids.contains(&remote.to_string()));
+        let rows = aliases["refs"].as_array().unwrap();
+        assert_eq!(rows.len(), 131);
+        let favorites = rows.iter().filter(|row| row["favorite"] == true)
+            .map(|row| row["name"].as_str().unwrap()).collect::<std::collections::HashSet<_>>();
+        assert_eq!(favorites, std::collections::HashSet::from(["feature/local", "alias/007"]));
+        let favorites = workspace_git_history_scoped(&root, 100, MobileGitBranchScope::Favorites, &favorite_names).unwrap();
+        assert_eq!(ids(&favorites), vec![local.to_string(), base.to_string()]);
+        assert_eq!(favorites["refs"].as_array().unwrap().len(), 2);
         assert!(
             workspace_git_compare(&root, Some(&base.to_string()), &remote.to_string()).is_err()
         );
