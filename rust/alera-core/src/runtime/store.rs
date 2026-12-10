@@ -31,6 +31,7 @@ const RUNTIME_STORE_BUSY_TIMEOUT: Duration = Duration::from_secs(15);
 #[derive(Clone)]
 pub struct RuntimeStore {
     pool: SqlitePool,
+    pub(super) git_favorites_read_cache: super::git_favorites_store::FavoriteReadCache,
 }
 
 /// Minimal registry observation for single-workspace, read-only Git routes.
@@ -174,7 +175,10 @@ impl RuntimeStore {
             .max_connections(RUNTIME_STORE_MAX_CONNECTIONS)
             .connect_with(options)
             .await?;
-        let store = RuntimeStore { pool };
+        let store = RuntimeStore {
+            pool,
+            git_favorites_read_cache: Default::default(),
+        };
         store.migrate().await?;
         harden_sqlite_files(&path)?;
         Ok(store)

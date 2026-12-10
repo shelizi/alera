@@ -1946,21 +1946,17 @@ async fn read_mobile_workspace_git_history(
     let mut page = MobileGitHistoryPage::from_payload(payload, scope)?;
     page.workspace_identity = Some(json!([workspace.id,workspace.project_id,workspace.instance_id]).to_string());
     let favorites: Vec<String> = if scope == MobileGitBranchScope::Favorites {
-        let snapshot = runtime_store
-            .git_favorites_for_workspace(&workspace.path)
+        runtime_store
+            .git_favorite_branches_for_workspace(&workspace.path)
             .await
             .map_err(|_| {
                 HostError::state("Shared favorites are unavailable for this registered workspace.")
-            })?;
-        serde_json::from_value(snapshot["branches"].clone())
-            .map_err(|_| HostError::state("Invalid shared Git favorites."))?
+            })?
     } else if mobile_workspace_git_history_identity::needs_optional_favorites(scope, &page) {
         // Favorites are optional decorations outside the strict Favorites view.
         runtime_store
-            .git_favorites_for_workspace(&workspace.path)
+            .git_favorite_branches_for_workspace(&workspace.path)
             .await
-            .ok()
-            .and_then(|snapshot| serde_json::from_value(snapshot["branches"].clone()).ok())
             .unwrap_or_default()
     } else {
         Vec::new()

@@ -3,6 +3,7 @@
 //! root), never a Native absolute worktree path or a guessed Git remote.
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,13 @@ const MAX_SCOPES: usize = 512;
 const MAX_BRANCHES: usize = 80;
 const MAX_SCOPE_PROJECTS: usize = 512;
 const MAX_SCOPE_WORKSPACES: usize = 4096;
+// One decoded catalog per opened RuntimeStore (shared by its clones).
+// Larger valid catalogs remain readable, but are not retained.
+const MAX_CACHED_CATALOG_BYTES: usize = 512 * 1024;
+
+#[cfg(test)]
+#[path = "git_favorites_read_cache_tests.rs"]
+mod read_cache_tests;
 
 struct ScopeProject {
     id: String,
@@ -103,11 +111,11 @@ impl Default for FavoriteCatalog {
 }
 
 impl FavoriteCatalog {
-    fn decode(raw: Option<String>) -> Result<Self> {
+    fn decode(raw: Option<&str>) -> Result<Self> {
         let Some(raw) = raw else {
             return Ok(Self::default());
         };
-        let result: Self = serde_json::from_str(&raw)
+        let result: Self = serde_json::from_str(raw)
             .context("Stored Git favorites metadata is malformed; refusing overwrite")?;
         ensure!(
             result.version == 1 && result.scopes.len() <= MAX_SCOPES,
@@ -122,6 +130,36 @@ impl FavoriteCatalog {
 
     fn snapshot(&self, changed: bool) -> Value {
         json!({"scopes":self.scopes, "changed":changed})
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct FavoriteReadCache(Arc<Mutex<Option<(String, Arc<FavoriteCatalog>)>>>);
+
+impl FavoriteReadCache {
+    // The caller MUST fetch the current SQLite row first. Never use time,
+    // timestamps or scope keys to assume the persisted contents are fresh.
+    // Decode and destruction of an evicted catalog happen outside the lock.
+    fn resolve(&self, raw: Option<String>) -> Result<Arc<FavoriteCatalog>> {
+        let Some(raw) = raw else {
+            return Ok(Arc::new(FavoriteCatalog::default()));
+        };
+        if raw.len() > MAX_CACHED_CATALOG_BYTES {
+            return Ok(Arc::new(FavoriteCatalog::decode(Some(&raw))?));
+        }
+        if let Some(hit) = self.0.lock().ok().and_then(|entry| {
+            entry.as_ref().filter(|(previous, _)| previous == &raw)
+                .map(|(_, catalog)| Arc::clone(catalog))
+        }) {
+            return Ok(hit);
+        }
+        // Only successfully validated, immutable values may be cached.
+        let decoded = Arc::new(FavoriteCatalog::decode(Some(&raw))?);
+        let evicted = self.0.lock().ok().and_then(|mut entry| {
+            entry.replace((raw, Arc::clone(&decoded)))
+        });
+        drop(evicted);
+        Ok(decoded)
     }
 }
 
@@ -184,7 +222,7 @@ async fn catalog_in(tx: &mut sqlx::SqliteConnection) -> Result<FavoriteCatalog> 
         .bind(KEY)
         .fetch_optional(&mut *tx)
         .await?;
-    FavoriteCatalog::decode(raw)
+    FavoriteCatalog::decode(raw.as_deref())
 }
 
 async fn persist_in(tx: &mut sqlx::SqliteConnection, catalog: &FavoriteCatalog) -> Result<()> {
@@ -205,13 +243,21 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 impl RuntimeStore {
+    /// A single fresh SQLite observation. Reuse only an exact, previously
+    /// validated copy of these bytes, and release the connection before
+    /// decoding. Mutations use catalog_in inside their own transaction.
+    async fn read_git_favorites_catalog(&self) -> Result<Arc<FavoriteCatalog>> {
+        let raw: Option<String> = sqlx::query_scalar("SELECT value FROM runtimeMetadata WHERE key = ?")
+            .bind(KEY)
+            .fetch_optional(self.pool())
+            .await?;
+        self.git_favorites_read_cache.resolve(raw)
+    }
+
     /// Snapshot of reviewed, non-secret Git favorites, keyed exactly as
     /// Classic's branchFavoritesScopeKey(projectId, relativeGitRoot).
     pub async fn git_favorites_snapshot(&self) -> Result<Value> {
-        let mut tx = self.pool().begin().await?;
-        let value = catalog_in(&mut tx).await?.snapshot(false);
-        tx.commit().await?;
-        Ok(value)
+        Ok(self.read_git_favorites_catalog().await?.snapshot(false))
     }
 
     /// Classic migration is insert-only. Missing/retired project IDs are
@@ -381,13 +427,20 @@ impl RuntimeStore {
         self.git_favorites_for_directory(root,None).await
     }
 
+    /// Typed read for History/Graph: keep the same registered-root resolution
+    /// and validation, but do not round-trip the branch list through JSON.
+    pub async fn git_favorite_branches_for_workspace(&self, root: &str) -> Result<Vec<String>> {
+        let key = self.git_favorites_scope_for_workspace(root).await?;
+        let catalog = self.read_git_favorites_catalog().await?;
+        Ok(catalog.scopes.get(&key).cloned().unwrap_or_default())
+    }
+
     pub async fn git_favorites_for_directory(&self,root:&str,directory:Option<&str>)->Result<Value>{
         let key=self.git_favorites_scope_for_directory(root,directory).await?;
-        let mut tx = self.pool().begin().await?;
-        let catalog = catalog_in(&mut tx).await?;
-        let present = catalog.scopes.contains_key(&key);
-        let branches = catalog.scopes.get(&key).cloned().unwrap_or_default();
-        tx.commit().await?;
+        let catalog = self.read_git_favorites_catalog().await?;
+        let branches = catalog.scopes.get(&key);
+        let present = branches.is_some();
+        let branches = branches.map(Vec::as_slice).unwrap_or_default();
         Ok(json!({"scopeKey":key,"branches":branches,"present":present}))
     }
 
