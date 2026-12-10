@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_graph.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_history_refs.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_history_perf.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -18,6 +19,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_c
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_history_list.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -64,6 +66,7 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
     this.initialTag,
     this.initialHistory,
     this.initialRevalidation,
+    this.initialTiming,
     this.scopeNotice,
     this.visitScope,
   });
@@ -79,6 +82,7 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
   /// When supplied, initialHistory is only a preview until this same saved
   /// ref resolver confirms its exact selection and current history.
   final Future<MobileGitInitialHistory?>? initialRevalidation;
+  final MobileGitHistoryTiming? initialTiming;
   final String? scopeNotice;
   final String? visitScope;
 
@@ -100,6 +104,7 @@ class _WorkspaceGitHistoryScreenState
   MobileGitReadKey? _displayKey;
   Object? _displaySource;
   bool _historyReady = false;
+  MobileGitHistoryTiming? _loadTiming;
   late final _readCache = ref.read(mobileGitReadCacheProvider);
   MobileGitReadKey get _cacheKey {
     final seed = widget.initialHistory;
@@ -440,8 +445,54 @@ class _WorkspaceGitHistoryScreenState
   @override
   void initState() {
     super.initState();
-    _history = _fetch(initial: true);
+    _history = _loadInitial();
   }
+
+  // The saved-ref resolver already validated this exact first page. Adopt it
+  // synchronously when the connection is still current; no extra pending
+  // frame or transient "previous history" banner for fresh data.
+  Future<MobileWorkspaceGitHistory> _loadInitial() {
+    final seed = widget.initialHistory;
+    final source = ref.read(
+      hostConnectionControllerProvider(widget.hostId),
+    ).asData?.value;
+    final key = _cacheKey;
+    if (widget.initialRevalidation != null ||
+        seed == null ||
+        source == null ||
+        !_matchesSeed(seed, key, source, _scope, _selectedBranch) ||
+        _selectedTag != null) {
+      return _fetch(initial: true);
+    }
+    final timing = widget.initialTiming ??
+        ref.read(mobileGitHistoryPerfProvider)?.begin('historyOpen');
+    _loadTiming = timing;
+    _adoptViewport(source);
+    _displayKey = key;
+    _displaySource = source;
+    _displayHistory = seed.history;
+    _historyReady = true;
+    timing?.dataReady(
+      commits: seed.history.commits.length,
+      refs: seed.history.refs.length,
+    );
+    return SynchronousFuture(seed.history);
+  }
+
+  bool _matchesSeed(
+    MobileGitInitialHistory seed,
+    MobileGitReadKey key,
+    Object source,
+    MobileGitBranchScope scope,
+    MobileGitSelectedBranch? branch,
+  ) =>
+      seed.key == key &&
+      identical(seed.source, source) &&
+      !seed.history.unchanged &&
+      seed.history.paged &&
+      seed.history.branchScope == scope.wireName &&
+      sameMobileGitBranch(branch, seed.history.selectedBranch) &&
+      seed.history.selectedTag == null;
 
   @override
   void dispose() {
@@ -451,6 +502,11 @@ class _WorkspaceGitHistoryScreenState
   }
 
   Future<MobileWorkspaceGitHistory> _fetch({bool initial = false}) async {
+    final timing = (initial && _generation == 0 ? widget.initialTiming : null) ??
+        ref.read(mobileGitHistoryPerfProvider)?.begin(
+          initial && _generation == 0 ? 'historyOpen' : 'historyReload',
+        );
+    _loadTiming = timing;
     final scope = _scope;
     final limit = _limit;
     final selectedBranch = _selectedBranch;
@@ -493,63 +549,61 @@ class _WorkspaceGitHistoryScreenState
         }
       }
       if (seed != null &&
-          (seed.key != key ||
-              !identical(seed.source, client) ||
-              seed.history.unchanged ||
-              !seed.history.paged ||
-              seed.history.branchScope != scope.wireName ||
-              !sameMobileGitBranch(selectedBranch, seed.history.selectedBranch) ||
-              seed.history.selectedTag != null)) {
+          (!_matchesSeed(seed, key, client, scope, selectedBranch) ||
+              selectedTag != null)) {
         throw StateError('Saved Git history connection or scope changed.');
       }
       final result = seed != null
           ? seed.history
-          : await _readCache.load<MobileWorkspaceGitHistory>(
-        key,
-        client,
-        () async {
-          final history =
-              previous != null &&
-                  previous.snapshot != null &&
-                  client.supportsWorkspaceGitHistoryPaging
-              ? await client.refreshWorkspaceGitHistorySnapshot(
-                  widget.workspaceId,
-                  previous: previous,
-                  limit: limit,
-                )
-              : selectedTag != null
-              ? await client.loadWorkspaceGitTagHistoryPage(
-                  widget.workspaceId,
-                  tag: selectedTag,
-                  limit: limit,
-                )
-              : client.supportsWorkspaceGitHistoryPaging
-              ? await client.loadWorkspaceGitHistoryPage(
-                  widget.workspaceId,
-                  scope: scope,
-                  selectedBranch: selectedBranch,
-                  limit: limit,
-                )
-              : scope == MobileGitBranchScope.head
-              ? await client.loadWorkspaceGitHistory(
-                  widget.workspaceId,
-                  limit: limit,
-                )
-              : await client.loadWorkspaceGitBranchHistory(
-                  widget.workspaceId,
-                  scope: scope,
-                  limit: limit,
-                );
-          if (history.unchanged ||
-              history.branchScope != scope.wireName ||
-              !sameMobileGitBranch(selectedBranch, history.selectedBranch) ||
-              !sameMobileGitTag(selectedTag, history.selectedTag)) {
-            throw StateError('Git history scope changed.');
-          }
-          return reuseMobileGitHistoryRows(previous, history);
-        },
-        joinInitial: initial,
-      );
+          : await timing.timeShared(
+              () => _readCache.load<MobileWorkspaceGitHistory>(
+                key,
+                client,
+                () async {
+                  final history = await timing.timeClient(
+                    () => previous != null &&
+                            previous.snapshot != null &&
+                            client.supportsWorkspaceGitHistoryPaging
+                        ? client.refreshWorkspaceGitHistorySnapshot(
+                            widget.workspaceId,
+                            previous: previous,
+                            limit: limit,
+                          )
+                        : selectedTag != null
+                        ? client.loadWorkspaceGitTagHistoryPage(
+                            widget.workspaceId,
+                            tag: selectedTag,
+                            limit: limit,
+                          )
+                        : client.supportsWorkspaceGitHistoryPaging
+                        ? client.loadWorkspaceGitHistoryPage(
+                            widget.workspaceId,
+                            scope: scope,
+                            selectedBranch: selectedBranch,
+                            limit: limit,
+                          )
+                        : scope == MobileGitBranchScope.head
+                        ? client.loadWorkspaceGitHistory(
+                            widget.workspaceId,
+                            limit: limit,
+                          )
+                        : client.loadWorkspaceGitBranchHistory(
+                            widget.workspaceId,
+                            scope: scope,
+                            limit: limit,
+                          ),
+                  );
+                  if (history.unchanged ||
+                      history.branchScope != scope.wireName ||
+                      !sameMobileGitBranch(selectedBranch, history.selectedBranch) ||
+                      !sameMobileGitTag(selectedTag, history.selectedTag)) {
+                    throw StateError('Git history scope changed.');
+                  }
+                  return reuseMobileGitHistoryRows(previous, history);
+                },
+                joinInitial: initial,
+              ),
+            );
       if (!mounted ||
           generation != _generation ||
           key != _cacheKey ||
@@ -575,8 +629,13 @@ class _WorkspaceGitHistoryScreenState
           !fresh.commits.any((commit) => commit.id == _comparisonBase)) {
         _comparisonBase = null;
       }
+      timing?.dataReady(commits: fresh.commits.length, refs: fresh.refs.length);
       return fresh;
     } on Object catch (error, trace) {
+      // The saved-ref parent owns failures during preview revalidation.
+      // A local/remote identity change remounts the child and continues
+      // the same timing attempt, rather than reporting a false failure.
+      if (revalidation == null) timing?.fail();
       _logger.warning('Could not load mobile Git history', error, trace);
       rethrow;
     }
@@ -1388,6 +1447,19 @@ class _WorkspaceGitHistoryScreenState
                 ),
             ];
             final viewportKey = _viewportKey;
+            final timing = _loadTiming;
+            if (timing != null && !timing.finished) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted &&
+                    identical(_loadTiming, timing) &&
+                    identical(_displayHistory, history) &&
+                    _currentSource &&
+                    _displayKey == _cacheKey &&
+                    (!fresh || _freshHistory)) {
+                  timing.frame(fresh: fresh);
+                }
+              });
+            }
             return RefreshIndicator(
               onRefresh: _refresh,
               child: MobileGitHistoryList(

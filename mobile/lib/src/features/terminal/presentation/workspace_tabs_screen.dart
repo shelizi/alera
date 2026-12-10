@@ -30,6 +30,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_sw
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_new_tab_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_history_perf.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_navigation.dart';

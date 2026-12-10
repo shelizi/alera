@@ -16,6 +16,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_vie
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_history_perf.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,6 +68,7 @@ class _GraphRuntime implements MobileRuntimeClient {
   _GraphRuntime({this.savedBranchSupported = false});
   final bool savedBranchSupported;
   Completer<MobileWorkspaceGitHistory>? nextSaved;
+  Duration? readDelay;
   final requests = <(String, MobileGitBranchScope, String?, int)>[];
   @override
   bool get supportsWorkspaceGitHistory => true;
@@ -90,6 +92,9 @@ class _GraphRuntime implements MobileRuntimeClient {
     int limit = 60,
   }) async {
     requests.add((workspaceId, scope, selectedBranch?.name, limit));
+    if (readDelay case final Duration delay) {
+      await Future<void>.delayed(delay);
+    }
     return _page(scope, selectedBranch);
   }
 
@@ -105,6 +110,9 @@ class _GraphRuntime implements MobileRuntimeClient {
     final pending = nextSaved;
     nextSaved = null;
     if (pending != null) return pending.future;
+    if (readDelay case final Duration delay) {
+      await Future<void>.delayed(delay);
+    }
     return _page(
       MobileGitBranchScope.all,
       const MobileGitSelectedBranch(name: 'feature/topic', remote: false),
@@ -744,6 +752,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final runtime = _GraphRuntime(savedBranchSupported: savedBranchSupported);
+      final samples = <Map<String, Object?>>[];
+      final perf = MobileGitHistoryPerf(
+        nowUs: () => tester.binding.clock.now().microsecondsSinceEpoch,
+        emit: samples.add,
+      );
       final client = _GraphTabClient()
         ..tabs = [
           fakeTab(id: 'term', title: 'Terminal'),
@@ -783,6 +796,7 @@ void main() {
             hostConnectionControllerProvider.overrideWith2(
               (_) => _GraphConnection(runtime),
             ),
+            mobileGitHistoryPerfProvider.overrideWithValue(perf),
           ],
           child: const MaterialApp(
             home: WorkspaceTabsScreen(
@@ -809,6 +823,9 @@ void main() {
       expect(client.attachments, isEmpty);
       expect(find.text('2/4'), findsOneWidget);
 
+      // Controlled per-client delay on the actual Graph widget path.
+      runtime.readDelay = const Duration(milliseconds: 200);
+      samples.clear();
       // Graph navigation uses the title to avoid stealing graph lane panning.
       await tester.timedDragFrom(
         tester.getCenter(find.text('Workspace')),
@@ -827,6 +844,18 @@ void main() {
       ]);
       expect(find.text('A real commit'), findsOneWidget);
       expect(client.attachments, isEmpty);
+
+      final measured = samples.single;
+      expect(measured['entry'], 'graphOpen');
+      expect(measured['outcome'], 'ok');
+      expect(measured['clientCalls'], savedBranchSupported ? 1 : 2);
+      expect(measured['clientWaitUs'], savedBranchSupported ? 200000 : 400000);
+      expect(measured['firstFrameCached'], isFalse);
+      expect(measured['firstFrameUs'], measured['freshFrameUs']);
+      expect(measured['freshFrameUs'] as int,
+          greaterThanOrEqualTo(savedBranchSupported ? 200000 : 400000));
+      debugPrint('Saved graph cold controlled timing (modern=$savedBranchSupported): $measured');
+      runtime.readDelay = null;
 
       await tester.timedDragFrom(
         tester.getCenter(find.text('Workspace')),
@@ -888,6 +917,11 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       var now = DateTime(2026, 12, 10);
       final cache = MobileGitReadCache(now: () => now);
+      final samples = <Map<String, Object?>>[];
+      final perf = MobileGitHistoryPerf(
+        nowUs: () => tester.binding.clock.now().microsecondsSinceEpoch,
+        emit: samples.add,
+      );
       final runtime = _GraphRuntime(savedBranchSupported: true);
       var activeRuntime = runtime;
       final client = _GraphTabClient()
@@ -915,6 +949,7 @@ void main() {
               (_) => _GraphConnection(runtime, currentClient: () => activeRuntime),
             ),
             mobileGitReadCacheProvider.overrideWithValue(cache),
+            mobileGitHistoryPerfProvider.overrideWithValue(perf),
           ],
           child: const MaterialApp(
             home: WorkspaceTabsScreen(
@@ -950,6 +985,7 @@ void main() {
       final requestRuntime = activeRuntime;
       final expectedRequests = requestRuntime.requests.length + 1;
       requestRuntime.nextSaved = pending;
+      samples.clear();
       if (outcome == 'expired') {
         now = now.add(const Duration(minutes: 6));
       }
@@ -963,6 +999,7 @@ void main() {
       ));
       final screen = find.byType(WorkspaceGitHistoryScreen);
       State? previewState;
+      expect(samples, isEmpty, reason: 'a preview is not a verified load');
       if (outcome == 'expired' ||
           outcome == 'connection replaced before revisit') {
         expect(screen, findsNothing);
@@ -994,6 +1031,10 @@ void main() {
         ));
         await tester.pumpAndSettle();
         expect(find.textContaining('connection changed'), findsOneWidget);
+        final failed = samples.single;
+        expect(failed['outcome'], 'failed');
+        expect(failed['firstFrameCached'], isTrue);
+        expect(failed['freshFrameUs'], isNull);
         expect(screen, findsNothing);
         expect(find.text('A real commit'), findsNothing);
         final retry = Completer<MobileWorkspaceGitHistory>();
@@ -1016,6 +1057,10 @@ void main() {
         pending.completeError(StateError('Saved Git branch is missing or ambiguous.'));
         await tester.pumpAndSettle();
         expect(find.textContaining('missing or ambiguous'), findsOneWidget);
+        final failed = samples.single;
+        expect(failed['outcome'], 'failed');
+        expect(failed['firstFrameCached'], isTrue);
+        expect(failed['freshFrameUs'], isNull);
         expect(find.text('A real commit'), findsNothing);
         expect(screen, findsNothing);
         final retry = Completer<MobileWorkspaceGitHistory>();
@@ -1060,6 +1105,19 @@ void main() {
           isFalse,
         );
         expect(requestRuntime.requests.length, expectedRequests);
+        final measured = samples.single;
+        expect(measured['entry'], 'graphOpen');
+        expect(measured['outcome'], 'ok');
+        expect(measured['clientCalls'], 1);
+        expect(measured['clientWaitUs'] as int, greaterThanOrEqualTo(300000));
+        expect(measured['firstFrameCached'], previewState != null);
+        if (previewState != null) {
+          expect(measured['firstFrameUs'] as int, lessThan(300000));
+          expect(measured['freshFrameUs'] as int, greaterThanOrEqualTo(300000));
+        } else {
+          expect(measured['firstFrameUs'], measured['freshFrameUs']);
+        }
+        debugPrint('Saved graph revisit controlled timing ($outcome): $measured');
       }
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);

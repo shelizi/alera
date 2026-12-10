@@ -30,6 +30,7 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
   late Future<_GraphPerspective> _perspective;
   _GraphPerspective? _preview;
   Future<MobileGitInitialHistory?>? _previewRevalidation;
+  MobileGitHistoryTiming? _loadTiming;
 
   @override
   void initState() {
@@ -87,8 +88,19 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
   }
 
   void _beginResolve() {
+    final timing = ref.read(mobileGitHistoryPerfProvider)?.begin('graphOpen');
+    _loadTiming = timing;
     _preview = _cachedPerspective();
-    final future = _resolve();
+    var future = _resolve(timing);
+    if (timing != null) {
+      future = future.then(
+        (value) => value,
+        onError: (Object error, StackTrace trace) {
+          timing.fail();
+          Error.throwWithStackTrace(error, trace);
+        },
+      );
+    }
     _perspective = future;
     // Only the matching cache entry can paint while this request is pending.
     // The child waits on the same resolver, not a second Host read.
@@ -105,7 +117,7 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
     );
   }
 
-  Future<_GraphPerspective> _resolve() async {
+  Future<_GraphPerspective> _resolve(MobileGitHistoryTiming? timing) async {
     final payload = widget.tab.payload;
     final root = payload['gitDiffRoot'];
     final file = payload['gitHistoryFilePath'];
@@ -149,18 +161,22 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
         final key = _savedBranchKey(selectedRef);
         final cache = ref.read(mobileGitReadCacheProvider);
         final previous = cache.peek<MobileWorkspaceGitHistory>(key, client);
-        final history = await cache.load<MobileWorkspaceGitHistory>(
-          key,
-          client,
-          () async => reuseMobileGitHistoryRows(
-            previous,
-            await client.loadWorkspaceGitSavedBranchHistory(
-              key.workspace,
-              selectedRef,
+        final history = await timing.timeShared(
+          () => cache.load<MobileWorkspaceGitHistory>(
+            key,
+            client,
+            () async => reuseMobileGitHistoryRows(
+              previous,
+              await timing.timeClient(
+                () => client.loadWorkspaceGitSavedBranchHistory(
+                  key.workspace,
+                  selectedRef,
+                ),
+              ),
             ),
+            joinInitial: true,
+            discardOnError: true,
           ),
-          joinInitial: true,
-          discardOnError: true,
         );
         if (!mounted ||
             widget.hostId != key.host ||
@@ -175,10 +191,12 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
         branch = history.selectedBranch;
         initialHistory = (key: key, source: client, history: history);
       } else {
-        final catalog = await client.loadWorkspaceGitHistoryPage(
-          widget.workspace.id,
-          scope: MobileGitBranchScope.all,
-          limit: 1,
+        final catalog = await timing.timeClient(
+          () => client.loadWorkspaceGitHistoryPage(
+            widget.workspace.id,
+            scope: MobileGitBranchScope.all,
+            limit: 1,
+          ),
         );
         // Do not assume origin/* is remote: local branches may have that name.
         final matches = catalog.refs
@@ -275,6 +293,7 @@ class _DesktopGitHistoryTabState extends ConsumerState<_DesktopGitHistoryTab> {
               initialBranch: perspective.branch,
               initialHistory: perspective.initialHistory,
               initialRevalidation: waiting ? _previewRevalidation : null,
+              initialTiming: _loadTiming,
               scopeNotice: perspective.notice,
               visitScope: widget.tab.id,
             ),
