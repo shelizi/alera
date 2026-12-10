@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use cap_std::fs::Dir;
-use same_file::Handle;
 
 use super::{
     collect_workspace_directory_entries_from_dir, open_workspace_directory_from_root,
@@ -15,6 +14,10 @@ use super::{
 
 const MAX_DIRECTORIES: usize = 512;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
+// Seed a stable resident segment, leaving at least a quarter of both
+// budgets for new directories. A sequential scan must not evict residents.
+const RESIDENT_DIRECTORIES: usize = MAX_DIRECTORIES * 3 / 4;
+const RESIDENT_BYTES: usize = MAX_BYTES * 3 / 4;
 const TTL: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -30,8 +33,71 @@ impl Key {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+struct DirectoryIdentity {
+    volume: u64,
+    file: [u8; 16],
+}
+
+// Keep only the identity value. Retaining a cloned directory handle can
+// prevent rename/delete on Windows, even when the search is idle.
+#[cfg(windows)]
+fn directory_identity(directory: &Dir) -> Option<DirectoryIdentity> {
+    use std::os::windows::io::AsRawHandle;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileInformationByHandleEx(
+            handle: *mut std::ffi::c_void,
+            class: i32,
+            information: *mut std::ffi::c_void,
+            size: u32,
+        ) -> i32;
+    }
+    let file = directory.try_clone().ok()?.into_std_file();
+    let mut identity = DirectoryIdentity {
+        volume: 0,
+        file: [0; 16],
+    };
+    // SAFETY: FILE_ID_INFO consists of a u64 volume serial number and a
+    // 16-byte file ID. Both the handle and aligned output live across the call.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            18, // FileIdInfo
+            (&mut identity as *mut DirectoryIdentity).cast(),
+            std::mem::size_of::<DirectoryIdentity>() as u32,
+        )
+    };
+    if ok == 0 || identity.file == [0; 16] {
+        None
+    } else {
+        Some(identity)
+    }
+}
+
+#[cfg(unix)]
+fn directory_identity(directory: &Dir) -> Option<DirectoryIdentity> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = directory
+        .try_clone()
+        .ok()?
+        .into_std_file()
+        .metadata()
+        .ok()?;
+    Some(DirectoryIdentity {
+        volume: metadata.dev(),
+        file: u128::from(metadata.ino()).to_le_bytes(),
+    })
+}
+
+#[cfg(not(any(windows, unix)))]
+fn directory_identity(_directory: &Dir) -> Option<DirectoryIdentity> {
+    None
+}
+
 struct Stamp {
-    identity: Handle,
+    identity: DirectoryIdentity,
     modified: SystemTime,
 }
 
@@ -42,7 +108,7 @@ fn modified(directory: &Dir) -> Option<SystemTime> {
 impl Stamp {
     fn read(directory: &Dir) -> Option<Self> {
         Some(Self {
-            identity: Handle::from_file(directory.try_clone().ok()?.into_std_file()).ok()?,
+            identity: directory_identity(directory)?,
             modified: modified(directory)?,
         })
     }
@@ -58,12 +124,16 @@ struct Snapshot {
     created: Instant,
     last_use: u64,
     cost: usize,
+    resident: bool,
 }
 
 #[derive(Default)]
 struct State {
     entries: HashMap<Key, Snapshot>,
     bytes: usize,
+    resident_count: usize,
+    resident_bytes: usize,
+    next_expiry: Option<Instant>,
     epoch: u64,
     clock: u64,
 }
@@ -72,6 +142,67 @@ impl State {
     fn remove(&mut self, key: &Key) {
         if let Some(old) = self.entries.remove(key) {
             self.bytes -= old.cost;
+            if old.resident {
+                self.resident_count -= 1;
+                self.resident_bytes -= old.cost;
+            }
+        }
+    }
+
+    fn recount(&mut self) {
+        self.bytes = 0;
+        self.resident_count = 0;
+        self.resident_bytes = 0;
+        self.next_expiry = None;
+        for entry in self.entries.values() {
+            self.bytes += entry.cost;
+            let expiry = entry.created + TTL;
+            self.next_expiry = Some(self.next_expiry.map_or(expiry, |old| old.min(expiry)));
+            if entry.resident {
+                self.resident_count += 1;
+                self.resident_bytes += entry.cost;
+            }
+        }
+    }
+
+    fn expire(&mut self) {
+        if self
+            .next_expiry
+            .is_none_or(|expiry| Instant::now() < expiry)
+        {
+            return;
+        }
+        self.entries
+            .retain(|_, entry| entry.created.elapsed() < TTL);
+        self.recount();
+    }
+
+    fn resident_fits(&self, cost: usize) -> bool {
+        self.resident_count < RESIDENT_DIRECTORIES
+            && cost <= RESIDENT_BYTES.saturating_sub(self.resident_bytes)
+    }
+
+    fn promote(&mut self, key: &Key, cost: usize) {
+        if cost > RESIDENT_BYTES {
+            return;
+        }
+        while !self.resident_fits(cost) {
+            let Some((_, entry)) = self
+                .entries
+                .iter_mut()
+                .filter(|(_, entry)| entry.resident)
+                .min_by_key(|(_, entry)| entry.last_use)
+            else {
+                return;
+            };
+            entry.resident = false;
+            self.resident_count -= 1;
+            self.resident_bytes -= entry.cost;
+        }
+        if let Some(entry) = self.entries.get_mut(key) {
+            entry.resident = true;
+            self.resident_count += 1;
+            self.resident_bytes += entry.cost;
         }
     }
 
@@ -80,7 +211,7 @@ impl State {
         // must not repopulate this cache after an observed change.
         self.epoch = self.epoch.wrapping_add(1);
         self.entries.retain(|key, _| !affected(key));
-        self.bytes = self.entries.values().map(|entry| entry.cost).sum();
+        self.recount();
     }
 
     fn lookup(&mut self, key: &Key, stamp: &Stamp) -> Option<Arc<[WorkspaceDirectoryEntry]>> {
@@ -95,7 +226,13 @@ impl State {
         self.clock = self.clock.wrapping_add(1);
         let entry = self.entries.get_mut(key)?;
         entry.last_use = self.clock;
-        Some(Arc::clone(&entry.entries))
+        let rows = Arc::clone(&entry.entries);
+        let cost = entry.cost;
+        let resident = entry.resident;
+        if !resident {
+            self.promote(key, cost);
+        }
+        Some(rows)
     }
 
     fn insert(&mut self, key: Key, stamp: Stamp, rows: &[WorkspaceDirectoryEntry], epoch: u64) {
@@ -118,35 +255,58 @@ impl State {
             return;
         }
         self.remove(&key);
+        if !self.resident_fits(cost)
+            || self.entries.len() >= MAX_DIRECTORIES
+            || self.bytes + cost > MAX_BYTES
+        {
+            self.expire();
+        }
+        // Reject a large one-off snapshot if admitting it would displace
+        // residents. It can still be searched directly without caching.
+        if cost > MAX_BYTES.saturating_sub(self.resident_bytes) {
+            return;
+        }
+        let resident = self.resident_fits(cost);
         while self.entries.len() >= MAX_DIRECTORIES || self.bytes + cost > MAX_BYTES {
             let Some(oldest) = self
                 .entries
                 .iter()
+                .filter(|(_, entry)| !entry.resident)
                 .min_by_key(|(_, entry)| entry.last_use)
                 .map(|(key, _)| key.clone())
             else {
-                break;
+                return;
             };
             self.remove(&oldest);
         }
         self.clock = self.clock.wrapping_add(1);
+        let created = Instant::now();
+        let expiry = created + TTL;
+        self.next_expiry = Some(self.next_expiry.map_or(expiry, |old| old.min(expiry)));
         self.bytes += cost;
+        if resident {
+            self.resident_count += 1;
+            self.resident_bytes += cost;
+        }
         self.entries.insert(
             key,
             Snapshot {
                 stamp,
                 entries: Arc::from(rows),
-                created: Instant::now(),
+                created,
                 last_use: self.clock,
                 cost,
+                resident,
             },
         );
     }
 }
 
 /// Host-owned cache, shared by searches but not persisted. Each snapshot
-/// has a fixed 20-second lifetime and one directory identity handle. The
+/// has a fixed 20-second lifetime and a directory identity value. The
 /// memory budget is an accounting bound, not an allocator measurement.
+/// A stable resident segment plus rolling admission avoids the repeated
+/// sequential-scan thrash of a single global LRU.
 #[derive(Default)]
 pub struct WorkspaceFilenameSnapshotCache {
     state: Mutex<State>,
@@ -443,8 +603,135 @@ mod tests {
             0,
         );
         assert!(state.entries.contains_key(&key(0)));
-        assert!(!state.entries.contains_key(&key(1)));
+        assert!(state.entries.contains_key(&key(1)));
+        assert!(!state.entries.contains_key(&key(RESIDENT_DIRECTORIES)));
         assert_eq!(state.entries.len(), MAX_DIRECTORIES);
         assert!(state.bytes <= MAX_BYTES);
+        // A reused rolling entry can replace an old resident, without
+        // exceeding either accounting budget.
+        let hot = key(RESIDENT_DIRECTORIES + 1);
+        assert!(state
+            .lookup(&hot, &Stamp::read(&directory).unwrap())
+            .is_some());
+        assert!(state.entries[&hot].resident);
+        assert!(!state.entries[&key(1)].resident);
+        state.insert(
+            key(MAX_DIRECTORIES + 1),
+            Stamp::read(&directory).unwrap(),
+            &[],
+            0,
+        );
+        assert!(state.entries.contains_key(&hot));
+        assert!(!state.entries.contains_key(&key(1)));
+        assert_eq!(state.resident_count, RESIDENT_DIRECTORIES);
+        assert_eq!(state.entries.len(), MAX_DIRECTORIES);
+        assert_eq!(
+            state.bytes,
+            state
+                .entries
+                .values()
+                .map(|entry| entry.cost)
+                .sum::<usize>()
+        );
+        assert!(state.resident_bytes <= RESIDENT_BYTES);
+        assert!(state.bytes <= MAX_BYTES);
+    }
+
+    #[test]
+    fn filename_snapshot_cache_large_workspace_retains_hits_across_full_scans() {
+        use super::super::WorkspaceFilenameSearchCursor;
+        const CHILDREN: usize = 640;
+        let temp = tempfile::tempdir().unwrap();
+        for i in 0..CHILDREN {
+            let dir = temp.path().join(format!("dir{i:04}"));
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("alpha.txt"), b"a").unwrap();
+            fs::write(dir.join("beta.txt"), b"b").unwrap();
+        }
+        // Reference the previous single-LRU admission policy on precisely
+        // the same stable directory order, independent of disk timing.
+        let mut old = std::collections::VecDeque::new();
+        let mut old_warm_hits = 0;
+        for round in 0..2 {
+            for i in 0..=CHILDREN {
+                if let Some(pos) = old.iter().position(|key| *key == i) {
+                    old.remove(pos);
+                    if round == 1 {
+                        old_warm_hits += 1;
+                    }
+                } else if old.len() == MAX_DIRECTORIES {
+                    old.pop_front();
+                }
+                old.push_back(i);
+            }
+        }
+        assert_eq!(old_warm_hits, 0);
+        let cache = Arc::new(WorkspaceFilenameSnapshotCache::default());
+        let run = |query: &str| {
+            let root = open_workspace_file_root(temp.path().to_str().unwrap()).unwrap();
+            let mut cursor = WorkspaceFilenameSearchCursor::new(root, query, false)
+                .unwrap()
+                .with_snapshot_cache(Arc::clone(&cache));
+            let started = Instant::now();
+            let mut count = 0;
+            loop {
+                let page = cursor.next_page(50).unwrap();
+                count += page.entries.len();
+                if !page.has_more {
+                    return (
+                        count,
+                        page.scanned_directories,
+                        page.cached_directories,
+                        started.elapsed().as_millis(),
+                    );
+                }
+            }
+        };
+        let cold = run("alpha");
+        let warm = run("beta");
+        assert_eq!((cold.0, cold.1, cold.2), (CHILDREN, CHILDREN as u64 + 1, 0));
+        assert_eq!((warm.0, warm.1), (CHILDREN, CHILDREN as u64 + 1));
+        assert_eq!(warm.2, RESIDENT_DIRECTORIES as u64);
+        let state = cache.state.lock().unwrap();
+        assert_eq!(state.entries.len(), MAX_DIRECTORIES);
+        assert!(state.bytes <= MAX_BYTES);
+        assert!(state.resident_bytes <= RESIDENT_BYTES);
+        println!("FILENAME_LARGE_CACHE_BENCH old_warm_hits={old_warm_hits} cold={cold:?} warm={warm:?} retained_bytes={}", state.bytes);
+    }
+
+    #[test]
+    fn filename_snapshot_cache_rejects_replaced_directory_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let child = temp.path().join("child");
+        fs::create_dir(&child).unwrap();
+        fs::write(child.join("old.txt"), b"old").unwrap();
+        let root = open_workspace_file_root(temp.path().to_str().unwrap()).unwrap();
+        let cache = WorkspaceFilenameSnapshotCache::default();
+        assert!(!cache.read(&root, "child", false, "old").unwrap().1);
+        assert!(cache.read(&root, "child", false, "old").unwrap().1);
+        fs::rename(&child, temp.path().join("moved")).unwrap();
+        fs::create_dir(&child).unwrap();
+        fs::write(child.join("new.txt"), b"new").unwrap();
+        // Even if the filesystem reports the same modification time,
+        // identity alone must reject the previous directory snapshot.
+        let replacement =
+            Stamp::read(&open_workspace_directory_from_root(&root, "child").unwrap()).unwrap();
+        let key = Key {
+            root: root.canonical_path().to_owned(),
+            relative: "child".into(),
+            hidden: false,
+        };
+        {
+            let mut state = cache.state.lock().unwrap();
+            let old = state.entries.get_mut(&key).unwrap();
+            assert!(old.stamp.identity != replacement.identity);
+            old.stamp.modified = replacement.modified;
+        }
+        let (rows, hit) = cache.read(&root, "child", false, "new").unwrap();
+        assert!(!hit);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "new.txt");
+        fs::remove_dir_all(&child).unwrap();
+        assert!(cache.read(&root, "child", false, "new").is_err());
     }
 }
