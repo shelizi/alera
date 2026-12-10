@@ -1325,10 +1325,11 @@ fn mutate_mobile_git_stage_batch(root: &Path, paths: &[String], stage: bool) -> 
     } else {
         Some(mobile_git_head_index(observed_head)?)
     };
-    let mut seen = std::collections::HashSet::new();
-    for relative_path in paths {
-        if !seen.insert(relative_path) { return Err(HostError::format("Duplicate staged file selection")); }
-        apply_mobile_git_stage_with_head(root, &repo, &mut index, relative_path, stage, &mut head_index)?;
+    // Resolve the exact selected paths in one status pass before mutating the
+    // in-memory index. The final fresh HEAD/index guard remains authoritative.
+    let statuses = mobile_git_stage_statuses(&repo, paths)?;
+    for (relative_path, status) in paths.iter().zip(statuses) {
+        apply_mobile_git_stage_with_status(root, &repo, &mut index, relative_path, stage, status, &mut head_index)?;
     }
     let fresh = open_mobile_git_repository(root)?;
     let mut current = fresh.index().map_err(|_| HostError::state("Git index unavailable"))?;
@@ -1356,19 +1357,16 @@ fn mobile_git_head_index(head: Result<git2::Reference<'_>, git2::Error>) -> Host
 }
 
 fn apply_mobile_git_stage(root: &Path, repo: &Repository, index: &mut Index, relative_path: &str, stage: bool) -> HostResult<()> {
-    apply_mobile_git_stage_with_head(root, repo, index, relative_path, stage, &mut None)
+    let path = mobile_git_stage_path(relative_path)?;
+    let status = repo.status_file(path)
+        .map_err(|_| HostError::state("Git stage path is not a changed file."))?;
+    apply_mobile_git_stage_with_status(root, repo, index, relative_path, stage, status, &mut None)
 }
 
-fn apply_mobile_git_stage_with_head(
-    root: &Path,
-    repo: &Repository,
-    index: &mut Index,
-    relative_path: &str,
-    stage: bool,
-    head_index: &mut Option<Index>,
-) -> HostResult<()> {
+fn mobile_git_stage_path(relative_path: &str) -> HostResult<&Path> {
     let path = Path::new(relative_path);
-    if path.as_os_str().is_empty()
+    if relative_path.contains('\0')
+        || path.as_os_str().is_empty()
         || path
             .components()
             .any(|part| !matches!(part, Component::Normal(_)))
@@ -1378,9 +1376,63 @@ fn apply_mobile_git_stage_with_head(
             "Git stage path must be one workspace-relative file.",
         ));
     }
-    let status = repo
-        .status_file(path)
-        .map_err(|_| HostError::state("Git stage path is not a changed file."))?;
+    Ok(path)
+}
+
+fn mobile_git_stage_statuses(repo: &Repository, paths: &[String]) -> HostResult<Vec<Status>> {
+    // Preserve the single-file path and avoid constructing a status list for
+    // the common one-row operation.
+    let not_changed = || HostError::state("Git stage path is not a changed file.");
+    if paths.len() <= 1 {
+        return paths.iter().map(|raw| {
+            let path = mobile_git_stage_path(raw)?;
+            repo.status_file(path).map_err(|_| not_changed())
+        }).collect();
+    }
+    let mut requested = std::collections::HashSet::with_capacity(paths.len());
+    let mut exact = Vec::with_capacity(paths.len());
+    let mut options = StatusOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_ignored(false)
+        .include_unmodified(false)
+        .disable_pathspec_match(true);
+    for raw in paths {
+        let path = mobile_git_stage_path(raw)?;
+        // libgit2 pathspecs are repository-relative with forward slashes.
+        let name = path.components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>().join("/");
+        if !requested.insert(name.clone()) {
+            return Err(HostError::format("Duplicate staged file selection"));
+        }
+        options.pathspec(name.as_str());
+        exact.push(name);
+    }
+    let statuses = repo.statuses(Some(&mut options))
+        .map_err(|error| HostError::state(format!("Git status failed: {error}")))?;
+    let mut observed = std::collections::HashMap::with_capacity(exact.len());
+    for entry in statuses.iter() {
+        let Ok(path) = entry.path() else { continue };
+        // A literal directory or prefix must never authorize its children.
+        if requested.contains(path) && observed.insert(path.to_owned(), entry.status()).is_some() {
+            return Err(not_changed());
+        }
+    }
+    exact.iter().map(|path| observed.get(path.as_str()).copied().ok_or_else(not_changed)).collect()
+}
+
+fn apply_mobile_git_stage_with_status(
+    root: &Path,
+    repo: &Repository,
+    index: &mut Index,
+    relative_path: &str,
+    stage: bool,
+    status: Status,
+    head_index: &mut Option<Index>,
+) -> HostResult<()> {
+    let path = mobile_git_stage_path(relative_path)?;
     if status.contains(Status::CONFLICTED)
         || status.intersects(Status::INDEX_RENAMED | Status::WT_RENAMED)
     {
@@ -3344,6 +3396,15 @@ mod tests {
         index.write().unwrap();
         let staged_tree = index.write_tree().unwrap();
         std::fs::write(root.join("file-000.txt"), "worktree only\n").unwrap();
+        let observed = git2::Repository::open(&root).unwrap();
+        let start = std::time::Instant::now();
+        let individual = paths.iter().map(|path| observed.status_file(Path::new(path)).unwrap()).collect::<Vec<_>>();
+        let individual_time = start.elapsed();
+        let start = std::time::Instant::now();
+        let batched = super::mobile_git_stage_statuses(&observed, &paths).unwrap();
+        let batch_time = start.elapsed();
+        assert_eq!(batched, individual);
+        eprintln!("Git selected status: {} paths, individual {:?}, batch {:?}", paths.len(), individual_time, batch_time);
         let mut invalid = paths.clone();
         invalid.push("file-255.txt".into());
         assert!(super::mutate_mobile_git_stage_batch(&root, &invalid, false).is_err());
@@ -3375,6 +3436,47 @@ mod tests {
         super::mutate_mobile_git_stage_batch(&unborn_root, &["a.txt".into(), "b.txt".into()], false).unwrap();
         assert!(git2::Repository::open(&unborn_root).unwrap().index().unwrap().is_empty());
         assert!(unborn_root.join("a.txt").is_file() && unborn_root.join("b.txt").is_file());
+    }
+
+    #[test]
+    fn mobile_git_batch_status_matches_literal_paths_and_rejects_invalid_selection() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        let repo = git2::Repository::init(&root).unwrap();
+        std::fs::create_dir(root.join("nested")).unwrap();
+        std::fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
+        for name in ["nested/[literal].txt", "nested/l.txt", "clean.txt"] {
+            std::fs::write(root.join(name), "initial\n").unwrap();
+        }
+        let mut index = repo.index().unwrap();
+        for name in [".gitignore", "nested/[literal].txt", "nested/l.txt", "clean.txt"] {
+            index.add_path(Path::new(name)).unwrap();
+        }
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let signature = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        repo.commit(Some("HEAD"), &signature, &signature, "initial", &tree, &[]).unwrap();
+        let original_tree = tree.id();
+        std::fs::write(root.join("nested/[literal].txt"), "literal change\n").unwrap();
+        std::fs::write(root.join("nested/l.txt"), "unselected change\n").unwrap();
+        std::fs::write(root.join("nested/new.txt"), "new\n").unwrap();
+        std::fs::write(root.join("ignored.txt"), "ignored\n").unwrap();
+        let paths = vec!["nested/[literal].txt".into(), "nested/new.txt".into()];
+        let expected = paths.iter().map(|name: &String| repo.status_file(Path::new(name)).unwrap()).collect::<Vec<_>>();
+        assert_eq!(super::mobile_git_stage_statuses(&repo, &paths).unwrap(), expected);
+        for invalid in ["nested", "clean.txt", "ignored.txt", "missing.txt", "../outside.txt", ".git/config", "nested/[literal].txt", "bad\0name"] {
+            let selected = vec![paths[0].clone(), invalid.into()];
+            assert!(super::mutate_mobile_git_stage_batch(&root, &selected, true).is_err(), "accepted {invalid:?}");
+            let fresh = git2::Repository::open(&root).unwrap();
+            assert_eq!(fresh.index().unwrap().write_tree().unwrap(), original_tree);
+        }
+        super::mutate_mobile_git_stage_batch(&root, &paths, true).unwrap();
+        let fresh = git2::Repository::open(&root).unwrap();
+        assert!(fresh.status_file(Path::new(&paths[0])).unwrap().contains(git2::Status::INDEX_MODIFIED));
+        assert!(fresh.status_file(Path::new(&paths[1])).unwrap().contains(git2::Status::INDEX_NEW));
+        let unselected = fresh.status_file(Path::new("nested/l.txt")).unwrap();
+        assert!(unselected.contains(git2::Status::WT_MODIFIED));
+        assert!(!unselected.contains(git2::Status::INDEX_MODIFIED));
     }
 
     #[test]
