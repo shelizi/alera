@@ -472,6 +472,10 @@ pub(super) async fn handle(
         result["instanceId"] = json!(workspace.instance_id);
         result["remoteActions"] = json!(true);
         append_workspace_targets(&mut result, &workspaces);
+        if !write {
+            let scope = json!(["branches",workspace.id,workspace.project_id,workspace.instance_id,root.canonical_path()]).to_string();
+            return Ok(super::mobile_workspace_git_list_delta::response(scope, &payload, result, "name"));
+        }
         Ok(result)
     }).await?;
     if open {

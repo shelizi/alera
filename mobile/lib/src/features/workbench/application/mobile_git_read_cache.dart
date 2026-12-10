@@ -169,6 +169,73 @@ class MobileGitReadCache {
   }
 }
 
+/// Reuse the identity of unchanged rows, never stale permissions or metadata.
+MobileWorkspaceGitStatus reuseMobileGitStatusRows(
+  MobileWorkspaceGitStatus? previous,
+  MobileWorkspaceGitStatus fresh,
+) {
+  if (previous == null) return fresh;
+  final byPath = {for (final row in previous.items) row.relativePath: row};
+  return MobileWorkspaceGitStatus(
+    items: List.unmodifiable(
+      fresh.items.map((row) {
+        final old = byPath[row.relativePath];
+        return old != null &&
+                old.status == row.status &&
+                old.staged == row.staged &&
+                old.unstaged == row.unstaged &&
+                old.untracked == row.untracked
+            ? old
+            : row;
+      }),
+    ),
+    truncated: fresh.truncated,
+    detachedHead: fresh.detachedHead,
+    checkoutSupported: fresh.checkoutSupported,
+  );
+}
+
+MobileLocalBranchCatalog reuseMobileGitBranchRows(
+  MobileLocalBranchCatalog? previous,
+  MobileLocalBranchCatalog fresh,
+) {
+  if (previous == null ||
+      previous.workspaceId != fresh.workspaceId ||
+      previous.projectId != fresh.projectId ||
+      previous.instanceId != fresh.instanceId) {
+    return fresh;
+  }
+  List<MobileLocalBranch> reuse(
+    List<MobileLocalBranch> old,
+    List<MobileLocalBranch> rows,
+  ) {
+    final byName = {for (final row in old) row.name: row};
+    return [
+      for (final row in rows)
+        if (byName[row.name] case final saved? when saved.matches(row))
+          saved
+        else
+          row,
+    ];
+  }
+
+  return MobileLocalBranchCatalog(
+    workspaceId: fresh.workspaceId,
+    projectId: fresh.projectId,
+    instanceId: fresh.instanceId,
+    branch: fresh.branch,
+    headOid: fresh.headOid,
+    operationInProgress: fresh.operationInProgress,
+    truncated: fresh.truncated,
+    items: reuse(previous.items, fresh.items),
+    remoteItems: fresh.remoteItems == null
+        ? null
+        : reuse(previous.remoteItems ?? const [], fresh.remoteItems!),
+    remoteTruncated: fresh.remoteTruncated,
+    remoteActions: fresh.remoteActions,
+  );
+}
+
 /// Reuse immutable commit rows only when a fresh authoritative page matches.
 /// Refs, cursors and permissions always come from the fresh response.
 MobileWorkspaceGitHistory reuseMobileGitHistoryRows(

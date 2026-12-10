@@ -22,6 +22,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceContentSearchClient,
         MobileWorkspaceContentOptionsClient {
   Set<String> get runtimeCapabilities;
+  final _gitListDelta = MobileGitListDeltaCache();
 
   Future<Object?> request(
     String type, [
@@ -202,6 +203,15 @@ mixin MobileRuntimeCodexWorkspaceRequests
     }
     if (workspaceId.trim().isEmpty) {
       throw ArgumentError('Workspace ID required.');
+    }
+    if (runtimeCapabilities.contains(mobileGitListDeltaCapability)) {
+      return _gitListDelta.read(
+        'branches',
+        workspaceId,
+        (payload) => requestMap('mobile.workspaceGit.branchList', payload,
+            const Duration(minutes: 2)),
+        MobileLocalBranchCatalog.fromJson,
+      );
     }
     final result = MobileLocalBranchCatalog.fromJson(
       await requestMap('mobile.workspaceGit.branchList', {
@@ -2699,6 +2709,14 @@ mixin MobileRuntimeCodexWorkspaceRequests
   ) async {
     if (!supportsWorkspaceGitStatus) {
       throw UnsupportedError('Update the runtime to view Git status.');
+    }
+    if (runtimeCapabilities.contains(mobileGitListDeltaCapability)) {
+      return _gitListDelta.read(
+        'status',
+        workspaceId,
+        (payload) => requestMap('mobile.workspaceGit.status', payload),
+        MobileWorkspaceGitStatus.fromJson,
+      );
     }
     return MobileWorkspaceGitStatus.fromJson(
       await requestMap('mobile.workspaceGit.status', <String, Object?>{

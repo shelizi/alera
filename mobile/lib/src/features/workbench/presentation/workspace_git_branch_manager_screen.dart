@@ -129,6 +129,9 @@ class _WorkspaceGitBranchManagerScreenState
               .supportsWorkspaceGitBranchManage) {
         throw StateError('Branch management unavailable');
       }
+      final previous = identical(_connection, connection)
+          ? _catalog
+          : _readCache.peek<MobileLocalBranchCatalog>(_cacheKey, connection);
       final catalog = await _readCache.load<MobileLocalBranchCatalog>(
         _cacheKey,
         connection,
@@ -139,7 +142,7 @@ class _WorkspaceGitBranchManagerScreenState
           if (result.workspaceId != widget.workspaceId) {
             throw StateError('Workspace changed');
           }
-          return result;
+          return reuseMobileGitBranchRows(previous, result);
         },
         joinInitial: initial,
       );

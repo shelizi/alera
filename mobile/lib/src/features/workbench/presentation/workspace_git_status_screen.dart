@@ -168,10 +168,14 @@ class _WorkspaceGitStatusScreenState
         );
         _displaySource = client;
       }
+      final previous = _displayStatus;
       final result = await _readCache.load<MobileWorkspaceGitStatus>(
         _cacheKey,
         client,
-        () => client.loadWorkspaceGitStatus(widget.workspaceId),
+        () async => reuseMobileGitStatusRows(
+          previous,
+          await client.loadWorkspaceGitStatus(widget.workspaceId),
+        ),
         joinInitial: initial,
       );
       if (!mounted ||

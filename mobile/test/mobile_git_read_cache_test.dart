@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -35,6 +36,115 @@ MobileWorkspaceGitHistory history(String message, {bool checkout = false}) =>
     );
 
 void main() {
+  test(
+    'unchanged status rows are reused but stage flags and metadata are fresh',
+    () {
+      final old = MobileWorkspaceGitStatus(
+        items: [
+          MobileWorkspaceGitStatusEntry(
+            relativePath: 'a',
+            status: 'modified',
+            unstaged: true,
+          ),
+          MobileWorkspaceGitStatusEntry(
+            relativePath: 'b',
+            status: 'modified',
+            unstaged: true,
+          ),
+          MobileWorkspaceGitStatusEntry(
+            relativePath: 'removed',
+            status: 'added',
+            untracked: true,
+          ),
+        ],
+        truncated: false,
+        checkoutSupported: true,
+      );
+      final fresh = MobileWorkspaceGitStatus(
+        items: [
+          MobileWorkspaceGitStatusEntry(
+            relativePath: 'b',
+            status: 'modified',
+            unstaged: true,
+          ),
+          MobileWorkspaceGitStatusEntry(
+            relativePath: 'a',
+            status: 'modified',
+            staged: true,
+          ),
+          MobileWorkspaceGitStatusEntry(
+            relativePath: 'new',
+            status: 'added',
+            untracked: true,
+          ),
+        ],
+        truncated: true,
+        detachedHead: true,
+      );
+      final result = reuseMobileGitStatusRows(old, fresh);
+      expect(result.items.map((e) => e.relativePath), ['b', 'a', 'new']);
+      expect(result.items.first, same(old.items[1]));
+      expect(result.items[1], same(fresh.items[1]));
+      expect(result.truncated, isTrue);
+      expect(result.detachedHead, isTrue);
+      expect(result.checkoutSupported, isFalse);
+    },
+  );
+
+  test(
+    'branch row reuse never retains old protection or workspace identity',
+    () {
+      MobileLocalBranchCatalog catalog(
+        String instance, {
+        bool protected = false,
+        bool busy = false,
+      }) => MobileLocalBranchCatalog(
+        workspaceId: 'ws',
+        projectId: 'p',
+        instanceId: instance,
+        branch: 'main',
+        headOid: 'a' * 40,
+        operationInProgress: busy,
+        truncated: false,
+        remoteActions: !busy,
+        items: [
+          MobileLocalBranch(
+            name: 'main',
+            oid: 'a' * 40,
+            protected: true,
+            merged: true,
+          ),
+          MobileLocalBranch(
+            name: 'topic',
+            oid: 'b' * 40,
+            protected: protected,
+            merged: false,
+          ),
+        ],
+        remoteItems: [
+          MobileLocalBranch(
+            name: 'origin/main',
+            oid: 'a' * 40,
+            protected: true,
+            merged: true,
+            remote: true,
+          ),
+        ],
+      );
+      final old = catalog('instance');
+      final fresh = catalog('instance', protected: true, busy: true);
+      final result = reuseMobileGitBranchRows(old, fresh);
+      expect(result.items.first, same(old.items.first));
+      expect(result.items.last, same(fresh.items.last));
+      expect(result.items.last.protected, isTrue);
+      expect(result.remoteItems!.single, same(old.remoteItems!.single));
+      expect(result.operationInProgress, isTrue);
+      expect(result.remoteActions, isFalse);
+      final replaced = catalog('different');
+      expect(reuseMobileGitBranchRows(old, replaced), same(replaced));
+    },
+  );
+
   test('identical initial reads coalesce; explicit refresh supersedes without stale publication', () async {
     final cache = MobileGitReadCache();
     final source = Object();

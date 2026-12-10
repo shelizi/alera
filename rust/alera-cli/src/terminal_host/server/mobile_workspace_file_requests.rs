@@ -57,6 +57,8 @@ mod mobile_workspace_zip;
 mod mobile_workspace_entry_details;
 #[path = "mobile_workspace_git_history_cache.rs"]
 mod mobile_workspace_git_history_cache;
+#[path = "mobile_workspace_git_list_delta.rs"]
+mod mobile_workspace_git_list_delta;
 #[path = "mobile_workspace_git_file_history.rs"]
 mod mobile_workspace_git_file_history;
 #[path = "mobile_workspace_git_file_compare.rs"]
@@ -1189,12 +1191,20 @@ async fn read_mobile_workspace_git_status(
 ) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
     let known_roots = known_workspace_paths(runtime_store).await?;
+    let payload = payload.clone();
     spawn_blocking_workspace("Workspace Git status", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, known_roots)?;
         let mut result=workspace_git_status(root.canonical_path())?;
         let repo=open_mobile_git_repository(root.canonical_path())?;
         result["detachedHead"]=json!(repo.head_detached().unwrap_or(false));
         result["checkoutSupported"]=json!(true);
+        if payload["listDeltaV1"] == true {
+            result["workspaceId"] = json!(workspace.id);
+            result["projectId"] = json!(workspace.project_id);
+            result["instanceId"] = json!(workspace.instance_id);
+            let scope = json!(["status",workspace.id,workspace.project_id,workspace.instance_id,root.canonical_path()]).to_string();
+            return Ok(mobile_workspace_git_list_delta::response(scope, &payload, result, "relativePath"));
+        }
         Ok(result)
     })
     .await
