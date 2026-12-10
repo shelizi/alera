@@ -11,6 +11,13 @@ typedef MobileGitReadKey = ({
   Object? perspective,
 });
 
+/// Bounded presentation-only selection of a desktop working-tree diff tab.
+typedef MobileGitDiffVisit = ({
+  String path,
+  MobileGitDiffArea area,
+  bool fullContext,
+});
+
 /// A memory-only presentation cache. Cached status, refs and history can be
 /// displayed while a new Host read is pending, but never authorize mutations.
 /// Connection identity is part of every lookup, even when IDs are reused.
@@ -46,6 +53,7 @@ class MobileGitReadCache {
     Object source,
     Future<T> Function() read, {
     bool joinInitial = false,
+    bool discardOnError = false,
   }) {
     final pending = _pending[key];
     if (joinInitial &&
@@ -65,7 +73,10 @@ class MobileGitReadCache {
         return value;
       },
       onError: (Object error, StackTrace trace) {
-        if (identical(_pending[key]?.token, token)) _pending.remove(key);
+        if (identical(_pending[key]?.token, token)) {
+          _pending.remove(key);
+          if (discardOnError) _entries.remove(key);
+        }
         Error.throwWithStackTrace(error, trace);
       },
     );
@@ -97,6 +108,16 @@ class MobileGitReadCache {
   }
 
   static int? _cost(Object value) {
+    if (value is MobileGitDiffVisit) {
+      return value.path.length <= 4096 ? 128 + value.path.length : null;
+    }
+    if (value is MobileWorkspaceFileDiff) {
+      if (value.patch.length > 256 * 1024) return null;
+      return 256 +
+          value.patch.length +
+          value.relativePath.length +
+          (value.area?.length ?? 0);
+    }
     if (value is MobileWorkspaceGitRevisionPatch) {
       if (value.patch.length > 256 * 1024) return null;
       return 256 +

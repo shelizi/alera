@@ -62,7 +62,7 @@ class _DesktopGitDiffTab extends ConsumerWidget {
         return const _DiffTabMessage('Invalid desktop Git change area.');
       }
       final connection = ref.watch(hostConnectionControllerProvider(hostId));
-      final client = connection.value;
+      final client = connection.asData?.value;
       if (client == null) {
         return connection.hasError
             ? _DiffTabMessage('Could not connect to Host: ${connection.error}')
@@ -74,9 +74,18 @@ class _DesktopGitDiffTab extends ConsumerWidget {
         );
       }
       return _DesktopWorkingTreeDiff(
-        key: ValueKey(client),
+        key: ValueKey((
+          client,
+          hostId,
+          workspaceId,
+          tab.id,
+          path,
+          selectedArea,
+        )),
+        client: client,
         hostId: hostId,
         workspaceId: workspaceId,
+        tabId: tab.id,
         path: path as String?,
         area: selectedArea,
       );
@@ -269,18 +278,23 @@ class _DesktopCommitDiffState extends ConsumerState<_DesktopCommitDiff> {
 
 typedef _DiffAreaFile = ({String path, MobileGitDiffArea area});
 typedef _DiffAreaCatalog = ({List<_DiffAreaFile> files, bool truncated});
+typedef _DiffCatalogReceipt = ({_DiffAreaCatalog catalog, int epoch});
 
 class _DesktopWorkingTreeDiff extends ConsumerStatefulWidget {
   const _DesktopWorkingTreeDiff({
     super.key,
+    required this.client,
     required this.hostId,
     required this.workspaceId,
+    required this.tabId,
     required this.path,
     required this.area,
   });
 
+  final MobileRuntimeClient client;
   final String hostId;
   final String workspaceId;
+  final String tabId;
   final String? path;
   final MobileGitDiffArea? area;
 
@@ -291,41 +305,78 @@ class _DesktopWorkingTreeDiff extends ConsumerStatefulWidget {
 
 class _DesktopWorkingTreeDiffState
     extends ConsumerState<_DesktopWorkingTreeDiff> {
-  late Future<_DiffAreaCatalog> _catalog;
+  late final _cache = ref.read(mobileGitReadCacheProvider);
+  late Future<_DiffCatalogReceipt> _catalog;
+  _DiffCatalogReceipt? _initial;
+  int _epoch = 0;
+
+  MobileGitReadKey get _statusKey => (
+    host: widget.hostId,
+    workspace: widget.workspaceId,
+    view: 'status',
+    perspective: null,
+  );
 
   @override
   void initState() {
     super.initState();
-    _catalog = _fetchCatalog();
+    final saved = widget.path == null
+        ? _cache.peek<MobileWorkspaceGitStatus>(_statusKey, widget.client)
+        : null;
+    final catalog = widget.path != null
+        ? _fixedCatalog()
+        : saved == null
+        ? null
+        : _fromStatus(saved);
+    if (catalog != null) _initial = (catalog: catalog, epoch: 0);
+    _catalog = _fetchCatalog(initial: true);
   }
 
-  Future<_DiffAreaCatalog> _fetchCatalog() async {
-    final client = await ref.read(
-      hostConnectionControllerProvider(widget.hostId).future,
+  _DiffAreaCatalog _fixedCatalog() {
+    final path = widget.path!;
+    final area = widget.area;
+    return (
+      files: [
+        if (area != null)
+          (path: path, area: area)
+        else
+          for (final area in MobileGitDiffArea.values) (path: path, area: area),
+      ],
+      truncated: false,
     );
+  }
+
+  void _refresh() {
+    setState(() {
+      _epoch++;
+      _catalog = _fetchCatalog(initial: false);
+    });
+  }
+
+  Future<_DiffCatalogReceipt> _fetchCatalog({required bool initial}) async {
+    final client = widget.client;
+    final epoch = _epoch;
     if (!client.supportsWorkspaceGitDiffArea) {
       throw UnsupportedError(
         'Update the Host for staged, unstaged and untracked diffs.',
       );
     }
-    final path = widget.path;
-    final area = widget.area;
-    if (path != null && area != null) {
-      return (files: [(path: path, area: area)], truncated: false);
-    }
-    if (path != null) {
-      // All areas of a single file, including areas outside the status page.
-      return (
-        files: [
-          for (final area in MobileGitDiffArea.values) (path: path, area: area),
-        ],
-        truncated: false,
-      );
-    }
+    if (widget.path != null) return (catalog: _fixedCatalog(), epoch: epoch);
     if (!client.supportsWorkspaceGitStatus) {
       throw UnsupportedError('Update the Host for the changed file list.');
     }
-    final status = await client.loadWorkspaceGitStatus(widget.workspaceId);
+    final workspace = widget.workspaceId;
+    final status = await _cache.load<MobileWorkspaceGitStatus>(
+      _statusKey,
+      client,
+      () => client.loadWorkspaceGitStatus(workspace),
+      joinInitial: initial,
+      discardOnError: true,
+    );
+    return (catalog: _fromStatus(status), epoch: epoch);
+  }
+
+  static _DiffAreaCatalog _fromStatus(MobileWorkspaceGitStatus status) {
     final files = <_DiffAreaFile>{
       for (final entry in status.items)
         if (_validDiffPath(entry.relativePath)) ...[
@@ -348,31 +399,42 @@ class _DesktopWorkingTreeDiffState
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _catalog,
+    initialData: _initial,
     builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (snapshot.hasError) {
+      final waiting = snapshot.connectionState != ConnectionState.done;
+      if (!waiting && snapshot.hasError) {
         return _DiffTabMessage(
           'Could not open working-tree diff: ${snapshot.error}',
-          onRetry: () => setState(() => _catalog = _fetchCatalog()),
+          onRetry: _refresh,
         );
       }
-      final catalog = snapshot.requireData;
+      final receipt = snapshot.data;
+      if (receipt == null || (waiting && receipt.catalog.files.isEmpty)) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      final catalog = receipt.catalog;
       if (catalog.files.isEmpty) {
         return _DiffTabMessage(
           catalog.truncated
               ? 'No displayable changed files.'
               : 'No working-tree changes',
-          onRetry: () => setState(() => _catalog = _fetchCatalog()),
+          onRetry: _refresh,
         );
       }
       return _WorkingTreeAreaPatch(
-        key: ValueKey(_catalog),
+        client: widget.client,
         hostId: widget.hostId,
         workspaceId: widget.workspaceId,
+        selectionKey: (
+          host: widget.hostId,
+          workspace: widget.workspaceId,
+          view: 'workingTreeSelection',
+          perspective: (widget.tabId, widget.path, widget.area),
+        ),
         catalog: catalog,
-        refreshCatalog: () => setState(() => _catalog = _fetchCatalog()),
+        catalogUpdating: waiting,
+        refreshEpoch: receipt.epoch,
+        refreshCatalog: _refresh,
       );
     },
   );
@@ -380,16 +442,23 @@ class _DesktopWorkingTreeDiffState
 
 class _WorkingTreeAreaPatch extends ConsumerStatefulWidget {
   const _WorkingTreeAreaPatch({
-    super.key,
+    required this.client,
     required this.hostId,
     required this.workspaceId,
+    required this.selectionKey,
     required this.catalog,
+    required this.catalogUpdating,
+    required this.refreshEpoch,
     required this.refreshCatalog,
   });
 
   final String hostId;
   final String workspaceId;
+  final MobileRuntimeClient client;
+  final MobileGitReadKey selectionKey;
   final _DiffAreaCatalog catalog;
+  final bool catalogUpdating;
+  final int refreshEpoch;
   final VoidCallback refreshCatalog;
 
   @override
@@ -398,37 +467,45 @@ class _WorkingTreeAreaPatch extends ConsumerStatefulWidget {
 }
 
 class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
+  late final _cache = ref.read(mobileGitReadCacheProvider);
   int _index = 0;
   bool _fullContext = false;
-  late Future<MobileWorkspaceFileDiff> _patch;
-
   _DiffAreaFile get _file => widget.catalog.files[_index];
 
   @override
   void initState() {
     super.initState();
-    _patch = _fetch(_file, _fullContext);
+    final saved = _cache.peek<MobileGitDiffVisit>(
+      widget.selectionKey,
+      widget.client,
+    );
+    if (saved == null) return;
+    final index = widget.catalog.files.indexOf((
+      path: saved.path,
+      area: saved.area,
+    ));
+    if (index >= 0) {
+      _index = index;
+      _fullContext =
+          saved.fullContext && widget.client.supportsWorkspaceGitFullContext;
+    }
   }
 
-  Future<MobileWorkspaceFileDiff> _fetch(
-    _DiffAreaFile file,
-    bool fullContext,
-  ) async {
-    final client = await ref.read(
-      hostConnectionControllerProvider(widget.hostId).future,
-    );
-    final result = await client.diffWorkspaceFileArea(
-      workspaceId: widget.workspaceId,
-      relativePath: file.path,
-      area: file.area,
-      fullContext: fullContext,
-    );
-    if (result.relativePath != file.path ||
-        result.area != file.area.name ||
-        result.fullContext != fullContext) {
-      throw StateError('Git patch does not match the selected file and area.');
-    }
-    return result;
+  void _rememberSelection() {
+    _cache.remember(widget.selectionKey, widget.client, (
+      path: _file.path,
+      area: _file.area,
+      fullContext: _fullContext,
+    ));
+  }
+
+  @override
+  void didUpdateWidget(covariant _WorkingTreeAreaPatch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final selected = oldWidget.catalog.files[_index];
+    final index = widget.catalog.files.indexOf(selected);
+    _index = index >= 0 ? index : 0;
+    if (!widget.catalogUpdating && index < 0) _rememberSelection();
   }
 
   void _select(int index) {
@@ -437,19 +514,24 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
     }
     setState(() {
       _index = index;
-      _patch = _fetch(_file, _fullContext);
+      _rememberSelection();
     });
   }
 
   Future<void> _chooseFile() async {
+    final files = widget.catalog.files;
     final selected = await showModalBottomSheet<int>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) =>
-          _DiffAreaPicker(files: widget.catalog.files, selected: _index),
+      builder: (_) => _DiffAreaPicker(files: files, selected: _index),
     );
-    if (mounted && selected != null) _select(selected);
+    if (mounted &&
+        selected != null &&
+        selected >= 0 &&
+        selected < files.length) {
+      _select(widget.catalog.files.indexOf(files[selected]));
+    }
   }
 
   @override
@@ -506,13 +588,13 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
                 ),
                 onPressed: () => setState(() {
                   _fullContext = !_fullContext;
-                  _patch = _fetch(_file, _fullContext);
+                  _rememberSelection();
                 }),
               ),
             IconButton(
               tooltip: 'Refresh changed files',
               icon: const Icon(Icons.refresh),
-              onPressed: widget.refreshCatalog,
+              onPressed: widget.catalogUpdating ? null : widget.refreshCatalog,
             ),
           ];
           final narrow =
@@ -535,30 +617,30 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
           ),
         ),
       const Divider(height: 1),
+      if (widget.catalogUpdating) ...[
+        const LinearProgressIndicator(minHeight: 2),
+        const Text('Showing cached changed files · Updating…'),
+      ],
       Expanded(
-        child: FutureBuilder(
-          future: _patch,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return _DiffTabMessage(
-                'Cannot load Git patch: ${snapshot.error}',
-                onRetry: () =>
-                    setState(() => _patch = _fetch(_file, _fullContext)),
-              );
-            }
-            final diff = snapshot.requireData;
-            return MobileGitPatchView(
-              key: ValueKey((_file, _fullContext)),
-              patch: diff.patch,
-              snapshot: diff,
-              truncated: diff.truncated,
-              fullContext: diff.fullContext,
-              emptyMessage: 'No ${_file.area.name} changes for this file.',
-            );
-          },
+        key: const ValueKey('working-tree-area-patch'),
+        child: MobileWorkingTreePatchPane(
+          key: ValueKey((
+            widget.client,
+            widget.hostId,
+            widget.workspaceId,
+            _file,
+            _fullContext,
+          )),
+          client: widget.client,
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+          relativePath: _file.path,
+          area: _file.area,
+          fullContext: _fullContext,
+          refreshEpoch: widget.refreshEpoch,
+          catalogUpdating: widget.catalogUpdating,
+          errorPrefix: 'Cannot load Git patch',
+          emptyMessage: 'No ${_file.area.name} changes for this file.',
         ),
       ),
     ],

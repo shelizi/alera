@@ -17,6 +17,7 @@ class MobileGitPatchView extends StatefulWidget {
     required this.patch,
     required this.truncated,
     this.snapshot,
+    this.revalidating = false,
     this.fullContext = false,
     this.emptyMessage = 'No printable patch for this file.',
   });
@@ -24,6 +25,7 @@ class MobileGitPatchView extends StatefulWidget {
   final String patch;
   final bool truncated;
   final MobileWorkspaceFileDiff? snapshot;
+  final bool revalidating;
   final bool fullContext;
   final String emptyMessage;
 
@@ -61,8 +63,51 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
   void didUpdateWidget(covariant MobileGitPatchView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.patch != widget.patch) {
+      final previous = oldWidget.snapshot;
+      final current = widget.snapshot;
+      final sameScope =
+          previous != null &&
+          current != null &&
+          previous.relativePath == current.relativePath &&
+          previous.area == current.area &&
+          previous.fullContext == current.fullContext;
+      final offset = _vertical.hasClients ? _vertical.offset : 0.0;
+      final horizontal = _horizontal.hasClients ? _horizontal.offset : 0.0;
+      final oldHit = _activeHit;
       _loadPatch();
-      _scheduleJump();
+      if (sameScope && _query.text.isEmpty) {
+        // Preserve the visible row offset on a same-file refresh, clamped
+        // after layout if the updated patch is shorter.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (_vertical.hasClients) {
+            _vertical.jumpTo(
+              offset.clamp(0.0, _vertical.position.maxScrollExtent),
+            );
+          }
+          if (_horizontal.hasClients) {
+            _horizontal.jumpTo(
+              horizontal.clamp(0.0, _horizontal.position.maxScrollExtent),
+            );
+          }
+          if (_mode == .split) {
+            _splitOffset.value = _splitOffset.value.clamp(0.0, _splitMaxOffset);
+          }
+        });
+      } else {
+        if (sameScope && oldHit != null && _search.hits.isNotEmpty) {
+          // Keep the closest occurrence to the previously selected match.
+          var nearest = 0;
+          for (var i = 1; i < _search.hits.length; i++) {
+            if ((_search.hits[i].row - oldHit.row).abs() <
+                (_search.hits[nearest].row - oldHit.row).abs()) {
+              nearest = i;
+            }
+          }
+          _current = nearest;
+        }
+        _scheduleJump();
+      }
     }
   }
 
@@ -509,14 +554,18 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
               ),
               IconButton(
                 tooltip: 'Copy patch',
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: widget.patch));
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Patch copied')),
-                    );
-                  }
-                },
+                onPressed: widget.revalidating
+                    ? null
+                    : () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: widget.patch),
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Patch copied')),
+                          );
+                        }
+                      },
                 icon: const Icon(Icons.copy_outlined),
               ),
             ],
