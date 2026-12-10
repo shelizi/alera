@@ -75,7 +75,7 @@ impl WorkspaceFilenameSearchCursor {
         let bypass_cache = self.bypass_cache;
         let query = self.traversal.query.clone();
         let hits = &mut self.cached_directories;
-        let mut page = self.traversal.next_page(limit, |directory| {
+        let mut page = self.traversal.next_page_scan(limit, |directory| {
             if let Some(cache) = cache {
                 let (entries, hit) = if bypass_cache {
                     cache.read_fresh(root, directory, include_hidden, &query)?
@@ -87,12 +87,13 @@ impl WorkspaceFilenameSearchCursor {
                 }
                 return Ok(entries);
             }
-            collect_workspace_directory_entries(
+            let entries = collect_workspace_directory_entries(
                 root,
                 directory,
                 include_hidden,
                 &WorkspaceDirectoryView::default(),
-            )
+            )?;
+            DirectoryScan::from_rows(directory, entries, &query)
         })?;
         page.cached_directories = self.cached_directories;
         Ok(page)
@@ -128,6 +129,69 @@ fn match_cost(entry: &WorkspaceDirectoryEntry) -> usize {
     entry.relative_path.len() + entry.name.len() + 128
 }
 
+/// Only the information the traversal needs. The original complete count
+/// is preserved even when nonmatching files are never copied.
+pub(super) struct DirectoryScan {
+    pub(super) children: Vec<String>,
+    pub(super) matches: Vec<WorkspaceDirectoryEntry>,
+    pub(super) scanned_entries: usize,
+}
+
+impl DirectoryScan {
+    pub(super) fn empty(scanned_entries: usize) -> Self {
+        Self {
+            children: Vec::new(),
+            matches: Vec::new(),
+            scanned_entries,
+        }
+    }
+
+    fn from_rows(
+        directory: &str,
+        rows: Vec<WorkspaceDirectoryEntry>,
+        query: &str,
+    ) -> Result<Self, WorkspaceFileError> {
+        validate_directory_entries(directory, &rows)?;
+        let mut scan = Self::empty(rows.len());
+        for entry in rows {
+            if entry.is_directory {
+                scan.children.push(entry.relative_path.clone());
+            }
+            if entry.name.to_lowercase().contains(query) {
+                scan.matches.push(entry);
+            }
+        }
+        Ok(scan)
+    }
+}
+
+pub(super) fn validate_directory_entries(
+    directory: &str,
+    entries: &[WorkspaceDirectoryEntry],
+) -> Result<(), WorkspaceFileError> {
+    let prefix = if directory.is_empty() {
+        String::new()
+    } else {
+        format!("{directory}/")
+    };
+    let mut seen = HashSet::new();
+    for entry in entries {
+        if entry.name.is_empty()
+            || entry.name == "."
+            || entry.name == ".."
+            || entry.name.contains(['/', '\\', '\0'])
+            || entry.relative_path.len() > MAX_RELATIVE_PATH_BYTES
+            || entry.relative_path.strip_prefix(&prefix) != Some(entry.name.as_str())
+            || !seen.insert(entry.name.as_str())
+        {
+            return Err(invalid_path(
+                "Workspace directory returned an invalid or duplicate entry",
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Traversal {
     fn new(query: &str) -> Result<Self, WorkspaceFileError> {
         if query.is_empty()
@@ -159,53 +223,39 @@ impl Traversal {
         Ok(())
     }
 
-    fn record_directory(
-        &mut self,
-        directory: &str,
-        entries: Vec<WorkspaceDirectoryEntry>,
-    ) -> Result<(), WorkspaceFileError> {
-        let prefix = if directory.is_empty() {
-            String::new()
-        } else {
-            format!("{directory}/")
-        };
-        let mut seen = HashSet::new();
-        for entry in &entries {
-            if entry.name.is_empty()
-                || entry.name == "."
-                || entry.name == ".."
-                || entry.name.contains(['/', '\\', '\0'])
-                || entry.relative_path.len() > MAX_RELATIVE_PATH_BYTES
-                || entry.relative_path.strip_prefix(&prefix) != Some(entry.name.as_str())
-                || !seen.insert(entry.name.as_str())
-            {
-                return Err(invalid_path(
-                    "Workspace directory returned an invalid or duplicate entry",
-                ));
-            }
-        }
+    fn record_directory(&mut self, scan: DirectoryScan) -> Result<(), WorkspaceFileError> {
         self.scanned_directories += 1;
-        self.scanned_entries += entries.len() as u64;
-        for entry in entries {
-            if entry.is_directory {
-                if self.pending.len() >= MAX_PENDING_DIRECTORIES {
-                    return Err(too_large());
-                }
-                self.reserve(path_cost(&entry.relative_path))?;
-                self.pending.push_back(entry.relative_path.clone());
+        self.scanned_entries += scan.scanned_entries as u64;
+        for path in scan.children {
+            if self.pending.len() >= MAX_PENDING_DIRECTORIES {
+                return Err(too_large());
             }
-            if entry.name.to_lowercase().contains(&self.query) {
-                self.reserve(match_cost(&entry))?;
-                self.matches.push_back(entry);
-            }
+            self.reserve(path_cost(&path))?;
+            self.pending.push_back(path);
+        }
+        for entry in scan.matches {
+            self.reserve(match_cost(&entry))?;
+            self.matches.push_back(entry);
         }
         Ok(())
     }
 
+    #[cfg(test)]
     fn next_page(
         &mut self,
         limit: usize,
         mut read_directory: impl FnMut(&str) -> Result<Vec<WorkspaceDirectoryEntry>, WorkspaceFileError>,
+    ) -> Result<WorkspaceFilenameSearchPage, WorkspaceFileError> {
+        let query = self.query.clone();
+        self.next_page_scan(limit, |directory| {
+            DirectoryScan::from_rows(directory, read_directory(directory)?, &query)
+        })
+    }
+
+    fn next_page_scan(
+        &mut self,
+        limit: usize,
+        mut read_directory: impl FnMut(&str) -> Result<DirectoryScan, WorkspaceFileError>,
     ) -> Result<WorkspaceFilenameSearchPage, WorkspaceFileError> {
         if limit == 0 || limit > MAX_REMOTE_DIRECTORY_PAGE_ENTRIES {
             return Err(invalid_path("Invalid filename search page size"));
@@ -229,8 +279,7 @@ impl Traversal {
                 break;
             };
             self.retained_bytes -= path_cost(&directory);
-            let result = read_directory(&directory)
-                .and_then(|entries| self.record_directory(&directory, entries));
+            let result = read_directory(&directory).and_then(|scan| self.record_directory(scan));
             if let Err(error) = result {
                 // No silently incomplete result after a scan or memory failure.
                 self.pending.clear();

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use super::filename_cursor::{validate_directory_entries, DirectoryScan};
 use cap_std::fs::Dir;
 
 use super::{
@@ -118,9 +119,70 @@ impl Stamp {
     }
 }
 
+struct IndexedDirectory {
+    rows: Box<[WorkspaceDirectoryEntry]>,
+    normalized: Box<[Option<Box<str>>]>,
+    cost: usize,
+}
+
+impl IndexedDirectory {
+    fn new(relative: &str, rows: Vec<WorkspaceDirectoryEntry>) -> Result<Self, WorkspaceFileError> {
+        validate_directory_entries(relative, &rows)?;
+        let normalized: Box<[_]> = rows
+            .iter()
+            .map(|entry| {
+                if entry.name.is_ascii() && !entry.name.bytes().any(|b| b.is_ascii_uppercase()) {
+                    None
+                } else {
+                    let lower = entry.name.to_lowercase();
+                    (lower != entry.name).then(|| lower.into_boxed_str())
+                }
+            })
+            .collect();
+        let cost = rows
+            .iter()
+            .zip(normalized.iter())
+            .map(|(entry, folded)| {
+                std::mem::size_of::<WorkspaceDirectoryEntry>()
+                    + std::mem::size_of::<Option<Box<str>>>()
+                    + entry.name.capacity()
+                    + entry.relative_path.capacity()
+                    + folded.as_ref().map_or(0, |name| name.len())
+                    + 32
+            })
+            .sum();
+        Ok(Self {
+            rows: rows.into_boxed_slice(),
+            normalized,
+            cost,
+        })
+    }
+
+    fn select(
+        &self,
+        query: &str,
+        mut verify: impl FnMut(&mut WorkspaceDirectoryEntry) -> bool,
+    ) -> Option<DirectoryScan> {
+        let mut scan = DirectoryScan::empty(self.rows.len());
+        for (entry, folded) in self.rows.iter().zip(self.normalized.iter()) {
+            if entry.is_directory {
+                scan.children.push(entry.relative_path.clone());
+            }
+            if folded.as_deref().unwrap_or(&entry.name).contains(query) {
+                let mut matched = entry.clone();
+                if !verify(&mut matched) {
+                    return None;
+                }
+                scan.matches.push(matched);
+            }
+        }
+        Some(scan)
+    }
+}
+
 struct Snapshot {
     stamp: Stamp,
-    entries: Arc<[WorkspaceDirectoryEntry]>,
+    entries: Arc<IndexedDirectory>,
     created: Instant,
     last_use: u64,
     cost: usize,
@@ -214,7 +276,7 @@ impl State {
         self.recount();
     }
 
-    fn lookup(&mut self, key: &Key, stamp: &Stamp) -> Option<Arc<[WorkspaceDirectoryEntry]>> {
+    fn lookup(&mut self, key: &Key, stamp: &Stamp) -> Option<Arc<IndexedDirectory>> {
         let valid = self
             .entries
             .get(key)
@@ -235,22 +297,11 @@ impl State {
         Some(rows)
     }
 
-    fn insert(&mut self, key: Key, stamp: Stamp, rows: &[WorkspaceDirectoryEntry], epoch: u64) {
+    fn insert(&mut self, key: Key, stamp: Stamp, rows: Arc<IndexedDirectory>, epoch: u64) {
         if epoch != self.epoch {
             return;
         }
-        let cost = key.root.as_os_str().len()
-            + key.relative.len()
-            + 512
-            + rows
-                .iter()
-                .map(|entry| {
-                    std::mem::size_of::<WorkspaceDirectoryEntry>()
-                        + entry.name.len()
-                        + entry.relative_path.len()
-                        + 32
-                })
-                .sum::<usize>();
+        let cost = key.root.as_os_str().len() + key.relative.len() + 512 + rows.cost;
         if cost > MAX_BYTES {
             return;
         }
@@ -292,7 +343,7 @@ impl State {
             key,
             Snapshot {
                 stamp,
-                entries: Arc::from(rows),
+                entries: rows,
                 created,
                 last_use: self.clock,
                 cost,
@@ -341,7 +392,7 @@ impl WorkspaceFilenameSnapshotCache {
         relative: &str,
         hidden: bool,
         query: &str,
-    ) -> Result<(Vec<WorkspaceDirectoryEntry>, bool), WorkspaceFileError> {
+    ) -> Result<(DirectoryScan, bool), WorkspaceFileError> {
         self.read_with_policy(root, relative, hidden, query, false)
     }
 
@@ -351,7 +402,7 @@ impl WorkspaceFilenameSnapshotCache {
         relative: &str,
         hidden: bool,
         query: &str,
-    ) -> Result<(Vec<WorkspaceDirectoryEntry>, bool), WorkspaceFileError> {
+    ) -> Result<(DirectoryScan, bool), WorkspaceFileError> {
         self.read_with_policy(root, relative, hidden, query, true)
     }
 
@@ -362,7 +413,7 @@ impl WorkspaceFilenameSnapshotCache {
         hidden: bool,
         query: &str,
         bypass: bool,
-    ) -> Result<(Vec<WorkspaceDirectoryEntry>, bool), WorkspaceFileError> {
+    ) -> Result<(DirectoryScan, bool), WorkspaceFileError> {
         let directory = open_workspace_directory_from_root(root, relative)?;
         let key = Key {
             root: root.canonical_path().to_owned(),
@@ -383,23 +434,17 @@ impl WorkspaceFilenameSnapshotCache {
         };
 
         if let (Some(stamp), Some(cached)) = (&stamp, cached) {
-            let mut rows = cached.to_vec();
-            // Nonmatching file metadata is never published. Refresh each
-            // match from the pinned directory, including pure content edits
-            // that do not update the directory's modification time.
-            let valid = rows
-                .iter_mut()
-                .filter(|entry| entry.name.to_lowercase().contains(query))
-                .all(|entry| refresh_metadata(&directory, entry));
-            if valid
-                && modified(&directory) == Some(stamp.modified)
+            let scan = cached.select(query, |entry| refresh_metadata(&directory, entry));
+            if modified(&directory) == Some(stamp.modified)
                 && self
                     .state
                     .lock()
                     .ok()
                     .is_some_and(|state| Some(state.epoch) == epoch)
             {
-                return Ok((rows, true));
+                if let Some(scan) = scan {
+                    return Ok((scan, true));
+                }
             }
             if let Ok(mut state) = self.state.lock() {
                 state.remove(&key);
@@ -414,14 +459,18 @@ impl WorkspaceFilenameSnapshotCache {
             hidden,
             &WorkspaceDirectoryView::default(),
         )?;
+        let indexed = Arc::new(IndexedDirectory::new(relative, rows)?);
+        let scan = indexed
+            .select(query, |_| true)
+            .expect("unconditional selection");
         if let (Some(stamp), Some(epoch)) = (before, epoch) {
             if modified(&directory) == Some(stamp.modified) {
                 if let Ok(mut state) = self.state.lock() {
-                    state.insert(key, stamp, &rows, epoch);
+                    state.insert(key, stamp, indexed, epoch);
                 }
             }
         }
-        Ok((rows, false))
+        Ok((scan, false))
     }
 }
 
@@ -455,6 +504,10 @@ mod tests {
     use super::*;
     use std::fs;
 
+    fn empty_index() -> Arc<IndexedDirectory> {
+        Arc::new(IndexedDirectory::new("", Vec::new()).unwrap())
+    }
+
     #[test]
     fn filename_snapshot_cache_refreshes_matches_and_visibility() {
         let temp = tempfile::tempdir().unwrap();
@@ -464,15 +517,16 @@ mod tests {
         let cache = WorkspaceFilenameSnapshotCache::default();
         let (first, hit) = cache.read(&root, "", false, "needle").unwrap();
         assert!(!hit);
-        assert_eq!(first.len(), 1);
-        assert_eq!(first[0].size_bytes, 1);
+        assert_eq!(first.scanned_entries, 1);
+        assert_eq!(first.matches.len(), 1);
+        assert_eq!(first.matches[0].size_bytes, 1);
         fs::write(temp.path().join("needle.txt"), b"updated").unwrap();
         let (next, hit) = cache.read(&root, "", false, "needle").unwrap();
         assert!(hit);
-        assert_eq!(next[0].size_bytes, 7);
+        assert_eq!(next.matches[0].size_bytes, 7);
         let (hidden, hit) = cache.read(&root, "", true, "needle").unwrap();
         assert!(!hit);
-        assert_eq!(hidden.len(), 2);
+        assert_eq!(hidden.matches.len(), 2);
         assert!(cache.read(&root, "", true, "different").unwrap().1);
     }
 
@@ -492,7 +546,7 @@ mod tests {
         cache.invalidate_path(&root.canonical_path().join("a/new.txt"));
         let (rows, hit) = cache.read(&root, "a", false, "new").unwrap();
         assert!(!hit);
-        assert!(rows.iter().any(|entry| entry.name == "new.txt"));
+        assert!(rows.matches.iter().any(|entry| entry.name == "new.txt"));
         assert!(cache.read(&root, "b", false, "needle").unwrap().1);
         assert!(cache.read(&root, "", false, "needle").unwrap().1);
         cache.invalidate_root(root.canonical_path());
@@ -519,7 +573,7 @@ mod tests {
         let epoch = cache.state.lock().unwrap().epoch;
         cache.invalidate_root(root.canonical_path());
         let mut state = cache.state.lock().unwrap();
-        state.insert(key, Stamp::read(&directory).unwrap(), &[], epoch);
+        state.insert(key, Stamp::read(&directory).unwrap(), empty_index(), epoch);
         assert!(state.entries.is_empty());
         assert_eq!(state.bytes, 0);
     }
@@ -591,7 +645,7 @@ mod tests {
             hidden: false,
         };
         for i in 0..MAX_DIRECTORIES {
-            state.insert(key(i), Stamp::read(&directory).unwrap(), &[], 0);
+            state.insert(key(i), Stamp::read(&directory).unwrap(), empty_index(), 0);
         }
         assert!(state
             .lookup(&key(0), &Stamp::read(&directory).unwrap())
@@ -599,7 +653,7 @@ mod tests {
         state.insert(
             key(MAX_DIRECTORIES),
             Stamp::read(&directory).unwrap(),
-            &[],
+            empty_index(),
             0,
         );
         assert!(state.entries.contains_key(&key(0)));
@@ -618,7 +672,7 @@ mod tests {
         state.insert(
             key(MAX_DIRECTORIES + 1),
             Stamp::read(&directory).unwrap(),
-            &[],
+            empty_index(),
             0,
         );
         assert!(state.entries.contains_key(&hot));
@@ -700,6 +754,108 @@ mod tests {
     }
 
     #[test]
+    fn filename_snapshot_cache_indexed_selection_preserves_unicode_and_order() {
+        let rows: Vec<_> = [
+            "alpha.txt",
+            "ALPHA.TXT",
+            "Álpha",
+            "İtem",
+            "ΟΣ",
+            "資料夾",
+            "other",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| WorkspaceDirectoryEntry {
+            name: name.into(),
+            relative_path: name.into(),
+            is_directory: index >= 5,
+            size_bytes: index as u64,
+            modified_at_ms: Some(123),
+        })
+        .collect();
+        let indexed = IndexedDirectory::new("", rows.clone()).unwrap();
+        for query in ["ALPHA", "Á", "İ", "Σ", "資料", "missing", ""] {
+            let query = query.to_lowercase();
+            let expected = rows
+                .iter()
+                .filter(|row| row.name.to_lowercase().contains(&query))
+                .cloned()
+                .collect::<Vec<_>>();
+            let mut verified = 0;
+            let scan = indexed
+                .select(&query, |_| {
+                    verified += 1;
+                    true
+                })
+                .unwrap();
+            assert_eq!(scan.matches, expected);
+            assert_eq!(scan.scanned_entries, rows.len());
+            assert_eq!(verified, expected.len());
+            assert_eq!(scan.children, vec!["資料夾", "other"]);
+        }
+        assert!(indexed.select("alpha", |_| false).is_none());
+        let mut invalid = rows;
+        invalid.push(invalid[0].clone());
+        assert!(IndexedDirectory::new("", invalid).is_err());
+    }
+
+    #[test]
+    fn filename_snapshot_cache_large_directory_selects_only_matches() {
+        let temp = tempfile::tempdir().unwrap();
+        const FILES: usize = 2400;
+        for i in 0..FILES {
+            fs::write(temp.path().join(format!("Ordinary-{i:04}.TXT")), b"x").unwrap();
+        }
+        for name in ["Needle-A.txt", "Needle-B.txt"] {
+            fs::write(temp.path().join(name), b"match").unwrap();
+        }
+        let root = open_workspace_file_root(temp.path().to_str().unwrap()).unwrap();
+        let cache = WorkspaceFilenameSnapshotCache::default();
+        let (cold, hit) = cache.read(&root, "", false, "ordinary").unwrap();
+        assert!(!hit);
+        assert_eq!(cold.matches.len(), FILES);
+        let (warm, hit) = cache.read(&root, "", false, "needle").unwrap();
+        assert!(hit);
+        assert_eq!(warm.scanned_entries, FILES + 2);
+        assert_eq!(warm.matches.len(), 2);
+        assert!(warm.children.is_empty());
+        let key = Key {
+            root: root.canonical_path().to_owned(),
+            relative: String::new(),
+            hidden: false,
+        };
+        let index = Arc::clone(&cache.state.lock().unwrap().entries[&key].entries);
+        // Compare the previous hot path's clone-all and double lower-case
+        // matching to the new immutable index, excluding filesystem I/O.
+        let runs = 60;
+        let started = Instant::now();
+        for _ in 0..runs {
+            let rows = index.rows.to_vec();
+            let mut count = 0;
+            for row in &rows {
+                if row.name.to_lowercase().contains("needle") {
+                    count += 1;
+                }
+            }
+            let actual = rows
+                .into_iter()
+                .filter(|row| row.name.to_lowercase().contains("needle"))
+                .collect::<Vec<_>>();
+            assert_eq!(count, 2);
+            assert_eq!(std::hint::black_box(actual).len(), 2);
+        }
+        let old_us = started.elapsed().as_micros();
+        let started = Instant::now();
+        for _ in 0..runs {
+            let actual = index.select("needle", |_| true).unwrap();
+            assert_eq!(std::hint::black_box(actual).matches.len(), 2);
+        }
+        let new_us = started.elapsed().as_micros();
+        println!("FILENAME_INDEX_BENCH rows={} selected={} repetitions={runs} old_us={old_us} new_us={new_us} indexed_bytes={}", warm.scanned_entries, warm.matches.len(), index.cost);
+    }
+
+    #[test]
     fn filename_snapshot_cache_rejects_replaced_directory_identity() {
         let temp = tempfile::tempdir().unwrap();
         let child = temp.path().join("child");
@@ -729,8 +885,9 @@ mod tests {
         }
         let (rows, hit) = cache.read(&root, "child", false, "new").unwrap();
         assert!(!hit);
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].name, "new.txt");
+        assert_eq!(rows.scanned_entries, 1);
+        assert_eq!(rows.matches.len(), 1);
+        assert_eq!(rows.matches[0].name, "new.txt");
         fs::remove_dir_all(&child).unwrap();
         assert!(cache.read(&root, "child", false, "new").is_err());
     }
