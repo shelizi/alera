@@ -59,6 +59,8 @@ mod mobile_workspace_zip;
 mod mobile_workspace_entry_details;
 #[path = "mobile_workspace_git_history_cache.rs"]
 mod mobile_workspace_git_history_cache;
+#[path = "mobile_workspace_git_history_identity.rs"]
+mod mobile_workspace_git_history_identity;
 #[path = "mobile_workspace_git_history_delta.rs"]
 mod mobile_workspace_git_history_delta;
 #[path = "mobile_workspace_git_list_delta.rs"]
@@ -1952,7 +1954,7 @@ async fn read_mobile_workspace_git_history(
             })?;
         serde_json::from_value(snapshot["branches"].clone())
             .map_err(|_| HostError::state("Invalid shared Git favorites."))?
-    } else if page.enabled && scope != MobileGitBranchScope::Head {
+    } else if mobile_workspace_git_history_identity::needs_optional_favorites(scope, &page) {
         // Favorites are optional decorations outside the strict Favorites view.
         runtime_store
             .git_favorites_for_workspace(&workspace.path)
@@ -2063,38 +2065,10 @@ fn workspace_git_history_page_in_repository(
     } else {
         None
     };
-    let mut refs_json = selected
-        .iter()
-        .map(|reference| {
-            json!({
-                "name": reference.name, "commitId": reference.oid.to_string(),
-                "remote": reference.remote,
-                "favorite": !reference.remote && favorites.contains(reference.name.as_str()),
-            })
-        })
-        .collect::<Vec<_>>();
-    if let Some(tag) = &page.selected_tag {
-        refs_json.push(json!({"name":format!("tag: {}",tag.name),"commitId":tag.commit_oid,
-            "remote":false,"favorite":false}));
-    }
-    let mut response = json!({"branch":branch, "branchScope":scope.as_str(), "refs":refs_json,
+    let mut response = json!({"branch":branch, "branchScope":scope.as_str(),
         "commits":[], "truncated":false});
-    let mut fingerprint = Sha256::new();
-    if page.enabled {
-        // Canonically bind the digest to the exact worktree and traversal roots.
-        let head = head_oid.map(|oid| oid.to_string());
-        let identity = json!({"root":root.to_string_lossy(), "scope":scope.as_str(), "head":head,
-            "selectedBranch": page.selected_branch.as_ref().map(|branch| json!({"name":branch.name,"remote":branch.remote})),
-            "selectedTag": page.selected_tag,
-            "refs": selected.iter().map(|reference| json!([reference.remote, reference.name, reference.oid.to_string()])).collect::<Vec<_>>()});
-        fingerprint.update(
-            serde_json::to_vec(&identity).map_err(|error| HostError::state(error.to_string()))?,
-        );
-        response["paged"] = json!(true);
-        response["selectedBranch"] = identity["selectedBranch"].clone();
-        if page.selected_tag.is_some() { response["selectedTag"] = identity["selectedTag"].clone(); }
-        response["nextCursor"] = Value::Null;
-    }
+    let mut fingerprint = mobile_workspace_git_history_identity::populate(
+        &mut response, root, scope, head_oid, &selected, &favorites, page)?;
     if selected.is_empty() && !include_head && tag_tip.is_none() {
         if page.cursor.is_some() {
             return Err(HostError::state(
@@ -2209,7 +2183,7 @@ fn workspace_git_history_page_in_repository(
         commits.push(mobile_git_history_commit(repo, id, page.enabled || scope != MobileGitBranchScope::Head)?);
     }
     let loaded = offset + commits.len();
-    response["commits"] = json!(commits);
+    response["commits"] = Value::Array(commits);
     response["truncated"] = json!(truncated);
     if snapshot_eligible && loaded > 0 {
         let proof = MobileGitHistorySnapshot::new(roots_fingerprint, &fingerprint, loaded, truncated);
