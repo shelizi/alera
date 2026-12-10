@@ -129,6 +129,22 @@ class MobileGitGraphBuilder {
   bool _tooWide = false;
   int get processedRows => _rows.length;
 
+  // Rows, compact edge arrays and lanes are immutable. Only the collections
+  // forming the frontier must be independently copied for another reader.
+  MobileGitGraphBuilder fork() {
+    final copy = MobileGitGraphBuilder();
+    copy._lanes.addAll(_lanes);
+    copy._pending.addAll(_pending);
+    copy._free.addAll(_free);
+    copy._seen.addAll(_seen);
+    copy._rows.addAll(_rows);
+    copy._nextColor = _nextColor;
+    copy._laneCount = _laneCount;
+    copy._valid = _valid;
+    copy._tooWide = _tooWide;
+    return copy;
+  }
+
   MobileGitGraphLayout snapshot() => MobileGitGraphLayout(
     rows: _valid ? List.unmodifiable(_rows) : const [],
     laneCount: _valid ? _laneCount : 0,
@@ -291,6 +307,139 @@ class MobileGitGraphBuilder {
       );
     }
   }
+}
+
+typedef MobileGitGraphRead = ({
+  MobileGitGraphBuilder builder,
+  MobileGitGraphLayout layout,
+});
+
+/// Presentation-only memo, scoped to the exact cached read and connection.
+/// A warm graph does not repeat its topology walk. Each reader owns a private
+/// frontier, while all immutable rows and compact edge arrays can be shared.
+class MobileGitGraphCache<K> {
+  MobileGitGraphCache({DateTime Function()? now}) : _now = now ?? DateTime.now;
+  final DateTime Function() _now;
+  static const maxEntries = 4;
+  static const maxEstimatedBytes = 2 * 1024 * 1024;
+  static const maxAge = Duration(minutes: 5);
+  final _entries = <K, _GraphEntry>{};
+
+  int get length => _entries.length;
+
+  void _prune() {
+    final now = _now();
+    _entries.removeWhere(
+      (_, entry) =>
+          entry.source.target == null ||
+          entry.commits.target == null ||
+          now.difference(entry.at) >= maxAge,
+    );
+  }
+
+  MobileGitGraphRead? restore(
+    K key,
+    Object source,
+    List<MobileWorkspaceGitCommit> commits,
+  ) {
+    _prune();
+    final entry = _entries.remove(key);
+    if (entry == null ||
+        !identical(entry.source.target, source) ||
+        !identical(entry.commits.target, commits) ||
+        entry.topology.length != commits.length) {
+      return null;
+    }
+    // Protect even callers that constructed a mutable model. The saved
+    // topology contains independent parent lists, not references to input.
+    for (var i = 0; i < commits.length; i++) {
+      final row = commits[i];
+      final saved = entry.topology[i];
+      if (row.id != saved.$1 || row.parents.length != saved.$2.length) {
+        return null;
+      }
+      for (var j = 0; j < row.parents.length; j++) {
+        if (row.parents[j] != saved.$2[j]) return null;
+      }
+    }
+    _entries[key] = entry;
+    return (builder: entry.builder.fork(), layout: entry.layout);
+  }
+
+  void remember(
+    K key,
+    Object source,
+    List<MobileWorkspaceGitCommit> commits,
+    MobileGitGraphBuilder builder,
+    MobileGitGraphLayout layout,
+  ) {
+    _prune();
+    _entries.remove(key);
+    if (!layout.valid ||
+        commits.isEmpty ||
+        commits.length != layout.rows.length ||
+        builder.processedRows != commits.length) {
+      return;
+    }
+    var bytes =
+        512 +
+        commits.length * 160 +
+        (builder._pending.length + builder._free.length) * 128;
+    for (var i = 0; i < commits.length; i++) {
+      final commit = commits[i];
+      final row = layout.rows[i];
+      if (row.commitId != commit.id) return;
+      bytes +=
+          2 * commit.id.length +
+          commit.parents.fold<int>(0, (sum, id) => sum + 32 + 2 * id.length);
+      final segments = row.segments;
+      bytes += segments is _CompactSegments
+          ? segments._straight.length * 4 + segments._edges.length * 64
+          : segments.length * 64;
+      if (bytes > maxEstimatedBytes) return;
+    }
+    _entries[key] = _GraphEntry(
+      WeakReference(source),
+      WeakReference(commits),
+      [
+        for (final commit in commits)
+          (commit.id, List<String>.unmodifiable(commit.parents)),
+      ],
+      builder.fork(),
+      layout,
+      bytes,
+      _now(),
+    );
+    while (_entries.length > maxEntries ||
+        _entries.values.fold<int>(0, (sum, entry) => sum + entry.bytes) >
+            maxEstimatedBytes) {
+      _entries.remove(_entries.keys.first);
+    }
+  }
+
+  void invalidate(K key) => _entries.remove(key);
+  void invalidateWhere(bool Function(K) test) =>
+      _entries.removeWhere((key, _) => test(key));
+  void clear() => _entries.clear();
+}
+
+class _GraphEntry {
+  const _GraphEntry(
+    this.source,
+    this.commits,
+    this.topology,
+    this.builder,
+    this.layout,
+    this.bytes,
+    this.at,
+  );
+  final WeakReference<Object> source;
+  final WeakReference<List<MobileWorkspaceGitCommit>> commits;
+  final List<(String, List<String>)> topology;
+  final MobileGitGraphBuilder builder;
+  final MobileGitGraphLayout layout;
+  final int bytes;
+  final DateTime at;
 }
 
 MobileGitGraphLayout layoutMobileGitGraph(

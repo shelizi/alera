@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_graph.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_rows.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart' show listEquals;
@@ -39,8 +40,11 @@ class MobileGitReadCache {
   static const maxCodeUnits = 1024 * 1024;
   static const maxAge = Duration(minutes: 5);
 
-  MobileGitReadCache({DateTime Function()? now}) : _now = now ?? DateTime.now;
+  MobileGitReadCache({DateTime Function()? now})
+    : _now = now ?? DateTime.now,
+      graphs = MobileGitGraphCache<MobileGitReadKey>(now: now);
   final DateTime Function() _now;
+  final MobileGitGraphCache<MobileGitReadKey> graphs;
   final _entries = <MobileGitReadKey, _GitReadEntry>{};
   final _pending = <MobileGitReadKey, _GitPending>{};
 
@@ -219,9 +223,13 @@ class MobileGitReadCache {
   void invalidate(MobileGitReadKey key) {
     _entries.remove(key);
     _pending.remove(key);
+    graphs.invalidate(key);
   }
 
   void invalidateWorkspace(String host, String workspace) {
+    graphs.invalidateWhere(
+      (key) => key.host == host && key.workspace == workspace,
+    );
     _entries.removeWhere(
       (key, _) => key.host == host && key.workspace == workspace,
     );
@@ -233,6 +241,7 @@ class MobileGitReadCache {
   void clear() {
     _entries.clear();
     _pending.clear();
+    graphs.clear();
   }
 }
 

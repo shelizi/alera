@@ -861,11 +861,11 @@ class const MobileWorkspaceGitCommit({
     message: json['message'] as String? ?? '',
     author: json['author'] as String? ?? '',
     timestamp: json['timestamp'] is int ? json['timestamp']! as int : 0,
-    parents: <String>[
+    parents: List<String>.unmodifiable([
       for (final parent
           in json['parents'] as List<Object?>? ?? const <Object?>[])
         if (parent is String) parent,
-    ],
+    ]),
   );
 }
 
@@ -1061,10 +1061,10 @@ class const MobileWorkspaceGitHistory({
         ? null
         : MobileGitHistorySnapshot.fromJson(asJsonMap(json['snapshot'])),
     unchanged: json['unchanged'] == true,
-    commits: <MobileWorkspaceGitCommit>[
+    commits: List<MobileWorkspaceGitCommit>.unmodifiable([
       for (final item in json['commits'] as List<Object?>? ?? const <Object?>[])
         if (item is Map) MobileWorkspaceGitCommit.fromJson(asJsonMap(item)),
-    ],
+    ]),
   );
 }
 

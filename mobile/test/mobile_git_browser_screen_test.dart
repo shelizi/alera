@@ -513,6 +513,9 @@ void main() {
       await _mount(tester, client, screen);
       await tester.pumpAndSettle();
       expect(find.text('Improve runtime'), findsOneWidget);
+      final originalRow = tester
+          .widget<MobileGitGraphGutter>(find.byType(MobileGitGraphGutter).first)
+          .row;
       final original = await client.loadWorkspaceGitHistory('ws');
       client.deferredInitialHistory = Completer<MobileWorkspaceGitHistory>();
       final navigator = tester.state<NavigatorState>(find.byType(Navigator));
@@ -535,10 +538,26 @@ void main() {
         matching: finder,
       );
       expect(inRevisit(find.text('Improve runtime')), findsOneWidget);
+      expect(
+        tester
+            .widget<MobileGitGraphGutter>(
+              inRevisit(find.byType(MobileGitGraphGutter)).first,
+            )
+            .row,
+        same(originalRow),
+      );
       expect(find.textContaining('Showing previous history'), findsOneWidget);
       expect(inRevisit(find.byTooltip('Git commit actions')), findsNothing);
       client.deferredInitialHistory!.complete(original);
       await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<MobileGitGraphGutter>(
+              inRevisit(find.byType(MobileGitGraphGutter)).first,
+            )
+            .row,
+        same(originalRow),
+      );
       expect(find.textContaining('Showing previous history'), findsNothing);
       expect(find.text('Improve runtime'), findsOneWidget);
       expect(tester.takeException(), isNull);

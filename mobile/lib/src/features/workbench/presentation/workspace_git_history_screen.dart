@@ -128,6 +128,7 @@ class _WorkspaceGitHistoryScreenState
   List<MobileWorkspaceGitCommit>? _filteredSource;
   String? _filterText;
   List<MobileWorkspaceGitCommit> _filtered = const [];
+  final _searchIndex = MobileGitCommitSearch();
 
   void _updateMetadata(MobileWorkspaceGitHistory history) {
     if (identical(_cachedMetadata, history)) return;
@@ -150,9 +151,7 @@ class _WorkspaceGitHistoryScreenState
     if (!identical(_filteredSource, commits) || _filterText != query) {
       _filteredSource = commits;
       _filterText = query;
-      _filtered = query.trim().isEmpty
-          ? commits
-          : filterMobileGitCommits(commits, query);
+      _filtered = _searchIndex.filter(commits, query);
     }
     return _filtered;
   }
@@ -165,6 +164,7 @@ class _WorkspaceGitHistoryScreenState
     _refsByCommit = const {};
     _filteredSource = null;
     _filtered = const [];
+    _searchIndex.clear();
     _firstLane = 0;
   }
 
@@ -231,6 +231,16 @@ class _WorkspaceGitHistoryScreenState
 
   MobileGitGraphLayout _layout(List<MobileWorkspaceGitCommit> commits) {
     if (!identical(_graphSource, commits)) {
+      final source = _displaySource;
+      final saved = source == null
+          ? null
+          : _readCache.graphs.restore(_cacheKey, source, commits);
+      if (saved != null) {
+        _graphSource = commits;
+        _graphBuilder = saved.builder;
+        _graph = saved.layout;
+        return saved.layout;
+      }
       final previous = _graphSource;
       if (previous != null &&
           previous.isNotEmpty &&
@@ -248,6 +258,15 @@ class _WorkspaceGitHistoryScreenState
             _graphBuilder!.tryPrependLinearChain(commits.sublist(0, added))) {
           _graphSource = commits;
           _graph = _graphBuilder!.snapshot();
+          if (source != null) {
+            _readCache.graphs.remember(
+              _cacheKey,
+              source,
+              commits,
+              _graphBuilder!,
+              _graph!,
+            );
+          }
           return _graph!;
         }
       }
@@ -269,6 +288,15 @@ class _WorkspaceGitHistoryScreenState
       _graphBuilder!.append(append ? commits.skip(previous!.length) : commits);
       _graphSource = commits;
       _graph = _graphBuilder!.snapshot();
+      if (source != null) {
+        _readCache.graphs.remember(
+          _cacheKey,
+          source,
+          commits,
+          _graphBuilder!,
+          _graph!,
+        );
+      }
     }
     return _graph!;
   }
@@ -519,7 +547,10 @@ class _WorkspaceGitHistoryScreenState
         return;
       }
       final combined = await _readCache.extend(
-        _cacheKey, client, history, () async {
+        _cacheKey,
+        client,
+        history,
+        () async {
           final page = selectedTag != null
               ? await client.loadWorkspaceGitTagHistoryPage(
                   widget.workspaceId,

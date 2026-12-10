@@ -23,6 +23,62 @@ Set<(int, int)> boundary(MobileGitGraphRow row, {required bool bottom}) => {
 
 void main() {
   test(
+    'warm graph memo reuses complete rows and forks independent frontiers',
+    () {
+      var now = DateTime(2026, 12, 10);
+      final cache = MobileGitGraphCache<String>(now: () => now);
+      final host = Object();
+      final commits = List<MobileWorkspaceGitCommit>.generate(
+        600,
+        (i) => commit('c$i', [
+          if (i < 599) 'c${i + 1}' else 'tail',
+          if (i < 10) 'branch$i',
+        ]),
+      );
+      final first = MobileGitGraphBuilder()..append(commits);
+      final layout = first.snapshot();
+      cache.remember('head', host, commits, first, layout);
+      final a = cache.restore('head', host, commits)!;
+      final b = cache.restore('head', host, commits)!;
+      expect(a.layout, same(layout));
+      expect(b.layout.rows.first, same(layout.rows.first));
+      expect(a.builder, isNot(same(b.builder)));
+      a.builder.append([commit('tail', [])]);
+      expect(a.builder.processedRows, 601);
+      expect(b.builder.processedRows, 600);
+      expect(first.processedRows, 600);
+      expect(
+        b.builder.tryPrependLinearChain([
+          commit('new', ['c0']),
+        ]),
+        isTrue,
+      );
+      expect(b.builder.snapshot().rows[2], same(layout.rows[1]));
+      expect(cache.restore('head', host, commits)!.builder.processedRows, 600);
+      expect(cache.restore('other-scope', host, commits), isNull);
+      expect(cache.restore('head', Object(), commits), isNull);
+      cache.remember('head', host, commits, first, layout);
+      expect(cache.restore('head', host, List.of(commits)), isNull);
+      cache.remember('head', host, commits, first, layout);
+      commits[0].parents.add('unexpected-parent');
+      expect(cache.restore('head', host, commits), isNull);
+      commits[0].parents.removeLast();
+      cache.remember('head', host, commits, first, layout);
+      now = now.add(const Duration(minutes: 5));
+      expect(cache.restore('head', host, commits), isNull);
+      for (var i = 0; i < 6; i++) {
+        cache.remember('scope-$i', host, commits, first, layout);
+      }
+      expect(cache.length, lessThanOrEqualTo(4));
+      expect(cache.restore('scope-0', host, commits), isNull);
+      cache.invalidateWhere((key) => key == 'scope-5');
+      expect(cache.restore('scope-5', host, commits), isNull);
+      cache.clear();
+      expect(cache.length, 0);
+    },
+  );
+
+  test(
     'verified linear prepend reuses older lanes and matches complete layout',
     () {
       final older = [
