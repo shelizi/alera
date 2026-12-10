@@ -2151,15 +2151,15 @@ fn workspace_git_history_page_in_repository(
         (ids.len() + limit).min(MAX_MOBILE_GIT_HISTORY_TOTAL) + 1);
     let required = (offset + limit + 1).max(known.map_or(0, |snapshot| snapshot.count + 1)).max(target);
     let cache_key = snapshot_eligible.then(|| roots_digest.into());
-    let ids = mobile_workspace_git_history_cache::history_ids(
-        // A revalidation proves the currently available prefix, rather than
-        // treating a prior OID cache entry as an authoritative receipt.
-        if known.is_some() || previous.is_some() { None } else { cache_key },
-        required,
-        offset > 0,
-        || mobile_workspace_git_history_cache::build_walk(
-            repo, head_oid, selected.iter().map(|reference| reference.oid), tag_tip),
-    )?;
+    let make_walk = || mobile_workspace_git_history_cache::build_walk(
+        repo, head_oid, selected.iter().map(|reference| reference.oid), tag_tip);
+    let ids = match cache_key {
+        // Prove current history from Git, then reuse the fresh traversal for
+        // later pages. Never use an old cached prefix as a fresh receipt.
+        Some(key) if known.is_some() || previous.is_some() =>
+            mobile_workspace_git_history_cache::revalidate_history_ids(key, required, make_walk)?,
+        _ => mobile_workspace_git_history_cache::history_ids(cache_key, required, offset > 0, make_walk)?,
+    };
     if let Some(known) = known {
         if ids.len() >= known.count {
             let mut prefix = fingerprint.clone();

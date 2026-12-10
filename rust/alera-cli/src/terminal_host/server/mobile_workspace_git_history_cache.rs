@@ -54,6 +54,21 @@ impl Cache {
             self.entries.pop_front();
         }
     }
+
+    /// Prefer freshly verified IDs over contradictory cached IDs. A longer
+    /// compatible entry can keep its original TTL, but must not renew it.
+    fn insert_verified(&mut self, key: Key, prefix: Prefix) {
+        self.entries.retain(|(_, entry)| prefix.created.saturating_duration_since(entry.created) < TTL);
+        if let Some(position) = self.entries.iter().position(|(candidate, _)| *candidate == key) {
+            let old = self.entries.remove(position).expect("known cache position").1;
+            if !prefix.complete && old.ids.len() > prefix.ids.len()
+                && old.ids.starts_with(prefix.ids.as_ref()) {
+                self.entries.push_back((key, old));
+                return;
+            }
+        }
+        self.insert(key, prefix);
+    }
 }
 
 static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
@@ -161,6 +176,24 @@ where
     Ok(ids)
 }
 
+/// Always traverse Git for revalidation; only seed the paging cache after
+/// the fresh traversal succeeds. A client proof cannot supply cached IDs.
+pub(super) fn revalidate_history_ids<I>(
+    key: Key,
+    required: usize,
+    make_walk: impl FnOnce() -> HostResult<I>,
+) -> HostResult<Arc<[Oid]>>
+where
+    I: Iterator<Item = Result<Oid, git2::Error>>,
+{
+    let prefix = collect(make_walk()?, required, required)?;
+    let ids = prefix.ids.clone();
+    if let Ok(mut cache) = cache().lock() {
+        cache.insert_verified(key, prefix);
+    }
+    Ok(ids)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +246,46 @@ mod tests {
         assert!(cache.get([1; 32], 100, now).is_some());
         assert!(cache.get([1; 32], 100, now + TTL).is_none());
         assert!(cache.entries.is_empty());
+    }
+
+    #[test]
+    fn mobile_git_history_cache_refresh_seeds_pages_but_never_trusts_old_prefix() {
+        let key = [91; 32];
+        let stale = history_ids(Some(key), 101, true,
+            || Ok((1..=1200).map(|n| Ok(oid(n))))).unwrap();
+        assert_eq!(stale.len(), MAX_IDS);
+        let visits = Cell::new(0);
+        let fresh = revalidate_history_ids(key, 161, || Ok((2000..2200).map(|n| {
+            visits.set(visits.get() + 1);
+            Ok(oid(n))
+        }))).unwrap();
+        assert_eq!(visits.get(), 161);
+        assert_eq!(fresh[0], oid(2000));
+        let page = history_ids::<std::iter::Empty<Result<Oid, git2::Error>>>(Some(key), 121, true,
+            || panic!("freshly verified prefix must satisfy the next page")).unwrap();
+        assert!(Arc::ptr_eq(&fresh, &page));
+        // Even a warm verified prefix cannot suppress a failing fresh walk.
+        assert!(revalidate_history_ids::<std::iter::Empty<Result<Oid, git2::Error>>>(key, 121,
+            || Err(HostError::state("fixture setup failed"))).is_err());
+    }
+
+    #[test]
+    fn mobile_git_history_cache_refresh_preserves_compatible_tail_without_renewing_ttl() {
+        let now = Instant::now();
+        let key = [92; 32];
+        let mut cache = Cache::default();
+        let old: Arc<[Oid]> = Arc::from((1..=100).map(oid).collect::<Vec<_>>());
+        cache.insert(key, Prefix { ids: old.clone(), complete: false, created: now });
+        let refreshed_at = now + Duration::from_secs(10);
+        cache.insert_verified(key, Prefix { ids: Arc::from(&old[..60]), complete: false, created: refreshed_at });
+        assert!(Arc::ptr_eq(&cache.get(key, 100, refreshed_at).unwrap().ids, &old));
+        assert!(cache.get(key, 60, now + TTL).is_none());
+        // A fresh complete traversal disproves an older cached tail.
+        cache.insert(key, Prefix { ids: old.clone(), complete: false, created: refreshed_at });
+        cache.insert_verified(key, Prefix { ids: Arc::from(&old[..60]), complete: true, created: refreshed_at });
+        let complete = cache.get(key, 100, refreshed_at).unwrap();
+        assert_eq!(complete.ids.len(), 60);
+        assert!(complete.complete);
     }
 
     #[test]
