@@ -1184,7 +1184,10 @@ async fn read_mobile_workspace_git_status(
     payload: &Value,
 ) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
-    let known_roots = known_workspace_paths(runtime_store).await?;
+    let known_roots = runtime_store
+        .git_status_root_candidates(&workspace.path)
+        .await
+        .map_err(|error| HostError::state(error.to_string()))?;
     let payload = payload.clone();
     let preview_scope = match payload.get("statusScope") {
         None => None,
@@ -2764,6 +2767,72 @@ mod tests {
     use serde_json::json;
     use std::collections::HashMap;
     use std::path::Path;
+
+    #[tokio::test]
+    async fn mobile_git_status_root_candidates_use_path_only_and_preserve_active_filter() {
+        use alera_core::runtime::{RuntimeStore, Workspace, WorkspaceKind, WorkspaceStatus, LOCAL_HOST_ID};
+        let directory = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(&directory.path().join("runtime")).await.unwrap();
+        let root = directory.path().join("repository");
+        std::fs::create_dir(&root).unwrap();
+        let root = dunce::canonicalize(&root).unwrap();
+        git2::Repository::init(&root).unwrap();
+        std::fs::write(root.join("new.txt"), "untracked\n").unwrap();
+        let root_path = root.to_string_lossy().into_owned();
+        let now = chrono::Utc::now();
+        let removed = directory.path().join("removed");
+        std::fs::create_dir(&removed).unwrap();
+        git2::Repository::init(&removed).unwrap();
+        let removed_path = removed.to_string_lossy().into_owned();
+        for i in 0..99 {
+            let id = format!("ws-{i:03}");
+            let path = match i {
+                0 => root_path.clone(),
+                98 => removed_path.clone(),
+                _ => directory.path().join(format!("other-{i:03}")).to_string_lossy().into_owned(),
+            };
+            store.upsert_workspace(Workspace {
+                id: id.clone(), instance_id: format!("instance-{id}"), host_id: LOCAL_HOST_ID.into(),
+                project_id: "project".into(), name: id, branch: None,
+                path, created_at: now, updated_at: now,
+                kind: WorkspaceKind::Linked,
+                status: if i == 98 { WorkspaceStatus::Removed } else { WorkspaceStatus::Active },
+                source_branch: None, reuses_existing_branch: false, is_pinned: false,
+                tag_ids: vec![], tag_names: vec![], section_id: None, parent_workspace_id: None,
+                child_count: 0, archived_at: None,
+            }).await.unwrap();
+        }
+        let mut legacy = super::known_workspace_paths(&store).await.unwrap();
+        legacy.sort_unstable();
+        assert_eq!(legacy.len(), 98);
+        assert_eq!(store.git_status_root_candidates(&root_path).await.unwrap(), vec![root_path.clone()]);
+        for candidate in [&removed_path, &format!("{root_path}/nested"), &root_path.to_ascii_uppercase()] {
+            if candidate == &root_path { continue; }
+            let mut paths = store.git_status_root_candidates(candidate).await.unwrap();
+            paths.sort_unstable();
+            assert_eq!(paths, legacy);
+        }
+        assert!(!legacy.contains(&removed_path));
+        let full = super::read_mobile_workspace_git_status(&store, &json!({"workspaceId": "ws-000"})).await.unwrap();
+        assert_eq!(full["items"], workspace_git_status(&root).unwrap()["items"]);
+        assert!(full["items"].as_array().unwrap().iter().any(|row| row["relativePath"] == "new.txt" && row["untracked"] == true));
+        assert!(super::read_mobile_workspace_git_status(&store, &json!({"workspaceId": "ws-098"})).await.is_err());
+        let mut old_time = std::time::Duration::ZERO;
+        let mut new_time = std::time::Duration::ZERO;
+        for round in 0..5 {
+            for exact in [round % 2 == 0, round % 2 != 0] {
+                let start = std::time::Instant::now();
+                if exact {
+                    assert_eq!(store.git_status_root_candidates(&root_path).await.unwrap(), vec![root_path.clone()]);
+                    new_time += start.elapsed();
+                } else {
+                    assert_eq!(super::known_workspace_paths(&store).await.unwrap().len(), 98);
+                    old_time += start.elapsed();
+                }
+            }
+        }
+        eprintln!("Git status root catalog (98 active registrations, 5 rounds): legacy {:?}, path-only {:?}", old_time / 5, new_time / 5);
+    }
 
     #[test]
     fn mobile_git_status_registered_root_fast_path_preserves_boundaries() {

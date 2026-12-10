@@ -979,6 +979,23 @@ impl RuntimeStore {
         self.workspace_rows(rows).await
     }
 
+    /// Candidates for validating one Git Status root. If the exact active
+    /// path is registered, its canonical directory is the deepest possible
+    /// boundary. Otherwise return every active root for the legacy canonical
+    /// containment check. This is a single SQLite snapshot, with no workspace
+    /// metadata hydration, and must only be used for the supplied candidate.
+    pub async fn git_status_root_candidates(&self, candidate: &str) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "WITH exact_root AS (SELECT path FROM workspaces WHERE status = 'active' AND path COLLATE BINARY = ? LIMIT 1)
+             SELECT path FROM exact_root
+             UNION ALL
+             SELECT path FROM workspaces WHERE status = 'active' AND NOT EXISTS (SELECT 1 FROM exact_root)",
+        )
+        .bind(candidate)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn find_workspace(&self, workspace_id: &str) -> Result<Option<Workspace>> {
         let row = sqlx::query(
             "SELECT id, instanceId, hostId, projectId, name, branch, path, createdAt, updatedAt, \
