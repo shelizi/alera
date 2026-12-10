@@ -347,6 +347,38 @@ staged MCP policy read/full for normal remote access.
 
 ## Stop, upgrade, backup
 
+### Consistent SQLite backup and verified restore
+
+The private operator CLI can create a standalone SQLite snapshot while the server is running on the same local filesystem. It uses SQLite's `VACUUM INTO` to capture committed data, including committed WAL changes. It never copies the live DB file by itself, modifies the source schema, or overwrites an existing output. The destination directory must already exist, be protected from other users, and support hard links. On Unix the output is created with mode 0600; on Windows use a directory with restricted ACLs. Keep backups outside Git, synchronized source directories, and the live SQLite volume, and encrypt them at rest.
+
+For a native deployment, set the paths to your own protected directories and use the same binary version as the database:
+
+```sh
+export ALERA_DEPLOYMENT_MODE=private DATABASE_DRIVER=sqlite
+unset DATABASE_URL
+export ALERA_SQLITE_PATH=/srv/alera/data/private.sqlite
+umask 077
+backup="/srv/alera/backups/$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+alera-cloud private backup-sqlite "$backup"
+alera-cloud private verify-sqlite-backup "$backup"
+```
+
+The destination is published only after checking the exact current migration history, schema objects, SQLite integrity and foreign keys. The JSON report contains counts, size and schema version, not account details, settings contents or credentials. A failure does not overwrite another file. A crash can leave a protected temporary directory named `.alera-sqlite-*`; inspect and remove abandoned temporary snapshots only when no backup or restore operation is running. Schedule the two commands using the operator's existing scheduler and alert on failure; choose unique names and keep encrypted, independently stored copies. No automatic retention/deletion policy is enabled by these commands.
+
+For Docker, execute the same commands with an explicit, separately mounted protected backup directory accessible to the nonroot cloud UID. The existing offline volume archive procedure below remains available when no separate backup mount has been configured.
+
+To restore, stop the old service, preserve its database and secrets, and point the operator command at a **new, nonexistent** database file. Never restore over a live file or its WAL/SHM sidecars.
+
+```sh
+alera-cloud private verify-sqlite-backup "$backup"
+ALERA_SQLITE_PATH=/srv/alera/data/restored.sqlite \
+  alera-cloud private restore-sqlite "$backup" confirm-offline
+```
+
+Restore preserves accounts, local credential hashes, OAuth links, device identities and configuration revisions, but removes all previous login families, refresh tokens, pending sign-in/pairing records and issued/used relay grants. Every client must sign in again, and every device's Relay/MCP policy is disabled until explicitly reapproved. Account revocations, credential changes and settings made after the snapshot cannot be reconstructed. Review all account identities, revocations and password changes, rotate the server signing key as part of the controlled cutover, and review device approvals before exposing the restored service. Do not run the original and restored server simultaneously. Verify the new DB and update the service configuration only after that review. The restore command never changes the configured running server or deletes the original backup.
+
+### Offline volume archive
+
 Use the selected Compose files with `stop` or `down` (no `-v`). Never use
 `down -v` on real data. Back up the SQLite volume while the server is stopped,
 including all DB/WAL sidecars, rather than copying only a live database.

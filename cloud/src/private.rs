@@ -29,6 +29,8 @@ use uuid::Uuid;
 
 #[path = "private_migration.rs"]
 mod migration;
+#[path = "private_sqlite_backup.rs"]
+mod sqlite_backup;
 #[path = "private_store.rs"]
 mod storage;
 use storage::PrivateStore;
@@ -43,6 +45,9 @@ alera-cloud private devices <account-uuid>
 alera-cloud private device-policy <account-uuid> <runtime|mobile> <device-id> <off|relay|read|full>
 alera-cloud private device-revoke <account-uuid> <runtime|mobile> <device-id>
 alera-cloud private account-revoke <account-uuid>
+alera-cloud private backup-sqlite <new-backup-path>
+alera-cloud private verify-sqlite-backup <backup-path>
+alera-cloud private restore-sqlite <backup-path> confirm-offline
 alera-cloud private migrate-from-sqlite <source-path> <dry-run|confirm-offline>
 alera-cloud private migrate-from-postgres <dry-run|confirm-offline> (source URL via ALERA_MIGRATION_SOURCE_POSTGRES_URL_FILE)
 
@@ -411,6 +416,26 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
         Some("migrate-from-sqlite" | "migrate-from-postgres")
     ) {
         return migrate_storage(selection.driver, &args).await;
+    }
+    if matches!(
+        args.first().map(String::as_str),
+        Some("backup-sqlite" | "verify-sqlite-backup" | "restore-sqlite")
+    ) {
+        ensure!(selection.driver == DatabaseDriver::Sqlite, "SQLite backup commands require DATABASE_DRIVER=sqlite");
+        let report = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+            ["backup-sqlite", destination] => {
+                sqlite_backup::backup(&database_path()?, Path::new(destination)).await?
+            }
+            ["verify-sqlite-backup", source] => {
+                sqlite_backup::verify(Path::new(source)).await?
+            }
+            ["restore-sqlite", source, "confirm-offline"] => {
+                sqlite_backup::restore(Path::new(source), &database_path()?).await?
+            }
+            _ => bail!("invalid SQLite backup command; restore requires confirm-offline and a new database path"),
+        };
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
     }
     let initialize = matches!(args.as_slice(),[command] if command=="init");
     match selection.driver {
