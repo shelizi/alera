@@ -9,6 +9,7 @@ param(
     [string]$PreviousCloudImage
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'smoke-wslc-relay.ps1')
 Add-Type -AssemblyName System.Net.Http
 function Wslc-Checked {
     & wslc.exe @args
@@ -241,6 +242,7 @@ try {
     Require (@($history.samples).Count -ge 2 -and $history.samples[-1].continuous -eq $false) 'History restart boundary missing'
     Require ((Cloud-Json backups).completedCount -eq $inventory.completedCount) 'Scheduled backup duplicated on restart'
     Write-Output 'WSLC_HISTORY_RESTART_OK: persisted samples, separated process epochs and reused scheduled backup'
+    Invoke-RelayTransportSmoke $account $token 'wslc-smoke-runtime'
     Stop-Fixture
     $restored = (Wslc-Checked run --rm --pull never @identity @mounts @envArgs --entrypoint /bin/sh $CloudImage -ec 'ALERA_SQLITE_PATH=/var/lib/alera-cloud/restored.sqlite alera-cloud private restore-sqlite /var/lib/alera-backups/manual.sqlite confirm-offline' | Out-String | ConvertFrom-Json)
     Require ($restored.requiresSignIn -and $restored.requiresDeviceApproval -and $restored.requiresAccountReview -and $restored.configurationRevisions -eq 1) 'Restore report does not require security review'

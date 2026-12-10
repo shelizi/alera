@@ -877,6 +877,20 @@ test session rejection independently of key rotation; a real restore
 still requires rotating the signing key before cutover.
 Pass `-PreviousCloudImage <locally-cached-old-tag>` to initialize and
 populate the database with an earlier compatible release before upgrading.
+The WSLC fixture also runs `smoke-wslc-relay.ps1` through the actual Caddy
+WebSocket endpoint using real login, enrollment, explicit local approval
+and signed grants. It checks offline/online discovery, one-use pairing,
+two simultaneous mobile peers, 64 exact binary deliveries in both
+directions, in-place runtime and mobile grant renewal, replacement close
+codes, stale connection-ID isolation, abrupt runtime transport loss,
+fresh reconnect handshakes, live device revocation, and aggregate
+admission/renewal counters. The reported fixture recovery duration
+includes a five-second server observation polling interval and is not
+a native client's automatic reconnect benchmark. The fixture uses
+opaque test public keys and binary payloads, not an implementation of
+the native clients' encrypted application protocol. Actual native
+client encryption, automatic backoff, external TLS/VPN, and physical
+phone connectivity remain separate acceptance checks.
 The script removes only its unique fixture containers and volumes,
 retaining the built images. A failed startup retains its container log
 until cleanup, so the migration or configuration error remains visible.
