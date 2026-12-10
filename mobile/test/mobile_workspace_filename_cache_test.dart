@@ -237,6 +237,69 @@ void main() {
     },
   );
 
+  test('workspace invalidation preserves unrelated sessions and pending reads', () async {
+    final source = Object();
+    final cache = MobileWorkspaceFilenameCache();
+    const other = ('host', 'other-workspace', false);
+    const hidden = ('host', 'workspace', true);
+    final original = cache.session(_scope, source);
+    final hiddenSession = cache.session(hidden, source);
+    final unaffected = cache.session(other, source);
+    original.record('', [_entry('old.txt')]);
+    hiddenSession.record('', [_entry('hidden.txt')]);
+    unaffected.record('', [_entry('retained.txt')]);
+    final gate = Completer<MobileWorkspaceDirectoryPage>();
+    var calls = 0;
+    Future<MobileWorkspaceDirectoryPage> read() {
+      calls++;
+      return gate.future;
+    }
+    final first = unaffected.readPage('', 0, 100, read);
+    cache.invalidateWorkspace('host', 'workspace');
+    final second = cache.session(other, source).readPage('', 0, 100, read);
+    expect(calls, 1);
+    expect(cache.preview(_scope, source, 'old'), isEmpty);
+    expect(cache.preview(hidden, source, 'hidden'), isEmpty);
+    expect(cache.preview(other, source, 'retained'), hasLength(1));
+    gate.complete(_page([_entry('updated.txt')], 0, 100));
+    final result = await first;
+    expect((await second).items.single.name, 'updated.txt');
+    unaffected.record('', result.items);
+    original.record('', [_entry('late.txt')]);
+    hiddenSession.record('', [_entry('late-hidden.txt')]);
+    expect(cache.preview(other, source, 'updated'), hasLength(1));
+    expect(cache.preview(_scope, source, 'late'), isEmpty);
+    expect(cache.preview(hidden, source, 'late'), isEmpty);
+  });
+
+  test('preview does not reverse the directory LRU order', () {
+    final source = Object();
+    final cache = MobileWorkspaceFilenameCache();
+    final session = cache.session(_scope, source);
+    for (var i = 0; i < MobileWorkspaceFilenameCache.maxDirectories; i++) {
+      session.record('dir$i', [_entry('dir$i/file.txt')]);
+    }
+    expect(cache.preview(_scope, source, 'no-match'), isEmpty);
+    session.record('new', [_entry('new/file.txt')]);
+    expect(session.nonmatchingDirectory('dir0', 'no-match'), isNull);
+    expect(session.nonmatchingDirectory('dir1', 'no-match'), hasLength(1));
+    expect(session.nonmatchingDirectory('dir127', 'no-match'), hasLength(1));
+  });
+
+  test('evicted workspace tokens cannot revive a stale session', () {
+    final source = Object();
+    final cache = MobileWorkspaceFilenameCache();
+    final old = cache.session(_scope, source);
+    for (var i = 0; i < MobileWorkspaceFilenameCache.maxWorkspaceTokens; i++) {
+      cache.session(('host', 'other$i', false), source);
+    }
+    final current = cache.session(_scope, source);
+    current.record('', [_entry('fresh.txt')]);
+    old.record('', [_entry('late.txt')]);
+    expect(cache.preview(_scope, source, 'fresh'), hasLength(1));
+    expect(cache.preview(_scope, source, 'late'), isEmpty);
+  });
+
   test('failed coalesced read does not poison later attempts', () async {
     final source = Object();
     final cache = MobileWorkspaceFilenameCache();

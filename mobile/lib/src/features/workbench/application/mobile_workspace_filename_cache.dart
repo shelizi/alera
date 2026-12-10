@@ -1,6 +1,7 @@
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 
 typedef MobileFilenameScope = (String host, String workspace, bool showHidden);
+typedef _WorkspaceKey = (String, String);
 typedef _DirectoryKey = (MobileFilenameScope, String);
 typedef _PageKey = (MobileFilenameScope, String, int, int);
 
@@ -35,15 +36,15 @@ class MobileWorkspaceFilenameCache {
   static const maxDirectoryEntries = 1000;
   static const maxCodeUnits = 1024 * 1024;
   static const maxPendingPages = 32;
+  static const maxWorkspaceTokens = 256;
 
   final Duration Function() _now;
   final _directories = <_DirectoryKey, _DirectorySnapshot>{};
   final _pending = <_PageKey, _PendingPage>{};
+  final _workspaceTokens = <_WorkspaceKey, Object>{};
   int _entries = 0;
   int _cost = 0;
-  int _revision = 0;
 
-  int get revision => _revision;
   int get directoryCount => _directories.length;
   int get entryCount => _entries;
   int get codeUnits => _cost;
@@ -51,7 +52,22 @@ class MobileWorkspaceFilenameCache {
   MobileFilenameCacheSession session(
     MobileFilenameScope scope,
     Object source,
-  ) => MobileFilenameCacheSession._(this, scope, source, _revision);
+  ) {
+    final key = (scope.$1, scope.$2);
+    final token = _workspaceTokens.remove(key) ?? Object();
+    _workspaceTokens[key] = token;
+    while (_workspaceTokens.length > maxWorkspaceTokens) {
+      final oldest = _workspaceTokens.keys.first;
+      _workspaceTokens.remove(oldest);
+      _pending.removeWhere(
+        (key, _) => (key.$1.$1, key.$1.$2) == oldest,
+      );
+    }
+    return MobileFilenameCacheSession._(this, scope, source, token);
+  }
+
+  bool _current(MobileFilenameScope scope, Object token) =>
+      identical(_workspaceTokens[(scope.$1, scope.$2)], token);
 
   bool _fresh(_DirectorySnapshot item, Object source) =>
       identical(item.source.target, source) && _now() - item.at < ttl;
@@ -92,8 +108,12 @@ class MobileWorkspaceFilenameCache {
     final results = <MobileWorkspaceDirectoryEntry>[];
     for (final key in _directories.keys.toList().reversed) {
       if (key.$1 != scope) continue;
-      final item = _get(scope, source, key.$2);
+      final item = _directories[key];
       if (item == null) continue;
+      if (!_fresh(item, source)) {
+        _remove(key);
+        continue;
+      }
       for (final entry in item.entries) {
         if (entry.name.toLowerCase().contains(needle)) {
           results.add(entry);
@@ -110,9 +130,9 @@ class MobileWorkspaceFilenameCache {
     Object source,
     String directory,
     String query, {
-    required int revision,
+    required Object revision,
   }) {
-    if (revision != _revision) return null;
+    if (!_current(scope, revision)) return null;
     final item = _get(scope, source, directory);
     if (item == null ||
         item.entries.any((entry) => entry.name.toLowerCase().contains(query))) {
@@ -126,9 +146,9 @@ class MobileWorkspaceFilenameCache {
     Object source,
     String directory,
     List<MobileWorkspaceDirectoryEntry> entries, {
-    required int revision,
+    required Object revision,
   }) {
-    if (revision != _revision) return;
+    if (!_current(scope, revision)) return;
     final key = (scope, directory);
     _remove(key);
     if (scope.$1.isEmpty ||
@@ -182,10 +202,10 @@ class MobileWorkspaceFilenameCache {
     String directory,
     int offset,
     int limit, {
-    required int revision,
+    required Object revision,
     required Future<MobileWorkspaceDirectoryPage> Function() read,
   }) {
-    if (revision != _revision) return Future.sync(read);
+    if (!_current(scope, revision)) return Future.sync(read);
     final key = (scope, directory, offset, limit);
     final existing = _pending[key];
     if (existing != null && identical(existing.source.target, source)) {
@@ -201,16 +221,18 @@ class MobileWorkspaceFilenameCache {
   }
 
   void invalidateWorkspace(String host, String workspace) {
-    _revision++;
+    _workspaceTokens.remove((host, workspace));
     for (final key in _directories.keys.toList()) {
       if (key.$1.$1 == host && key.$1.$2 == workspace) _remove(key);
     }
-    // Any session holding an older revision can no longer write to the index.
-    _pending.clear();
+    // Only the affected workspace's sessions and pending requests are stale.
+    _pending.removeWhere(
+      (key, _) => key.$1.$1 == host && key.$1.$2 == workspace,
+    );
   }
 
   void clear() {
-    _revision++;
+    _workspaceTokens.clear();
     _directories.clear();
     _pending.clear();
     _entries = 0;
@@ -229,7 +251,7 @@ class MobileFilenameCacheSession {
   final MobileWorkspaceFilenameCache _cache;
   final MobileFilenameScope _scope;
   final Object _source;
-  final int _revision;
+  final Object _revision;
 
   List<MobileWorkspaceDirectoryEntry>? nonmatchingDirectory(
     String directory,
