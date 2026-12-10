@@ -377,6 +377,33 @@ ALERA_SQLITE_PATH=/srv/alera/data/restored.sqlite \
 
 Restore preserves accounts, local credential hashes, OAuth links, device identities and configuration revisions, but removes all previous login families, refresh tokens, pending sign-in/pairing records and issued/used relay grants. Every client must sign in again, and every device's Relay/MCP policy is disabled until explicitly reapproved. Account revocations, credential changes and settings made after the snapshot cannot be reconstructed. Review all account identities, revocations and password changes, rotate the server signing key as part of the controlled cutover, and review device approvals before exposing the restored service. Do not run the original and restored server simultaneously. Verify the new DB and update the service configuration only after that review. The restore command never changes the configured running server or deletes the original backup.
 
+### Optional scheduled SQLite backups
+
+Automatic backups are disabled unless the private SQLite server starts with `ALERA_SQLITE_BACKUP_DIR` set to an existing, protected directory. The operator can enable them on a native deployment with the following settings:
+
+| Environment variable | Default | Accepted range |
+| --- | ---: | --- |
+| `ALERA_SQLITE_BACKUP_DIR` | disabled | Existing private directory (0700 on Unix; restricted ACL on Windows) |
+| `ALERA_SQLITE_BACKUP_INTERVAL_HOURS` | 24 | 1-168 hours |
+| `ALERA_SQLITE_BACKUP_KEEP` | 7 | 1-365 completed snapshots |
+| `ALERA_SQLITE_BACKUP_MAX_AGE_DAYS` | 30 | 1-3650 days |
+| `ALERA_SQLITE_BACKUP_MAX_MIB` | 2048 | 1-1048576 MiB of completed database files |
+
+For Docker SQLite, use the optional `docker-compose.private-backups.yml` overlay together with the same base and proxy files used by your deployment. On ordinary Linux Docker with no UID remapping, prepare the backup directory from `cloud/`:
+
+```sh
+mkdir -p private-backups
+sudo chown 65532:65532 private-backups
+sudo chmod 700 private-backups
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private-backups.yml up -d --build --wait
+```
+
+With rootless/user-namespace remapping, use the mapped UID/GID and verify directory access. For other proxy configurations include their existing Compose overlays as well. Keep the backup directory on protected local storage and copy encrypted verified backups to independent storage; this directory is excluded from Git and the image build context. Do not use the SQLite backup overlay with the PostgreSQL driver. Optional retention variables can be set in `.env.private` before recreating the cloud service.
+
+The first snapshot is immediate if no recent verified backup exists. Restarts reuse the latest completed snapshot's timestamp; an invalid recent snapshot is replaced. Each source path has a dedicated managed subdirectory with an exclusive OS lock and completion records. A new snapshot is verified before retention removes the oldest completed managed backups. At least one verified snapshot is retained even if it exceeds the configured limits. Manual backups and unrelated files outside or inside the backup directory are not automatically deleted; reserve the managed namespace for the scheduler and do not edit its completion records. If creation or retention fails, the server remains available and retries after 5 minutes, doubling to at most 1 hour. Logs report completion counts, retained bytes, or the retry delay without database contents. Graceful shutdown waits for the current snapshot to finish.
+
+The capacity limit applies to completed managed SQLite database files, not the entire filesystem, manual backups, or temporary staging files. Allow enough free disk for one additional snapshot and SQLite working space. A new snapshot larger than the limit is rejected without deleting older backups. Unexpected, incomplete or interrupted snapshot directories are not automatically removed. Investigate warnings, monitor free disk, and verify independent copies before manually removing abandoned files. To restore a scheduled snapshot, use its `backup.sqlite` with the previously described offline restore workflow. Copy it to protected staging first so retention cannot remove it during restore.
+
 ### Offline volume archive
 
 Use the selected Compose files with `stop` or `down` (no `-v`). Never use

@@ -132,7 +132,7 @@ async fn inspect(path: &Path, operation: &'static str) -> anyhow::Result<BackupR
     let mut expected =
         SqliteConnection::connect_with(&SqliteConnectOptions::new().in_memory(true)).await?;
     sqlx::migrate!("./sqlite_migrations")
-        .run(&mut expected)
+        .run_direct(None, &mut expected, false)
         .await?;
     ensure!(
         schema_objects(&mut connection).await? == schema_objects(&mut expected).await?,

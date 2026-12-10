@@ -31,6 +31,8 @@ use uuid::Uuid;
 mod migration;
 #[path = "private_sqlite_backup.rs"]
 mod sqlite_backup;
+#[path = "private_backup_schedule.rs"]
+mod backup_schedule;
 #[path = "private_store.rs"]
 mod storage;
 use storage::PrivateStore;
@@ -211,7 +213,10 @@ async fn init(path: &Path) -> anyhow::Result<()> {
     println!("Private SQLite database initialized.");
     Ok(())
 }
-async fn serve<S: PrivateStore>(store: S) -> anyhow::Result<()> {
+async fn serve<S: PrivateStore>(
+    store: S,
+    backup_schedule: Option<backup_schedule::Schedule>,
+) -> anyhow::Result<()> {
     let bind: SocketAddr = env::var("ALERA_BIND")
         .unwrap_or_else(|_| "127.0.0.1:6769".into())
         .parse()
@@ -286,6 +291,7 @@ async fn serve<S: PrivateStore>(store: S) -> anyhow::Result<()> {
         .with_context(|| format!("bind {bind}"))?;
     store.cleanup().await?;
     let maintenance = store.spawn_cleanup();
+    let backup_task = backup_schedule.map(backup_schedule::Schedule::spawn);
     tracing::info!(address=%listener.local_addr()?, storage=store.driver().as_str(), "Alera private server listening");
     let listener =
         crate::private_listener::BoundedListener::new(listener, crate::private_listener::TCP_LIMIT);
@@ -297,6 +303,11 @@ async fn serve<S: PrivateStore>(store: S) -> anyhow::Result<()> {
     .await;
     maintenance.abort();
     let _ = maintenance.await;
+    if let Some((stop, task)) = backup_task {
+        let _ = stop.send(());
+        // Do not cancel an in-progress SQLite snapshot on graceful shutdown.
+        let _ = task.await;
+    }
     result?;
     Ok(())
 }
@@ -444,7 +455,12 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
             if initialize {
                 return init(&path).await;
             }
-            run_with_store(existing_store(&path).await?, &args).await
+            let schedule = if matches!(args.as_slice(), [command] if command == "serve") {
+                backup_schedule::Schedule::from_env(&path)?
+            } else {
+                None
+            };
+            run_with_store(existing_store(&path).await?, &args, schedule).await
         }
         DatabaseDriver::Postgres => {
             ensure!(
@@ -459,7 +475,11 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
                 println!("Private PostgreSQL database initialized.");
                 return Ok(());
             }
-            run_with_store(PrivatePostgresStore::open(&url).await?, &args).await
+            if matches!(args.as_slice(), [command] if command == "serve") {
+                ensure!(optional_value("ALERA_SQLITE_BACKUP_DIR")?.is_none(),
+                    "SQLite scheduled backups cannot be used with PostgreSQL");
+            }
+            run_with_store(PrivatePostgresStore::open(&url).await?, &args, None).await
         }
     }
 }
@@ -500,9 +520,13 @@ async fn migrate_storage(driver: DatabaseDriver, args: &[String]) -> anyhow::Res
     Ok(())
 }
 
-async fn run_with_store<S: PrivateStore>(store: S, args: &[String]) -> anyhow::Result<()> {
+async fn run_with_store<S: PrivateStore>(
+    store: S,
+    args: &[String],
+    schedule: Option<backup_schedule::Schedule>,
+) -> anyhow::Result<()> {
     let result = if matches!(args,[command] if command=="serve") {
-        serve(store.clone()).await
+        serve(store.clone(), schedule).await
     } else {
         admin(&store, args).await.and_then(|value| {
             println!("{}", serde_json::to_string_pretty(&value)?);
