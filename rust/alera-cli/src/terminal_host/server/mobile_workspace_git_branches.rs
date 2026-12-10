@@ -1,5 +1,6 @@
 use super::{
-    known_workspace_paths, open_mobile_git_repository, open_validated_mobile_workspace_root,
+    known_mobile_git_read_roots, known_workspace_paths, open_mobile_git_read_root,
+    open_mobile_git_repository, open_validated_mobile_workspace_root,
     require_string_key, spawn_blocking_workspace, workspace_for_mobile_file_request, HostError,
     HostResult, MobileWorkspaceFileOperation,
 };
@@ -487,7 +488,11 @@ pub(super) async fn handle(
         .flat_map(|item| [item.branch.clone(), item.source_branch.clone()])
         .flatten()
         .collect::<HashSet<_>>();
-    let roots = known_workspace_paths(store).await?;
+    let roots = if write || open {
+        known_workspace_paths(store).await?
+    } else {
+        known_mobile_git_read_roots(store, &workspace.path).await?
+    };
     let current = store
         .find_workspace(&workspace.id)
         .await
@@ -526,7 +531,11 @@ pub(super) async fn handle(
     };
     let payload = payload.clone();
     let result = spawn_blocking_workspace("Local branch management", move || {
-        let root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
+        let root = if write || open {
+            open_validated_mobile_workspace_root(&workspace.path, roots.clone())?
+        } else {
+            open_mobile_git_read_root(&workspace.path, roots.clone())?
+        };
         let repo = open_mobile_git_repository(root.canonical_path())?;
         let (head, head_oid) = current_head(&repo)?;
         if workspace.branch.as_deref() != Some(head.as_str()) {

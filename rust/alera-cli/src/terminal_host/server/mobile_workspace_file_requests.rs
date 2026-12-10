@@ -1063,9 +1063,9 @@ async fn read_mobile_workspace_diff(
     let full_context = mobile_git_full_context(payload)?;
     let area = MobileGitDiffArea::from_payload(payload)?;
     let snapshot = mobile_workspace_git_diff_snapshot::Request::from_payload(payload)?;
-    let known_roots = known_workspace_paths(runtime_store).await?;
+    let known_roots = known_mobile_git_read_roots(runtime_store, &workspace.path).await?;
     spawn_blocking_workspace("Workspace Git diff", move || {
-        let root = open_validated_mobile_workspace_root(&workspace.path, known_roots)?;
+        let root = open_mobile_git_read_root(&workspace.path, known_roots)?;
         let result = workspace_git_patch_scoped(root.canonical_path(), &requested_path, full_context, area)?;
         snapshot.response(json!({"workspaceId":workspace.id,"projectId":workspace.project_id,
             "instanceId":workspace.instance_id}), root.canonical_path(), result)
@@ -1184,10 +1184,7 @@ async fn read_mobile_workspace_git_status(
     payload: &Value,
 ) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
-    let known_roots = runtime_store
-        .git_status_root_candidates(&workspace.path)
-        .await
-        .map_err(|error| HostError::state(error.to_string()))?;
+    let known_roots = known_mobile_git_read_roots(runtime_store, &workspace.path).await?;
     let payload = payload.clone();
     let preview_scope = match payload.get("statusScope") {
         None => None,
@@ -1211,7 +1208,7 @@ async fn read_mobile_workspace_git_status(
     let project_id = workspace.project_id.clone();
     let instance_id = workspace.instance_id.clone();
     let read = move || async move { spawn_blocking_workspace("Workspace Git status", move || {
-        let root = open_mobile_git_status_root(&workspace.path, known_roots)?;
+        let root = open_mobile_git_read_root(&workspace.path, known_roots)?;
         let repo = open_mobile_git_repository(root.canonical_path())?;
         let scope = json!(["status",workspace.id,workspace.project_id,workspace.instance_id,root.canonical_path()]).to_string();
         let key = mobile_workspace_git_status_preview::Key::new(root.canonical_path(), scope.clone());
@@ -1959,9 +1956,9 @@ async fn read_mobile_workspace_git_history(
     } else {
         Vec::new()
     };
-    let roots = known_workspace_paths(runtime_store).await?;
+    let roots = known_mobile_git_read_roots(runtime_store, &workspace.path).await?;
     spawn_blocking_workspace("Workspace Git history", move || {
-        let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+        let root = open_mobile_git_read_root(&workspace.path, roots)?;
         let repo=open_mobile_git_repository(root.canonical_path())?;
         let mut result=workspace_git_history_page_in_repository(&repo, root.canonical_path(), limit, scope, &favorites, &page)?;
         result["detachedHead"]=json!(repo.head_detached().unwrap_or(false));
@@ -2269,9 +2266,9 @@ async fn read_mobile_workspace_git_comparison(
     let base_commit = optional_string_key(payload, "baseCommit");
     let include_branches = mobile_git_include_branches(payload)?;
     let selected_tag = mobile_git_selected_tag(payload)?;
-    let roots = known_workspace_paths(runtime_store).await?;
+    let roots = known_mobile_git_read_roots(runtime_store, &workspace.path).await?;
     spawn_blocking_workspace("Workspace Git commit comparison", move || {
-        let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+        let root = open_mobile_git_read_root(&workspace.path, roots)?;
         workspace_git_compare_with_tag(
             root.canonical_path(), base_commit.as_deref(), &target_commit,
             include_branches, selected_tag.as_ref(),
@@ -2291,9 +2288,9 @@ async fn read_mobile_workspace_git_revision_patch(
     let full_context = mobile_git_full_context(payload)?;
     let include_branches = mobile_git_include_branches(payload)?;
     let selected_tag = mobile_git_selected_tag(payload)?;
-    let roots = known_workspace_paths(runtime_store).await?;
+    let roots = known_mobile_git_read_roots(runtime_store, &workspace.path).await?;
     spawn_blocking_workspace("Workspace Git revision patch", move || {
-        let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+        let root = open_mobile_git_read_root(&workspace.path, roots)?;
         workspace_git_revision_patch_with_tag(
             root.canonical_path(), base_commit.as_deref(), &target_commit,
             &relative_path, full_context, include_branches, selected_tag.as_ref(),
@@ -2640,6 +2637,18 @@ async fn known_workspace_paths(runtime_store: &RuntimeStore) -> HostResult<Vec<S
         .collect())
 }
 
+// Only for a read confined to the exact registered workspace root. Nested
+// repositories, cross-workspace operations and writes need the full registry.
+async fn known_mobile_git_read_roots(
+    runtime_store: &RuntimeStore,
+    candidate: &str,
+) -> HostResult<Vec<String>> {
+    runtime_store
+        .git_status_root_candidates(candidate)
+        .await
+        .map_err(|error| HostError::state(error.to_string()))
+}
+
 /// Resolve a regular file under the same pinned workspace boundary as Explorer properties.
 pub(super) async fn validate_mobile_desktop_file(
     store: &RuntimeStore, workspace_id: &str, relative_path: &str, include_hidden: bool,
@@ -2699,7 +2708,7 @@ fn absolute_workspace_file_target(
 // path; no unrelated registered directory can make that boundary narrower.
 // Keep the original containment/protected-path validation for aliases or
 // descendants, and do not cache directory handles or authorization.
-fn open_mobile_git_status_root(
+fn open_mobile_git_read_root(
     candidate: &str,
     roots: Vec<String>,
 ) -> HostResult<WorkspaceFileRoot> {
@@ -2776,7 +2785,19 @@ mod tests {
         let root = directory.path().join("repository");
         std::fs::create_dir(&root).unwrap();
         let root = dunce::canonicalize(&root).unwrap();
-        git2::Repository::init(&root).unwrap();
+        let head = {
+            let repo = git2::Repository::init(&root).unwrap();
+            std::fs::write(root.join("tracked.txt"), "original\n").unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("tracked.txt")).unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let signature = git2::Signature::now("Test", "test@example.invalid").unwrap();
+            let head = repo.commit(Some("refs/heads/main"), &signature, &signature, "initial", &tree, &[]).unwrap();
+            repo.set_head("refs/heads/main").unwrap();
+            head.to_string()
+        };
+        std::fs::write(root.join("tracked.txt"), "modified\n").unwrap();
         std::fs::write(root.join("new.txt"), "untracked\n").unwrap();
         let root_path = root.to_string_lossy().into_owned();
         let now = chrono::Utc::now();
@@ -2793,7 +2814,7 @@ mod tests {
             };
             store.upsert_workspace(Workspace {
                 id: id.clone(), instance_id: format!("instance-{id}"), host_id: LOCAL_HOST_ID.into(),
-                project_id: "project".into(), name: id, branch: None,
+                project_id: "project".into(), name: id, branch: (i == 0).then(|| "main".into()),
                 path, created_at: now, updated_at: now,
                 kind: WorkspaceKind::Linked,
                 status: if i == 98 { WorkspaceStatus::Removed } else { WorkspaceStatus::Active },
@@ -2817,6 +2838,45 @@ mod tests {
         assert_eq!(full["items"], workspace_git_status(&root).unwrap()["items"]);
         assert!(full["items"].as_array().unwrap().iter().any(|row| row["relativePath"] == "new.txt" && row["untracked"] == true));
         assert!(super::read_mobile_workspace_git_status(&store, &json!({"workspaceId": "ws-098"})).await.is_err());
+        // Run the real handlers, not just the root selection helper. A
+        // removed workspace must not become readable through any new route.
+        for workspace_id in ["ws-000", "ws-098"] {
+            let diff_request = json!({"workspaceId": workspace_id, "relativePath": "tracked.txt"});
+            let history_request = json!({"workspaceId": workspace_id, "limit": 10});
+            let comparison_request = json!({"workspaceId": workspace_id, "targetCommit": head});
+            let revision_request = json!({"workspaceId": workspace_id, "targetCommit": head, "relativePath": "tracked.txt"});
+            let file_history_request = json!({"workspaceId": workspace_id, "relativePath": "tracked.txt", "limit": 10});
+            let branch_compare_request = json!({"workspaceId": workspace_id, "relativePath": "tracked.txt", "mode": "branches"});
+            let blame_request = json!({"workspaceId": workspace_id, "relativePath": "tracked.txt", "mode": "lines", "version": "head"});
+            let branch_request = json!({"workspaceId": workspace_id});
+            let results = [
+                super::read_mobile_workspace_diff(&store, &diff_request).await,
+                super::read_mobile_workspace_git_history(&store, &history_request).await,
+                super::read_mobile_workspace_git_comparison(&store, &comparison_request).await,
+                super::read_mobile_workspace_git_revision_patch(&store, &revision_request).await,
+                super::mobile_workspace_git_file_history::read(&store, &file_history_request).await,
+                super::mobile_workspace_git_file_compare::read(&store, &branch_compare_request).await,
+                super::mobile_workspace_git_blame::read(&store, &blame_request).await,
+                super::mobile_workspace_git_branches::handle(&store, MobileWorkspaceFileOperation::WorkspaceGitBranchList, &branch_request).await,
+            ];
+            if workspace_id == "ws-098" {
+                assert!(results.iter().all(|result| result.is_err()));
+                continue;
+            }
+            let [diff, history, comparison, revision, file_history, branch_compare, blame, branches] =
+                results.map(|result| result.unwrap());
+            assert_eq!(diff, workspace_git_patch(&root, "tracked.txt").unwrap());
+            assert_eq!(history["commits"], workspace_git_history(&root, 10).unwrap()["commits"]);
+            assert_eq!(comparison, workspace_git_compare(&root, None, &head).unwrap());
+            assert_eq!(revision, workspace_git_revision_patch(&root, None, &head, "tracked.txt").unwrap());
+            assert_eq!(file_history["commits"][0]["id"], head);
+            assert_eq!(branch_compare["currentBranch"], "main");
+            assert_eq!(blame["lines"][0]["commitId"], head);
+            let main = branches["items"].as_array().unwrap().iter()
+                .find(|row| row["name"] == "main").unwrap();
+            assert_eq!(main["workspaceId"], "ws-000");
+            assert_eq!(main["protected"], true);
+        }
         let mut old_time = std::time::Duration::ZERO;
         let mut new_time = std::time::Duration::ZERO;
         for round in 0..5 {
@@ -2856,15 +2916,15 @@ mod tests {
         roots.push(path(&missing));
         for candidate in [&registered, &nested, &protected, &outside, &missing] {
             let slow = super::open_validated_mobile_workspace_root(&path(candidate), roots.clone());
-            let fast = super::open_mobile_git_status_root(&path(candidate), roots.clone());
+            let fast = super::open_mobile_git_read_root(&path(candidate), roots.clone());
             assert_eq!(slow.is_ok(), fast.is_ok(), "{candidate:?}");
             if let (Ok(slow), Ok(fast)) = (slow, fast) {
                 assert_eq!(slow.canonical_path(), fast.canonical_path());
             }
         }
-        assert!(super::open_mobile_git_status_root(&path(&protected), roots.clone()).is_err());
-        assert!(super::open_mobile_git_status_root(&path(&outside), roots.clone()).is_err());
-        assert!(super::open_mobile_git_status_root(&path(&missing), roots.clone()).is_err());
+        assert!(super::open_mobile_git_read_root(&path(&protected), roots.clone()).is_err());
+        assert!(super::open_mobile_git_read_root(&path(&outside), roots.clone()).is_err());
+        assert!(super::open_mobile_git_read_root(&path(&missing), roots.clone()).is_err());
         // Alternate the order to reduce warm-cache bias; do not assert timing.
         let mut legacy = std::time::Duration::ZERO;
         let mut fast = std::time::Duration::ZERO;
@@ -2873,7 +2933,7 @@ mod tests {
             for use_fast in [i % 2 == 0, i % 2 != 0] {
                 let start = std::time::Instant::now();
                 if use_fast {
-                    super::open_mobile_git_status_root(&candidate, roots.clone()).unwrap();
+                    super::open_mobile_git_read_root(&candidate, roots.clone()).unwrap();
                     fast += start.elapsed();
                 } else {
                     super::open_validated_mobile_workspace_root(&candidate, roots.clone()).unwrap();

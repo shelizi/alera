@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::{
-    known_workspace_paths, mobile_git_branch_refs, open_mobile_git_repository,
-    open_validated_mobile_workspace_root, require_string_key, spawn_blocking_workspace,
+    known_mobile_git_read_roots, mobile_git_branch_refs, open_mobile_git_repository,
+    open_mobile_git_read_root, require_string_key, spawn_blocking_workspace,
     workspace_for_mobile_file_request, MobileGitHistoryCursor, MAX_MOBILE_GIT_GRAPH_PARENTS,
     MAX_MOBILE_GIT_HISTORY_COMMITS, MAX_MOBILE_GIT_HISTORY_TOTAL,
 };
@@ -41,9 +41,9 @@ pub(super) async fn read(runtime_store: &RuntimeStore, payload: &Value) -> HostR
         .transpose()
         .map_err(|_| HostError::format("Invalid file history cursor."))?;
     validate_cursor(cursor.as_ref())?;
-    let roots = known_workspace_paths(runtime_store).await?;
+    let roots = known_mobile_git_read_roots(runtime_store, &workspace.path).await?;
     spawn_blocking_workspace("Workspace file Git history", move || {
-        let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+        let root = open_mobile_git_read_root(&workspace.path, roots)?;
         page(
             root.canonical_path(),
             &workspace.id,
