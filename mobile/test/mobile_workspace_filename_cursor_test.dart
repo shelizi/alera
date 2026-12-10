@@ -47,12 +47,15 @@ class _Cursor implements MobileWorkspaceFilenameCursorClient {
   @override
   bool get supportsWorkspaceFilenameCursor => true;
   @override
+  bool get supportsWorkspaceFilenameRefresh => true;
+  @override
   Future<MobileWorkspaceFilenameCursorPage> startWorkspaceFilenameCursor({
     required String workspaceId,
     required String query,
     required bool showHidden,
+    bool fresh = false,
   }) {
-    calls.add('start:$query');
+    calls.add(fresh ? 'fresh:$query' : 'start:$query');
     final pending = Completer<MobileWorkspaceFilenameCursorPage>();
     starts.add(pending);
     return pending.future;
@@ -211,6 +214,7 @@ void main() {
       final sockets = <WebSocket>[];
       final requests = <Map<String, Object?>>[];
       var mismatch = false;
+      var acknowledgeFresh = true;
       addTearDown(() async {
         for (final socket in sockets) {
           await socket.close();
@@ -229,9 +233,14 @@ void main() {
                 mobileCodexWorkspaceFilesCapability,
                 mobileWorkspaceDirectoryBrowseCapability,
                 mobileWorkspaceFilenameCursorCapability,
+                mobileWorkspaceFilenameRefreshCapability,
               ],
             },
-            'mobile.workspaceFilename.start' => _json(more: true),
+            'mobile.workspaceFilename.start' =>
+              _json(more: true)
+                ..['fresh'] =
+                    acknowledgeFresh &&
+                    (req['payload'] as Map)['fresh'] == true,
             'mobile.workspaceFilename.next' => _json(
               page: mismatch ? 2 : 1,
               paths: ['other/needle.txt'],
@@ -262,6 +271,7 @@ void main() {
       );
       await client.authenticate(deviceId: 'phone', deviceToken: 'token');
       expect(client.supportsWorkspaceFilenameCursor, true);
+      expect(client.supportsWorkspaceFilenameRefresh, true);
       final first = await client.startWorkspaceFilenameCursor(
         workspaceId: 'ws',
         query: 'needle',
@@ -287,6 +297,31 @@ void main() {
       });
       await client.cancelWorkspaceFilenameCursor(_id);
       expect(requests.last['type'], 'mobile.workspaceFilename.cancel');
+      acknowledgeFresh = false;
+      await expectLater(
+        client.startWorkspaceFilenameCursor(
+          workspaceId: 'ws',
+          query: 'needle',
+          showHidden: false,
+          fresh: true,
+        ),
+        throwsFormatException,
+      );
+      expect(requests.last['type'], 'mobile.workspaceFilename.cancel');
+      acknowledgeFresh = true;
+      await client.startWorkspaceFilenameCursor(
+        workspaceId: 'ws',
+        query: 'needle',
+        showHidden: false,
+        fresh: true,
+      );
+      expect(requests.last['payload'], {
+        'workspaceId': 'ws',
+        'query': 'needle',
+        'showHidden': false,
+        'fresh': true,
+      });
+      await client.cancelWorkspaceFilenameCursor(_id);
     },
   );
 }

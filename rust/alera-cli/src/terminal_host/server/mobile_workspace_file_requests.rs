@@ -289,11 +289,21 @@ async fn handle_mobile_workspace_file_request(
                 _ => return Err(HostError::format("showHidden must be a boolean")),
             };
             let roots = known_workspace_paths(&runtime_store).await?;
+            let fresh = match payload.get("fresh") {
+                None => false,
+                Some(Value::Bool(value)) => *value,
+                _ => return Err(HostError::format("fresh must be a boolean")),
+            };
             spawn_blocking_workspace("Workspace filename search", move || {
                 let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-                mobile_workspace_filename_cursor::registry().start(
-                    client_id, workspace.id, workspace.path, root, &query, show_hidden,
-                ).map_err(filename_cursor_error)
+                let registry = mobile_workspace_filename_cursor::registry();
+                if fresh {
+                    registry.start_with_policy(
+                        client_id, workspace.id, workspace.path, root, &query, show_hidden, true,
+                    )
+                } else {
+                    registry.start(client_id, workspace.id, workspace.path, root, &query, show_hidden)
+                }.map_err(filename_cursor_error)
             }).await
         }
         MobileWorkspaceFileOperation::WorkspaceFilenameNext => {

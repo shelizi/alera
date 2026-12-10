@@ -417,6 +417,11 @@ mixin MobileRuntimeCodexWorkspaceRequests
       supportsWorkspaceDirectoryBrowse &&
       runtimeCapabilities.contains(mobileWorkspaceFilenameCursorCapability);
 
+  @override
+  bool get supportsWorkspaceFilenameRefresh =>
+      supportsWorkspaceFilenameCursor &&
+      runtimeCapabilities.contains(mobileWorkspaceFilenameRefreshCapability);
+
   void _requireFilenameCursor() {
     if (!supportsWorkspaceFilenameCursor) {
       throw UnsupportedError('Update the paired runtime for paged filename search.');
@@ -428,8 +433,12 @@ mixin MobileRuntimeCodexWorkspaceRequests
     required String workspaceId,
     required String query,
     required bool showHidden,
+    bool fresh = false,
   }) async {
     _requireFilenameCursor();
+    if (fresh && !supportsWorkspaceFilenameRefresh) {
+      throw UnsupportedError('The paired runtime cannot refresh filename snapshots.');
+    }
     if (workspaceId.isEmpty || !validMobileFilenameCursorQuery(query)) {
       throw ArgumentError('Invalid filename search scope');
     }
@@ -437,11 +446,13 @@ mixin MobileRuntimeCodexWorkspaceRequests
       'workspaceId': workspaceId,
       'query': query,
       'showHidden': showHidden,
+      if (fresh) 'fresh': true,
     }, const Duration(seconds: 30));
     try {
       final page = MobileWorkspaceFilenameCursorPage.fromJson(payload);
       if (page.workspaceId != workspaceId || page.query != query ||
-          page.showHidden != showHidden || page.page != 0) {
+          page.showHidden != showHidden || page.page != 0 ||
+          (fresh && payload['fresh'] != true)) {
         throw const FormatException('Filename search identity mismatch');
       }
       return page;

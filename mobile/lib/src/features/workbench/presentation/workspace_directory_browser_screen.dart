@@ -2544,7 +2544,7 @@ class _WorkspaceDirectoryBrowserScreenState
     await _openFile(path);
   }
 
-  Future<void> _loadProjectSearch({required bool reset}) async {
+  Future<void> _loadProjectSearch({required bool reset, bool fresh = false}) async {
     final generation = reset ? ++_generation : _generation;
     final query = _searchQuery;
     final hidden = _showHidden;
@@ -2560,7 +2560,7 @@ class _WorkspaceDirectoryBrowserScreenState
         _thumbnails?.dispose();
         _thumbnails = null;
         _source = _currentSource();
-        _filenamePreview = _cachedFilenames(query, _source);
+        _filenamePreview = fresh ? const [] : _cachedFilenames(query, _source);
         _items = [];
         _selectedPaths.clear();
         _selecting = false;
@@ -2582,17 +2582,19 @@ class _WorkspaceDirectoryBrowserScreenState
       bool current() => active() && identical(client, _currentSource());
       final List<MobileWorkspaceDirectoryEntry> page;
       final bool more;
-      if (client.supportsWorkspaceFilenameCursor) {
+      if (_remoteFilenameSearch != null ||
+          (_filenameSearch == null && client.supportsWorkspaceFilenameCursor &&
+              (!fresh || client.supportsWorkspaceFilenameRefresh))) {
         final search = _remoteFilenameSearch ??= MobileWorkspaceFilenameCursorSearch(
           client: client, workspaceId: widget.workspaceId,
-          query: query, showHidden: hidden,
+          query: query, showHidden: hidden, fresh: fresh,
         );
         page = await search.next(isCurrent: current);
         more = search.hasMore;
       } else {
         final search = _filenameSearch ??= MobileWorkspaceFilenameSearch(
           query,
-          cache: _cache.filenames.session(_filenameScope, client),
+          cache: fresh ? null : _cache.filenames.session(_filenameScope, client),
           read: (directory, offset, limit) => client.listWorkspaceDirectory(
             workspaceId: widget.workspaceId, relativePath: directory,
             offset: offset, limit: limit, showHidden: hidden,
@@ -2635,13 +2637,16 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
-  Future<void> _load({required bool reset, bool fallbackToRoot = false}) async {
+  Future<void> _load({required bool reset, bool fallbackToRoot = false,
+      bool freshFilenameSearch = false}) async {
     if (!_placesReady || _nameFilterPending ||
         (!reset && (_loading || _searchPageLoading || !_verified || !_hasMore))) {
       return;
     }
     if (_projectSearchActive) {
-      if (_validFilenameQuery(_searchQuery)) await _loadProjectSearch(reset: reset);
+      if (_validFilenameQuery(_searchQuery)) {
+        await _loadProjectSearch(reset: reset, fresh: freshFilenameSearch);
+      }
       return;
     }
     final generation = ++_generation;
@@ -2883,7 +2888,7 @@ class _WorkspaceDirectoryBrowserScreenState
         await _load(reset: true);
       case _DirectoryAction.refresh:
         _invalidateFilenameCache();
-        await _load(reset: true);
+        await _load(reset: true, freshFilenameSearch: true);
       case _DirectoryAction.recovery:
         final client = _currentSource();
         if (!_verified ||
@@ -3793,7 +3798,7 @@ class _WorkspaceDirectoryBrowserScreenState
                   onRefresh: () async {
                     if (!_copyBusy && !_pasteDialogOpen && !_selecting && !pendingName) {
                       _invalidateFilenameCache();
-                      await _load(reset: true);
+                      await _load(reset: true, freshFilenameSearch: true);
                     }
                   },
                   child: ListView.builder(

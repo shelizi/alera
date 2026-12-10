@@ -33,6 +33,7 @@ pub struct WorkspaceFilenameSearchCursor {
     traversal: Traversal,
     include_hidden: bool,
     cache: Option<Arc<WorkspaceFilenameSnapshotCache>>,
+    bypass_cache: bool,
     cached_directories: u64,
 }
 
@@ -47,12 +48,20 @@ impl WorkspaceFilenameSearchCursor {
             traversal: Traversal::new(query)?,
             include_hidden,
             cache: None,
+            bypass_cache: false,
             cached_directories: 0,
         })
     }
 
     pub fn with_snapshot_cache(mut self, cache: Arc<WorkspaceFilenameSnapshotCache>) -> Self {
         self.cache = Some(cache);
+        self
+    }
+
+    /// Refresh every visited directory, rebuilding snapshots for later queries.
+    pub fn with_fresh_snapshot_cache(mut self, cache: Arc<WorkspaceFilenameSnapshotCache>) -> Self {
+        self.cache = Some(cache);
+        self.bypass_cache = true;
         self
     }
 
@@ -63,11 +72,16 @@ impl WorkspaceFilenameSearchCursor {
         let root = &self.root;
         let include_hidden = self.include_hidden;
         let cache = &self.cache;
+        let bypass_cache = self.bypass_cache;
         let query = self.traversal.query.clone();
         let hits = &mut self.cached_directories;
         let mut page = self.traversal.next_page(limit, |directory| {
             if let Some(cache) = cache {
-                let (entries, hit) = cache.read(root, directory, include_hidden, &query)?;
+                let (entries, hit) = if bypass_cache {
+                    cache.read_fresh(root, directory, include_hidden, &query)?
+                } else {
+                    cache.read(root, directory, include_hidden, &query)?
+                };
                 if hit {
                     *hits += 1;
                 }
@@ -92,6 +106,7 @@ struct Traversal {
     retained_bytes: usize,
     scanned_directories: u64,
     scanned_entries: u64,
+    delivered_first_match: bool,
     failed: bool,
 }
 
@@ -130,6 +145,7 @@ impl Traversal {
             retained_bytes: path_cost(""),
             scanned_directories: 0,
             scanned_entries: 0,
+            delivered_first_match: false,
             failed: false,
         })
     }
@@ -202,9 +218,10 @@ impl Traversal {
         }
         let started = Instant::now();
         let mut scanned = 0;
-        // Return after the first matching directory, retaining surplus hits
-        // instead of re-reading and re-sorting a large directory on each page.
-        while self.matches.is_empty() && scanned < DIRECTORIES_PER_PAGE {
+        // Preserve first-hit latency; fill subsequent pages within the
+        // existing directory and time budgets.
+        let target = if self.delivered_first_match { limit } else { 1 };
+        while self.matches.len() < target && scanned < DIRECTORIES_PER_PAGE {
             if scanned > 0 && started.elapsed() >= SLICE_TIME {
                 break;
             }
@@ -232,6 +249,7 @@ impl Traversal {
             self.retained_bytes -= match_cost(&entry);
             entries.push(entry);
         }
+        self.delivered_first_match |= !entries.is_empty();
         Ok(WorkspaceFilenameSearchPage {
             entries,
             has_more: !self.pending.is_empty() || !self.matches.is_empty(),
@@ -254,6 +272,43 @@ mod tests {
             size_bytes: if is_directory { 0 } else { 17 },
             modified_at_ms: Some(123),
         }
+    }
+
+    #[test]
+    fn filename_cursor_coalesces_sparse_matches_after_first_hit() {
+        let mut cursor = Traversal::new("needle").unwrap();
+        let mut reads = 0;
+        let mut pages = Vec::new();
+        let mut paths = Vec::new();
+        loop {
+            let page = cursor
+                .next_page(50, |dir| {
+                    reads += 1;
+                    Ok(if dir.is_empty() {
+                        (0..120).map(|i| entry(&format!("dir{i}"), true)).collect()
+                    } else {
+                        vec![entry(&format!("{dir}/needle.txt"), false)]
+                    })
+                })
+                .unwrap();
+            pages.push(page.entries.len());
+            if pages.len() == 1 {
+                assert_eq!(reads, 2);
+            }
+            paths.extend(page.entries.into_iter().map(|e| e.relative_path));
+            if !page.has_more {
+                break;
+            }
+        }
+        assert_eq!(reads, 121);
+        assert_eq!(pages, vec![1, 32, 32, 32, 23]);
+        assert_eq!(
+            paths,
+            (0..120)
+                .map(|i| format!("dir{i}/needle.txt"))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(cursor.retained_bytes, 0);
     }
 
     #[test]

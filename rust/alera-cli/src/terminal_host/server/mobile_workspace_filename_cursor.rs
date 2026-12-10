@@ -40,6 +40,7 @@ struct Session {
     workspace_path: String,
     query: String,
     show_hidden: bool,
+    fresh: bool,
     cursor: Option<WorkspaceFilenameSearchCursor>,
     next_page: u32,
     last: Option<Value>,
@@ -107,8 +108,34 @@ impl FilenameSessions {
         query: &str,
         show_hidden: bool,
     ) -> Result<Value> {
-        let cursor = WorkspaceFilenameSearchCursor::new(root, query, show_hidden)?
-            .with_snapshot_cache(Arc::clone(&self.cache));
+        self.start_with_policy(
+            owner,
+            workspace_id,
+            workspace_path,
+            root,
+            query,
+            show_hidden,
+            false,
+        )
+    }
+
+    pub(super) fn start_with_policy(
+        &self,
+        owner: u64,
+        workspace_id: String,
+        workspace_path: String,
+        root: WorkspaceFileRoot,
+        query: &str,
+        show_hidden: bool,
+        fresh: bool,
+    ) -> Result<Value> {
+        let canonical = root.canonical_path().to_owned();
+        let cursor = WorkspaceFilenameSearchCursor::new(root, query, show_hidden)?;
+        let cursor = if fresh {
+            cursor.with_fresh_snapshot_cache(Arc::clone(&self.cache))
+        } else {
+            cursor.with_snapshot_cache(Arc::clone(&self.cache))
+        };
         let id = Uuid::new_v4().to_string();
         {
             let mut sessions = self.lock()?;
@@ -121,6 +148,9 @@ impl FilenameSessions {
                     "Close an existing filename search before starting another",
                 ));
             }
+            if fresh {
+                self.cache.invalidate_root(&canonical);
+            }
             sessions.insert(
                 id.clone(),
                 Session {
@@ -129,6 +159,7 @@ impl FilenameSessions {
                     workspace_path: workspace_path.clone(),
                     query: query.to_owned(),
                     show_hidden,
+                    fresh,
                     cursor: Some(cursor),
                     next_page: 0,
                     last: None,
@@ -206,6 +237,7 @@ impl FilenameSessions {
             "workspaceId": workspace_id,
             "query": session.query,
             "showHidden": session.show_hidden,
+            "fresh": session.fresh,
             "page": page,
             "hasMore": result.has_more,
             "scannedDirectories": result.scanned_directories,
@@ -288,14 +320,38 @@ mod tests {
         let owner = 987654321;
         let search = |query: &str| {
             let path = dir.path().to_str().unwrap().to_owned();
-            sessions.start(owner, "filename-cache-fixture".into(), path.clone(),
-                open_workspace_file_root(&path).unwrap(), query, false).unwrap()
+            sessions
+                .start(
+                    owner,
+                    "filename-cache-fixture".into(),
+                    path.clone(),
+                    open_workspace_file_root(&path).unwrap(),
+                    query,
+                    false,
+                )
+                .unwrap()
         };
         let cold = search("alpha");
         assert_eq!(cold["filesystemDirectories"], 1);
         let warm = search("beta");
         assert_eq!(warm["cachedDirectories"], 1);
         assert_eq!(warm["filesystemDirectories"], 0);
+        let path = dir.path().to_str().unwrap().to_owned();
+        let fresh = sessions
+            .start_with_policy(
+                owner,
+                "filename-cache-fixture".into(),
+                path.clone(),
+                open_workspace_file_root(&path).unwrap(),
+                "beta",
+                false,
+                true,
+            )
+            .unwrap();
+        assert_eq!(fresh["fresh"], true);
+        assert_eq!(fresh["cachedDirectories"], 0);
+        assert_eq!(fresh["filesystemDirectories"], 1);
+        assert_eq!(search("alpha")["cachedDirectories"], 1);
         fs::write(dir.path().join("beta-new.txt"), b"new").unwrap();
         super::super::mobile_workspace_content_index::note_written_path(&canonical, "beta-new.txt");
         let changed = search("beta");

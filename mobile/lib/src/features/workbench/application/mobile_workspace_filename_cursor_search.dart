@@ -21,6 +21,7 @@ class MobileWorkspaceFilenameCursorSearch {
     required this.workspaceId,
     required this.query,
     required this.showHidden,
+    this.fresh = false,
   }) : _queue = _queues[client] ??= _ConnectionSearchQueue();
 
   static final _queues = Expando<_ConnectionSearchQueue>();
@@ -28,6 +29,7 @@ class MobileWorkspaceFilenameCursorSearch {
   final String workspaceId;
   final String query;
   final bool showHidden;
+  final bool fresh;
   final _ConnectionSearchQueue _queue;
   MobileWorkspaceFilenameCursorPage? _page;
   final Set<String> _seen = {};
@@ -81,6 +83,7 @@ class MobileWorkspaceFilenameCursorSearch {
                   workspaceId: workspaceId,
                   query: query,
                   showHidden: showHidden,
+                  fresh: fresh,
                 )
               : await client.nextWorkspaceFilenameCursor(previous);
           _page = page;

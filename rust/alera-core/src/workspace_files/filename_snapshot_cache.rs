@@ -182,6 +182,27 @@ impl WorkspaceFilenameSnapshotCache {
         hidden: bool,
         query: &str,
     ) -> Result<(Vec<WorkspaceDirectoryEntry>, bool), WorkspaceFileError> {
+        self.read_with_policy(root, relative, hidden, query, false)
+    }
+
+    pub(super) fn read_fresh(
+        &self,
+        root: &WorkspaceFileRoot,
+        relative: &str,
+        hidden: bool,
+        query: &str,
+    ) -> Result<(Vec<WorkspaceDirectoryEntry>, bool), WorkspaceFileError> {
+        self.read_with_policy(root, relative, hidden, query, true)
+    }
+
+    fn read_with_policy(
+        &self,
+        root: &WorkspaceFileRoot,
+        relative: &str,
+        hidden: bool,
+        query: &str,
+        bypass: bool,
+    ) -> Result<(Vec<WorkspaceDirectoryEntry>, bool), WorkspaceFileError> {
         let directory = open_workspace_directory_from_root(root, relative)?;
         let key = Key {
             root: root.canonical_path().to_owned(),
@@ -190,7 +211,12 @@ impl WorkspaceFilenameSnapshotCache {
         };
         let stamp = Stamp::read(&directory);
         let (epoch, cached) = if let Ok(mut state) = self.state.lock() {
-            let cached = stamp.as_ref().and_then(|stamp| state.lookup(&key, stamp));
+            let cached = if bypass {
+                state.remove(&key);
+                None
+            } else {
+                stamp.as_ref().and_then(|stamp| state.lookup(&key, stamp))
+            };
             (Some(state.epoch), cached)
         } else {
             (None, None)
@@ -352,35 +378,45 @@ mod tests {
             fs::write(dir.join("beta.txt"), b"b").unwrap();
         }
         let cache = Arc::new(WorkspaceFilenameSnapshotCache::default());
-        let run = |query: &str| {
+        let run = |query: &str, fresh: bool| {
             let root = open_workspace_file_root(temp.path().to_str().unwrap()).unwrap();
-            let mut cursor = WorkspaceFilenameSearchCursor::new(root, query, false)
-                .unwrap()
-                .with_snapshot_cache(Arc::clone(&cache));
+            let mut cursor = WorkspaceFilenameSearchCursor::new(root, query, false).unwrap();
+            cursor = if fresh {
+                cursor.with_fresh_snapshot_cache(Arc::clone(&cache))
+            } else {
+                cursor.with_snapshot_cache(Arc::clone(&cache))
+            };
             let started = Instant::now();
             let mut count = 0;
+            let mut pages = 0;
             loop {
                 let page = cursor.next_page(50).unwrap();
+                pages += 1;
                 count += page.entries.len();
                 if !page.has_more {
                     return (
                         count,
                         page.scanned_directories - page.cached_directories,
                         started.elapsed().as_millis(),
+                        pages,
                     );
                 }
             }
         };
-        let cold = run("alpha");
-        let warm = run("beta");
+        let cold = run("alpha", false);
+        let warm = run("beta", false);
         assert_eq!((cold.0, cold.1), (48, 49));
         assert_eq!((warm.0, warm.1), (48, 0));
         let changed = temp.path().join("dir00/beta-added.txt");
         fs::write(&changed, b"added").unwrap();
         cache.invalidate_path(&dunce::canonicalize(&changed).unwrap());
-        let incremental = run("beta");
+        let incremental = run("beta", false);
         assert_eq!((incremental.0, incremental.1), (49, 1));
-        println!("FILENAME_CACHE_BENCH cold={cold:?} warm={warm:?} incremental={incremental:?}");
+        let fresh = run("beta", true);
+        assert_eq!((fresh.0, fresh.1), (49, 49));
+        let after = run("alpha", false);
+        assert_eq!((after.0, after.1), (48, 0));
+        println!("FILENAME_CACHE_BENCH cold={cold:?} warm={warm:?} incremental={incremental:?} fresh={fresh:?} after={after:?}");
     }
 
     #[test]

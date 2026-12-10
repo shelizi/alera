@@ -372,9 +372,12 @@ class _NestedGitClient extends _DetailsClient {
 
 class _FilenameCursorClient extends _Client {
   final filenameCalls = <String>[];
+  bool refreshSupported = true;
   static const _session = '12345678-1234-1234-1234-123456789abc';
   @override
   bool get supportsWorkspaceFilenameCursor => true;
+  @override
+  bool get supportsWorkspaceFilenameRefresh => refreshSupported;
 
   MobileWorkspaceFilenameCursorPage _filenamePage(int page, String query) =>
       MobileWorkspaceFilenameCursorPage(
@@ -387,10 +390,11 @@ class _FilenameCursorClient extends _Client {
   @override
   Future<MobileWorkspaceFilenameCursorPage> startWorkspaceFilenameCursor({
     required String workspaceId, required String query, required bool showHidden,
+    bool fresh = false,
   }) async {
     expect(workspaceId, 'workspace');
     expect(showHidden, false);
-    filenameCalls.add('start:$query');
+    filenameCalls.add(fresh ? 'fresh:$query' : 'start:$query');
     return _filenamePage(0, query);
   }
 
@@ -946,6 +950,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.filenameCalls, ['start:needle', 'next:1']);
     expect(client.folderReads.length, before);
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
+    await tester.pumpAndSettle();
+    expect(client.filenameCalls, ['start:needle', 'next:1', 'fresh:needle', 'next:1']);
+    expect(client.folderReads.length, before);
     final first = find.byKey(const ValueKey('src/needle.txt'));
     expect(first, findsOneWidget);
     expect(find.byKey(const ValueKey('other/needle2.txt')), findsOneWidget);
@@ -953,6 +961,31 @@ void main() {
     await tester.longPress(first);
     await tester.pumpAndSettle();
     expect(find.text('Copy relative path'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('refresh falls back to uncached folder traversal on an older cursor Host', (tester) async {
+    final client = _FilenameCursorClient()..refreshSupported = false;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
+        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('directory-inline-name-filter')), 'needle');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(client.filenameCalls, ['start:needle', 'next:1']);
+    final before = client.folderReads.length;
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
+    await tester.pumpAndSettle();
+    expect(client.filenameCalls, ['start:needle', 'next:1']);
+    expect(client.folderReads.length, greaterThan(before));
     expect(tester.takeException(), isNull);
   });
 

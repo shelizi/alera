@@ -70,6 +70,8 @@ pub const RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_CURSOR_CAPABILITY: &str =
     "mobileWorkspaceContentCursorV1";
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_FILENAME_CURSOR_CAPABILITY: &str =
     "mobileWorkspaceFilenameCursorV1";
+pub const RUNTIME_HOST_MOBILE_WORKSPACE_FILENAME_REFRESH_CAPABILITY: &str =
+    "mobileWorkspaceFilenameRefreshV1";
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_OPTIONS_CAPABILITY: &str =
     "mobileWorkspaceContentOptionsV1";
 /// Paired phones may read a bounded exact-path Git diff, without executing
