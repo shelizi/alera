@@ -160,6 +160,34 @@ fn transport_report_preserves_unknown_and_reports_completed_outcomes() {
 }
 
 #[test]
+fn backup_scheduler_health_is_visible_only_in_current_running_scope() {
+    let (directory, scope) = fixture();
+    let tracker = backup_health::Tracker::default();
+    tracker.begin(100);
+    tracker.finish(101, false, Duration::from_secs(300));
+    let writer = Writer::new(directory.path(), scope.clone()).unwrap();
+    writer
+        .publish_with_health(
+            101,
+            true,
+            Some(observation()),
+            None,
+            Some(tracker.snapshot()),
+        )
+        .unwrap();
+    let report = read(directory.path(), &scope, 102).unwrap();
+    assert_eq!(report["backupScheduler"]["state"], "retrying");
+    assert_eq!(report["backupScheduler"]["failureAlert"], true);
+    assert_eq!(report["backupScheduler"]["nextAttemptAt"], 401);
+    assert!(report["serverResources"].is_null());
+    let stale = read(directory.path(), &scope, 117).unwrap();
+    assert_eq!(stale["state"], "stale");
+    assert!(stale["backupScheduler"].is_null());
+    writer.publish(118, false, None).unwrap();
+    assert!(read(directory.path(), &scope, 119).unwrap()["backupScheduler"].is_null());
+}
+
+#[test]
 fn diagnostics_reject_nonloopback_and_ephemeral_port() {
     for bind in ["127.0.0.1:0", "192.0.2.1:6769", "0.0.0.0:6769"] {
         assert!(Scope::new(DatabaseDriver::Postgres, bind.parse().unwrap(), None).is_err());

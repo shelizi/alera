@@ -20,6 +20,57 @@ async fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf, SqliteStore) {
 }
 
 #[tokio::test]
+async fn actual_scheduler_reports_success_and_failure_without_losing_backup() {
+    let (_dir, source, root, store) = fixture().await;
+    let schedule = Schedule::new(&source, &root, policy()).unwrap();
+    let health = schedule.health();
+    let (stop, task) = schedule.spawn();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let status = serde_json::to_value(health.snapshot()).unwrap();
+            if status["state"] == "waiting" {
+                assert_eq!(status["successfulChecks"], 1);
+                assert_eq!(status["failureAlert"], false);
+                assert!(status["nextAttemptAt"].is_i64());
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    stop.send(()).unwrap();
+    task.await.unwrap();
+    let mut settings = policy();
+    settings.max_bytes = 1;
+    let schedule = Schedule::new(&source, &root, settings).unwrap();
+    let before = schedule.snapshots().unwrap();
+    assert_eq!(before.len(), 1);
+    let health = schedule.health();
+    let (stop, task) = schedule.spawn();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let status = serde_json::to_value(health.snapshot()).unwrap();
+            if status["state"] == "retrying" {
+                assert_eq!(status["failedChecks"], 1);
+                assert_eq!(status["consecutiveFailures"], 1);
+                assert_eq!(status["failureAlert"], true);
+                assert!(status["nextAttemptAt"].is_i64());
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    stop.send(()).unwrap();
+    task.await.unwrap();
+    let schedule = Schedule::new(&source, &root, policy()).unwrap();
+    assert_eq!(schedule.snapshots().unwrap(), before);
+    store.close().await;
+}
+
+#[tokio::test]
 async fn first_backup_is_immediate_and_restart_respects_interval() {
     let (_dir, source, root, store) = fixture().await;
     let schedule = Schedule::new(&source, &root, policy()).unwrap();

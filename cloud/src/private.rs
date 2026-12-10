@@ -43,6 +43,10 @@ mod live_diagnostics;
 mod diagnostics_dashboard;
 #[path = "private_diagnostics_overview.rs"]
 mod diagnostics_overview;
+#[path = "private_resource_health.rs"]
+mod resource_health;
+#[path = "private_backup_health.rs"]
+mod backup_health;
 use storage::PrivateStore;
 
 const HELP: &str = "alera-cloud private init
@@ -307,6 +311,7 @@ async fn serve<S: PrivateStore>(
         .with_context(|| format!("bind {bind}"))?;
     store.cleanup().await?;
     let diagnostics_task = live_diagnostics::Writer::from_env(store.driver(), bind)?
+        .map(|writer| writer.with_backup_health(backup_schedule.as_ref().map(backup_schedule::Schedule::health)))
         .map(|writer| writer.spawn(monitor));
     let maintenance = store.spawn_cleanup();
     let backup_task = backup_schedule.map(backup_schedule::Schedule::spawn);

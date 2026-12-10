@@ -1,6 +1,6 @@
 //! Opt-in, single-instance scheduling of verified SQLite snapshots.
 //! A successful new snapshot must exist before any old snapshot is removed.
-use super::sqlite_backup;
+use super::{backup_health::Tracker, sqlite_backup};
 use anyhow::{ensure, Context};
 use sha2::{Digest, Sha256};
 use std::{
@@ -59,6 +59,7 @@ pub(super) struct Schedule {
     source: PathBuf,
     managed: PathBuf,
     policy: Policy,
+    health: Tracker,
     // OS releases the exclusive lock after a crash. Never delete a stale lock
     // file, since its open file description may still belong to another server.
     _lock: File,
@@ -280,6 +281,7 @@ impl Schedule {
             source,
             managed,
             policy,
+            health: Tracker::default(),
             _lock: lock,
         })
     }
@@ -390,6 +392,10 @@ impl Schedule {
         Ok(self.policy.interval)
     }
 
+    pub(super) fn health(&self) -> Tracker {
+        self.health.clone()
+    }
+
     pub(super) fn spawn(self) -> (oneshot::Sender<()>, JoinHandle<()>) {
         let (stop, mut stopped) = oneshot::channel();
         let task = tokio::spawn(async move {
@@ -398,7 +404,11 @@ impl Schedule {
                 if !matches!(stopped.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
                     break;
                 }
-                let wait = match self.run_once(chrono::Utc::now().timestamp()).await {
+                let started = chrono::Utc::now().timestamp();
+                self.health.begin(started);
+                let result = self.run_once(started).await;
+                let succeeded = result.is_ok();
+                let wait = match result {
                     Ok(wait) => {
                         retry = MIN_RETRY.min(self.policy.interval);
                         wait
@@ -414,6 +424,8 @@ impl Schedule {
                         wait
                     }
                 };
+                self.health
+                    .finish(chrono::Utc::now().timestamp(), succeeded, wait);
                 tokio::select! {
                     _ = &mut stopped => break,
                     _ = tokio::time::sleep(wait) => {}

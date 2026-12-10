@@ -1,5 +1,6 @@
 //! Optional aggregate-only operator diagnostics over a protected local file.
 //! No public or loopback HTTP administration route is added.
+use super::{backup_health, resource_health};
 use crate::{
     database::DatabaseDriver,
     mcp_websocket::{RelayMonitor, RelayObservation, TransportSnapshot},
@@ -13,7 +14,7 @@ use std::{
     io::{ErrorKind, Read, Write},
     net::SocketAddr,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{sync::oneshot, task::JoinHandle};
@@ -82,6 +83,10 @@ struct Record {
     observed_at: i64,
     running: bool,
     relay: Option<RelayObservation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    server_resources: Option<resource_health::Snapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    backup_scheduler: Option<backup_health::Snapshot>,
 }
 
 fn ordinary(metadata: &fs::Metadata) -> bool {
@@ -145,7 +150,10 @@ fn read_record(path: &Path) -> anyhow::Result<Record> {
         "invalid diagnostics record"
     );
     ensure!(
-        record.running || record.relay.is_none(),
+        record.running
+            || (record.relay.is_none()
+                && record.server_resources.is_none()
+                && record.backup_scheduler.is_none()),
         "stopped diagnostics cannot contain live counts"
     );
     if let Some(relay) = record.relay {
@@ -231,6 +239,8 @@ fn read(root: &Path, scope: &Scope, now: i64) -> anyhow::Result<Value> {
         "chargedQueueBytes":relay.peers.charged_bytes,
         "queueByteLimit":relay.peers.byte_limit,
         "transport":transport,
+        "serverResources":record.server_resources,
+        "backupScheduler":record.backup_scheduler,
     }))
 }
 
@@ -267,6 +277,8 @@ pub(super) struct Writer {
     instance_id: Uuid,
     _lock: File,
     history_policy: Option<history::Policy>,
+    resources: Option<Mutex<resource_health::Sampler>>,
+    backup_health: Option<backup_health::Tracker>,
 }
 
 impl Writer {
@@ -284,6 +296,10 @@ impl Writer {
         };
         let mut writer = Self::new(Path::new(&root), Scope::from_env(driver, bind)?)?;
         writer.history_policy = policy;
+        writer.resources = Some(Mutex::new(resource_health::Sampler::from_env(
+            driver,
+            writer.managed.clone(),
+        )?));
         Ok(Some(writer))
     }
 
@@ -328,6 +344,8 @@ impl Writer {
             instance_id: Uuid::new_v4(),
             _lock: lock,
             history_policy: None,
+            resources: None,
+            backup_health: None,
         };
         writer.check_destination()?;
         Ok(writer)
@@ -353,6 +371,17 @@ impl Writer {
         running: bool,
         relay: Option<RelayObservation>,
     ) -> anyhow::Result<()> {
+        self.publish_with_health(now, running, relay, None, None)
+    }
+
+    fn publish_with_health(
+        &self,
+        now: i64,
+        running: bool,
+        relay: Option<RelayObservation>,
+        server_resources: Option<resource_health::Snapshot>,
+        backup_scheduler: Option<backup_health::Snapshot>,
+    ) -> anyhow::Result<()> {
         self.check_destination()?;
         ensure!(now >= 0, "invalid system clock");
         let record = Record {
@@ -362,6 +391,8 @@ impl Writer {
             observed_at: now,
             running,
             relay,
+            server_resources,
+            backup_scheduler,
         };
         let mut temporary = tempfile::Builder::new()
             .prefix(".live-")
@@ -373,6 +404,11 @@ impl Writer {
             .persist(self.managed.join(RECORD))
             .context("publish local diagnostics")?;
         Ok(())
+    }
+
+    pub(super) fn with_backup_health(mut self, tracker: Option<backup_health::Tracker>) -> Self {
+        self.backup_health = tracker;
+        self
     }
 
     pub(super) fn spawn(self, monitor: RelayMonitor) -> (oneshot::Sender<()>, JoinHandle<()>) {
@@ -407,8 +443,18 @@ impl Writer {
                     last_history = Some(sampled_at);
                 }
                 let result = tokio::task::spawn_blocking(move || {
+                    let resources = writer.resources.as_ref().map(|sampler| {
+                        sampler
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .sample()
+                    });
+                    let backup = writer
+                        .backup_health
+                        .as_ref()
+                        .map(backup_health::Tracker::snapshot);
                     let now = chrono::Utc::now().timestamp();
-                    writer.publish(now, true, observation)?;
+                    writer.publish_with_health(now, true, observation, resources, backup)?;
                     if let Some((policy, relay)) = historical {
                         if history::publish(&writer, policy, now, relay).is_err() {
                             tracing::warn!("unable to publish local Relay history");

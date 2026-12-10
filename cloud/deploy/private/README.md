@@ -554,6 +554,45 @@ Earlier history records remain readable; no old events are backfilled.
 When downgrading to a binary that does not recognize these history fields,
 use a new dedicated diagnostics directory.
 
+### Process resources and backup scheduler health
+
+Live diagnostics also sample the Relay server process and configured storage
+volumes every five seconds. On Windows and Linux the CPU value represents
+process CPU time divided by elapsed monotonic time (100% = one fully busy
+logical core; multicore values can exceed 100%). It is not the host CPU
+utilization or the percentage of a container CPU quota. Resident memory
+is the current Windows working set or Linux VmRSS, not peak usage or the
+container's total memory. On other Unix systems resident memory is unknown.
+Filesystem free space is available to the caller on the database, backup
+and diagnostics volumes; a configured path may be on the same volume as
+another. PostgreSQL server process and storage metrics are not collected.
+No extra subprocesses, database queries or external network calls are used.
+
+| Environment variable | Default | Range |
+| --- | ---: | --- |
+| ALERA_PRIVATE_ALERT_CPU_PERCENT | 200 | 0 to 100000 |
+| ALERA_PRIVATE_ALERT_RESIDENT_MIB | 512 | 0 to 1048576 |
+| ALERA_PRIVATE_ALERT_DISK_FREE_MIB | 512 | 0 to 1048576 |
+
+Zero disables a rule, not sampling. Three consecutive observations at or
+above CPU/memory thresholds or at or below the free-space threshold
+activate a resource alert. Unknown samples or a sampling gap reset the
+streak. The first CPU sample has no rate; failed or unsupported metrics
+remain unknown. Stale/stopped diagnostics never report active resource
+alarms. These are current local observations, not durable alert events.
+
+The actual scheduled SQLite backup task reports starting, checking,
+waiting or retrying, its most recent successful and failed check, number
+of consecutive failures and estimated next attempt. Any backup,
+verification or retention failure activates the backup alert; starting
+a retry does not clear it. Only a complete successful check clears the
+alert. A successful check may verify a recent snapshot instead of
+creating a new one. This state resets with the server process and is
+available only with fresh live diagnostics. It is separate from retained
+backup inventory. Resource and backup state appears in `private status`,
+`private watch` and HTML exports. Old records remain readable; use a
+fresh diagnostics directory if downgrading to a reader without these fields.
+
 ## Stop, upgrade, backup
 
 ### Consistent SQLite backup and verified restore

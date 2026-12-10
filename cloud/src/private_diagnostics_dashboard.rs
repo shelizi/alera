@@ -258,7 +258,7 @@ fn render(driver: DatabaseDriver, report: &Observation) -> String {
         out.push_str("<tr><td colspan=\"3\">No alert observations.</td></tr>");
     }
     out.push_str("</tbody></table></div></section>");
-    views::append_details(&mut out, &report.resources, &report.backups, history);
+    views::append_details(&mut out, &report.resources, &report.backups, history, live);
     out.push_str("<div class=\"charts\">");
     let samples = history["samples"]
         .as_array()
