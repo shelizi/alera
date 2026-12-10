@@ -25,6 +25,18 @@ const String mobileWorkspaceArchiveCapability = 'mobileWorkspaceArchiveV1';
 const String mobileWorkspaceBranchSwitchCapability =
     'mobileWorkspaceBranchSwitchV1';
 
+/// Optional read-only first paint. An index preview is never a full status
+/// receipt and must not authorize writes or populate the complete-list cache.
+const String mobileWorkspaceGitStatusPreviewCapability =
+    'mobileWorkspaceGitStatusPreviewV1';
+
+abstract interface class MobileWorkspaceGitStatusPreviewClient {
+  bool get supportsWorkspaceGitStatusPreview;
+  Future<MobileWorkspaceGitStatus> loadWorkspaceGitIndexPreview(
+    String workspaceId,
+  );
+}
+
 abstract interface class MobileWorkspaceBranchSwitchClient {
   bool get supportsWorkspaceBranchSwitch;
   Future<WorkspaceSummary> switchWorkspaceBranch(
@@ -278,8 +290,7 @@ const String mobileWorkspaceGitStashPreviewCapability =
 const String mobileWorkspaceGitDiscardCapability =
     'mobileWorkspaceGitDiscardV1';
 
-const String mobileWorkspaceGitIgnoreCapability =
-    'mobileWorkspaceGitIgnoreV1';
+const String mobileWorkspaceGitIgnoreCapability = 'mobileWorkspaceGitIgnoreV1';
 
 abstract interface class MobileWorkspaceGitIgnoreClient {
   bool get supportsWorkspaceGitIgnore;
@@ -287,7 +298,9 @@ abstract interface class MobileWorkspaceGitIgnoreClient {
     String workspaceId,
     String relativePath,
   );
-  Future<MobileGitIgnoreResult> ignoreWorkspaceGitFile(MobileGitIgnoreReview review);
+  Future<MobileGitIgnoreResult> ignoreWorkspaceGitFile(
+    MobileGitIgnoreReview review,
+  );
 }
 
 abstract interface class MobileWorkspaceGitDiscardClient {
@@ -442,24 +455,34 @@ const String mobileWorkspaceGitFullContextCapability =
     'mobileWorkspaceGitFullContextV1';
 const String mobileWorkspaceDirectoryBrowseCapability =
     'mobileWorkspaceDirectoryBrowseV1';
-const String mobileWorkspaceDirectoryViewCapability = 'mobileWorkspaceDirectoryViewV1';
-const String mobileWorkspaceImagePreviewCapability = 'mobileWorkspaceImagePreviewV1';
-const String mobileWorkspaceMediaPreviewCapability = 'mobileWorkspaceMediaPreviewV1';
+const String mobileWorkspaceDirectoryViewCapability =
+    'mobileWorkspaceDirectoryViewV1';
+const String mobileWorkspaceImagePreviewCapability =
+    'mobileWorkspaceImagePreviewV1';
+const String mobileWorkspaceMediaPreviewCapability =
+    'mobileWorkspaceMediaPreviewV1';
 const String mobileWorkspaceTextEditCapability = 'mobileWorkspaceTextEditV1';
 const String mobileWorkspaceTextCreateCapability =
     'mobileWorkspaceTextCreateV1';
 const String mobileWorkspaceDirectoryCreateCapability =
     'mobileWorkspaceDirectoryCreateV1';
-const String mobileWorkspaceRegularRenameCapability = 'mobileWorkspaceRegularRenameV1';
-const String mobileWorkspaceRegularMoveCapability = 'mobileWorkspaceRegularMoveV1';
-const String mobileWorkspaceRegularCopyCapability = 'mobileWorkspaceRegularCopyV1';
-const String mobileWorkspaceDirectoryRelocateCapability = 'mobileWorkspaceDirectoryRelocateV1';
-const String mobileWorkspaceDirectoryCopyCapability = 'mobileWorkspaceDirectoryCopyV1';
+const String mobileWorkspaceRegularRenameCapability =
+    'mobileWorkspaceRegularRenameV1';
+const String mobileWorkspaceRegularMoveCapability =
+    'mobileWorkspaceRegularMoveV1';
+const String mobileWorkspaceRegularCopyCapability =
+    'mobileWorkspaceRegularCopyV1';
+const String mobileWorkspaceDirectoryRelocateCapability =
+    'mobileWorkspaceDirectoryRelocateV1';
+const String mobileWorkspaceDirectoryCopyCapability =
+    'mobileWorkspaceDirectoryCopyV1';
 const String mobileWorkspaceTextRenameCapability =
     'mobileWorkspaceTextRenameV1';
 const String mobileWorkspaceTextTrashCapability = 'mobileWorkspaceTextTrashV1';
-const String mobileWorkspaceNativeTrashCapability = 'mobileWorkspaceNativeTrashV1';
-const String mobileWorkspaceCrossVolumeTrashCapability = 'mobileWorkspaceCrossVolumeTrashV1';
+const String mobileWorkspaceNativeTrashCapability =
+    'mobileWorkspaceNativeTrashV1';
+const String mobileWorkspaceCrossVolumeTrashCapability =
+    'mobileWorkspaceCrossVolumeTrashV1';
 const String mobileWorkspaceTextMoveCapability = 'mobileWorkspaceTextMoveV1';
 const String mobilePromptFileUploadCapability = 'mobilePromptFileUploadV1';
 const String mobilePromptAttachmentReadCapability =
@@ -599,29 +622,39 @@ abstract interface class MobileCodexWorkspaceClient {
     required String relativePath,
     required String newName,
   });
-  Future<String> renameWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review);
+  Future<String> renameWorkspaceRegularFile(
+    MobileWorkspaceRegularRenameReview review,
+  );
   bool get supportsWorkspaceDirectoryCopy;
-  Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryCopy({
+  Future<MobileWorkspaceDirectoryRelocationReview>
+  selectWorkspaceDirectoryCopy({
     required String workspaceId,
     required String relativePath,
   });
-  Future<MobileWorkspaceDirectoryRelocationReview> reviewWorkspaceDirectoryCopy({
+  Future<MobileWorkspaceDirectoryRelocationReview>
+  reviewWorkspaceDirectoryCopy({
     required MobileWorkspaceDirectoryRelocationReview source,
     required String destinationDirectory,
     required String newName,
   });
-  Future<String> copyWorkspaceDirectory(MobileWorkspaceDirectoryRelocationReview review);
+  Future<String> copyWorkspaceDirectory(
+    MobileWorkspaceDirectoryRelocationReview review,
+  );
   bool get supportsWorkspaceDirectoryRelocate;
-  Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryRelocation({
+  Future<MobileWorkspaceDirectoryRelocationReview>
+  selectWorkspaceDirectoryRelocation({
     required String workspaceId,
     required String relativePath,
   });
-  Future<MobileWorkspaceDirectoryRelocationReview> reviewWorkspaceDirectoryRelocation({
+  Future<MobileWorkspaceDirectoryRelocationReview>
+  reviewWorkspaceDirectoryRelocation({
     required MobileWorkspaceDirectoryRelocationReview source,
     required String destinationDirectory,
     required String newName,
   });
-  Future<String> relocateWorkspaceDirectory(MobileWorkspaceDirectoryRelocationReview review);
+  Future<String> relocateWorkspaceDirectory(
+    MobileWorkspaceDirectoryRelocationReview review,
+  );
   bool get supportsWorkspaceRegularCopy;
   Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularCopy({
     required String workspaceId,
@@ -632,7 +665,9 @@ abstract interface class MobileCodexWorkspaceClient {
     required String destinationDirectory,
     required String newName,
   });
-  Future<String> copyWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review);
+  Future<String> copyWorkspaceRegularFile(
+    MobileWorkspaceRegularRenameReview review,
+  );
   bool get supportsWorkspaceRegularMove;
   Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularMove({
     required String workspaceId,
@@ -642,7 +677,9 @@ abstract interface class MobileCodexWorkspaceClient {
     required MobileWorkspaceRegularMoveSource source,
     required String destinationDirectory,
   });
-  Future<String> moveWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review);
+  Future<String> moveWorkspaceRegularFile(
+    MobileWorkspaceRegularRenameReview review,
+  );
   bool get supportsWorkspaceTextMove;
   Future<String> moveWorkspaceText({
     required String workspaceId,
@@ -658,7 +695,9 @@ abstract interface class MobileCodexWorkspaceClient {
     required bool isDirectory,
   });
   Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(
-    MobileWorkspaceNativeTrashReview review, {bool allowCrossVolume = false});
+    MobileWorkspaceNativeTrashReview review, {
+    bool allowCrossVolume = false,
+  });
   Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId);
   Future<String> restoreWorkspaceNativeFromTrash({
     required String workspaceId,

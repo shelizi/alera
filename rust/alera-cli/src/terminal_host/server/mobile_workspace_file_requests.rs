@@ -1180,12 +1180,29 @@ async fn read_mobile_workspace_git_status(
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
     let known_roots = known_workspace_paths(runtime_store).await?;
     let payload = payload.clone();
+    let index_preview = match payload.get("statusScope") {
+        None => false,
+        Some(Value::String(scope)) if scope == "index" => true,
+        _ => return Err(HostError::format("Invalid Git status scope.")),
+    };
+    if index_preview && payload["listDeltaV1"] == true {
+        return Err(HostError::format("Git status preview does not support list deltas."));
+    }
     spawn_blocking_workspace("Workspace Git status", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, known_roots)?;
         let repo = open_mobile_git_repository(root.canonical_path())?;
-        let mut result = workspace_git_status_in_repository(&repo, false)?;
+        let mut result = if index_preview {
+            workspace_git_status_index_preview(&repo)?
+        } else {
+            workspace_git_status_in_repository(&repo, false)?
+        };
         result["detachedHead"]=json!(repo.head_detached().unwrap_or(false));
         result["checkoutSupported"]=json!(true);
+        if index_preview {
+            result["workspaceId"] = json!(workspace.id);
+            result["statusScope"] = json!("index");
+            return Ok(result);
+        }
         if payload["listDeltaV1"] == true {
             result["workspaceId"] = json!(workspace.id);
             result["projectId"] = json!(workspace.project_id);
@@ -1212,8 +1229,25 @@ fn workspace_git_status_in_repository(repo: &Repository, exclude_submodules: boo
         .exclude_submodules(exclude_submodules)
         .include_ignored(false)
         .include_unmodified(false);
+    collect_mobile_git_status(repo, &mut options)
+}
+
+// A preview reads only HEAD versus index. It must never represent the
+// complete working tree or enter the full-list delta cache.
+fn workspace_git_status_index_preview(repo: &Repository) -> HostResult<Value> {
+    let mut options = StatusOptions::new();
+    options
+        .show(git2::StatusShow::Index)
+        .include_untracked(false)
+        .recurse_untracked_dirs(false)
+        .include_ignored(false)
+        .include_unmodified(false);
+    collect_mobile_git_status(repo, &mut options)
+}
+
+fn collect_mobile_git_status(repo: &Repository, options: &mut StatusOptions) -> HostResult<Value> {
     let statuses = repo
-        .statuses(Some(&mut options))
+        .statuses(Some(options))
         .map_err(|error| HostError::state(format!("Git status failed: {error}")))?;
     let mut items = Vec::new();
     for entry in statuses.iter() {
@@ -3505,6 +3539,55 @@ mod tests {
         assert!(read("missing.txt").is_err());
         mutate_mobile_git_stage(&root, "tracked.txt", true).unwrap();
         assert!(read("tracked.txt").is_err());
+    }
+
+    #[test]
+    fn workspace_git_status_index_preview_skips_worktree_and_untracked_scan() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        let repo = git2::Repository::init(&root).unwrap();
+        let mut index = repo.index().unwrap();
+        for name in ["staged.txt", "mixed.txt", "unstaged.txt", "deleted.txt"] {
+            std::fs::write(root.join(name), "original\n").unwrap();
+            index.add_path(Path::new(name)).unwrap();
+        }
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let signature = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        repo.commit(Some("HEAD"), &signature, &signature, "initial", &tree, &[]).unwrap();
+        for name in ["staged.txt", "mixed.txt"] {
+            std::fs::write(root.join(name), "staged\n").unwrap();
+            index.add_path(Path::new(name)).unwrap();
+        }
+        std::fs::remove_file(root.join("deleted.txt")).unwrap();
+        index.remove_path(Path::new("deleted.txt")).unwrap();
+        index.write().unwrap();
+        std::fs::write(root.join("mixed.txt"), "worktree edit\n").unwrap();
+        std::fs::write(root.join("unstaged.txt"), "worktree edit\n").unwrap();
+        for folder in 0..25 {
+            let nested = root.join(format!("zz-untracked/{folder:02}"));
+            std::fs::create_dir_all(&nested).unwrap();
+            for file in 0..40 {
+                std::fs::write(nested.join(format!("{file:02}.txt")), "untracked\n").unwrap();
+            }
+        }
+        let start = std::time::Instant::now();
+        let preview = super::workspace_git_status_index_preview(&repo).unwrap();
+        let preview_time = start.elapsed();
+        let items = preview["items"].as_array().unwrap();
+        assert_eq!(items.iter().map(|item| item["relativePath"].as_str().unwrap()).collect::<Vec<_>>(),
+            vec!["deleted.txt", "mixed.txt", "staged.txt"]);
+        assert!(items.iter().all(|item| item["staged"] == true && item["unstaged"] == false && item["untracked"] == false));
+        assert_eq!(preview["truncated"], false);
+        let start = std::time::Instant::now();
+        let full = workspace_git_status(&root).unwrap();
+        let full_time = start.elapsed();
+        let items = full["items"].as_array().unwrap();
+        assert_eq!(full["truncated"], true);
+        assert!(items.iter().any(|item| item["relativePath"] == "mixed.txt" && item["staged"] == true && item["unstaged"] == true));
+        assert!(items.iter().any(|item| item["relativePath"] == "unstaged.txt" && item["unstaged"] == true));
+        assert!(items.iter().any(|item| item["untracked"] == true));
+        eprintln!("Git status first paint, 1000 untracked files: index {:?}, full {:?}", preview_time, full_time);
     }
 
     #[test]

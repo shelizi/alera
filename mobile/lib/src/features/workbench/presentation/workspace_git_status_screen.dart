@@ -56,6 +56,7 @@ class _WorkspaceGitStatusScreenState
   );
   MobileWorkspaceGitStatus? _displayStatus;
   Object? _displaySource;
+  bool _displayIsPreview = false;
   bool _statusReady = false;
   int _readGeneration = 0;
 
@@ -167,8 +168,47 @@ class _WorkspaceGitStatusScreenState
           client,
         );
         _displaySource = client;
+        _displayIsPreview = false;
       }
-      final previous = _displayStatus;
+      final previous = _displayIsPreview ? null : _displayStatus;
+      // Cold visits paint the index without caching an incomplete snapshot.
+      if (initial && previous == null) {
+        try {
+          if (client.supportsWorkspaceGitStatusPreview) {
+            final preview = await client.loadWorkspaceGitIndexPreview(
+              widget.workspaceId,
+            );
+            if (mounted &&
+                generation == _readGeneration &&
+                identical(
+                  ref
+                      .read(hostConnectionControllerProvider(widget.hostId))
+                      .asData
+                      ?.value,
+                  client,
+                )) {
+              setState(() {
+                _displayStatus = preview;
+                _displaySource = client;
+                _displayIsPreview = true;
+              });
+            }
+          }
+        } on Object catch (error, trace) {
+          _logger.fine('Git index preview unavailable', error, trace);
+        }
+        if (!mounted ||
+            generation != _readGeneration ||
+            !identical(
+              ref
+                  .read(hostConnectionControllerProvider(widget.hostId))
+                  .asData
+                  ?.value,
+              client,
+            )) {
+          throw StateError('Git status request retired');
+        }
+      }
       final result = await _readCache.load<MobileWorkspaceGitStatus>(
         _cacheKey,
         client,
@@ -191,6 +231,7 @@ class _WorkspaceGitStatusScreenState
       }
       _displayStatus = result;
       _displaySource = client;
+      _displayIsPreview = false;
       _statusReady = true;
       return result;
     } on Object catch (error, stackTrace) {
@@ -1105,9 +1146,13 @@ class _WorkspaceGitStatusScreenState
                         Padding(
                           padding: AleraTokens.contentPadding,
                           child: Text(
-                            snapshot.hasError
-                                ? 'Previous changes · Refresh to enable actions.'
-                                : 'Showing previous changes · Updating…',
+                            _displayIsPreview
+                                ? (snapshot.hasError
+                                      ? 'Staged preview · Full scan failed. Refresh to enable actions.'
+                                      : 'Staged preview · Scanning working tree…')
+                                : (snapshot.hasError
+                                      ? 'Previous changes · Refresh to enable actions.'
+                                      : 'Showing previous changes · Updating…'),
                           ),
                         ),
                       ],
@@ -1209,11 +1254,21 @@ class _WorkspaceGitStatusScreenState
                           ),
                         ),
                       if (status.truncated)
-                        const Padding(
+                        Padding(
                           padding: AleraTokens.contentPadding,
-                          child: Text('Showing the first 200 changed files.'),
+                          child: Text(
+                            _displayIsPreview
+                                ? 'Showing the first 200 index changes.'
+                                : 'Showing the first 200 changed files.',
+                          ),
                         ),
-                      if (status.items.isEmpty)
+                      if (_displayIsPreview && status.items.isEmpty)
+                        const ListTile(
+                          leading: Icon(Icons.info_outline),
+                          title: Text('No staged changes in preview'),
+                          subtitle: Text('Working tree has not been verified.'),
+                        ),
+                      if (status.items.isEmpty && fresh)
                         const ListTile(
                           leading: Icon(Icons.check_circle_outline),
                           title: Text('Working tree clean'),

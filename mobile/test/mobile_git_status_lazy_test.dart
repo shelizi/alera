@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -12,6 +14,8 @@ import 'support/fake_terminal_client.dart';
 class _Host implements MobileRuntimeClient {
   int loads = 0;
   final stages = <(String, bool)>[];
+  @override
+  bool get supportsWorkspaceGitStatusPreview => false;
   @override
   bool get supportsWorkspaceGitDiffArea => true;
   @override
@@ -76,7 +80,139 @@ class _Connection extends HostConnectionController {
   Future<MobileRuntimeClient> build(String hostId) async => client;
 }
 
+class _PreviewHost extends _Host {
+  final pending = Completer<MobileWorkspaceGitStatus>();
+  int previewLoads = 0;
+  bool empty = false;
+  bool failPreview = false;
+
+  @override
+  bool get supportsWorkspaceGitStatusPreview => true;
+
+  @override
+  Future<MobileWorkspaceGitStatus> loadWorkspaceGitIndexPreview(
+    String workspaceId,
+  ) async {
+    expect(workspaceId, 'workspace');
+    previewLoads++;
+    if (failPreview) throw StateError('Preview unavailable');
+    return MobileWorkspaceGitStatus(
+      items: [
+        if (!empty)
+          MobileWorkspaceGitStatusEntry(
+            relativePath: 'staged.txt',
+            status: 'modified',
+            staged: true,
+            unstaged: false,
+          ),
+      ],
+      truncated: false,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
+    String workspaceId,
+  ) {
+    expect(workspaceId, 'workspace');
+    loads++;
+    return pending.future;
+  }
+}
+
+Future<void> _mountPreview(WidgetTester tester, _PreviewHost host) async {
+  final catalog = FakeTerminalClient();
+  addTearDown(catalog.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        hostConnectionControllerProvider.overrideWith2(
+          (_) => _Connection(host),
+        ),
+        workspaceClientProvider('host').overrideWith((_) async => catalog),
+      ],
+      child: const MaterialApp(
+        home: WorkspaceGitStatusScreen(
+          hostId: 'host',
+          workspaceId: 'workspace',
+          workspaceName: 'Test',
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
 void main() {
+  testWidgets('cold staged preview appears before full scan and disables writes',
+      (tester) async {
+    final host = _PreviewHost();
+    await _mountPreview(tester, host);
+    expect(host.previewLoads, 1);
+    expect(host.loads, 1);
+    expect(find.text('Staged preview · Scanning working tree…'), findsOneWidget);
+    expect(find.text('staged.txt'), findsOneWidget);
+    expect(find.text('Working tree clean'), findsNothing);
+    final action = find.byKey(const ValueKey(('unstage', 'staged.txt')));
+    expect(tester.widget<IconButton>(action).onPressed, isNull);
+    host.pending.complete(MobileWorkspaceGitStatus(
+      items: [
+        MobileWorkspaceGitStatusEntry(
+          relativePath: 'staged.txt',
+          status: 'modified',
+          staged: true,
+          unstaged: true,
+        ),
+      ],
+      truncated: false,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Staged preview · Scanning working tree…'), findsNothing);
+    expect(tester.widget<IconButton>(action).onPressed, isNotNull);
+    expect(find.byTooltip('Stage staged.txt'), findsOneWidget);
+    expect(host.previewLoads, 1);
+  });
+
+  testWidgets('empty index preview is not a clean worktree receipt',
+      (tester) async {
+    final host = _PreviewHost()..empty = true;
+    await _mountPreview(tester, host);
+    expect(find.text('No staged changes in preview'), findsOneWidget);
+    expect(find.text('Working tree clean'), findsNothing);
+    host.pending.complete(MobileWorkspaceGitStatus(items: [], truncated: false));
+    await tester.pumpAndSettle();
+    expect(find.text('No staged changes in preview'), findsNothing);
+    expect(find.text('Working tree clean'), findsOneWidget);
+  });
+
+  testWidgets('preview failure falls back to full status', (tester) async {
+    final host = _PreviewHost()..failPreview = true;
+    await _mountPreview(tester, host);
+    expect(host.previewLoads, 1);
+    expect(host.loads, 1);
+    expect(find.text('Working tree clean'), findsNothing);
+    host.pending.complete(MobileWorkspaceGitStatus(items: [], truncated: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Working tree clean'), findsOneWidget);
+  });
+
+  testWidgets('failed full scan leaves preview read only', (tester) async {
+    final host = _PreviewHost();
+    await _mountPreview(tester, host);
+    host.pending.completeError(StateError('Full scan failed'));
+    await tester.pumpAndSettle();
+    expect(find.text('Staged preview · Full scan failed. Refresh to enable actions.'), findsOneWidget);
+    expect(
+      tester.widget<IconButton>(
+        find.byKey(const ValueKey(('unstage', 'staged.txt'))),
+      ).onPressed,
+      isNull,
+    );
+    expect(find.text('Working tree clean'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'large status builds only viewport rows and reaches exact staged and unstaged tail',
     (tester) async {

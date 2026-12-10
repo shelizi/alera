@@ -76,6 +76,7 @@ pub const RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY: &str = "mobileWork
 pub const RUNTIME_HOST_MOBILE_GIT_DIFF_SNAPSHOT_CAPABILITY: &str = "mobileWorkspaceGitDiffSnapshotV1";
 pub const RUNTIME_HOST_MOBILE_GIT_DIFF_DELTA_CAPABILITY: &str = "mobileWorkspaceGitDiffDeltaV1";
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_GIT_STATUS_CAPABILITY: &str = "mobileWorkspaceGitStatusV1";
+pub const RUNTIME_HOST_MOBILE_GIT_STATUS_PREVIEW_CAPABILITY: &str = "mobileWorkspaceGitStatusPreviewV1";
 pub const RUNTIME_HOST_MOBILE_GIT_LIST_DELTA_CAPABILITY: &str = "mobileWorkspaceGitListDeltaV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_DELTA_CAPABILITY: &str = "mobileWorkspaceGitHistoryDeltaV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SCOPE_READ_CAPABILITY: &str = "mobileWorkspaceGitScopeReadV1";
