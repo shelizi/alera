@@ -823,6 +823,24 @@ abstract interface class MobileWorkspaceContentCursorClient {
   );
 }
 
+const mobileWorkspaceFilenameCursorCapability = 'mobileWorkspaceFilenameCursorV1';
+const mobileWorkspaceFilenameRefreshCapability = 'mobileWorkspaceFilenameRefreshV1';
+
+abstract interface class MobileWorkspaceFilenameCursorClient {
+  bool get supportsWorkspaceFilenameCursor;
+  bool get supportsWorkspaceFilenameRefresh;
+  Future<MobileWorkspaceFilenameCursorPage> startWorkspaceFilenameCursor({
+    required String workspaceId,
+    required String query,
+    required bool showHidden,
+    bool fresh = false,
+  });
+  Future<MobileWorkspaceFilenameCursorPage> nextWorkspaceFilenameCursor(
+    MobileWorkspaceFilenameCursorPage previous,
+  );
+  Future<void> cancelWorkspaceFilenameCursor(String sessionId);
+}
+
 const mobileWorkspaceContentOptionsCapability =
     'mobileWorkspaceContentOptionsV1';
 

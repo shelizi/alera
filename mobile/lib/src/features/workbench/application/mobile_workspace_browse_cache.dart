@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename_cache.dart';
 import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -33,6 +34,7 @@ class MobileWorkspaceBrowseCache {
 
   final _directories = <MobileDirectoryScope, MobileDirectoryVisit>{};
   final _texts = <MobileFilePreviewScope, _TextVisit>{};
+  final filenames = MobileWorkspaceFilenameCache();
 
   bool _validKey(String host, String workspace, String path) =>
       host.isNotEmpty &&
@@ -145,11 +147,13 @@ class MobileWorkspaceBrowseCache {
   }
 
   void invalidateWorkspace(String host, String workspace) {
+    filenames.invalidateWorkspace(host, workspace);
     _directories.removeWhere((key, _) => key.$1 == host && key.$2 == workspace);
     _texts.removeWhere((key, _) => key.$1 == host && key.$2 == workspace);
   }
 
   void clear() {
+    filenames.clear();
     _directories.clear();
     _texts.clear();
   }

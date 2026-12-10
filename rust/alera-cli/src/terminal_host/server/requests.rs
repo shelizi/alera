@@ -433,6 +433,7 @@ impl ServerActor {
             }
             "mobile.workspaceQuickOpen.stop" => self.stop_mobile_workspace_quick_open(payload),
             "mobile.workspaceContent.cancel" => self.cancel_mobile_workspace_content(client_id, payload),
+            "mobile.workspaceFilename.cancel" => self.cancel_mobile_workspace_filename(client_id, payload),
             "configure" => {
                 self.require_auth(client_id)?;
                 // Legacy configure flags cannot enable third-party reporting.

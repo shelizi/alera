@@ -551,6 +551,82 @@ class const MobileWorkspaceDirectoryPage({
   );
 }
 
+const int maxMobileFilenameCursorPageEntries = 50;
+
+/// Unlike the legacy folder page, a cursor page contains entries from
+/// different directories and must authenticate its entire search scope.
+class const MobileWorkspaceFilenameCursorPage({
+  required final String sessionId,
+  required final String workspaceId,
+  required final String query,
+  required final bool showHidden,
+  required final int page,
+  required final bool hasMore,
+  required final int scannedDirectories,
+  required final int scannedEntries,
+  required final List<MobileWorkspaceDirectoryEntry> items,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final id = json['sessionId'];
+    final workspace = json['workspaceId'];
+    final query = json['query'];
+    final hidden = json['showHidden'];
+    final page = json['page'];
+    final more = json['hasMore'];
+    final directories = json['scannedDirectories'];
+    final scanned = json['scannedEntries'];
+    final rows = json['items'];
+    if (id is! String ||
+        !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(id) ||
+        workspace is! String || workspace.isEmpty ||
+        query is! String || !validMobileFilenameCursorQuery(query) ||
+        hidden is! bool || page is! int || page < 0 || page > 0xfffffffe ||
+        more is! bool || directories is! int || directories < 0 ||
+        scanned is! int || scanned < 0 ||
+        rows is! List || rows.length > maxMobileFilenameCursorPageEntries ||
+        scanned < rows.length) {
+      throw const FormatException('Invalid filename search page');
+    }
+    final paths = <String>{};
+    final items = <MobileWorkspaceDirectoryEntry>[];
+    for (final row in rows) {
+      if (row is! Map) {
+        throw const FormatException('Invalid filename search entry');
+      }
+      final entry = asJsonMap(row);
+      final path = entry['relativePath'];
+      final name = entry['name'];
+      final size = entry['sizeBytes'];
+      final modified = entry['modifiedAtMs'];
+      final directory = entry['isDirectory'];
+      if (path is! String || path.length > 4096 ||
+          path.contains('\\') || path.contains(':') ||
+          RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(path) ||
+          path.split('/').any((part) =>
+              part.isEmpty || part == '.' || part == '..' ||
+              const {'.git', '.hg', '.svn'}.contains(part.toLowerCase())) ||
+          name is! String || path.split('/').last != name ||
+          !name.toLowerCase().contains(query.toLowerCase()) ||
+          directory is! bool || size is! int || size < 0 ||
+          (modified != null &&
+              (modified is! int || modified < 0 || modified > 8640000000000000)) ||
+          !paths.add(path)) {
+        throw const FormatException('Invalid filename search entry');
+      }
+      items.add(MobileWorkspaceDirectoryEntry.fromJson(entry));
+    }
+    return MobileWorkspaceFilenameCursorPage(
+      sessionId: id, workspaceId: workspace, query: query, showHidden: hidden,
+      page: page, hasMore: more, scannedDirectories: directories,
+      scannedEntries: scanned, items: List.unmodifiable(items),
+    );
+  }
+}
+
+bool validMobileFilenameCursorQuery(String query) =>
+    query.isNotEmpty && utf8.encode(query).length <= 256 &&
+    !RegExp(r'[\x00-\x1f\x7f-\x9f/\\]').hasMatch(query);
+
 const int maxMobileWorkspacePreviewBytes = 32 * 1024 * 1024;
 const int maxMobileWorkspaceShareBytes = 256 * 1024 * 1024;
 const int maxPromptFileBytes = 32 * 1024 * 1024;

@@ -41,6 +41,8 @@ class _PanelHost extends FakeTerminalClient implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceDirectoryBrowse => true;
   @override
+  bool get supportsWorkspaceFilenameCursor => false;
+  @override
   bool get supportsWorkspaceGitStatus => true;
   @override
   bool get supportsWorkspaceContentSearch => true;
@@ -277,6 +279,9 @@ void main() {
       final attachCount = host.attachments.length;
       await _open(tester);
       expect(find.byType(WorkspaceDirectoryBrowserScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('directory-inline-name-filter')), findsOneWidget);
+      expect(find.byKey(const ValueKey('directory-content-search')), findsNothing);
+      expect(find.byKey(const ValueKey('directory-quick-open')), findsNothing);
       await _tap(tester, find.text('src'));
       await _tap(tester, find.text('nested'));
       expect(find.text('leaf.dart'), findsOneWidget);
