@@ -96,12 +96,35 @@ class MobileGitReadCache {
         pending.future is Future<T>) {
       return pending.future as Future<T>;
     }
+    return _start(
+      key,
+      source,
+      read,
+      initial: joinInitial,
+      discardOnError: discardOnError,
+    );
+  }
+
+  Future<T> _start<T extends Object>(
+    MobileGitReadKey key,
+    Object source,
+    Future<T> Function() read, {
+    bool initial = false,
+    bool discardOnError = false,
+    Object? extensionBase,
+    Object? pageIdentity,
+  }) {
     final token = Object();
     final future = Future<T>.sync(read).then(
       (value) {
         if (identical(_pending[key]?.token, token)) {
           _pending.remove(key);
-          remember(key, source, value);
+          // An LRU eviction, expiration or replacement can remove the base
+          // without retiring this pending token. Never resurrect that base.
+          if (extensionBase == null ||
+              _isCurrentBase(key, source, extensionBase)) {
+            remember(key, source, value);
+          }
         }
         return value;
       },
@@ -120,7 +143,9 @@ class MobileGitReadCache {
       WeakReference(source),
       token,
       future,
-      joinInitial,
+      initial,
+      extensionBase,
+      pageIdentity,
     );
     while (_pending.length > maxEntries) {
       _pending.remove(_pending.keys.first);
@@ -130,22 +155,47 @@ class MobileGitReadCache {
 
   /// A page may extend the shared cache only while its exact base is still
   /// current. A newer refresh, eviction, invalidation or memory clear must
-  /// not be undone by a late page from a different screen.
+  /// not be undone by a late page from a different screen. Callers may opt
+  /// into sharing the in-flight page by supplying its complete request
+  /// identity (for history: cursor offset, fingerprint and requested limit).
   Future<T> extend<T extends Object>(
     MobileGitReadKey key,
     Object source,
     T previous,
-    Future<T> Function() read,
-  ) {
-    final entry = _entries[key];
-    if (entry == null ||
-        !identical(entry.source.target, source) ||
-        !identical(entry.value, previous) ||
-        _now().difference(entry.at) > maxAge ||
-        _pending.containsKey(key)) {
+    Future<T> Function() read, {
+    Object? pageIdentity,
+  }) {
+    if (!_isCurrentBase(key, source, previous)) {
       return Future<T>.sync(read);
     }
-    return load(key, source, read);
+    final pending = _pending[key];
+    if (pending != null) {
+      if (pageIdentity != null &&
+          pending.pageIdentity == pageIdentity &&
+          identical(pending.source.target, source) &&
+          identical(pending.extensionBase, previous) &&
+          pending.future is Future<T>) {
+        return pending.future as Future<T>;
+      }
+      // Do not supersede a refresh or a different page. The local reader
+      // can still finish independently, without publishing to shared cache.
+      return Future<T>.sync(read);
+    }
+    return _start(
+      key,
+      source,
+      read,
+      extensionBase: previous,
+      pageIdentity: pageIdentity,
+    );
+  }
+
+  bool _isCurrentBase(MobileGitReadKey key, Object source, Object previous) {
+    final entry = _entries[key];
+    return entry != null &&
+        identical(entry.source.target, source) &&
+        identical(entry.value, previous) &&
+        _now().difference(entry.at) <= maxAge;
   }
 
   void remember(MobileGitReadKey key, Object source, Object value) {
@@ -413,11 +463,20 @@ class _GitReadEntry {
 }
 
 class _GitPending {
-  const _GitPending(this.source, this.token, this.future, this.initial);
+  const _GitPending(
+    this.source,
+    this.token,
+    this.future,
+    this.initial,
+    this.extensionBase,
+    this.pageIdentity,
+  );
   final WeakReference<Object> source;
   final Object token;
   final Future<Object> future;
   final bool initial;
+  final Object? extensionBase;
+  final Object? pageIdentity;
 }
 
 final mobileGitReadCacheProvider = Provider<MobileGitReadCache>((ref) {

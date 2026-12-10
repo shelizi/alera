@@ -328,6 +328,123 @@ void main() {
   });
 
   test(
+    'same in-flight page coalesces only on exact base and request identity',
+    () async {
+      final cache = MobileGitReadCache();
+      final source = Object();
+      final k = key('history');
+      final base = history('base');
+      final pending = Completer<MobileWorkspaceGitHistory>();
+      const page = (60, 'fingerprint', 100);
+      var requests = 0;
+      Future<MobileWorkspaceGitHistory> read() {
+        requests++;
+        return pending.future;
+      }
+      cache.remember(k, source, base);
+      final readers = [
+        for (var i = 0; i < 12; i++)
+          cache.extend(k, source, base, read, pageIdentity: page),
+      ];
+      expect(requests, 1);
+      for (final reader in readers) {
+        expect(reader, same(readers.first));
+      }
+      final independent = history('independent');
+      for (final other in [
+        (source, base, (60, 'fingerprint', 50)),
+        (source, base, (60, 'changed-fingerprint', 100)),
+        (Object(), base, page),
+        (source, history('other base'), page),
+        (source, base, null),
+      ]) {
+        final result = await cache.extend(
+          k, other.$1, other.$2, () async {
+            requests++;
+            return independent;
+          },
+          pageIdentity: other.$3,
+        );
+        expect(result, same(independent));
+        expect(cache.peek<MobileWorkspaceGitHistory>(k, source), same(base));
+      }
+      expect(requests, 6);
+      final extended = history('extended');
+      pending.complete(extended);
+      for (final result in await Future.wait(readers)) {
+        expect(result, same(extended));
+      }
+      expect(cache.peek<MobileWorkspaceGitHistory>(k, source), same(extended));
+      // Twelve readers of the same base need only one Host RPC.
+    },
+  );
+
+  test('joined page failure is retryable and refresh supersedes all waiters', () async {
+    final cache = MobileGitReadCache();
+    final source = Object();
+    final k = key('history');
+    final base = history('base');
+    const page = (60, 'fingerprint', 100);
+    cache.remember(k, source, base);
+    final failure = Completer<MobileWorkspaceGitHistory>();
+    final a = cache.extend(k, source, base, () => failure.future, pageIdentity: page);
+    final b = cache.extend(k, source, base, () => failure.future, pageIdentity: page);
+    expect(a, same(b));
+    final errors = Future.wait([
+      expectLater(a, throwsStateError),
+      expectLater(b, throwsStateError),
+    ]);
+    failure.completeError(StateError('stale cursor'));
+    await errors;
+    expect(cache.peek<MobileWorkspaceGitHistory>(k, source), same(base));
+    final retry = Completer<MobileWorkspaceGitHistory>();
+    final c = cache.extend(k, source, base, () => retry.future, pageIdentity: page);
+    final d = cache.extend(k, source, base, () => retry.future, pageIdentity: page);
+    expect(c, same(d));
+    final fresh = history('fresh');
+    await cache.load(k, source, () async => fresh);
+    retry.complete(history('retired tail'));
+    await Future.wait([c, d]);
+    expect(cache.peek<MobileWorkspaceGitHistory>(k, source), same(fresh));
+  });
+
+  test('late pages cannot restore evicted, expired or replaced bases', () async {
+    for (final reason in ['eviction', 'expiration', 'replacement']) {
+      var now = DateTime(2026, 12, 10);
+      final cache = MobileGitReadCache(now: () => now);
+      final source = Object();
+      final k = key('history');
+      final base = history('base');
+      final replacement = history('replacement');
+      final pending = Completer<MobileWorkspaceGitHistory>();
+      const page = (60, 'fingerprint', 100);
+      cache.remember(k, source, base);
+      final first = cache.extend(k, source, base, () => pending.future, pageIdentity: page);
+      switch (reason) {
+        case 'eviction':
+          for (var i = 0; i < MobileGitReadCache.maxEntries; i++) {
+            cache.remember(key('status', workspace: '$i'), source, status('file$i'));
+          }
+        case 'expiration':
+          now = now.add(const Duration(minutes: 6));
+        case 'replacement':
+          cache.remember(k, source, replacement);
+      }
+      // A reader cannot join the old pending request after retirement.
+      final local = history('independent');
+      final other = cache.extend(k, source, base, () async => local, pageIdentity: page);
+      expect(identical(first, other), isFalse);
+      expect(await other, same(local));
+      pending.complete(history('late page'));
+      await first;
+      expect(
+        cache.peek<MobileWorkspaceGitHistory>(k, source),
+        reason == 'replacement' ? same(replacement) : isNull,
+      );
+    }
+  });
+
+  test(
     'patch viewport is bounded and scoped by source and exact visit key',
     () {
       final cache = MobileGitReadCache();

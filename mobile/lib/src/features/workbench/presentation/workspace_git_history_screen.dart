@@ -618,6 +618,7 @@ class _WorkspaceGitHistoryScreenState
                 );
           return appendMobileGitHistoryPage(history, page);
         },
+        pageIdentity: (cursor.offset, cursor.fingerprint, 100),
       );
       if (!mounted ||
           _generation != generation ||

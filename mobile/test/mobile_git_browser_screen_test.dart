@@ -764,6 +764,89 @@ void main() {
   );
 
   testWidgets(
+    'two history views share one in-flight Host page and both render it',
+    (tester) async {
+      final client = _GitClient()
+        ..branchHistorySupported = true
+        ..pagingSupported = true
+        ..deferNextPage = true;
+      tester.view.physicalSize = const Size(840, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: Row(
+                children: [
+                  Expanded(
+                    child: WorkspaceGitHistoryScreen(
+                      key: ValueKey('history-left'),
+                      hostId: 'host',
+                      workspaceId: 'ws',
+                      workspaceName: 'Main',
+                      embedded: true,
+                      visitScope: 'left',
+                    ),
+                  ),
+                  Expanded(
+                    child: WorkspaceGitHistoryScreen(
+                      key: ValueKey('history-right'),
+                      hostId: 'host',
+                      workspaceId: 'ws',
+                      workspaceName: 'Main',
+                      embedded: true,
+                      visitScope: 'right',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(client.pageRequests.where((request) => request.$4 == null).length, 1);
+      Finder inView(String name, Finder matching) => find.descendant(
+        of: find.byKey(ValueKey(name)),
+        matching: matching,
+      );
+      for (final name in ['history-left', 'history-right']) {
+        final view = inView(name, find.byType(CustomScrollView));
+        final loading = inView(name, find.text('Loading more commits…'));
+        for (var i = 0; i < 100 && loading.evaluate().isEmpty; i++) {
+          await tester.drag(view, const Offset(0, -500));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(loading, findsOneWidget);
+      }
+      expect(client.pageRequests.where((request) => request.$4 == 60).length, 1);
+      client.deferNextPage = false;
+      client.pendingPage!.complete(
+        client.pagedHistory(MobileGitBranchScope.head, null, 60, 100),
+      );
+      await tester.pumpAndSettle();
+      for (final name in ['history-left', 'history-right']) {
+        await tester.scrollUntilVisible(
+          inView(name, find.text('Commit 60')).hitTestable(),
+          500,
+          scrollable: inView(name, find.byType(Scrollable)).first,
+          maxScrolls: 100,
+        );
+        expect(inView(name, find.text('Commit 60')), findsOneWidget);
+      }
+      expect(client.pageRequests.where((request) => request.$4 == 60).length, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'branch picker searches exact remote identity and late page cannot replace it',
     (tester) async {
       final client = _GitClient()
