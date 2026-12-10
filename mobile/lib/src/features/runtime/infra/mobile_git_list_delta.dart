@@ -13,6 +13,8 @@ class MobileGitListDeltaCache {
   static const _maxEntries = 16;
   static const _maxBytes = 1024 * 1024;
   static const _maxAge = Duration(minutes: 5);
+  static const _fingerprintBufferBytes = 8 * 1024;
+  static final _snapshotPattern = RegExp(r'^[0-9a-f]{64}$');
   final _entries = <(String, String), _Snapshot>{};
   final _pending = <(String, String), Object>{};
 
@@ -27,8 +29,36 @@ class MobileGitListDeltaCache {
     return value;
   }
 
+  // Canonicalize once for the private snapshot, then stream UTF-8 directly
+  // into SHA-256 while counting the exact cache byte budget.
+  static (String, int) _fingerprintCanonical(Object? value) {
+    final digest = _DigestResult();
+    final bytes = _CountingDigestSink(sha256.startChunkedConversion(digest));
+    final encoder = JsonUtf8Encoder(
+      null,
+      null,
+      _fingerprintBufferBytes,
+    ).startChunkedConversion(bytes);
+    encoder.add(value);
+    encoder.close();
+    return (digest.value!.toString(), bytes.length);
+  }
+
   static String fingerprint(Map<String, Object?> value) =>
-      sha256.convert(utf8.encode(jsonEncode(_canonical(value)))).toString();
+      _fingerprintCanonical(_canonical(value)).$1;
+
+  // Reused rows must never expose the previous private snapshot to a decoder.
+  // Preserve the mutable wire-value contract without a JSON round trip.
+  static Object? _copyJson(Object? value) {
+    if (value is Map) {
+      return <String, Object?>{
+        for (final entry in value.entries)
+          entry.key as String: _copyJson(entry.value),
+      };
+    }
+    if (value is List) return value.map(_copyJson).toList(growable: true);
+    return value;
+  }
 
   Future<T> read<T>(
     String kind,
@@ -87,24 +117,27 @@ class MobileGitListDeltaCache {
         }
       }
       _validate(value, kind);
-      if (token != null &&
-          (token is! String ||
-              !RegExp(r'^[0-9a-f]{64}$').hasMatch(token) ||
-              fingerprint(value) != token)) {
-        throw StateError('Git list snapshot fingerprint mismatch.');
+      _Snapshot? verified;
+      if (token != null) {
+        if (token is! String || !_snapshotPattern.hasMatch(token)) {
+          throw StateError('Git list snapshot fingerprint mismatch.');
+        }
+        // Detach the verified data before invoking any caller code. Only
+        // the latest successful decode may publish the private snapshot.
+        final copy = _canonical(value) as Map<String, Object?>;
+        final (digest, bytes) = _fingerprintCanonical(copy);
+        if (digest != token) {
+          throw StateError('Git list snapshot fingerprint mismatch.');
+        }
+        if (bytes <= _maxBytes) {
+          verified = _Snapshot(token, copy, bytes, _now());
+        }
       }
       final decoded = decode(value);
       if (identical(_pending[key], generation)) {
         _entries.remove(key);
-        if (token is String) {
-          final bytes = utf8.encode(jsonEncode(value)).length;
-          if (bytes <= _maxBytes) {
-            // Keep a private copy: callers never mutate the verified wire data.
-            final copy = Map<String, Object?>.from(
-              jsonDecode(jsonEncode(value)) as Map,
-            );
-            _entries[key] = _Snapshot(token, copy, bytes, _now());
-          }
+        if (verified != null) {
+          _entries[key] = verified;
           while (_entries.length > _maxEntries ||
               _entries.values.fold<int>(0, (sum, e) => sum + e.bytes) >
                   _maxBytes) {
@@ -147,7 +180,7 @@ class MobileGitListDeltaCache {
         }
         for (var i = start; i < start + length; i++) {
           if (!used.add(i)) throw StateError('Duplicate Git list reuse index.');
-          output.add(previous[i]);
+          output.add(_copyJson(previous[i]));
         }
       } else {
         throw StateError('Invalid Git list delta edit.');
@@ -204,4 +237,29 @@ class _Snapshot {
   final Map<String, Object?> value;
   final int bytes;
   final DateTime at;
+}
+
+class _DigestResult implements Sink<Digest> {
+  Digest? value;
+
+  @override
+  void add(Digest data) => value = data;
+
+  @override
+  void close() {}
+}
+
+class _CountingDigestSink implements Sink<List<int>> {
+  _CountingDigestSink(this._sink);
+  final Sink<List<int>> _sink;
+  int length = 0;
+
+  @override
+  void add(List<int> data) {
+    length += data.length;
+    _sink.add(data);
+  }
+
+  @override
+  void close() => _sink.close();
 }

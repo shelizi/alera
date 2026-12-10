@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_git_list_delta.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, Object?> row(String path, {bool staged = false}) => {
@@ -79,6 +80,129 @@ Map<String, Object?> delta(
 }
 
 void main() {
+  test('streamed snapshot fingerprint matches legacy UTF-8 canonical bytes', () {
+    Object? legacyCanonical(Object? value) {
+      if (value is Map) {
+        final keys = value.keys.cast<String>().toList()..sort();
+        return <String, Object?>{
+          for (final key in keys) key: legacyCanonical(value[key]),
+        };
+      }
+      if (value is List) return value.map(legacyCanonical).toList();
+      return value;
+    }
+
+    final large = branches(
+      List.generate(512, (i) => branch('feature/檔案/$i')),
+      List.generate(512, (i) => branch('origin/檔案/$i', remote: true)),
+    );
+    for (final value in <Map<String, Object?>>[
+      {},
+      status([row('甲.dart')]),
+      {
+        'z': [true, null, 123, -1.5, 1e100, -0.0],
+        'a': {'z': '檔案😀\n\t"\\\u0000', 'a': false},
+        'large': '檔案😀' * 8192,
+      },
+      large,
+    ]) {
+      final bytes = utf8.encode(jsonEncode(legacyCanonical(value)));
+      expect(
+        MobileGitListDeltaCache.fingerprint(value),
+        sha256.convert(bytes).toString(),
+      );
+    }
+    final bytes = utf8.encode(jsonEncode(legacyCanonical(large))).length;
+    stdout.writeln(
+      '1024 branch rows: $bytes canonical UTF-8 bytes; 8192-byte streaming buffer',
+    );
+  });
+
+  test(
+    'wire snapshots stay private across mutable decoders and reused rows',
+    () async {
+      final cache = MobileGitListDeltaCache();
+      final old = status([
+        {
+          ...row('a'),
+          'extra': {
+            'nested': [1, 2],
+          },
+        },
+        row('b'),
+      ]);
+      final expected = jsonDecode(jsonEncode(old)) as Map<String, Object?>;
+      final token = MobileGitListDeltaCache.fingerprint(expected);
+      final first = await cache.read('status', 'ws', (_) async => full(old), (
+        value,
+      ) {
+        final rows = value['items'] as List;
+        (rows.first as Map)['relativePath'] = 'mutated-first';
+        (((rows.first as Map)['extra'] as Map)['nested'] as List).add(3);
+        return value;
+      });
+      (first['items'] as List).clear();
+      final second = await cache.read(
+        'status',
+        'ws',
+        (request) async {
+          expect(request['knownListSnapshot'], token);
+          return delta(expected, expected, [
+            [0, 2],
+          ]);
+        },
+        (value) {
+          expect(value, expected);
+          final rows = value['items'] as List;
+          (rows.first as Map)['relativePath'] = 'mutated-second';
+          (((rows.first as Map)['extra'] as Map)['nested'] as List).clear();
+          return value;
+        },
+      );
+      (second['items'] as List).clear();
+      await cache.read(
+        'status',
+        'ws',
+        (request) async {
+          expect(request['knownListSnapshot'], token);
+          return delta(expected, expected, [
+            [0, 2],
+          ]);
+        },
+        (value) {
+          expect(value, expected);
+          return value;
+        },
+      );
+    },
+  );
+
+  test(
+    'oversized snapshots and failed decoders never become delta bases',
+    () async {
+      final cache = MobileGitListDeltaCache();
+      final old = status([row('a')]);
+      final oversized = {...old, 'extra': '甲' * (400 * 1024)};
+      await cache.read(
+        'status',
+        'ws',
+        (_) async => full(oversized),
+        (value) => value,
+      );
+      await expectLater(
+        cache.read('status', 'ws', (request) async {
+          expect(request.containsKey('knownListSnapshot'), isFalse);
+          return full(old);
+        }, (_) => throw StateError('decoder failed')),
+        throwsStateError,
+      );
+      await cache.read('status', 'ws', (request) async {
+        expect(request.containsKey('knownListSnapshot'), isFalse);
+        return full(old);
+      }, (value) => value);
+    },
+  );
+
   test(
     'status add/change/remove preserves exact ordered rows and fresh metadata',
     () async {
