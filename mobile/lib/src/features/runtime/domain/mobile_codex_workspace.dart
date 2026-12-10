@@ -323,8 +323,15 @@ class const MobileWorkspaceRegularMoveSource({
   required final String relativePath,
   required final int sizeBytes,
   required final String token,
+  final String? sha256,
 }) {
   factory fromJson(Map<String, Object?> json) {
+    final sourceSha256 = json['sha256'];
+    if (sourceSha256 != null &&
+        (sourceSha256 is! String ||
+            !RegExp(r'^[a-f0-9]{64}$').hasMatch(sourceSha256))) {
+      throw const FormatException('Invalid regular file source digest.');
+    }
     final size = json['sizeBytes'];
     final token = json.requiredString('token');
     if (size is! int || size < 0 ||
@@ -335,6 +342,7 @@ class const MobileWorkspaceRegularMoveSource({
     return MobileWorkspaceRegularMoveSource(
       workspaceId: json.requiredString('workspaceId'),
       relativePath: json.requiredString('relativePath'),
+      sha256: sourceSha256 as String?,
       sizeBytes: size,
       token: token,
     );
