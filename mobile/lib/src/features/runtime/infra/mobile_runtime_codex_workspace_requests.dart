@@ -207,15 +207,13 @@ mixin MobileRuntimeCodexWorkspaceRequests
       throw ArgumentError('Workspace ID required.');
     }
     if (runtimeCapabilities.contains(mobileGitListDeltaCapability)) {
-      return _gitListDelta.read(
-        'branches',
+      return _gitListDelta.readBranches(
         workspaceId,
         (payload) => requestMap(
           'mobile.workspaceGit.branchList',
           payload,
           const Duration(minutes: 2),
         ),
-        MobileLocalBranchCatalog.fromJson,
       );
     }
     final result = MobileLocalBranchCatalog.fromJson(
@@ -2948,14 +2946,12 @@ mixin MobileRuntimeCodexWorkspaceRequests
     final batch = initial &&
         runtimeCapabilities.contains(mobileWorkspaceGitStatusBatchCapability);
     if (runtimeCapabilities.contains(mobileGitListDeltaCapability)) {
-      return _gitListDelta.read(
-        'status',
+      return _gitListDelta.readStatus(
         workspaceId,
         (payload) => requestMap('mobile.workspaceGit.status', {
           ...payload,
           if (batch) 'initialStatusBatchV1': true,
         }),
-        MobileWorkspaceGitStatus.fromJson,
       );
     }
     return MobileWorkspaceGitStatus.fromJson(

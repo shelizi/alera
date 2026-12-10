@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import '../domain/mobile_codex_workspace.dart';
+import '../domain/mobile_git_branch_management.dart';
+
 const mobileGitListDeltaCapability = 'mobileWorkspaceGitListDeltaV1';
 
 /// Connection-local wire snapshots. Each response is a fresh Host read,
@@ -65,7 +68,39 @@ class MobileGitListDeltaCache {
     String workspace,
     Future<Map<String, Object?>> Function(Map<String, Object?> payload) request,
     T Function(Map<String, Object?> value) decode,
-  ) async {
+  ) => _read(kind, workspace, request, decode);
+
+  // Only the two audited immutable domain types may reuse a decoded result.
+  // The generic read method keeps its mutable decoder contract.
+  Future<MobileWorkspaceGitStatus> readStatus(
+    String workspace,
+    Future<Map<String, Object?>> Function(Map<String, Object?> payload) request,
+  ) => _read(
+    'status',
+    workspace,
+    request,
+    MobileWorkspaceGitStatus.fromJson,
+    reuseImmutable: true,
+  );
+
+  Future<MobileLocalBranchCatalog> readBranches(
+    String workspace,
+    Future<Map<String, Object?>> Function(Map<String, Object?> payload) request,
+  ) => _read(
+    'branches',
+    workspace,
+    request,
+    MobileLocalBranchCatalog.fromJson,
+    reuseImmutable: true,
+  );
+
+  Future<T> _read<T>(
+    String kind,
+    String workspace,
+    Future<Map<String, Object?>> Function(Map<String, Object?> payload) request,
+    T Function(Map<String, Object?> value) decode, {
+    bool reuseImmutable = false,
+  }) async {
     final key = (kind, workspace);
     final at = _now();
     _entries.removeWhere((_, entry) => at.difference(entry.at) > _maxAge);
@@ -108,6 +143,32 @@ class MobileGitListDeltaCache {
         if (edits.length != keys.length + 1 || !keys.every(edits.containsKey)) {
           throw StateError('Incomplete Git list delta.');
         }
+        // An exact replay proves equality to a previously verified canonical
+        // snapshot: same digest, every metadata field, and every row reused
+        // exactly once in the original order. No new JSON needs to be hashed.
+        // All other scripts, including same-token changed metadata, still
+        // take the complete reconstruction/validation/fingerprint path.
+        if (token == previous.token &&
+            _exactReplay(value, edits, previous.value, keys)) {
+          final saved = previous.decoded;
+          final result = reuseImmutable && saved is T
+              ? saved
+              : decode(_copyJson(previous.value) as Map<String, Object?>);
+          if (identical(_pending[key], generation)) {
+            _entries.remove(key);
+            _store(
+              key,
+              _Snapshot(
+                previous.token,
+                previous.value,
+                previous.bytes,
+                _now(),
+                reuseImmutable ? result : null,
+              ),
+            );
+          }
+          return result;
+        }
         for (final field in keys) {
           value[field] = _rebuild(
             previous.value[field],
@@ -137,12 +198,16 @@ class MobileGitListDeltaCache {
       if (identical(_pending[key], generation)) {
         _entries.remove(key);
         if (verified != null) {
-          _entries[key] = verified;
-          while (_entries.length > _maxEntries ||
-              _entries.values.fold<int>(0, (sum, e) => sum + e.bytes) >
-                  _maxBytes) {
-            _entries.remove(_entries.keys.first);
-          }
+          _store(
+            key,
+            _Snapshot(
+              verified.token,
+              verified.value,
+              verified.bytes,
+              _now(),
+              reuseImmutable ? decoded : null,
+            ),
+          );
         }
       }
       return decoded;
@@ -154,6 +219,76 @@ class MobileGitListDeltaCache {
     } finally {
       if (identical(_pending[key], generation)) _pending.remove(key);
     }
+  }
+
+  void _store((String, String) key, _Snapshot snapshot) {
+    _entries[key] = snapshot;
+    while (_entries.length > _maxEntries ||
+        _entries.values.fold<int>(0, (sum, e) => sum + e.bytes) > _maxBytes) {
+      _entries.remove(_entries.keys.first);
+    }
+  }
+
+  static bool _exactReplay(
+    Map<String, Object?> metadata,
+    Map edits,
+    Map<String, Object?> previous,
+    List<String> fields,
+  ) {
+    if (metadata.length + fields.length != previous.length) return false;
+    for (final entry in metadata.entries) {
+      if (!previous.containsKey(entry.key) ||
+          !_sameJson(entry.value, previous[entry.key])) {
+        return false;
+      }
+    }
+    for (final field in fields) {
+      final rows = previous[field];
+      final script = edits[field];
+      if (rows is! List || script is! List) return false;
+      if (rows.isEmpty) {
+        if (script.isNotEmpty) return false;
+        continue;
+      }
+      if (script.length != 1) return false;
+      final range = script.single;
+      if (range is! List ||
+          range.length != 2 ||
+          range[0] is! int ||
+          range[1] is! int ||
+          range[0] != 0 ||
+          range[1] != rows.length) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Exact JSON equality, not Dart's loose numeric equality (1 == 1.0).
+  static bool _sameJson(Object? a, Object? b) {
+    if (a is Map && b is Map) {
+      return a.length == b.length &&
+          a.entries.every(
+            (entry) =>
+                b.containsKey(entry.key) &&
+                _sameJson(entry.value, b[entry.key]),
+          );
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_sameJson(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    if (a is double && b is double) return jsonEncode(a) == jsonEncode(b);
+    if (a is int && b is int ||
+        a is String && b is String ||
+        a is bool && b is bool ||
+        a == null && b == null) {
+      return a == b;
+    }
+    return false;
   }
 
   static List<Object?> _rebuild(Object? previous, Object? edits, int limit) {
@@ -232,11 +367,12 @@ class MobileGitListDeltaCache {
 }
 
 class _Snapshot {
-  const _Snapshot(this.token, this.value, this.bytes, this.at);
+  const _Snapshot(this.token, this.value, this.bytes, this.at, [this.decoded]);
   final String token;
   final Map<String, Object?> value;
   final int bytes;
   final DateTime at;
+  final Object? decoded;
 }
 
 class _DigestResult implements Sink<Digest> {

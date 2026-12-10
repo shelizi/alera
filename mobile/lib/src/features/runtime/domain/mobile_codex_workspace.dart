@@ -1553,11 +1553,11 @@ class const MobileWorkspaceGitStatus({
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitStatus(
     detachedHead: json['detachedHead'] == true,
     checkoutSupported: json['checkoutSupported'] == true,
-    items: <MobileWorkspaceGitStatusEntry>[
+    items: List<MobileWorkspaceGitStatusEntry>.unmodifiable([
       for (final item in json['items'] as List<Object?>? ?? const <Object?>[])
         if (item is Map)
           MobileWorkspaceGitStatusEntry.fromJson(asJsonMap(item)),
-    ],
+    ]),
     truncated: json['truncated'] == true,
   );
 }

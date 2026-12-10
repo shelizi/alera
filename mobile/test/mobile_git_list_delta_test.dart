@@ -80,6 +80,179 @@ Map<String, Object?> delta(
 }
 
 void main() {
+  test(
+    'exact unchanged status reuses immutable result after fresh Host read',
+    () async {
+      final cache = MobileGitListDeltaCache();
+      final old = status(List.generate(200, (i) => row('file-$i')));
+      final unchanged = delta(old, old, [
+        [0, 200],
+      ]);
+      var requests = 0;
+      final first = await cache.readStatus('ws', (_) async {
+        requests++;
+        return full(old);
+      });
+      expect(() => first.items.clear(), throwsUnsupportedError);
+      for (var i = 0; i < 10; i++) {
+        final next = await cache.readStatus('ws', (payload) async {
+          requests++;
+          expect(payload['knownListSnapshot'], unchanged['listSnapshot']);
+          return unchanged;
+        });
+        expect(identical(next, first), isTrue);
+        expect(identical(next.items, first.items), isTrue);
+      }
+      expect(requests, 11);
+      final changed = status(old['items'] as List<Object?>, detached: true);
+      final updated = await cache.readStatus(
+        'ws',
+        (_) async => delta(old, changed, [
+          [0, 200],
+        ]),
+      );
+      expect(identical(updated, first), isFalse);
+      expect(updated.detachedHead, isTrue);
+      final empty = status([]);
+      final emptied = await cache.readStatus('ws', (_) async => full(empty));
+      expect(
+        identical(
+          emptied,
+          await cache.readStatus('ws', (_) async => delta(empty, empty, [])),
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'unchanged typed branch catalog preserves local and remote identities',
+    () async {
+      final cache = MobileGitListDeltaCache();
+      final old = branches(
+        [branch('main', protected: true), branch('topic')],
+        [branch('origin/topic', remote: true)],
+      );
+      final first = await cache.readBranches('ws', (_) async => full(old));
+      final next = await cache.readBranches(
+        'ws',
+        (_) async => delta(
+          old,
+          old,
+          [
+            [0, 2],
+          ],
+          remote: [
+            [0, 1],
+          ],
+        ),
+      );
+      expect(identical(first, next), isTrue);
+      expect(() => next.items.clear(), throwsUnsupportedError);
+      expect(() => next.remoteItems!.clear(), throwsUnsupportedError);
+      final changed = {...old, 'operationInProgress': true};
+      final fresh = await cache.readBranches(
+        'ws',
+        (_) async => delta(
+          old,
+          changed,
+          [
+            [0, 2],
+          ],
+          remote: [
+            [0, 1],
+          ],
+        ),
+      );
+      expect(identical(fresh, first), isFalse);
+      expect(fresh.canMutate, isFalse);
+    },
+  );
+
+  test(
+    'same token does not bypass changed metadata or malformed replay',
+    () async {
+      final old = {
+        ...status([row('a'), row('b')]),
+        'extra': {
+          'x': [1, -0.0, null],
+        },
+      };
+      for (final corrupt in <void Function(Map<String, Object?>)>[
+        (v) => v['checkoutSupported'] = false,
+        (v) => v['instanceId'] = 'replacement',
+        (v) => v['extra'] = {
+          'x': [1.0, -0.0, null],
+        },
+        (v) => v['extra'] = {
+          'x': [1, 0.0, null],
+        },
+        (v) => v['extra'] = {
+          'x': [1, -0.0],
+          'new': null,
+        },
+        (v) => (v['listDelta'] as Map)['items'] = [
+          [1, 1],
+          [0, 1],
+        ],
+        (v) => (v['listDelta'] as Map)['items'] = [
+          [0.0, 2],
+        ],
+        (v) => (v['listDelta'] as Map)['items'] = [
+          [0, 1],
+          [0, 1],
+        ],
+        (v) => (v['listDelta'] as Map)['items'] = [
+          [0, 3],
+        ],
+      ]) {
+        final cache = MobileGitListDeltaCache();
+        await cache.readStatus('ws', (_) async => full(old));
+        final invalid = delta(old, old, [
+          [0, 2],
+        ]);
+        corrupt(invalid);
+        await expectLater(
+          cache.readStatus('ws', (_) async => invalid),
+          throwsStateError,
+        );
+        await cache.readStatus('ws', (payload) async {
+          expect(payload.containsKey('knownListSnapshot'), isFalse);
+          return full(old);
+        });
+      }
+    },
+  );
+
+  test(
+    'typed exact replay cannot replace a newer concurrent snapshot',
+    () async {
+      final cache = MobileGitListDeltaCache();
+      final old = status([row('old')]);
+      final fresh = status([row('fresh')]);
+      final first = await cache.readStatus('ws', (_) async => full(old));
+      final pending = Completer<Map<String, Object?>>();
+      final slow = cache.readStatus('ws', (_) => pending.future);
+      final current = await cache.readStatus('ws', (_) async => full(fresh));
+      pending.complete(
+        delta(old, old, [
+          [0, 1],
+        ]),
+      );
+      expect(identical(await slow, first), isTrue);
+      final latest = await cache.readStatus('ws', (payload) async {
+        expect(
+          payload['knownListSnapshot'],
+          MobileGitListDeltaCache.fingerprint(fresh),
+        );
+        return delta(fresh, fresh, [
+          [0, 1],
+        ]);
+      });
+      expect(identical(latest, current), isTrue);
+    },
+  );
+
   test('streamed snapshot fingerprint matches legacy UTF-8 canonical bytes', () {
     Object? legacyCanonical(Object? value) {
       if (value is Map) {

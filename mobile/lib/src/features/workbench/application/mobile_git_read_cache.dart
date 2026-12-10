@@ -286,7 +286,7 @@ MobileWorkspaceGitStatus reuseMobileGitStatusRows(
   MobileWorkspaceGitStatus? previous,
   MobileWorkspaceGitStatus fresh,
 ) {
-  if (previous == null) return fresh;
+  if (previous == null || identical(previous, fresh)) return fresh;
   final byPath = {for (final row in previous.items) row.relativePath: row};
   return MobileWorkspaceGitStatus(
     items: List.unmodifiable(
@@ -311,7 +311,7 @@ MobileLocalBranchCatalog reuseMobileGitBranchRows(
   MobileLocalBranchCatalog? previous,
   MobileLocalBranchCatalog fresh,
 ) {
-  if (previous == null ||
+  if (previous == null || identical(previous, fresh) ||
       previous.workspaceId != fresh.workspaceId ||
       previous.projectId != fresh.projectId ||
       previous.instanceId != fresh.instanceId) {
