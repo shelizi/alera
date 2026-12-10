@@ -48,6 +48,54 @@ async fn online_backup_includes_committed_wal_but_not_uncommitted_write() {
 }
 
 #[tokio::test]
+async fn mixed_line_ending_backup_and_restore_preserve_original_ledger_and_exact_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("legacy.sqlite");
+    let saved = dir.path().join("backup.sqlite");
+    let restored = dir.path().join("restored.sqlite");
+    let options = SqliteConnectOptions::new()
+        .filename(&source)
+        .create_if_missing(true);
+    let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+    crate::private_sqlite_migrations::legacy_fixture(&[6, 7], 7)
+        .run_direct(None, &mut connection, false)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO accounts(id,primary_email,created_at) VALUES('a','fixture@example.test',1)",
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
+    let before: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT version,checksum FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&mut connection)
+            .await
+            .unwrap();
+    connection.close().await.unwrap();
+    assert_eq!(backup(&source, &saved).await.unwrap().accounts, 1);
+    assert_eq!(verify(&saved).await.unwrap().schema_version, 7);
+    assert_eq!(restore(&saved, &restored).await.unwrap().accounts, 1);
+    for path in [&source, &saved, &restored] {
+        let mut connection = open(path, true).await.unwrap();
+        let rows: Vec<(i64, Vec<u8>)> =
+            sqlx::query_as("SELECT version,checksum FROM _sqlx_migrations ORDER BY version")
+                .fetch_all(&mut connection)
+                .await
+                .unwrap();
+        assert_eq!(rows, before);
+        connection.close().await.unwrap();
+    }
+    let mut connection = open(&restored, false).await.unwrap();
+    sqlx::query("CREATE TABLE unexpected(id INTEGER)")
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    connection.close().await.unwrap();
+    assert!(verify(&restored).await.is_err());
+}
+
+#[tokio::test]
 async fn restore_preserves_settings_but_discards_sessions_and_permissions() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("source.sqlite");

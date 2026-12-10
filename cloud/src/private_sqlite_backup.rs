@@ -80,27 +80,11 @@ pub(super) async fn open(path: &Path, read_only: bool) -> anyhow::Result<SqliteC
 }
 
 pub(super) async fn migration_version(connection: &mut SqliteConnection) -> anyhow::Result<i64> {
-    let applied: Vec<(i64, bool, Vec<u8>)> =
-        sqlx::query_as("SELECT version,success,checksum FROM _sqlx_migrations ORDER BY version")
-            .fetch_all(&mut *connection)
-            .await
-            .context("not an initialized private SQLite database")?;
-    let expected = sqlx::migrate!("./sqlite_migrations");
-    ensure!(
-        applied.len() == expected.iter().count(),
-        "private database schema must match this binary"
-    );
-    for ((version, success, checksum), migration) in applied.iter().zip(expected.iter()) {
-        ensure!(
-            *version == migration.version
-                && *success
-                && checksum.as_slice() == migration.checksum.as_ref(),
-            "private migration history mismatch"
-        );
-    }
-    applied
+    let migrator = crate::private_sqlite_migrations::select(connection, true).await?;
+    migrator
+        .iter()
         .last()
-        .map(|row| row.0)
+        .map(|migration| migration.version)
         .context("missing private migration history")
 }
 
@@ -115,7 +99,12 @@ async fn schema_objects(connection: &mut SqliteConnection) -> anyhow::Result<Vec
 async fn inspect(path: &Path, operation: &'static str) -> anyhow::Result<BackupReport> {
     require_no_sidecars(path)?;
     let mut connection = open(path, true).await?;
-    let schema_version = migration_version(&mut connection).await?;
+    let migrator = crate::private_sqlite_migrations::select(&mut connection, true).await?;
+    let schema_version = migrator
+        .iter()
+        .last()
+        .map(|migration| migration.version)
+        .context("missing private migration history")?;
     let integrity: String = sqlx::query_scalar("PRAGMA integrity_check(1)")
         .fetch_one(&mut connection)
         .await?;
@@ -131,9 +120,10 @@ async fn inspect(path: &Path, operation: &'static str) -> anyhow::Result<BackupR
     // A migration marker alone is not proof of a compatible schema.
     let mut expected =
         SqliteConnection::connect_with(&SqliteConnectOptions::new().in_memory(true)).await?;
-    sqlx::migrate!("./sqlite_migrations")
-        .run_direct(None, &mut expected, false)
-        .await?;
+    // Recreate the exact reviewed representations recorded by the source.
+    // SQLite preserves SQL formatting in sqlite_schema; do not weaken the
+    // schema comparison by normalizing arbitrary stored SQL.
+    migrator.run_direct(None, &mut expected, false).await?;
     ensure!(
         schema_objects(&mut connection).await? == schema_objects(&mut expected).await?,
         "private SQLite schema objects differ from this binary"

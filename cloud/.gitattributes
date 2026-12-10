@@ -1,0 +1,2 @@
+# Preserve migration bytes even when a Git archive is rooted at cloud/.
+*.sql text eol=lf

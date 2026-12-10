@@ -825,15 +825,43 @@ shared source/global budgets can still be exhausted. Use trusted VPN
 or source firewall/allowlist controls. Do not expose unrestricted
 public access based on these safeguards alone.
 
+### SQLite migration line endings across builds
+
+Private SQLite startup, status, backup verification and offline storage
+migration accept the original exact SHA-384 checksum for each applied
+migration. For the seven reviewed historical scripts only, the binary
+also recognizes the exact LF and CRLF representations of their immutable
+SQL. This handles databases initialized from Windows checkouts or Git
+archives with different line endings. It does not ignore checksums or
+rewrite the migration ledger. New migrations use the canonical LF bytes;
+arbitrary SQL edits, dirty rows, missing versions and future versions are
+rejected. Backup verification recreates the schema with the exact recorded
+representations, rather than normalizing or ignoring stored schema SQL.
+The cloud-local Git attributes also keep SQL files at LF when archiving
+only the cloud subtree. This compatibility change is for private SQLite;
+the PostgreSQL migration checksum rules are unchanged. Older binaries
+may still reject a different line-ending representation, so validate a
+rollback using an untouched pre-upgrade backup and the original binary.
+
 ### Local Windows validation with WSLC
 
 WSLC 3.0.5 can build and run these Linux images without a separate WSL
-Linux distribution or Docker Compose. From `cloud/` in PowerShell:
+Linux distribution or Docker Compose. A Windows checkout may contain
+a target-directory junction that the WSLC build-context sender cannot
+read, even when target is ignored. Build from a clean committed-source
+archive instead of modifying the build-storage junction. From the
+repository root in PowerShell:
 
 ```powershell
-wslc build --target private --tag alera-cloud-private:wslc-qa .
-wslc build -f Dockerfile.private-proxy --tag alera-cloud-private-proxy:wslc-qa .
-./deploy/private/smoke-wslc.ps1 -CloudImage alera-cloud-private:wslc-qa -ProxyImage alera-cloud-private-proxy:wslc-qa
+$qa = Join-Path (Get-Location) ('.worktrees/wslc-qa-' + [Guid]::NewGuid().ToString('N'))
+$context = Join-Path $qa 'source'
+New-Item -ItemType Directory -Path $context | Out-Null
+$archive = Join-Path $qa 'cloud.tar'
+git archive --format=tar --output=$archive HEAD:cloud
+tar.exe -xf $archive -C $context
+wslc build --target private --tag alera-cloud-private:wslc-qa $context
+wslc build -f (Join-Path $context 'Dockerfile.private-proxy') --tag alera-cloud-private-proxy:wslc-qa $context
+./cloud/deploy/private/smoke-wslc.ps1 -CloudImage alera-cloud-private:wslc-qa -ProxyImage alera-cloud-private-proxy:wslc-qa
 ```
 
 The script uses the actual Cloud and Caddy images, unique disposable volumes,
@@ -841,7 +869,17 @@ a random signing seed, a fixture local account without OAuth, and a loopback
 port. It verifies shared container networking, nonroot operation, secret
 separation, all three Caddy configuration variants, a 70 KiB configuration
 roundtrip, oversized-body rejection, and persistence after recreation.
-It removes only the fixture containers and volumes, retaining the built images.
+It also checks native Linux process/volume metrics, history and protected
+HTML export, scheduled and manual verified backups, restart continuity,
+and restoration into a separate database with session and device access
+state cleared. The fixture deliberately retains the same signing key to
+test session rejection independently of key rotation; a real restore
+still requires rotating the signing key before cutover.
+Pass `-PreviousCloudImage <locally-cached-old-tag>` to initialize and
+populate the database with an earlier compatible release before upgrading.
+The script removes only its unique fixture containers and volumes,
+retaining the built images. A failed startup retains its container log
+until cleanup, so the migration or configuration error remains visible.
 WSLC lacks Compose and some Compose hardening flags (including read-only
 rootfs and security-opt); this does not replace full Linux Compose validation,
 forwarded-source boundary tests, or external HTTPS/VPN/ARM64 acceptance.
