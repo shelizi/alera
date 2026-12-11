@@ -12,6 +12,9 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 
 const MAX_ENTRIES: usize = 24;
 const MAX_IDS: usize = 1001;
+// Short linear prefixes benefit from bounded traversal. Deep prefixes
+// can be slower, so cap both the work and the possible fallback overhead.
+const MAX_LINEAR_REFRESH_IDS: usize = 256;
 const TTL: Duration = Duration::from_secs(30);
 
 type Key = [u8; 32];
@@ -194,6 +197,39 @@ where
     Ok(ids)
 }
 
+/// A single root with at most one parent per visited commit has this exact
+/// topological prefix regardless of timestamps. Merges, repeated IDs or
+/// unreadable objects decline the shortcut. Only eligible repos may use it.
+fn linear_prefix(repo: &Repository, tip: Oid, count: usize) -> Result<Option<Vec<Oid>>, git2::Error> {
+    let mut ids = Vec::with_capacity(count);
+    let mut seen = std::collections::HashSet::with_capacity(count);
+    let mut next = Some(tip);
+    while ids.len() < count {
+        let Some(id) = next else { break };
+        if !seen.insert(id) { return Ok(None); }
+        let commit = repo.find_commit(id)?;
+        if commit.parent_count() > 1 { return Ok(None); }
+        ids.push(id);
+        next = commit.parent_ids().next();
+    }
+    Ok(Some(ids))
+}
+
+/// Freshly check the requested prefix, including its lookahead. The caller
+/// must exclude shallow/grafted/replacement-ref repositories and multiple
+/// roots. Both traversals use the same verified-cache insertion path.
+pub(super) fn revalidate_single_root_history_ids(
+    key: Key, required: usize, repo: &Repository, tip: Oid,
+) -> HostResult<Arc<[Oid]>> {
+    if required <= MAX_LINEAR_REFRESH_IDS {
+        if let Ok(Some(ids)) = linear_prefix(repo, tip, required) {
+            return revalidate_history_ids(key, required, || Ok(ids.into_iter().map(Ok)));
+        }
+    }
+    revalidate_history_ids(key, required,
+        || build_walk(repo, Some(tip), std::iter::empty(), None))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,8 +390,8 @@ mod tests {
 
     #[test]
     fn mobile_git_history_linear_prefix_experiment() {
-        // Diagnostic only: do not change the production walk until the
-        // bounded approach proves equivalent and materially faster.
+        // Compare the production algorithm with the original traversal,
+        // including sizes above the production refresh cap.
         let dir = tempfile::tempdir().unwrap();
         let repo = Repository::init(dir.path()).unwrap();
         let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
@@ -368,18 +404,6 @@ mod tests {
             let parents = parent.iter().collect::<Vec<_>>();
             ids.push(repo.commit(None, &sig, &sig, &format!("commit {i}"), &tree, &parents).unwrap());
         }
-        fn bounded(repo: &Repository, tip: Oid, count: usize) -> Result<Option<Vec<Oid>>, git2::Error> {
-            let mut result = Vec::with_capacity(count);
-            let mut next = Some(tip);
-            while result.len() < count {
-                let Some(id) = next else { break };
-                let commit = repo.find_commit(id)?;
-                if commit.parent_count() > 1 { return Ok(None); }
-                result.push(id);
-                next = commit.parent_ids().next();
-            }
-            Ok(Some(result))
-        }
         let tip = *ids.last().unwrap();
         for count in [61, 81, 501, 1001] {
             let mut legacy = Vec::new();
@@ -390,7 +414,7 @@ mod tests {
                     assert!(eligible(&fresh));
                     let start = Instant::now();
                     let result = if linear {
-                        bounded(&fresh, tip, count).unwrap().unwrap()
+                        linear_prefix(&fresh, tip, count).unwrap().unwrap()
                     } else {
                         build_walk(&fresh, Some(tip), std::iter::empty(), None).unwrap()
                             .take(count).collect::<Result<Vec<_>, _>>().unwrap()
@@ -409,11 +433,25 @@ mod tests {
         let left = repo.find_commit(tip).unwrap();
         let right = repo.find_commit(ids[900]).unwrap();
         let merge = repo.commit(None, &sig, &sig, "merge", &tree, &[&left, &right]).unwrap();
-        assert!(bounded(&repo, merge, 61).unwrap().is_none());
+        assert!(linear_prefix(&repo, merge, 61).unwrap().is_none());
         let child = repo.commit(None, &sig, &sig, "after merge", &tree, &[&repo.find_commit(merge).unwrap()]).unwrap();
-        assert!(bounded(&repo, child, 2).unwrap().is_none());
-        assert_eq!(bounded(&repo, child, 1).unwrap().unwrap(), vec![child]);
-        assert_eq!(bounded(&repo, ids[0], 61).unwrap().unwrap(), vec![ids[0]]);
+        assert!(linear_prefix(&repo, child, 2).unwrap().is_none());
+        assert_eq!(linear_prefix(&repo, child, 1).unwrap().unwrap(), vec![child]);
+        assert_eq!(linear_prefix(&repo, ids[0], 61).unwrap().unwrap(), vec![ids[0]]);
+        // Check the actual production path against the original ordering,
+        // including short histories, merge fallback and the refresh cap.
+        for (i, (root, count)) in [(tip, 61), (tip, 257), (child, 1),
+            (child, 61), (ids[0], 61)].into_iter().enumerate() {
+            let expected = build_walk(&repo, Some(root), std::iter::empty(), None).unwrap()
+                .take(count).collect::<Result<Vec<_>, _>>().unwrap();
+            let actual = revalidate_single_root_history_ids([101 + i as u8; 32], count, &repo, root).unwrap();
+            assert_eq!(actual.as_ref(), expected.as_slice());
+        }
+        let missing = oid(99999);
+        assert!(linear_prefix(&repo, missing, 61).is_err());
+        assert!(revalidate_single_root_history_ids([107; 32], 61, &repo, missing).is_err());
+        repo.reference(&format!("refs/replace/{tip}"), ids[0], false, "fixture").unwrap();
+        assert!(!eligible(&repo));
     }
 
     #[test]
