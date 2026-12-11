@@ -111,6 +111,147 @@ Set<Color> _textSpanBackgroundColors(InlineSpan span) {
 }
 
 void main() {
+  test('Git patch header display decodes UTF-8 without changing source', () {
+    expect(
+      workspaceGitDiffHeaderForDisplay(
+        r'diff --git "a/\345\205\254.txt" "b/\345\205\254.txt"',
+      ),
+      'diff --git a/公.txt b/公.txt',
+    );
+    expect(
+      workspaceGitDiffHeaderForDisplay(r'--- "a/\345\205\254.txt"'),
+      '--- a/公.txt',
+    );
+    expect(
+      workspaceGitDiffHeaderForDisplay(r'rename to "my \345\205\254.txt"'),
+      'rename to "my 公.txt"',
+    );
+    for (final source in [
+      r'+const literal = "\345\205\254";',
+      r'--- "a/\n.txt"',
+      r'+++ "b/\777.txt"',
+      r'+++ "b/\377.txt"',
+      r'+++ "b/\q.txt"',
+      r'+++ "b/\000.txt"',
+      r'+++ "b/\042.txt"',
+    ]) {
+      expect(workspaceGitDiffHeaderForDisplay(source), source);
+    }
+  });
+
+  testWidgets(
+    'word wrap supports both read-only diff layouts without reloading',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final oldLine = "${List<String>.filled(80, 'long text ').join()}before";
+      final longLine = "${List<String>.filled(100, 'long text ').join()}after";
+      final backend = FakeGitBackend()
+        ..gitDiffResult = GitDiffResult(
+          files: <GitDiffFile>[
+            GitDiffFile(
+              path: 'lib/main.dart',
+              area: .staged,
+              status: .modified,
+              lines: <GitDiffLine>[
+                const GitDiffLine.hunk('@@ -1,2 +1,2 @@'),
+                GitDiffLine.deletion('-$oldLine'),
+                GitDiffLine.addition('+$longLine'),
+                const GitDiffLine.context(' tail'),
+              ],
+            ),
+          ],
+        );
+      final controller = _GitDiffSurfaceTestController(
+        initialViewPrefs: WorkbenchViewPrefs.defaults.copyWith(
+          gitDiffContentMode: .diffOnly,
+        ),
+      );
+      await _pumpDiffSurface(
+        tester,
+        backend: backend,
+        controller: controller,
+        tab: _diffTab(
+          filePath: 'lib/main.dart',
+          title: 'main.dart staged',
+          area: .staged,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final horizontal = find.byKey(
+        const ValueKey<String>('git-diff-single-column-x-scrollbar'),
+      );
+      expect(horizontal, findsOneWidget);
+      final originalDiffCalls = backend.calls
+          .where((call) => call.method == 'diff')
+          .length;
+      Finder textLine(String value) => find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            widget.textSpan?.toPlainText().contains(value) == true,
+      );
+      final line = textLine(longLine);
+      expect(line, findsOneWidget);
+      final unwrappedHeight = tester.getSize(line).height;
+      await tester.tap(find.byTooltip('Enable Word Wrap'));
+      await tester.pumpAndSettle();
+      expect(horizontal, findsNothing);
+      expect(find.byTooltip('Disable Word Wrap'), findsOneWidget);
+      expect(tester.widget<Text>(line).softWrap, isTrue);
+      expect(tester.getSize(line).height, greaterThan(unwrappedHeight));
+      expect(
+        backend.calls.where((call) => call.method == 'diff').length,
+        originalDiffCalls,
+      );
+
+      await tester.tap(find.byTooltip('Switch to Side-by-Side View'));
+      await tester.pumpAndSettle();
+      final wrappedList = find.byKey(
+        const ValueKey<String>('git-diff-wrapped-side-by-side-scrollbar'),
+      );
+      expect(wrappedList, findsOneWidget);
+      expect(
+        find.byKey(
+          const ValueKey<String>('git-diff-side-by-side-left-x-scrollbar'),
+        ),
+        findsNothing,
+      );
+      expect(tester.widget<Text>(line).softWrap, isTrue);
+      final longRow = find.ancestor(
+        of: line,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key as ValueKey<String>).value.startsWith(
+                'git-diff-wrapped-row-',
+              ),
+        ),
+      );
+      expect(longRow, findsOneWidget);
+      expect(
+        find.descendant(of: longRow, matching: textLine(oldLine)),
+        findsOneWidget,
+      );
+      expect(tester.getSize(longRow).height, greaterThan(unwrappedHeight));
+      await tester.tap(find.byTooltip('Disable Word Wrap'));
+      await tester.pumpAndSettle();
+      expect(wrappedList, findsNothing);
+      expect(
+        find.byKey(
+          const ValueKey<String>('git-diff-side-by-side-left-x-scrollbar'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        backend.calls.where((call) => call.method == 'diff').length,
+        originalDiffCalls,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'source control file click renders and switches its full-file diff',
     (tester) async {

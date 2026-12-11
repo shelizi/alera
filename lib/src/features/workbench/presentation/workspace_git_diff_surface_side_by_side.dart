@@ -107,8 +107,11 @@ class const _SideBySideDiffRow({
   @override
   Widget build(BuildContext context) {
     final intraline = _intralinePairForSides(left, right);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final wordWrap = _DiffWordWrapScope.of(context);
+    final row = Row(
+      crossAxisAlignment: wordWrap
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.start,
       children: <Widget>[
         Expanded(
           child: _SideBySideCell(
@@ -126,6 +129,7 @@ class const _SideBySideDiffRow({
         ),
       ],
     );
+    return wordWrap ? IntrinsicHeight(child: row) : row;
   }
 
   @override
@@ -146,6 +150,7 @@ class const _SideBySideCell({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final wordWrap = _DiffWordWrapScope.of(context);
     final kind = line?.kind;
     final (color, background, marker) = switch (kind) {
       GitDiffLineKind.addition => (
@@ -234,9 +239,9 @@ class const _SideBySideCell({
               Expanded(
                 child: Text.rich(
                   renderedSpan,
-                  maxLines: 1,
-                  overflow: TextOverflow.visible,
-                  softWrap: false,
+                  maxLines: wordWrap ? null : 1,
+                  overflow: wordWrap ? TextOverflow.clip : TextOverflow.visible,
+                  softWrap: wordWrap,
                 ),
               ),
             ],
@@ -244,7 +249,10 @@ class const _SideBySideCell({
         ),
       ),
     );
-    return SizedBox(height: _readOnlyDiffLineHeight(context), child: cell);
+    return SizedBox(
+      height: wordWrap ? null : _readOnlyDiffLineHeight(context),
+      child: cell,
+    );
   }
 }
 

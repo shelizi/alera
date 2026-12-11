@@ -746,6 +746,13 @@ class WorkbenchViewPrefsMapper extends ClassMapperBase<WorkbenchViewPrefs> {
     opt: true,
     def: GitDiffPresentationMode.unified,
   );
+  static bool _$gitDiffWordWrap(WorkbenchViewPrefs v) => v.gitDiffWordWrap;
+  static const Field<WorkbenchViewPrefs, bool> _f$gitDiffWordWrap = Field(
+    'gitDiffWordWrap',
+    _$gitDiffWordWrap,
+    opt: true,
+    def: false,
+  );
   static String _$gitDiffWhitespaceMode(WorkbenchViewPrefs v) =>
       v.gitDiffWhitespaceMode;
   static const Field<WorkbenchViewPrefs, String> _f$gitDiffWhitespaceMode =
@@ -815,6 +822,7 @@ class WorkbenchViewPrefsMapper extends ClassMapperBase<WorkbenchViewPrefs> {
     #gitDiffGroupMode: _f$gitDiffGroupMode,
     #gitDiffContentMode: _f$gitDiffContentMode,
     #gitDiffPresentationMode: _f$gitDiffPresentationMode,
+    #gitDiffWordWrap: _f$gitDiffWordWrap,
     #gitDiffWhitespaceMode: _f$gitDiffWhitespaceMode,
     #pullRequestCreateAction: _f$pullRequestCreateAction,
     #workspaceKindFilter: _f$workspaceKindFilter,
@@ -856,6 +864,7 @@ class WorkbenchViewPrefsMapper extends ClassMapperBase<WorkbenchViewPrefs> {
       gitDiffGroupMode: data.dec(_f$gitDiffGroupMode),
       gitDiffContentMode: data.dec(_f$gitDiffContentMode),
       gitDiffPresentationMode: data.dec(_f$gitDiffPresentationMode),
+      gitDiffWordWrap: data.dec(_f$gitDiffWordWrap),
       gitDiffWhitespaceMode: data.dec(_f$gitDiffWhitespaceMode),
       pullRequestCreateAction: data.dec(_f$pullRequestCreateAction),
       workspaceKindFilter: data.dec(_f$workspaceKindFilter),
@@ -973,6 +982,7 @@ abstract class WorkbenchViewPrefsCopyWith<
     GitDiffGroupMode? gitDiffGroupMode,
     GitDiffContentMode? gitDiffContentMode,
     GitDiffPresentationMode? gitDiffPresentationMode,
+    bool? gitDiffWordWrap,
     String? gitDiffWhitespaceMode,
     PullRequestCreateAction? pullRequestCreateAction,
     WorkspaceKindFilter? workspaceKindFilter,
@@ -1041,6 +1051,7 @@ class _WorkbenchViewPrefsCopyWithImpl<$R, $Out>
     GitDiffGroupMode? gitDiffGroupMode,
     GitDiffContentMode? gitDiffContentMode,
     GitDiffPresentationMode? gitDiffPresentationMode,
+    bool? gitDiffWordWrap,
     String? gitDiffWhitespaceMode,
     PullRequestCreateAction? pullRequestCreateAction,
     WorkspaceKindFilter? workspaceKindFilter,
@@ -1090,6 +1101,7 @@ class _WorkbenchViewPrefsCopyWithImpl<$R, $Out>
       if (gitDiffContentMode != null) #gitDiffContentMode: gitDiffContentMode,
       if (gitDiffPresentationMode != null)
         #gitDiffPresentationMode: gitDiffPresentationMode,
+      if (gitDiffWordWrap != null) #gitDiffWordWrap: gitDiffWordWrap,
       if (gitDiffWhitespaceMode != null)
         #gitDiffWhitespaceMode: gitDiffWhitespaceMode,
       if (pullRequestCreateAction != null)
@@ -1182,6 +1194,7 @@ class _WorkbenchViewPrefsCopyWithImpl<$R, $Out>
       #gitDiffPresentationMode,
       or: $value.gitDiffPresentationMode,
     ),
+    gitDiffWordWrap: data.get(#gitDiffWordWrap, or: $value.gitDiffWordWrap),
     gitDiffWhitespaceMode: data.get(
       #gitDiffWhitespaceMode,
       or: $value.gitDiffWhitespaceMode,

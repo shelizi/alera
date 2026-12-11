@@ -1,6 +1,8 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _traditionalChineseShell = <String, String>{
+  'Enable Word Wrap': '啟用自動換行',
+  'Disable Word Wrap': '停用自動換行',
   'Favorite Branches': '我的最愛分支',
   'Add To Favorites': '加入我的最愛',
   'Remove From Favorites': '從我的最愛移除',

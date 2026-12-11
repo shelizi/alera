@@ -166,10 +166,11 @@ void main() {
       );
     });
 
-    test('round-trips git diff content and layout independently', () {
+    test('round-trips git diff content, layout and wrap independently', () {
       final prefs = WorkbenchViewPrefs.defaults.copyWith(
         gitDiffContentMode: .diffOnly,
         gitDiffPresentationMode: .unified,
+        gitDiffWordWrap: true,
       );
       final restored = WorkbenchViewPrefs.fromJson(
         Map<String, Object?>.from(prefs.toMap()),
@@ -177,6 +178,11 @@ void main() {
 
       expect(restored.gitDiffContentMode, GitDiffContentMode.diffOnly);
       expect(restored.gitDiffPresentationMode, GitDiffPresentationMode.unified);
+      expect(restored.gitDiffWordWrap, isTrue);
+      expect(
+        restored.copyWith(gitDiffWordWrap: false).gitDiffWordWrap,
+        isFalse,
+      );
       expect(restored.gitDiffWhitespaceMode, 'normal');
     });
     test('round-trips the git diff presentation mode', () {

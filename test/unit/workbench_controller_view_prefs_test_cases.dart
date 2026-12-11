@@ -347,6 +347,7 @@ void _registerWorkbenchControllerViewPrefsTests() {
     _controller.setCollapsed(true);
     _controller.setGitDiffContentMode(.diffOnly);
     _controller.setGitDiffPresentationMode(.sideBySide);
+    _controller.setGitDiffWordWrap(true);
     _controller.setGitDiffWhitespaceMode('ignoreChanges');
     _controller.setSidebarWidth(AleraTokens.sidebarMaxWidth + 400);
     await _flush();
@@ -360,6 +361,7 @@ void _registerWorkbenchControllerViewPrefsTests() {
       GitDiffPresentationMode.sideBySide,
     );
     expect(_controller.state.viewPrefs.gitDiffWhitespaceMode, 'ignoreChanges');
+    expect(_controller.state.viewPrefs.gitDiffWordWrap, isTrue);
     expect(_controller.state.viewPrefs.groupBy, WorkbenchGroupBy.none);
     expect(_controller.state.viewPrefs.projectSort, WorkbenchSortBy.recent);
     expect(_controller.state.viewPrefs.workspaceSort, WorkbenchSortBy.recent);
@@ -382,6 +384,7 @@ void _registerWorkbenchControllerViewPrefsTests() {
       _harness.viewPrefsRepository.prefs.gitDiffWhitespaceMode,
       'ignoreChanges',
     );
+    expect(_harness.viewPrefsRepository.prefs.gitDiffWordWrap, isTrue);
     expect(_harness.viewPrefsRepository.saveCount, greaterThan(0));
   });
 

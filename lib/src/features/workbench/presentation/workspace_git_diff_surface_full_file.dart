@@ -40,6 +40,7 @@ class const _FullFileDiffLine({required final _FullFileLine line})
     extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final wordWrap = _DiffWordWrapScope.of(context);
     final (color, background, marker) = switch (line.kind) {
       GitDiffLineKind.addition => (
         AleraTokens.success,
@@ -78,7 +79,7 @@ class const _FullFileDiffLine({required final _FullFileLine line})
           )
         : baseSpan;
     return SizedBox(
-      height: _readOnlyDiffLineHeight(context),
+      height: wordWrap ? null : _readOnlyDiffLineHeight(context),
       child: DecoratedBox(
         decoration: BoxDecoration(color: background),
         child: Padding(
@@ -119,9 +120,9 @@ class const _FullFileDiffLine({required final _FullFileLine line})
               Expanded(
                 child: Text.rich(
                   renderedSpan,
-                  maxLines: 1,
-                  overflow: TextOverflow.visible,
-                  softWrap: false,
+                  maxLines: wordWrap ? null : 1,
+                  overflow: wordWrap ? TextOverflow.clip : TextOverflow.visible,
+                  softWrap: wordWrap,
                 ),
               ),
             ],

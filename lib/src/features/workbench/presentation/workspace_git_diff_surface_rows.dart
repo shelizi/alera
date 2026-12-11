@@ -10,6 +10,23 @@ double _readOnlyDiffLineHeight(BuildContext context) => math.max(
   MediaQuery.textScalerOf(context).scale(12) * 1.5 + 6,
 );
 
+/// Wraps only rendered text; no source lines or diff offsets are changed.
+class _DiffWordWrapScope extends InheritedWidget {
+  const _DiffWordWrapScope({required this.enabled, required super.child});
+
+  final bool enabled;
+
+  static bool of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_DiffWordWrapScope>()
+          ?.enabled ??
+      false;
+
+  @override
+  bool updateShouldNotify(_DiffWordWrapScope oldWidget) =>
+      oldWidget.enabled != enabled;
+}
+
 bool _hasEditableDiffBaseline(GitDiffFile file, _FullFileContents? contents) {
   if (contents?.newDecoded == null) return false;
   return switch (file.status) {
@@ -282,12 +299,14 @@ class _ReadOnlySideBySideDiffList extends StatefulWidget {
     required this.rows,
     required this.contentWidth,
     required this.scrollStorageKey,
+    required this.wordWrap,
   });
 
   final _DiffChangeNavigator navigation;
   final _DiffRows rows;
   final double contentWidth;
   final String scrollStorageKey;
+  final bool wordWrap;
 
   @override
   State<_ReadOnlySideBySideDiffList> createState() =>
@@ -481,6 +500,33 @@ class _ReadOnlySideBySideDiffListState
 
   @override
   Widget build(BuildContext context) {
+    if (widget.wordWrap) {
+      // One list measures both cells of every row together. Independent
+      // vertical ListViews would drift when either side soft-wraps.
+      return Scrollbar(
+        key: const ValueKey<String>('git-diff-wrapped-side-by-side-scrollbar'),
+        controller: _leftVerticalController,
+        thumbVisibility: true,
+        child: SelectionArea(
+          child: ListView.builder(
+            key: ValueKey<String>(
+              'git-diff-wrapped:${widget.scrollStorageKey}',
+            ),
+            controller: _leftVerticalController,
+            padding: const EdgeInsets.only(
+              bottom: workspaceEditorBottomScrollPadding,
+            ),
+            itemCount: widget.rows.length,
+            itemBuilder: (context, index) => AutoScrollTag(
+              key: ValueKey<String>('git-diff-wrapped-row-$index'),
+              controller: _leftVerticalController,
+              index: index,
+              child: widget.rows.rowAt(index).build(context),
+            ),
+          ),
+        ),
+      );
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -516,6 +562,7 @@ class _SingleColumnDiffList extends StatefulWidget {
     required this.selectionEnabled,
     required this.contentWidth,
     required this.scrollStorageKey,
+    required this.wordWrap,
   });
 
   final _DiffChangeNavigator navigation;
@@ -524,6 +571,7 @@ class _SingleColumnDiffList extends StatefulWidget {
   final bool selectionEnabled;
   final double contentWidth;
   final String scrollStorageKey;
+  final bool wordWrap;
 
   @override
   State<_SingleColumnDiffList> createState() => _SingleColumnDiffListState();
@@ -602,6 +650,13 @@ class _SingleColumnDiffListState extends State<_SingleColumnDiffList> {
               final selectable = widget.selectionEnabled
                   ? SelectionArea(child: list)
                   : list;
+              if (widget.wordWrap) {
+                return Scrollbar(
+                  controller: _scrollController,
+                  thumbVisibility: true,
+                  child: selectable,
+                );
+              }
               return _DiffHorizontalViewport(
                 scrollbarKey: 'git-diff-single-column-x-scrollbar',
                 scrollStorageKey: '${widget.scrollStorageKey}:h',
@@ -644,6 +699,7 @@ class const _DiffFileList({
   final GitDiffContentMode contentMode = GitDiffContentMode.fullFile,
   final GitDiffPresentationMode presentationMode =
       GitDiffPresentationMode.unified,
+  final bool wordWrap = false,
   final GitDiffWhitespaceMode whitespaceMode = GitDiffWhitespaceMode.normal,
   final Map<String, _EditableWorkingTreeDocument> editableDocuments = const {},
   final void Function(GitDiffFile file, String text)? onEditableChanged,
@@ -656,15 +712,6 @@ class const _DiffFileList({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final scrollStorageKey =
-        '$scrollStorageId:${presentationMode.name}:${contentMode.name}';
-    void registerTargets(_DiffRows rows) {
-      final targets = rows.navigationTargets;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        navigation.update(scrollStorageKey, targets);
-      });
-    }
-
     final hasEditableSideBySide =
         presentationMode == GitDiffPresentationMode.sideBySide &&
         contentMode == GitDiffContentMode.fullFile &&
@@ -678,6 +725,18 @@ class const _DiffFileList({
               !fullFilePreviewLimitedPaths.contains(file.path) &&
               editableDocuments.containsKey(file.path),
         );
+
+    // The native editable list has its own scrolling and document state.
+    // Toggling a read-only preference must not remount its live editor.
+    final effectiveWrap = wordWrap && !hasEditableSideBySide;
+    final scrollStorageKey =
+        '$scrollStorageId:${presentationMode.name}:${contentMode.name}:wrap$effectiveWrap';
+    void registerTargets(_DiffRows rows) {
+      final targets = rows.navigationTargets;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        navigation.update(scrollStorageKey, targets);
+      });
+    }
 
     _DiffRows buildRows({double? editableViewportHeight}) {
       return _DiffRows.fromResult(
@@ -720,18 +779,24 @@ class const _DiffFileList({
             );
           }
           // Keyed per mode: a mode switch gets a fresh list and controllers.
-          return _ReadOnlySideBySideDiffList(
-            navigation: navigation,
-            key: ValueKey<String>(scrollStorageKey),
-            rows: rows,
-            scrollStorageKey: scrollStorageKey,
-            contentWidth: _readOnlyDiffContentWidth(
-              context,
-              result: result,
-              fullFileContents: fullFileContents,
-              fullFilePreviewLimitedPaths: fullFilePreviewLimitedPaths,
-              contentMode: contentMode,
-              presentationMode: presentationMode,
+          return _DiffWordWrapScope(
+            enabled: wordWrap,
+            child: _ReadOnlySideBySideDiffList(
+              navigation: navigation,
+              key: ValueKey<String>(scrollStorageKey),
+              rows: rows,
+              scrollStorageKey: scrollStorageKey,
+              wordWrap: wordWrap,
+              contentWidth: wordWrap
+                  ? 0
+                  : _readOnlyDiffContentWidth(
+                      context,
+                      result: result,
+                      fullFileContents: fullFileContents,
+                      fullFilePreviewLimitedPaths: fullFilePreviewLimitedPaths,
+                      contentMode: contentMode,
+                      presentationMode: presentationMode,
+                    ),
             ),
           );
         },
@@ -740,25 +805,31 @@ class const _DiffFileList({
     final rows = buildRows();
     registerTargets(rows);
     // Keyed per mode: a mode switch gets a fresh list and controllers.
-    return _SingleColumnDiffList(
-      navigation: navigation,
-      key: ValueKey<String>(scrollStorageKey),
-      rows: rows,
-      selectionEnabled: true,
-      scrollStorageKey: scrollStorageKey,
-      contentWidth: _readOnlyDiffContentWidth(
-        context,
-        result: result,
-        fullFileContents: fullFileContents,
-        fullFilePreviewLimitedPaths: fullFilePreviewLimitedPaths,
-        contentMode: contentMode,
-        presentationMode: presentationMode,
-      ),
-      overview: _singleColumnDiffOverviewProjection(
-        result: result,
-        fullFileContents: fullFileContents,
-        fullFilePreviewLimitedPaths: fullFilePreviewLimitedPaths,
-        contentMode: contentMode,
+    return _DiffWordWrapScope(
+      enabled: wordWrap,
+      child: _SingleColumnDiffList(
+        navigation: navigation,
+        key: ValueKey<String>(scrollStorageKey),
+        rows: rows,
+        selectionEnabled: true,
+        wordWrap: wordWrap,
+        scrollStorageKey: scrollStorageKey,
+        contentWidth: wordWrap
+            ? 0
+            : _readOnlyDiffContentWidth(
+                context,
+                result: result,
+                fullFileContents: fullFileContents,
+                fullFilePreviewLimitedPaths: fullFilePreviewLimitedPaths,
+                contentMode: contentMode,
+                presentationMode: presentationMode,
+              ),
+        overview: _singleColumnDiffOverviewProjection(
+          result: result,
+          fullFileContents: fullFileContents,
+          fullFilePreviewLimitedPaths: fullFilePreviewLimitedPaths,
+          contentMode: contentMode,
+        ),
       ),
     );
   }
@@ -1150,12 +1221,90 @@ class const _DiffStats({required final GitDiffFile file})
   }
 }
 
+/// Git quotes non-ASCII path bytes in patch headers as octal escapes.
+/// Decode only metadata, never source content (which may contain literals).
+@visibleForTesting
+String workspaceGitDiffHeaderForDisplay(String source) {
+  if (!source.contains('\\') ||
+      !(source.startsWith('diff --git ') ||
+          source.startsWith('--- ') ||
+          source.startsWith('+++ ') ||
+          source.startsWith('rename from ') ||
+          source.startsWith('rename to ') ||
+          source.startsWith('copy from ') ||
+          source.startsWith('copy to ') ||
+          source.startsWith('Binary files '))) {
+    return source;
+  }
+  return source.replaceAllMapped(
+    RegExp(r'"(?:\\.|[^"\\])*"'),
+    (match) => _decodeGitQuotedPath(match.group(0)!),
+  );
+}
+
+String _decodeGitQuotedPath(String quoted) {
+  if (!quoted.contains('\\')) return quoted;
+  final bytes = <int>[];
+  final end = quoted.length - 1;
+  var start = 1;
+  var index = 1;
+  while (index < end) {
+    if (quoted.codeUnitAt(index) != 0x5c || index + 1 >= end) {
+      index += 1;
+      continue;
+    }
+    bytes.addAll(utf8.encode(quoted.substring(start, index)));
+    final escaped = quoted.codeUnitAt(index + 1);
+    bool octalAt(int offset) =>
+        offset < end &&
+        quoted.codeUnitAt(offset) >= 0x30 &&
+        quoted.codeUnitAt(offset) <= 0x37;
+    if (index + 3 < end &&
+        octalAt(index + 1) &&
+        octalAt(index + 2) &&
+        octalAt(index + 3)) {
+      final value =
+          ((escaped - 0x30) << 6) |
+          ((quoted.codeUnitAt(index + 2) - 0x30) << 3) |
+          (quoted.codeUnitAt(index + 3) - 0x30);
+      if (value > 255) return quoted;
+      bytes.add(value);
+      index += 4;
+    } else {
+      // Preserve control-character paths in Git's quoted form.
+      if (escaped != 0x5c && escaped != 0x22) return quoted;
+      bytes.add(escaped);
+      index += 2;
+    }
+    start = index;
+  }
+  bytes.addAll(utf8.encode(quoted.substring(start, end)));
+  try {
+    final decoded = utf8.decode(bytes);
+    if (decoded.runes.any(
+          (rune) =>
+              rune < 0x20 ||
+              (rune >= 0x7f && rune <= 0x9f) ||
+              (rune >= 0x2028 && rune <= 0x202e) ||
+              (rune >= 0x2066 && rune <= 0x2069),
+        ) ||
+        decoded.contains('\\') ||
+        decoded.contains('"')) {
+      return quoted;
+    }
+    return decoded.contains(' ') ? '"$decoded"' : decoded;
+  } on FormatException {
+    return quoted;
+  }
+}
+
 class const _DiffLine({
   required final GitDiffLine line,
   final List<_IntralineRange> intralineRanges = const <_IntralineRange>[],
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final wordWrap = _DiffWordWrapScope.of(context);
     final (color, background) = switch (line.kind) {
       GitDiffLineKind.addition => (
         AleraTokens.success,
@@ -1172,6 +1321,9 @@ class const _DiffLine({
       ),
     };
     final syntax = _DiffSyntaxScope.maybeOf(context);
+    final displayText = line.kind == GitDiffLineKind.header
+        ? workspaceGitDiffHeaderForDisplay(line.text)
+        : line.text;
     final syntaxHighlighted =
         syntax != null &&
         (line.kind == GitDiffLineKind.addition ||
@@ -1223,9 +1375,9 @@ class const _DiffLine({
               syntax.lineSpan(content),
             ],
           )
-        : TextSpan(text: line.text, style: baseStyle);
+        : TextSpan(text: displayText, style: baseStyle);
     return SizedBox(
-      height: _readOnlyDiffLineHeight(context),
+      height: wordWrap ? null : _readOnlyDiffLineHeight(context),
       child: DecoratedBox(
         decoration: BoxDecoration(color: background),
         child: Padding(
@@ -1235,9 +1387,9 @@ class const _DiffLine({
           ),
           child: Text.rich(
             renderedSpan,
-            maxLines: 1,
-            overflow: .visible,
-            softWrap: false,
+            maxLines: wordWrap ? null : 1,
+            overflow: wordWrap ? TextOverflow.clip : TextOverflow.visible,
+            softWrap: wordWrap,
           ),
         ),
       ),

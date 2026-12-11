@@ -113,6 +113,7 @@ abstract final class const AleraIcons._() {
   static const IconData diff = LucideIcons.gitCompare;
   static const IconData diffSideBySide = LucideIcons.columns2;
   static const IconData diffUnified = LucideIcons.rows2;
+  static const IconData wordWrap = LucideIcons.wrapText;
 
   // Source control actions
   static const IconData gitCommit = AleraCodicons.check;

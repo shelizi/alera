@@ -359,6 +359,11 @@ mixin _WorkbenchControllerViewPrefs
     _updateViewPrefs(state.viewPrefs.copyWith(gitDiffPresentationMode: mode));
   }
 
+  void setGitDiffWordWrap(bool enabled) {
+    if (state.viewPrefs.gitDiffWordWrap == enabled) return;
+    _updateViewPrefs(state.viewPrefs.copyWith(gitDiffWordWrap: enabled));
+  }
+
   void setGitDiffWhitespaceMode(String mode) {
     if (state.viewPrefs.gitDiffWhitespaceMode == mode) {
       return;

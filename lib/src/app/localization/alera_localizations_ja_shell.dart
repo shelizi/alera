@@ -1,6 +1,8 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _japaneseShell = <String, String>{
+  'Enable Word Wrap': '折り返しを有効にする',
+  'Disable Word Wrap': '折り返しを無効にする',
   'Favorite Branches': 'お気に入りブランチ',
   'Add To Favorites': 'お気に入りに追加',
   'Remove From Favorites': 'お気に入りから削除',

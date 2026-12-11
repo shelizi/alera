@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:alera/src/app/localization/alera_localizations.dart';
@@ -95,6 +96,7 @@ class _WorkspaceGitDiffSurfaceState
   final _DiffChangeNavigator _changeNavigator = _DiffChangeNavigator();
   GitDiffContentMode? _overrideContentMode;
   GitDiffPresentationMode? _overridePresentationMode;
+  bool? _overrideWordWrap;
   WorkspaceTextEncodingSelection _encodingSelection =
       WorkspaceTextEncodingSelection.auto;
   GitDiffWhitespaceMode _whitespaceMode = GitDiffWhitespaceMode.normal;
@@ -122,6 +124,24 @@ class _WorkspaceGitDiffSurfaceState
             (state) => state.viewPrefs.gitDiffPresentationMode,
           ),
         );
+  }
+
+  bool get _effectiveWordWrap =>
+      _overrideWordWrap ??
+      ref.watch(
+        workbenchControllerProvider.select(
+          (state) => state.viewPrefs.gitDiffWordWrap,
+        ),
+      );
+
+  void _toggleWordWrap() {
+    final next = !_effectiveWordWrap;
+    setState(() => _overrideWordWrap = next);
+    try {
+      ref.read(workbenchControllerProvider.notifier).setGitDiffWordWrap(next);
+    } catch (_) {
+      // Keep the switch usable in lightweight widget test harnesses.
+    }
   }
 
   void _toggleContentMode() {
@@ -349,6 +369,7 @@ class _WorkspaceGitDiffSurfaceState
     final filePath = widget.tab.filePath;
     final contentMode = _effectiveContentMode;
     final presentationMode = _effectivePresentationMode;
+    final wordWrap = _effectiveWordWrap;
     final aiAssistEnabled = ref.watch(
       settingsControllerProvider.select(
         (settings) => settings.aiAssist.enabled,
@@ -373,6 +394,8 @@ class _WorkspaceGitDiffSurfaceState
             onToggleContentMode: _toggleContentMode,
             presentationMode: presentationMode,
             onTogglePresentationMode: _togglePresentationMode,
+            wordWrap: wordWrap,
+            onToggleWordWrap: _toggleWordWrap,
             encodingSelection: _encodingSelection,
             detectedEncoding: _detectedDiffEncoding,
             onEncodingSelected: (selection) =>
@@ -473,6 +496,7 @@ class _WorkspaceGitDiffSurfaceState
                             : null,
                         contentMode: contentMode,
                         presentationMode: presentationMode,
+                        wordWrap: wordWrap,
                         whitespaceMode: _whitespaceMode,
                         scrollStorageId:
                             'git-diff:${widget.workspace.id}:${widget.tab.id}:${filePath ?? '*'}:$_selectionRevision',

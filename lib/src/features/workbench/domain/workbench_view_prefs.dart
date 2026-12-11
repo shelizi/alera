@@ -105,6 +105,7 @@ class const WorkbenchViewPrefs({
   this.gitDiffGroupMode = GitDiffGroupMode.byArea,
   this.gitDiffContentMode = GitDiffContentMode.fullFile,
   this.gitDiffPresentationMode = GitDiffPresentationMode.unified,
+  this.gitDiffWordWrap = false,
   this.gitDiffWhitespaceMode = 'normal',
   this.pullRequestCreateAction = PullRequestCreateAction.publish,
   this.workspaceKindFilter = WorkspaceKindFilter.all,
@@ -187,6 +188,9 @@ class const WorkbenchViewPrefs({
   /// Whether git diffs are laid out in one column or split side-by-side.
   final GitDiffPresentationMode gitDiffPresentationMode;
 
+  /// Soft wrapping for read-only Git diff, independent of the editor.
+  final bool gitDiffWordWrap;
+
   /// Persisted Git diff whitespace comparison policy. Stored as a stable key
   /// so the Git infrastructure enum does not leak into workbench persistence.
   final String gitDiffWhitespaceMode;
@@ -228,6 +232,7 @@ class const WorkbenchViewPrefs({
     gitDiffGroupMode: .byArea,
     gitDiffContentMode: .fullFile,
     gitDiffPresentationMode: .unified,
+    gitDiffWordWrap: false,
     gitDiffWhitespaceMode: 'normal',
     pullRequestCreateAction: .publish,
     workspaceKindFilter: .all,

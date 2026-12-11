@@ -18,6 +18,8 @@ class const _GitDiffBar({
   required final VoidCallback onToggleContentMode,
   required final GitDiffPresentationMode presentationMode,
   required final VoidCallback onTogglePresentationMode,
+  required final bool wordWrap,
+  required final VoidCallback onToggleWordWrap,
   required final WorkspaceTextEncodingSelection encodingSelection,
   required final native.WorkspaceTextEncoding? detectedEncoding,
   required final ValueChanged<WorkspaceTextEncodingSelection>
@@ -169,6 +171,18 @@ class const _GitDiffBar({
                   ? AleraIcons.diff
                   : AleraIcons.file,
               onPressed: onToggleContentMode,
+            ),
+            const SizedBox(width: AleraTokens.space2),
+            AleraIconButton(
+              tooltip: context.tr(
+                wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap',
+              ),
+              icon: AleraIcons.wordWrap,
+              iconColor: wordWrap
+                  ? AleraTokens.foreground
+                  : AleraTokens.foregroundMuted,
+              backgroundColor: wordWrap ? AleraTokens.surfaceVariant : null,
+              onPressed: onToggleWordWrap,
             ),
             const SizedBox(width: AleraTokens.space2),
             AleraIconButton(
