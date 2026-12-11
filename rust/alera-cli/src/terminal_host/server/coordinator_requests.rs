@@ -91,12 +91,12 @@ impl ServerActor {
         }
         // Decomposition is the caller's responsibility in v1: the coordinator
         // manages the DAG, it does not invent it.
-        let tasks = self
+        if !self
             .runtime_store
-            .list_scoped_orchestration_tasks(None, None, None)
+            .any_orchestration_tasks()
             .await
-            .map_err(state_error)?;
-        if tasks.is_empty() {
+            .map_err(state_error)?
+        {
             return Err(HostError::state(
                 "no orchestration tasks exist; create tasks with task-create before run",
             ));
@@ -533,53 +533,27 @@ impl ServerActor {
         &mut self,
         config: &CoordinatorConfig,
     ) -> anyhow::Result<Option<OrchestrationCoordinatorStatus>> {
-        let tasks = self
+        let counts = self
             .runtime_store
-            .list_scoped_orchestration_tasks(
-                None,
-                Some(&config.run_id),
-                config.workspace_id.as_deref(),
-            )
+            .scoped_orchestration_task_counts(&config.run_id, config.workspace_id.as_deref())
             .await?;
-        if tasks.is_empty() {
+        let total = counts.total();
+        if total == 0 {
             return Ok(Some(OrchestrationCoordinatorStatus::Failed));
         }
-        let all_terminal = tasks.iter().all(|task| {
-            matches!(
-                task.status,
-                OrchestrationTaskStatus::Completed
-                    | OrchestrationTaskStatus::Failed
-                    | OrchestrationTaskStatus::Cancelled
-            )
-        });
-        if all_terminal {
-            let any_failed = tasks
-                .iter()
-                .any(|task| task.status == OrchestrationTaskStatus::Failed);
-            return Ok(Some(if any_failed {
+        if counts.terminal() == total {
+            return Ok(Some(if counts.failed != 0 {
                 OrchestrationCoordinatorStatus::Failed
             } else {
                 OrchestrationCoordinatorStatus::Completed
             }));
         }
-        let has_actionable = tasks.iter().any(|task| {
-            matches!(
-                task.status,
-                OrchestrationTaskStatus::Ready | OrchestrationTaskStatus::Dispatched
-            )
-        });
-        if !has_actionable {
-            if tasks
-                .iter()
-                .any(|task| task.status == OrchestrationTaskStatus::Blocked)
-            {
+        if counts.ready == 0 && counts.dispatched == 0 {
+            if counts.blocked != 0 {
                 self.coordinator_log(
                     "coordinator stuck: blocked tasks remain; resolve decision gates to continue",
                 );
-            } else if tasks
-                .iter()
-                .any(|task| task.status == OrchestrationTaskStatus::Stalled)
-            {
+            } else if counts.stalled != 0 {
                 self.coordinator_log(
                     "coordinator waiting: stalled tasks require explicit recovery",
                 );
@@ -599,5 +573,60 @@ impl ServerActor {
             "orchestrationCoordinatorLog",
             json!({ "message": message }),
         ));
+    }
+}
+
+#[cfg(test)]
+mod convergence_tests {
+    use super::*;
+    use crate::terminal_host::server::actor_test_harness::test_actor;
+    use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn aggregate_convergence_preserves_terminal_blocked_and_stalled_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+        let cfg = CoordinatorConfig {
+            run_id: "run".into(),
+            coordinator_handle: Some("coord".into()),
+            workspace_id: Some("w1".into()),
+            poll_interval_ms: 2000,
+            max_concurrent: 4,
+            agent_type: "codex".into(),
+        };
+        // Neither another run nor another workspace participates in this run.
+        for (id, run, workspace) in [("foreign", "run", "w2"), ("other", "other-run", "w1")] {
+            sqlx::query("INSERT INTO orchestrationTasks (id,spec,status,run_id,workspace_id,coordinator_handle) VALUES (?,'work','ready',?,?,'coord')")
+                .bind(id).bind(run).bind(workspace).execute(actor.runtime_store.pool()).await.unwrap();
+        }
+        use OrchestrationCoordinatorStatus::{Completed, Failed};
+        let cases: &[(&[&str], Option<OrchestrationCoordinatorStatus>)] = &[
+            (&[], Some(Failed)),
+            (&["completed", "cancelled"], Some(Completed)),
+            (&["completed", "failed"], Some(Failed)),
+            (&["pending"], Some(Failed)),
+            (&["pending", "completed", "cancelled"], Some(Failed)),
+            (&["pending", "blocked"], None),
+            (&["pending", "stalled"], None),
+            (&["blocked", "stalled"], None),
+            (&["ready", "failed"], None),
+            (&["dispatched", "pending"], None),
+            (&["cancelled"], Some(Completed)),
+        ];
+        for (statuses, expected) in cases {
+            sqlx::query("DELETE FROM orchestrationTasks WHERE run_id='run' AND workspace_id='w1'")
+                .execute(actor.runtime_store.pool())
+                .await
+                .unwrap();
+            for (i, status) in statuses.iter().enumerate() {
+                sqlx::query("INSERT INTO orchestrationTasks (id,spec,status,run_id,workspace_id,coordinator_handle) VALUES (?,'work',?,'run','w1','coord')")
+                    .bind(format!("case-{i}")).bind(*status).execute(actor.runtime_store.pool()).await.unwrap();
+            }
+            assert_eq!(
+                actor.coordinator_check_convergence(&cfg).await.unwrap(),
+                *expected,
+                "{statuses:?}"
+            );
+        }
     }
 }

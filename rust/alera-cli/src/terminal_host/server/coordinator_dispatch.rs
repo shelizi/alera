@@ -138,20 +138,9 @@ impl ServerActor {
         }
         let occupied = self
             .runtime_store
-            .list_scoped_orchestration_tasks(
-                None,
-                Some(&config.run_id),
-                config.workspace_id.as_deref(),
-            )
+            .scoped_orchestration_task_counts(&config.run_id, config.workspace_id.as_deref())
             .await?
-            .into_iter()
-            .filter(|task| {
-                matches!(
-                    task.status,
-                    OrchestrationTaskStatus::Dispatched | OrchestrationTaskStatus::Stalled
-                )
-            })
-            .count();
+            .occupied();
         let slots = config.max_concurrent.saturating_sub(occupied);
         if slots == 0 {
             return Ok(None);
@@ -821,5 +810,78 @@ mod selection_tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn dispatch_plan_respects_aggregate_slots_and_ready_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+        worker(
+            &mut actor,
+            "idle",
+            "w1",
+            Some(AgentPresenceState::Done),
+            true,
+        );
+        let cfg = config();
+        for (id, status, run, workspace, created_at) in [
+            ("ready-later", "ready", "run", "w1", "2026-01-02 00:00:00"),
+            ("ready-earlier", "ready", "run", "w1", "2026-01-01 00:00:00"),
+            (
+                "running-1",
+                "dispatched",
+                "run",
+                "w1",
+                "2026-01-01 00:00:00",
+            ),
+            (
+                "running-2",
+                "dispatched",
+                "run",
+                "w1",
+                "2026-01-01 00:00:00",
+            ),
+            ("stalled-1", "stalled", "run", "w1", "2026-01-01 00:00:00"),
+            ("stalled-2", "stalled", "run", "w1", "2026-01-01 00:00:00"),
+            ("foreign", "dispatched", "run", "w2", "2026-01-01 00:00:00"),
+            ("other-run", "stalled", "other", "w1", "2026-01-01 00:00:00"),
+        ] {
+            sqlx::query("INSERT INTO orchestrationTasks (id,spec,status,run_id,workspace_id,coordinator_handle,created_at) VALUES (?,'work',?,?,?,'coord',?)")
+                .bind(id).bind(status).bind(run).bind(workspace).bind(created_at)
+                .execute(actor.runtime_store.pool()).await.unwrap();
+        }
+        assert!(actor
+            .coordinator_dispatch_plan(&cfg)
+            .await
+            .unwrap()
+            .is_none());
+        sqlx::query("UPDATE orchestrationTasks SET status='completed' WHERE id='stalled-2'")
+            .execute(actor.runtime_store.pool())
+            .await
+            .unwrap();
+        match actor.coordinator_dispatch_plan(&cfg).await.unwrap() {
+            Some(CoordinatorDispatchPlan::Dispatch {
+                ready,
+                idle_terminals,
+                slots,
+            }) => {
+                assert_eq!(slots, 1);
+                assert_eq!(idle_terminals, vec!["idle"]);
+                assert_eq!(
+                    ready.into_iter().map(|task| task.id).collect::<Vec<_>>(),
+                    vec!["ready-earlier", "ready-later"]
+                );
+            }
+            _ => panic!("one dispatch slot should be available"),
+        }
+        sqlx::query("UPDATE orchestrationTasks SET status='pending' WHERE status='ready'")
+            .execute(actor.runtime_store.pool())
+            .await
+            .unwrap();
+        assert!(actor
+            .coordinator_dispatch_plan(&cfg)
+            .await
+            .unwrap()
+            .is_none());
     }
 }

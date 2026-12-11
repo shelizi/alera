@@ -2,6 +2,7 @@ use super::*;
 
 mod message_limits;
 mod support;
+mod task_counts;
 mod v2_contract;
 
 use support::{message, store, task};

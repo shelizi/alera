@@ -19,6 +19,49 @@ pub struct NewOrchestrationTask {
     pub result_schema: Option<String>,
 }
 
+/// Small, payload-free view of a coordinator run. A single aggregate query
+/// reads the task states without decoding specs/results/dependencies or
+/// joining active dispatch metadata.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct OrchestrationTaskCounts {
+    pub pending: usize,
+    pub ready: usize,
+    pub dispatched: usize,
+    pub completed: usize,
+    pub failed: usize,
+    pub blocked: usize,
+    pub stalled: usize,
+    pub cancelled: usize,
+}
+
+impl OrchestrationTaskCounts {
+    pub fn occupied(self) -> usize {
+        self.dispatched + self.stalled
+    }
+
+    pub fn terminal(self) -> usize {
+        self.completed + self.failed + self.cancelled
+    }
+
+    pub fn total(self) -> usize {
+        self.terminal() + self.pending + self.ready + self.dispatched + self.blocked + self.stalled
+    }
+
+    fn add(&mut self, status: OrchestrationTaskStatus, count: usize) {
+        let slot = match status {
+            OrchestrationTaskStatus::Pending => &mut self.pending,
+            OrchestrationTaskStatus::Ready => &mut self.ready,
+            OrchestrationTaskStatus::Dispatched => &mut self.dispatched,
+            OrchestrationTaskStatus::Completed => &mut self.completed,
+            OrchestrationTaskStatus::Failed => &mut self.failed,
+            OrchestrationTaskStatus::Blocked => &mut self.blocked,
+            OrchestrationTaskStatus::Stalled => &mut self.stalled,
+            OrchestrationTaskStatus::Cancelled => &mut self.cancelled,
+        };
+        *slot += count;
+    }
+}
+
 const TASK_COLUMNS: &str = "id, parent_id, created_by_terminal_handle, task_title, \
      display_name, spec, status, deps, result, created_at, completed_at, run_id, workspace_id, \
      coordinator_handle, result_schema, startup_failure_count, cancelled_at, stalled_at, \
@@ -360,6 +403,52 @@ impl RuntimeStore {
     ) -> Result<Vec<OrchestrationTask>> {
         self.list_scoped_orchestration_tasks(status, None, None)
             .await
+    }
+
+    pub async fn any_orchestration_tasks(&self) -> Result<bool> {
+        Ok(
+            sqlx::query_scalar::<_, i64>("SELECT EXISTS(SELECT 1 FROM orchestrationTasks)")
+                .fetch_one(self.pool())
+                .await?
+                != 0,
+        )
+    }
+
+    pub async fn scoped_orchestration_task_counts(
+        &self,
+        run_id: &str,
+        workspace_id: Option<&str>,
+    ) -> Result<OrchestrationTaskCounts> {
+        let rows: Vec<(String, i64)> = match workspace_id {
+            Some(workspace_id) => {
+                sqlx::query_as(
+                    "SELECT status, COUNT(*) FROM orchestrationTasks \
+                 WHERE run_id = ? AND workspace_id = ? GROUP BY status",
+                )
+                .bind(run_id)
+                .bind(workspace_id)
+                .fetch_all(self.pool())
+                .await?
+            }
+            None => {
+                sqlx::query_as(
+                    "SELECT status, COUNT(*) FROM orchestrationTasks \
+                 WHERE run_id = ? GROUP BY status",
+                )
+                .bind(run_id)
+                .fetch_all(self.pool())
+                .await?
+            }
+        };
+        let mut counts = OrchestrationTaskCounts::default();
+        for (status, count) in rows {
+            // Preserve task_from_row's fallback for legacy/unknown states.
+            counts.add(
+                OrchestrationTaskStatus::parse(&status).unwrap_or(OrchestrationTaskStatus::Pending),
+                usize::try_from(count)?,
+            );
+        }
+        Ok(counts)
     }
 
     pub async fn list_scoped_orchestration_tasks(

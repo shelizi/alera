@@ -71,6 +71,8 @@ pub(super) const ORCHESTRATION_SCHEMA: &[&str] = &[
         stage_id TEXT
     );",
     "CREATE INDEX IF NOT EXISTS orchestrationTasksStatusIdx ON orchestrationTasks(status);",
+    // Cover scoped status aggregates without reading large task payloads.
+    "CREATE INDEX IF NOT EXISTS orchestrationTasksRunStatusWorkspaceIdx ON orchestrationTasks(run_id, status, workspace_id);",
     "CREATE INDEX IF NOT EXISTS orchestrationTasksParentIdx ON orchestrationTasks(parent_id);",
     "CREATE TABLE IF NOT EXISTS orchestrationDispatchContexts (
         id TEXT PRIMARY KEY,
