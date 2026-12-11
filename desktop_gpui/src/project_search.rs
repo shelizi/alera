@@ -326,6 +326,30 @@ impl ProjectSearch {
         Ok(run.result)
     }
 
+    /// Revalidate a displayed search hit against today's checkout boundaries.
+    /// Reuse the traversal policy rather than accepting any canonical file
+    /// contained by the old root (a nested worktree may have appeared).
+    pub(crate) fn checked_hit_path(&self, relative: &Path) -> io::Result<PathBuf> {
+        if relative.as_os_str().is_empty()
+            || relative.components().any(|part| !matches!(part, Component::Normal(_)))
+        {
+            return Err(blocked_path());
+        }
+        let candidate = self.root.join(relative);
+        if !self.checked_metadata(&candidate)?.is_file() {
+            return Err(blocked_path());
+        }
+        let nested_worktrees = alera_core::workspace_files::nested_git_worktree_paths(&self.root);
+        // The selected root itself is not an exclusion, even if it is a
+        // managed checkout below another workspace's .worktrees directory.
+        for path in candidate.ancestors().take_while(|path| *path != self.root) {
+            if excluded_search_entry(path, path != candidate, &nested_worktrees) {
+                return Err(blocked_path());
+            }
+        }
+        Ok(candidate)
+    }
+
     pub(crate) fn checked_metadata(&self, path: &Path) -> io::Result<Metadata> {
         let relative = path.strip_prefix(&self.root).map_err(|_| blocked_path())?;
         if relative

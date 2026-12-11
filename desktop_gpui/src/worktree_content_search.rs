@@ -3,7 +3,7 @@
 //! against the currently active workspace (two worktrees may have same paths).
 use std::collections::HashSet;
 use std::io::{self, ErrorKind};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use crate::project_search::{ContentMatch, ContentSearchOptions, ProjectSearch, SearchLimits};
 use crate::worktree_manager::WorktreeManager;
@@ -187,27 +187,14 @@ impl WorktreeContentMatch {
     /// The file must still resolve to this exact checkout at click time.
     /// Never join the result to the *currently active* workspace root.
     pub fn checked_path(&self) -> io::Result<PathBuf> {
-        if self.hit.path.as_os_str().is_empty()
-            || !self
-                .hit
-                .path
-                .components()
-                .all(|part| matches!(part, Component::Normal(_)))
-        {
-            return Err(io::Error::new(
-                ErrorKind::PermissionDenied,
-                "Search hit has an invalid workspace-relative path",
-            ));
-        }
-        let root = dunce::canonicalize(&self.root)?;
-        let candidate = dunce::canonicalize(root.join(&self.hit.path))?;
-        if !candidate.starts_with(&root) || !candidate.is_file() {
+        let search = ProjectSearch::new(&self.root)?;
+        if search.root() != self.root {
             return Err(io::Error::new(
                 ErrorKind::PermissionDenied,
                 "Search hit no longer belongs to its original worktree",
             ));
         }
-        Ok(candidate)
+        search.checked_hit_path(&self.hit.path)
     }
 
     pub fn label(&self) -> String {
@@ -559,6 +546,101 @@ mod tests {
         assert!(selected.open_path(&destination));
         assert_eq!(selected.selected_path(), Some(destination.as_path()));
         assert_eq!(selected.content(), "needle linked text");
+    }
+
+    #[test]
+    fn stale_hit_cannot_open_newly_registered_nested_worktree() {
+        let (_fixture, main, _linked) = two_worktrees_with_same_relative_file();
+        let future = main.join("future-checkout");
+        fs::create_dir_all(future.join("src")).unwrap();
+        let same_file = future.join("src/same.txt");
+        fs::write(&same_file, "needle ordinary folder").unwrap();
+        let results = search_worktree_contents(&main, "needle", WorktreeContentScope::Current).unwrap();
+        let stale = results.matches.iter()
+            .find(|hit| hit.hit.path == Path::new("future-checkout/src/same.txt")).unwrap();
+        assert_eq!(stale.checked_path().unwrap(), same_file);
+
+        // A real registered linked checkout now owns this path. The file
+        // is still present at the same absolute address, but not in main.
+        fs::remove_dir_all(&future).unwrap();
+        let repo = Repository::open(&main).unwrap();
+        repo.worktree("future-checkout", &future, None).unwrap();
+        fs::create_dir_all(future.join("src")).unwrap();
+        fs::write(&same_file, "needle new checkout").unwrap();
+        assert_eq!(stale.checked_path().unwrap_err().kind(), ErrorKind::PermissionDenied);
+        let fresh = search_worktree_contents(&future, "needle", WorktreeContentScope::Current).unwrap();
+        assert_eq!(fresh.matches.len(), 1);
+        assert_eq!(fresh.matches[0].checked_path().unwrap(), same_file);
+    }
+
+    #[test]
+    fn hit_validation_rejects_metadata_generated_directories_and_directory_paths() {
+        let (_fixture, main, linked) = two_worktrees_with_same_relative_file();
+        let results = search_worktree_contents(&main, "needle", WorktreeContentScope::Current).unwrap();
+        let hit = &results.matches[0];
+        let mut candidate = hit.clone();
+        fs::create_dir_all(main.join("target")).unwrap();
+        fs::write(main.join("target/generated.txt"), "needle").unwrap();
+        fs::write(main.join(".gitignore"), "# needle").unwrap();
+        for path in [".git/config", "target/generated.txt", "src", "", "../src/same.txt"] {
+            candidate.hit.path = PathBuf::from(path);
+            assert!(candidate.checked_path().is_err(), "{path}");
+        }
+        candidate.hit.path = PathBuf::from(".gitignore");
+        assert_eq!(candidate.checked_path().unwrap(), main.join(".gitignore"));
+        // A normal file named 'target' is not an excluded generated directory.
+        fs::write(main.join("src/target"), "needle").unwrap();
+        candidate.hit.path = PathBuf::from("src/target");
+        assert_eq!(candidate.checked_path().unwrap(), main.join("src/target"));
+        let child = search_worktree_contents(&linked, "needle", WorktreeContentScope::Current).unwrap();
+        assert_eq!(child.matches[0].checked_path().unwrap(), linked.join("src/same.txt"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn hit_validation_refuses_junction_redirect_inside_original_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(root.path()).unwrap();
+        let dir = root.join("original");
+        let alternate = root.join("alternate");
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(&alternate).unwrap();
+        fs::write(dir.join("a.txt"), "needle original").unwrap();
+        fs::write(alternate.join("a.txt"), "different file").unwrap();
+        let results = search_worktree_contents(&root, "needle", WorktreeContentScope::Current).unwrap();
+        let hit = &results.matches[0];
+        assert_eq!(hit.checked_path().unwrap(), dir.join("a.txt"));
+        fs::remove_file(dir.join("a.txt")).unwrap();
+        fs::remove_dir(&dir).unwrap();
+        let result = std::process::Command::new("cmd.exe")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(&dir).arg(&alternate).output().unwrap();
+        assert!(result.status.success(), "junction setup failed");
+        let validation = hit.checked_path();
+        fs::remove_dir(&dir).unwrap();
+        assert_eq!(validation.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert_eq!(fs::read_to_string(alternate.join("a.txt")).unwrap(), "different file");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hit_validation_refuses_symlink_redirect_inside_original_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("original");
+        let alternate = root.path().join("alternate");
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(&alternate).unwrap();
+        fs::write(dir.join("a.txt"), "needle original").unwrap();
+        fs::write(alternate.join("a.txt"), "different file").unwrap();
+        let results = search_worktree_contents(root.path(), "needle", WorktreeContentScope::Current).unwrap();
+        let hit = &results.matches[0];
+        fs::remove_file(dir.join("a.txt")).unwrap();
+        std::os::unix::fs::symlink(alternate.join("a.txt"), dir.join("a.txt")).unwrap();
+        assert_eq!(hit.checked_path().unwrap_err().kind(), ErrorKind::PermissionDenied);
+        fs::remove_file(dir.join("a.txt")).unwrap();
+        fs::remove_dir(&dir).unwrap();
+        std::os::unix::fs::symlink(&alternate, &dir).unwrap();
+        assert_eq!(hit.checked_path().unwrap_err().kind(), ErrorKind::PermissionDenied);
     }
 
     #[test]
