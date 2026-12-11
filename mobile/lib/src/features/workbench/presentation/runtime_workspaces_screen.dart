@@ -178,7 +178,7 @@ class _RuntimeWorkspacesScreenState
             Expanded(
               child: _HostSectionBar(selected: _selected, onSelected: _select),
             ),
-            ManagementAttentionButton(
+            ManagementSystemLocale(child: ManagementAttentionButton(
               key: ValueKey(('mobile-management-agent',managementIdentity)),
               connectionIdentity: managementClient,
               active: attentionAvailable&&ModalRoute.of(context)?.isCurrent==true,
@@ -195,7 +195,7 @@ class _RuntimeWorkspacesScreenState
                   showMobileManagementAgent(context, host, _managementMemory),
                 );
               },
-            ),
+            )),
           ],
         ),
       ),

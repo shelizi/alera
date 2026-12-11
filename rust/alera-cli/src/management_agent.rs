@@ -1305,10 +1305,9 @@ pub(crate) fn history_event(value: &Value) -> Option<Value> {
                 "agent_message_chunk" if update["content"]["type"] == "text" => Some(
                     json!({"kind":"update","update":{"sessionUpdate":update["sessionUpdate"],"content":{"type":"text","text":update["content"]["text"].as_str()?}}}),
                 ),
-                "tool_call" | "tool_call_update" => Some(json!({"kind":"update","update":{
-                    "sessionUpdate":update["sessionUpdate"],"toolCallId":update["toolCallId"],
-                    "title":update["title"],"status":update["status"]
-                }})),
+                "tool_call" | "tool_call_update" => Some(json!({"kind":"update","update":
+                    alera_core::management_tool_summary::project_tool_update(update)
+                })),
                 _ => None,
             }
         }
@@ -1429,6 +1428,18 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 let Some(event)=timeout(WRITE_TIMEOUT,session.handle_message(message)).await.map_err(|_|AcpError::Timeout)?? else{continue};
                 match event {
                     AcpEvent::Update(update)=>{
+                        // ACP metadata is emitted by the Agent, not inferred
+                        // from the user's first message. Only a bound session
+                        // with an untouched placeholder can accept it.
+                        if update["sessionUpdate"] == "session_info_update" {
+                            if let (Some(p), Some(title)) = (persistence, update["title"].as_str()) {
+                                let generation = state(shared).generation.clone();
+                                let _ = timeout(
+                                    Duration::from_secs(2),
+                                    p.store.apply_management_agent_title(&p.id, &generation, title),
+                                ).await;
+                            }
+                        }
                         let mut s=state(shared);
                         s.observe_tool_review(&update);
                         s.push(json!({"kind":"update","update":update}));
@@ -1947,7 +1958,9 @@ mod tests {
         s.native_bound = true;
         s.push(json!({"kind":"update","replay":true,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old replay"}}}));
         s.push(json!({"kind":"userPrompt","text":"new prompt"}));
-        s.push(json!({"kind":"update","update":{"sessionUpdate":"tool_call","title":"Inspect","rawInput":{"secret":"private"}}}));
+        s.push(json!({"kind":"update","update":{"sessionUpdate":"tool_call","title":"Inspect","kind":"read","status":"completed",
+            "content":[{"type":"content","content":{"type":"text","text":"private result"}},{"type":"diff","path":"private path"}],
+            "rawInput":{"secret":"private argument"},"rawOutput":{"secret":"private output"}}}));
         s.push(json!({"kind":"update","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"reply"}}}));
         let shared = Arc::new(Mutex::new(s));
         let persistence = SessionPersistence {
@@ -1963,6 +1976,10 @@ mod tests {
         assert_eq!(items.len(), 3);
         assert!(!page.to_string().contains("old replay"));
         assert!(!page.to_string().contains("rawInput"));
+        assert!(!page.to_string().contains("private "));
+        assert_eq!(items[1]["event"]["update"]["toolKind"], "read");
+        assert_eq!(items[1]["event"]["update"]["resultSummary"], json!({"text":1,"diff":1,"terminal":0,"other":0}));
+        assert_eq!(items[1]["event"]["update"]["rawOutputReported"], true);
         assert_eq!(items[2]["event"]["update"]["content"]["text"], "reply");
     }
 

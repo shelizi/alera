@@ -171,6 +171,24 @@ impl RuntimeStore {
         Ok(record)
     }
 
+    /// Accept a provider-generated title once, only for an untouched default
+    /// session and its currently bound native generation. Any manual metadata
+    /// edit wins, including a rename back to the placeholder.
+    pub async fn apply_management_agent_title(
+        &self,
+        id: &str,
+        generation: &str,
+        name: &str,
+    ) -> Result<bool> {
+        let name = title(name)?;
+        if name == "New session" {
+            return Ok(false);
+        }
+        let result = sqlx::query("UPDATE managementSessions SET title=?,revision=revision+1,updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND lastGeneration=? AND nativeSessionId IS NOT NULL AND archived=0 AND revision=0 AND title='New session'")
+            .bind(name).bind(id).bind(generation).execute(self.pool()).await?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// Fence the native open before sending session/new or session/load.
     /// If session/new has an uncertain outcome, never silently create another.
     pub async fn begin_management_native_open(
@@ -428,6 +446,26 @@ mod tests {
         assert!(archived.archived);
         assert!(b.list_management_sessions(false).await.unwrap().is_empty());
         assert_eq!(b.list_management_sessions(true).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn management_auto_title_respects_generation_and_manual_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let session = id();
+        let generation = id();
+        store.create_management_session(&session, ManagementProvider::Claude, "New session", true).await.unwrap();
+        assert!(!store.apply_management_agent_title(&session, &generation, "Agent title").await.unwrap());
+        store.begin_management_native_open(&session, &generation, None).await.unwrap();
+        store.bind_management_native_session(&session, &generation, "native-title", true).await.unwrap();
+        assert!(!store.apply_management_agent_title(&session, &id(), "Wrong generation").await.unwrap());
+        assert!(store.apply_management_agent_title(&session, &generation, "Agent title").await.unwrap());
+        assert!(!store.apply_management_agent_title(&session, &generation, "Another title").await.unwrap());
+        let record = store.management_session(&session).await.unwrap().unwrap();
+        assert_eq!(record.title, "Agent title");
+        let manual = store.update_management_session(&session, record.revision, "New session", false, false).await.unwrap();
+        assert!(!store.apply_management_agent_title(&session, &generation, "Overwrite").await.unwrap());
+        assert_eq!(store.management_session(&session).await.unwrap().unwrap(), manual);
     }
 
     #[tokio::test]

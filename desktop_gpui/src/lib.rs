@@ -87,6 +87,7 @@ mod external_terminal;
 pub mod runtime_bridge;
 pub mod management_runtime_bridge;
 pub mod management_center;
+pub mod management_markdown;
 pub mod runtime_catalog;
 pub mod session;
 pub mod settings_menu_catalog;

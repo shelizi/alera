@@ -188,6 +188,22 @@ impl Event {
 pub struct ManagementMessage {
     pub kind: &'static str,
     pub text: String,
+    pub tool: Option<ManagementToolCall>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManagementToolCall {
+    pub key: String,
+    pub id: Option<String>,
+    pub statuses: Vec<String>,
+    pub updates: usize,
+    pub tool_kind: Option<String>,
+    pub result_summary: Option<[u64; 4]>,
+    pub raw_output_reported: bool,
+}
+impl ManagementToolCall {
+    pub fn status(&self) -> Option<&str> {
+        self.statuses.last().map(String::as_str)
+    }
 }
 #[derive(Clone, Default)]
 pub struct ManagementCache {
@@ -408,8 +424,14 @@ impl ManagementCache {
     pub fn messages(&self) -> Vec<ManagementMessage> {
         let mut out: Vec<ManagementMessage> = Vec::new();
         let mut prior_generation = None::<&str>;
+        let mut tool_generation = None::<&str>;
+        let mut tools = HashMap::<String, usize>::new();
         for event in self.saved.values().chain(self.live.values()) {
             let value = &*event.value;
+            if tool_generation != Some(event.generation.as_str()) || value["kind"] == "userPrompt" {
+                tools.clear();
+                tool_generation = Some(&event.generation);
+            }
             let (kind, text, merge) = match value["kind"].as_str().unwrap_or_default() {
                 "userPrompt" => (
                     "You",
@@ -427,16 +449,68 @@ impl ManagementCache {
                                 .to_owned(),
                             true,
                         ),
-                        Some("tool_call") => (
-                            "Tool",
-                            update["title"].as_str().unwrap_or("Tool call").to_owned(),
-                            false,
-                        ),
-                        Some("tool_call_update") if update["status"].is_string() => (
-                            "Tool",
-                            format!("Tool: {}", update["status"].as_str().unwrap_or_default()),
-                            false,
-                        ),
+                        Some("tool_call" | "tool_call_update") => {
+                            let id = update["toolCallId"]
+                                .as_str()
+                                .filter(|id| !id.is_empty() && id.len() <= 512)
+                                .map(str::to_owned);
+                            let index = id.as_ref().and_then(|id| tools.get(id)).copied();
+                            let index = if let Some(index) = index {
+                                index
+                            } else {
+                                let index = out.len();
+                                if let Some(id) = &id {
+                                    tools.insert(id.clone(), index);
+                                }
+                                out.push(ManagementMessage {
+                                    kind: "Tool",
+                                    text: "Tool call".into(),
+                                    tool: Some(ManagementToolCall {
+                                        key: format!("{}:{}", event.generation, event.cursor),
+                                        id,
+                                        statuses: Vec::new(),
+                                        updates: 0,
+                                        tool_kind: None,
+                                        result_summary: None,
+                                        raw_output_reported: false,
+                                    }),
+                                });
+                                index
+                            };
+                            let message = &mut out[index];
+                            if let Some(title) =
+                                update["title"].as_str().filter(|s| !s.trim().is_empty())
+                            {
+                                message.text = title.to_owned();
+                            }
+                            let tool = message.tool.as_mut().expect("tool row");
+                            tool.updates += 1;
+                            let metadata =
+                                alera_core::management_tool_summary::project_tool_update(update);
+                            if let Some(kind) = metadata["toolKind"].as_str() {
+                                tool.tool_kind = Some(kind.to_owned());
+                            }
+                            if let Some(summary) = metadata["resultSummary"].as_object() {
+                                tool.result_summary = Some(
+                                    ["text", "diff", "terminal", "other"]
+                                        .map(|key| summary[key].as_u64().unwrap_or(0)),
+                                );
+                            }
+                            tool.raw_output_reported |= metadata["rawOutputReported"] == true;
+                            if let Some(status) = update["status"]
+                                .as_str()
+                                .filter(|s| !s.is_empty() && s.len() <= 80)
+                            {
+                                if tool.status() != Some(status) {
+                                    tool.statuses.push(status.to_owned());
+                                    if tool.statuses.len() > 12 {
+                                        tool.statuses.remove(0);
+                                    }
+                                }
+                            }
+                            prior_generation = None;
+                            continue;
+                        }
                         _ => continue,
                     }
                 }
@@ -477,7 +551,11 @@ impl ManagementCache {
             {
                 out.last_mut().unwrap().text.push_str(&text);
             } else {
-                out.push(ManagementMessage { kind, text });
+                out.push(ManagementMessage {
+                    kind,
+                    text,
+                    tool: None,
+                });
             }
             prior_generation = Some(&event.generation);
         }
@@ -500,8 +578,9 @@ fn project(value: &Value) -> Option<Value> {
                 "agent_message_chunk" if update["content"]["type"] == "text" => Some(
                     json!({"kind":"update","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":update["content"]["text"].as_str()?}}}),
                 ),
-                "tool_call" | "tool_call_update" => Some(json!({"kind":"update","update":{
-                    "sessionUpdate":update["sessionUpdate"],"toolCallId":update["toolCallId"],"title":update["title"],"status":update["status"]}})),
+                "tool_call" | "tool_call_update" => Some(json!({"kind":"update","update":
+                    alera_core::management_tool_summary::project_tool_update(update)
+                })),
                 _ => None,
             }
         }
@@ -515,6 +594,8 @@ pub struct ManagementPoll {
     pub view: Option<Value>,
     pub cache: Option<ManagementCache>,
     pub more: bool,
+    pub history_failed: bool,
+    pub list_failed: bool,
 }
 /// Batch bounded read-only requests using one persistent relay. The UI
 /// applies the result only to the same selection epoch and Host endpoint.
@@ -523,19 +604,48 @@ pub fn poll(
     selected: Option<String>,
     include_archived: bool,
     refresh_list: bool,
+    cache: ManagementCache,
+    refresh_history: bool,
+) -> io::Result<ManagementPoll> {
+    poll_with(
+        |method, payload| relay.request(method, payload),
+        selected,
+        include_archived,
+        refresh_list,
+        cache,
+        refresh_history,
+    )
+}
+
+fn poll_with(
+    mut request: impl FnMut(&str, Value) -> io::Result<Value>,
+    selected: Option<String>,
+    include_archived: bool,
+    refresh_list: bool,
     mut cache: ManagementCache,
     refresh_history: bool,
 ) -> io::Result<ManagementPoll> {
+    let mut list_failed = false;
     let sessions = if refresh_list {
-        let value = relay.request("sessions", json!({"includeArchived":include_archived}))?;
-        let items = rows(&value["items"])?;
-        let mut keys = HashSet::new();
-        for row in items {
-            if !keys.insert(id(&row["record"]["id"])?) {
-                return Err(invalid());
+        let list = (|| -> io::Result<Vec<Value>> {
+            let value = request("sessions", json!({"includeArchived":include_archived}))?;
+            let items = rows(&value["items"])?;
+            let mut keys = HashSet::new();
+            for row in items {
+                if !keys.insert(id(&row["record"]["id"])?) {
+                    return Err(invalid());
+                }
             }
+            Ok(items.to_vec())
+        })();
+        match list {
+            Ok(items) => Some(items),
+            Err(_) if selected.is_some() => {
+                list_failed = true;
+                None
+            }
+            Err(error) => return Err(error),
         }
-        Some(items.to_vec())
     } else {
         None
     };
@@ -560,52 +670,73 @@ pub fn poll(
             view: None,
             cache: None,
             more: false,
+            history_failed: false,
+            list_failed,
         });
     };
-    let view = relay.request("sessionStatus", json!({"managementSessionId":session}))?;
+    let view = request("sessionStatus", json!({"managementSessionId":session}))?;
     let scope = ManagementScope::from_view(session, &view)?;
-    let generation = scope.as_ref().map(|s| s.generation.clone());
-    let mut more = false;
-    if !cache.loaded {
-        let page = relay.request(
-            "sessionHistory",
-            json!({"managementSessionId":session,"limit":64}),
-        )?;
-        cache.append_tail(session, &page, None)?;
-    } else if refresh_history || cache.generation != generation {
-        for _ in 0..4 {
-            let after = cache.after();
-            let page = relay.request(
-                "sessionHistory",
-                json!({"managementSessionId":session,"afterSequence":after,"limit":64}),
-            )?;
-            cache.append_forward(session, &page, after)?;
-            more = page["hasMore"] == true;
-            if !more {
-                break;
-            }
-        }
+    if scope.is_none()
+        && matches!(
+            view["live"]["phase"].as_str(),
+            Some("ready" | "starting" | "queued" | "running" | "cancelling")
+        )
+    {
+        return Err(invalid());
     }
-    if !more {
-        cache.select_generation(generation);
-        if let Some(scope) = scope {
-            let latest = view["live"]["latestCursor"].as_u64().ok_or_else(invalid)?;
+    let generation = scope.as_ref().map(|s| s.generation.clone());
+    // Keep the last verified cache if any part of history synchronization
+    // fails. A transient event/generation race must not disable a valid status.
+    let previous_cache = cache.clone();
+    let mut more = false;
+    let history_result = (|| -> io::Result<()> {
+        if !cache.loaded {
+            let page = request(
+                "sessionHistory",
+                json!({"managementSessionId":session,"limit":64}),
+            )?;
+            cache.append_tail(session, &page, None)?;
+        } else if refresh_history || cache.generation != generation {
             for _ in 0..4 {
-                let after = cache.live_cursor();
-                if after >= latest {
-                    break;
-                }
-                let page = relay.request(
-                    "events",
-                    scope.payload(json!({"afterCursor":after,"limit":64})),
+                let after = cache.after();
+                let page = request(
+                    "sessionHistory",
+                    json!({"managementSessionId":session,"afterSequence":after,"limit":64}),
                 )?;
-                cache.append_live(&page, after)?;
-                if page["hasMore"] != true {
+                cache.append_forward(session, &page, after)?;
+                more = page["hasMore"] == true;
+                if !more {
                     break;
                 }
             }
-            more = cache.live_cursor() < latest;
         }
+        if !more {
+            cache.select_generation(generation);
+            if let Some(scope) = scope {
+                let latest = view["live"]["latestCursor"].as_u64().ok_or_else(invalid)?;
+                for _ in 0..4 {
+                    let after = cache.live_cursor();
+                    if after >= latest {
+                        break;
+                    }
+                    let page = request(
+                        "events",
+                        scope.payload(json!({"afterCursor":after,"limit":64})),
+                    )?;
+                    cache.append_live(&page, after)?;
+                    if page["hasMore"] != true {
+                        break;
+                    }
+                }
+                more = cache.live_cursor() < latest;
+            }
+        }
+        Ok(())
+    })();
+    let history_failed = history_result.is_err();
+    if history_failed {
+        cache = previous_cache;
+        more = true;
     }
     Ok(ManagementPoll {
         sessions,
@@ -613,6 +744,8 @@ pub fn poll(
         view: Some(view),
         cache: Some(cache),
         more,
+        history_failed,
+        list_failed,
     })
 }
 
@@ -674,6 +807,121 @@ mod tests {
     }
     fn stored(seq: u64, gen: &str, cursor: u64, event: Value) -> Value {
         json!({"sequence":seq,"generation":gen,"cursor":cursor,"event":event})
+    }
+    #[test]
+    fn management_tool_cards_merge_updates_and_isolate_reused_call_ids() {
+        let s = uuid();
+        let g = uuid();
+        let other = uuid();
+        let tool = |kind: &str, title: Option<&str>, status: &str| {
+            let mut event = json!({"kind":"update","update":{"sessionUpdate":kind,"toolCallId":"call-1","title":title,"kind":"read","status":status,"rawInput":{"secret":"never display"},"rawOutput":"private"}});
+            if status == "completed" {
+                event["update"]["content"] = json!([{"type":"content","content":{"type":"text","text":"private result"}},{"type":"diff","path":"private path"}]);
+            }
+            event
+        };
+        let start = project(&tool("tool_call", Some("Read files"), "pending")).unwrap();
+        assert!(!start.to_string().contains("rawInput"));
+        assert!(start["update"].get("rawOutput").is_none());
+        assert_eq!(start["update"]["rawOutputReported"], true);
+        assert!(!start.to_string().contains("private"));
+        let mut cache = ManagementCache::default();
+        cache
+            .append_tail(
+                &s,
+                &json!({"managementSessionId":s,"items":[
+            stored(1,&g,1,json!({"kind":"userPrompt","text":"First turn"})),
+            stored(2,&g,2,start)
+        ],"nextBeforeSequence":1,"latestSequence":2,"hasOlder":false}),
+                None,
+            )
+            .unwrap();
+        cache.select_generation(Some(g.clone()));
+        let progress = tool("tool_call_update", None, "in_progress");
+        let completed = tool("tool_call_update", None, "completed");
+        cache.append_live(&json!({"generation":g,"firstCursor":1,"nextCursor":4,"latestCursor":4,"historyGap":false,"items":[
+            {"cursor":3,"event":progress},{"cursor":4,"event":completed}
+        ]}),2).unwrap();
+        let rows = cache.messages();
+        let first = rows[1].tool.as_ref().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(first.status(), Some("completed"));
+        assert_eq!(first.statuses, ["pending", "in_progress", "completed"]);
+        assert_eq!(first.updates, 3);
+        assert_eq!(first.tool_kind.as_deref(), Some("read"));
+        assert_eq!(first.result_summary, Some([1, 1, 0, 0]));
+        assert!(first.raw_output_reported);
+        let key = first.key.clone();
+        cache
+            .append_forward(
+                &s,
+                &json!({"managementSessionId":s,"items":[
+            stored(3,&g,3,project(&progress).unwrap()),
+            stored(4,&g,4,project(&completed).unwrap()),
+            stored(5,&g,5,json!({"kind":"userPrompt","text":"Second turn"})),
+            stored(6,&g,6,project(&tool("tool_call",Some("Second call"),"failed")).unwrap()),
+            stored(7,&other,1,project(&tool("tool_call",Some("Third call"),"pending")).unwrap())
+        ],"nextSequence":7,"hasMore":false}),
+                2,
+            )
+            .unwrap();
+        let rows = cache.messages();
+        let cards = rows
+            .iter()
+            .filter_map(|m| m.tool.as_ref())
+            .collect::<Vec<_>>();
+        assert_eq!(cards.len(), 3);
+        assert_eq!(cards[0].key, key);
+        assert_eq!(cards[0].updates, 3);
+        assert_eq!(cards[0].result_summary, Some([1, 1, 0, 0]));
+        assert_eq!(cards[1].result_summary, None);
+        assert_eq!(cards[1].status(), Some("failed"));
+        assert_eq!(cards[2].status(), Some("pending"));
+        assert_ne!(cards[0].key, cards[1].key);
+        assert_ne!(cards[1].key, cards[2].key);
+    }
+    #[test]
+    fn management_poll_recovers_partial_failures_without_losing_cached_messages() {
+        let s = uuid();
+        let g = uuid();
+        let next = uuid();
+        let mut cache = ManagementCache::default();
+        cache.append_tail(&s, &json!({"managementSessionId":s,"items":[stored(1,&g,1,message("Saved"))],"nextBeforeSequence":1,"latestSequence":1,"hasOlder":false}), None).unwrap();
+        cache.select_generation(Some(g.clone()));
+        cache.append_live(&json!({"generation":g,"firstCursor":1,"nextCursor":2,"latestCursor":2,"historyGap":false,"items":[{"cursor":2,"event":message(" live")}]}), 1).unwrap();
+        let status = json!({"record":{"id":s},"live":{"phase":"ready","generation":next,"managementSessionId":s,"latestCursor":1}});
+        let failed = poll_with(|method, _| match method {
+            "sessionStatus" => Ok(status.clone()),
+            "sessionHistory" => Ok(json!({"managementSessionId":s,"items":[stored(2,&g,2,message(" live"))],"nextSequence":2,"hasMore":false})),
+            _ => Err(io::Error::other("injected failure")),
+        }, Some(s.clone()), false, true, cache, true).unwrap();
+        assert!(failed.history_failed && failed.list_failed && failed.more);
+        assert_eq!(failed.view.as_ref().unwrap(), &status);
+        let cache = failed.cache.unwrap();
+        assert_eq!(cache.generation(), Some(g.as_str()));
+        assert_eq!(cache.messages().last().unwrap().text, "Saved live");
+        let recovered = poll_with(|method, _| match method {
+            "sessions" => Ok(json!({"items":[status.clone()]})),
+            "sessionStatus" => Ok(status.clone()),
+            "sessionHistory" => Ok(json!({"managementSessionId":s,"items":[stored(2,&g,2,message(" live"))],"nextSequence":2,"hasMore":false})),
+            "events" => Ok(json!({"generation":next,"firstCursor":1,"nextCursor":1,"latestCursor":1,"historyGap":false,"items":[{"cursor":1,"event":message("Recovered")}]})),
+            _ => Err(invalid()),
+        }, Some(s.clone()), false, true, cache, true).unwrap();
+        assert!(!recovered.history_failed && !recovered.list_failed && !recovered.more);
+        let cache = recovered.cache.unwrap();
+        assert_eq!(cache.generation(), Some(next.as_str()));
+        assert_eq!(cache.messages()[0].text, "Saved live");
+        assert_eq!(cache.messages()[1].text, "Recovered");
+        let wrong = json!({"record":{"id":s},"live":{"phase":"ready","generation":next,"managementSessionId":uuid()}});
+        assert!(poll_with(
+            |_, _| Ok(wrong.clone()),
+            Some(s),
+            false,
+            false,
+            cache,
+            false
+        )
+        .is_err());
     }
     #[test]
     fn management_cache_reconciles_latest_older_live_and_durable() {

@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const session = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const generation = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const turn = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const secondSession = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const secondGeneration = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const access = <String, Object?>{
   'enabled': true,
   'mode': 'control',
@@ -49,6 +54,31 @@ class Fixture {
   String? phaseOverride;
   String? shutdownOutcome;
   String? failureStage;
+  bool failList = false;
+  bool failHistory = false;
+  bool failStatus = false;
+  bool includeSavedMessage = false;
+  bool wrongLiveIdentity = false;
+  bool includeSecondSession = false;
+  bool loseNextCreateResponse = false;
+  final createdSessions = <String, ManagementJson>{};
+  final toolEvents = <ManagementJson>[];
+  Completer<ManagementJson>? delayedStatus;
+  ManagementJson secondView() => {
+    'record': {
+      ...record(),
+      'id': secondSession,
+      'title': 'Second conversation',
+    },
+    'live': {
+      ...live(),
+      'managementSessionId': secondSession,
+      'generation': secondGeneration,
+      'pendingApprovals': 0,
+    },
+    'canResume': true,
+    'recoveryRequired': false,
+  };
   ManagementJson currentView() {
     final v = view();
     final state = managementJson(v['live']);
@@ -67,6 +97,8 @@ class Fixture {
     if (phaseOverride != null) state['phase'] = phaseOverride;
     if (shutdownOutcome != null) state['shutdownOutcome'] = shutdownOutcome;
     if (failureStage != null) state['failureStage'] = failureStage;
+    if (wrongLiveIdentity) state['managementSessionId'] = turn;
+    state['latestCursor'] = toolEvents.length;
     v['live'] = state;
     v['recentActionReceipts'] = savedReceipts;
     if (receiptArchive) v['receiptArchiveVersion'] = 1;
@@ -76,11 +108,62 @@ class Fixture {
   final requests = <(String, ManagementJson)>[];
   late final client = ManagementAgentClient.mobile((method, payload, _) async {
     requests.add((method, payload));
+    if (method == 'mobile.management.createSession') {
+      final id = payload['managementSessionId'] as String;
+      final result = createdSessions.putIfAbsent(
+        id,
+        () => {
+          'record': {
+            ...record(),
+            'id': id,
+            'provider': payload['provider'],
+            'title': payload['title'],
+            'revision': 0,
+            'nativeSessionBound': false,
+            'launchAttempted': false,
+            'mcpEnabled': payload['mcpEnabled'],
+          },
+          'live': {
+            'managementSessionId': id,
+            'phase': 'stopped',
+            'pendingApprovals': 0,
+          },
+          'canResume': false,
+          'recoveryRequired': false,
+        },
+      );
+      if (loseNextCreateResponse) {
+        loseNextCreateResponse = false;
+        failList = true;
+        throw StateError('Synthetic lost creation response after commit');
+      }
+      return result;
+    }
+    if (method == 'mobile.management.sessionStatus' &&
+        payload['managementSessionId'] == session &&
+        delayedStatus != null) {
+      final pending = delayedStatus!;
+      delayedStatus = null;
+      return pending.future;
+    }
+    if (failList && method == 'mobile.management.sessions' ||
+        failHistory && method == 'mobile.management.sessionHistory' ||
+        failStatus && method == 'mobile.management.sessionStatus') {
+      throw StateError('Synthetic temporary RPC failure');
+    }
     return switch (method) {
       'mobile.management.sessions' => {
-        'items': [currentView()],
+        'items': [
+          currentView(),
+          if (includeSecondSession) secondView(),
+          ...createdSessions.values,
+        ],
       },
-      'mobile.management.sessionStatus' => currentView(),
+      'mobile.management.sessionStatus' =>
+        createdSessions[payload['managementSessionId']] ??
+            (payload['managementSessionId'] == secondSession
+                ? secondView()
+                : currentView()),
       'mobile.management.actionReceipts' => {
         'managementSessionId': session,
         'items': [
@@ -110,13 +193,27 @@ class Fixture {
             : null,
       },
       'mobile.management.sessionHistory' => {
-        'managementSessionId': session,
-        'items': [],
-        'nextBeforeSequence': null,
-        'latestSequence': null,
+        'managementSessionId': payload['managementSessionId'],
+        'items': [
+          if (includeSavedMessage && (payload['afterSequence'] ?? 0) == 0)
+            {
+              'sequence': 1,
+              'generation': generation,
+              'cursor': 1,
+              'event': {'kind': 'userPrompt', 'text': 'Saved message survives'},
+            },
+        ],
+        'nextBeforeSequence':
+            includeSavedMessage && (payload['afterSequence'] ?? 0) == 0
+            ? 1
+            : null,
+        'latestSequence':
+            includeSavedMessage && (payload['afterSequence'] ?? 0) == 0
+            ? 1
+            : null,
         'hasOlder': false,
         'historyPruned': false,
-        'nextSequence': payload['afterSequence'] ?? 0,
+        'nextSequence': includeSavedMessage ? 1 : payload['afterSequence'] ?? 0,
         'hasMore': false,
       },
       'mobile.management.prompt' => {'accepted': true, 'turnId': turn},
@@ -124,14 +221,25 @@ class Fixture {
         'phase': phaseOverride = 'stopping',
         'shutdownOutcome': shutdownOutcome = 'pending',
       },
-      'mobile.management.startSession' => {'phase': phaseOverride = 'starting'},
+      'mobile.management.startSession' => {
+        'phase': phaseOverride = 'starting',
+        'managementSessionId': session,
+        'generation': generation,
+      },
       'mobile.management.events' => {
         'generation': generation,
-        'items': [],
+        'items': [
+          for (
+            var i = (payload['afterCursor'] as int? ?? 0);
+            i < toolEvents.length;
+            i++
+          )
+            {'cursor': i + 1, 'event': toolEvents[i]},
+        ],
         'historyGap': false,
         'firstCursor': 1,
-        'nextCursor': 0,
-        'latestCursor': 0,
+        'nextCursor': toolEvents.length,
+        'latestCursor': toolEvents.length,
         'hasMore': false,
       },
       'mobile.management.permission' => {'accepted': true},
@@ -155,22 +263,26 @@ Widget panel(
   bool connected = true,
   bool expanded = false,
   double scale = 1.0,
+  Locale locale = const Locale('en'),
 }) => MaterialApp(
-  home: MediaQuery(
-    data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-    child: Scaffold(
-      body: Center(
-        child: SizedBox(
-          width: expanded ? 900 : 400,
-          height: expanded ? 720 : 520,
-          child: ManagementAgentPanel(
-            client: f.client,
-            memory: f.memory,
-            mobileAccess: policy,
-            connected: connected,
-            expanded: expanded,
-            onClose: () {},
-            onToggleSize: () {},
+  home: ManagementLocaleScope(
+    locale: locale,
+    child: MediaQuery(
+      data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+      child: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: expanded ? 900 : 400,
+            height: expanded ? 720 : 520,
+            child: ManagementAgentPanel(
+              client: f.client,
+              memory: f.memory,
+              mobileAccess: policy,
+              connected: connected,
+              expanded: expanded,
+              onClose: () {},
+              onToggleSize: () {},
+            ),
           ),
         ),
       ),
@@ -189,6 +301,630 @@ Future<void> disposePanel(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'localized optional title sends canonical default and retries the same creation after locale change',
+    (tester) async {
+      final f = Fixture()..loseNextCreateResponse = true;
+      await tester.pumpWidget(
+        panel(f, policy: access, locale: const Locale('zh', 'TW')),
+      );
+      await settle(tester);
+      await tester.tap(find.byTooltip('對話選項'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('選擇代理建立對話'));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      final dialog = find.byType(AlertDialog);
+      final title = find.descendant(
+        of: dialog,
+        matching: find.byType(TextField),
+      );
+      expect(tester.widget<TextField>(title).controller!.text, isEmpty);
+      expect(tester.widget<TextField>(title).decoration!.hintText, '新對話');
+      expect(find.text('留空由代理自動命名。'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, '建立'));
+      await tester.pumpAndSettle();
+      final first = f.requests
+          .where((r) => r.$1 == 'mobile.management.createSession')
+          .single
+          .$2;
+      expect(first['title'], 'New session');
+      expect(first['provider'], 'claude');
+      expect(first['mcpEnabled'], true);
+      expect(f.createdSessions.length, 1);
+      expect(f.memory.pendingCreate!['id'], first['managementSessionId']);
+      await tester.pumpWidget(
+        panel(f, policy: access, locale: const Locale('ja')),
+      );
+      await settle(tester);
+      f.failList = false;
+      await tester.tap(find.byTooltip('セッション作成を再試行'));
+      await tester.pumpAndSettle();
+      final calls = f.requests
+          .where((r) => r.$1 == 'mobile.management.createSession')
+          .toList();
+      expect(calls.length, 2);
+      expect(calls.last.$2, first);
+      expect(f.createdSessions.length, 1);
+      expect(f.memory.pendingCreate, isNull);
+      expect(f.memory.selectedId, first['managementSessionId']);
+      expect(find.text('新規セッション'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
+    'localized create title validates UTF-8 bytes and preserves exact manual text',
+    (tester) async {
+      final f = Fixture();
+      await tester.pumpWidget(
+        panel(f, policy: access, locale: const Locale('zh', 'CN')),
+      );
+      await settle(tester);
+      await tester.tap(find.byTooltip('会话选项'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('选择代理创建会话'));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      final title = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      final create = find.widgetWithText(FilledButton, '创建');
+      await tester.enterText(title, List.filled(65, '😀').join());
+      await settle(tester);
+      expect(tester.widget<FilledButton>(create).onPressed, isNull);
+      expect(find.text('标题不得超过 256 个 UTF-8 字节，且不得包含控制字符。'), findsOneWidget);
+      const custom = '自訂 {count} 😀';
+      await tester.enterText(title, custom);
+      await settle(tester);
+      await tester.tap(create);
+      await tester.pumpAndSettle();
+      final request = f.requests
+          .where((r) => r.$1 == 'mobile.management.createSession')
+          .single
+          .$2;
+      expect(request['title'], custom);
+      expect(f.memory.selectedId, request['managementSessionId']);
+      await tester.pumpWidget(
+        panel(f, policy: access, locale: const Locale('en')),
+      );
+      await settle(tester);
+      expect(find.text(custom), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
+    'compact translated tool cards and session search survive narrow layout and locale changes',
+    (tester) async {
+      final f = Fixture()..includeSecondSession = true;
+      f.toolEvents.addAll([
+        {
+          'kind': 'update',
+          'update': {
+            'sessionUpdate': 'tool_call',
+            'toolCallId': 'localized-call',
+            'title': 'Inspect configuration',
+            'kind': 'read',
+            'status': 'pending',
+          },
+        },
+        {
+          'kind': 'update',
+          'update': {
+            'sessionUpdate': 'tool_call_update',
+            'toolCallId': 'localized-call',
+            'status': 'completed',
+            'content': [
+              {
+                'type': 'content',
+                'content': {'type': 'text', 'text': 'private result'},
+              },
+              {'type': 'diff', 'path': 'private file'},
+            ],
+          },
+        },
+      ]);
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        panel(f, policy: access, locale: const Locale('zh', 'TW'), scale: 1.25),
+      );
+      await settle(tester);
+      await tester.tap(find.text('Inspect configuration'));
+      await tester.pumpAndSettle();
+      for (final (locale, history, result, searchHint, noMatch) in [
+        (const Locale('zh', 'TW'), '回報狀態歷程', '最近回報結果', '搜尋對話', '沒有符合的對話'),
+        (const Locale('zh', 'CN'), '报告状态历史', '最近报告结果', '搜索会话', '没有匹配的会话'),
+        (
+          const Locale('ja'),
+          '報告された状態履歴',
+          '最新の報告結果',
+          'セッションを検索',
+          '一致するセッションがありません',
+        ),
+        (
+          const Locale('en'),
+          'Reported status history',
+          'Latest reported result',
+          'Search sessions',
+          'No matching sessions',
+        ),
+      ]) {
+        await tester.pumpWidget(
+          panel(f, policy: access, locale: locale, scale: 1.25),
+        );
+        await settle(tester);
+        final card = find.byType(ExpansionTile).first;
+        await tester.ensureVisible(card);
+        if (find.text(history).evaluate().isEmpty) {
+          await tester.tap(find.text('Inspect configuration').first);
+          await tester.pumpAndSettle();
+        }
+        expect(find.text(history), findsOneWidget);
+        expect(find.text(result), findsOneWidget);
+        expect(find.text('private result'), findsNothing);
+        expect(find.text('private file'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const Key('management-session-selector')));
+        await settle(tester);
+        final search = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.hintText == searchHint,
+        );
+        expect(search, findsOneWidget);
+        await tester.enterText(search, 'no-matching-session');
+        await settle(tester);
+        expect(find.text(noMatch), findsOneWidget);
+        await tester.enterText(search, '');
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('management-session-selector')));
+        await settle(tester);
+        expect(f.memory.selectedId, session);
+        expect(tester.takeException(), isNull);
+      }
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
+    'all management languages preserve draft, identity and raw messages on live locale change',
+    (tester) async {
+      final f = Fixture();
+      f.toolEvents.addAll([
+        {'kind': 'userPrompt', 'text': 'Save'},
+        {
+          'kind': 'update',
+          'update': {
+            'sessionUpdate': 'tool_call',
+            'toolCallId': 'call-translation',
+            'title': 'Read project files',
+            'status': 'in_progress',
+          },
+        },
+      ]);
+      final input = find.byKey(
+        const ValueKey('management-agent-input-$session'),
+      );
+      await tester.pumpWidget(panel(f, policy: access));
+      await settle(tester);
+      await tester.enterText(input, 'Draft {count} 中文');
+      await settle(tester);
+      for (final (locale, title, hint, tool, copy) in [
+        (const Locale('zh', 'TW'), '管理代理', '詢問管理代理…', '執行中 · 1 個事件', '複製訊息'),
+        (const Locale('zh', 'CN'), '管理代理', '询问管理代理…', '运行中 · 1 个事件', '复制消息'),
+        (
+          const Locale('ja'),
+          '管理エージェント',
+          '管理エージェントに質問…',
+          '実行中 · 1 件のイベント',
+          'メッセージをコピー',
+        ),
+        (
+          const Locale('en'),
+          'Management Agent',
+          'Ask Management Agent…',
+          'Running · 1 event',
+          'Copy message',
+        ),
+      ]) {
+        await tester.pumpWidget(panel(f, policy: access, locale: locale));
+        await settle(tester);
+        expect(find.text(title), findsOneWidget);
+        expect(find.text('Daily management'), findsOneWidget);
+        expect(find.text('Read project files'), findsOneWidget);
+        expect(find.text(tool), findsOneWidget);
+        expect(find.text('Save'), findsOneWidget);
+        expect(tester.widget<TextField>(input).decoration?.hintText, hint);
+        expect(
+          tester.widget<TextField>(input).controller!.text,
+          'Draft {count} 中文',
+        );
+        expect(find.byTooltip(copy), findsOneWidget);
+        expect(f.memory.selectedId, session);
+        expect(f.memory.cache(session).messages.first.text, 'Save');
+        expect(tester.takeException(), isNull);
+      }
+      await disposePanel(tester);
+    },
+  );
+  testWidgets('Agent Markdown and copy actions work in narrow conversation', (
+    tester,
+  ) async {
+    final f = Fixture();
+    const source =
+        '# Result\n\n**Success** and `code`\n\n~~~sh\nprintf test\n~~~';
+    f.toolEvents.add({
+      'kind': 'update',
+      'update': {
+        'sessionUpdate': 'agent_message_chunk',
+        'content': {'type': 'text', 'text': source},
+      },
+    });
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData')
+          copied.add((call.arguments as Map)['text'] as String);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(panel(f, policy: access, scale: 1.25));
+    await settle(tester);
+    expect(find.text('Result'), findsOneWidget);
+    expect(find.text('sh'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Copy code'));
+    await tester.tap(find.byTooltip('Copy code'));
+    await settle(tester);
+    expect(copied.single.trimRight(), 'printf test');
+    final history = tester.widget<ListView>(
+      find.byKey(const ValueKey('management-history-$session')),
+    );
+    history.controller!.jumpTo(0);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Copy message'));
+    await settle(tester);
+    expect(copied.last, source);
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+  testWidgets('session search matches titles, provider and exact identity', (
+    tester,
+  ) async {
+    final f = Fixture()..includeSecondSession = true;
+    await tester.pumpWidget(panel(f, policy: access));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-session-selector')));
+    await settle(tester);
+    final search = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.hintText == 'Search sessions',
+    );
+    expect(find.text('2 sessions'), findsOneWidget);
+    await tester.enterText(search, 'second conversation');
+    await settle(tester);
+    expect(find.text('1 of 2 sessions'), findsOneWidget);
+    expect(find.text('Second conversation'), findsOneWidget);
+    await tester.enterText(search, 'claude');
+    await settle(tester);
+    expect(find.text('2 of 2 sessions'), findsOneWidget);
+    await tester.enterText(search, secondSession);
+    await settle(tester);
+    expect(find.text('1 of 2 sessions'), findsOneWidget);
+    await tester.enterText(search, 'no matching session');
+    await settle(tester);
+    expect(find.text('No matching sessions'), findsOneWidget);
+    await tester.tap(find.byTooltip('Clear search'));
+    await settle(tester);
+    expect(find.text('2 sessions'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+  testWidgets('jump to latest keeps the current conversation and draft', (
+    tester,
+  ) async {
+    final f = Fixture();
+    f.toolEvents.addAll([
+      for (var i = 0; i < 32; i++)
+        {'kind': 'userPrompt', 'text': 'History message $i'},
+    ]);
+    await tester.pumpWidget(panel(f, policy: access));
+    await settle(tester);
+    final list = find.byKey(const ValueKey('management-history-$session'));
+    final controller = tester.widget<ListView>(list).controller!;
+    expect(controller.position.maxScrollExtent, greaterThan(0));
+    controller.jumpTo(0);
+    await settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('management-agent-input-$session')),
+      'Retained draft',
+    );
+    await tester.tap(find.byTooltip('Jump to latest message'));
+    await settle(tester);
+    expect(controller.position.extentAfter, lessThan(2));
+    expect(f.memory.draft(session), 'Retained draft');
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+  testWidgets(
+    'tool cards merge live status updates and isolate reused call IDs',
+    (tester) async {
+      ManagementJson tool(String type, String status, {String? title}) => {
+        'kind': 'update',
+        'update': {
+          'sessionUpdate': type,
+          'toolCallId': 'call-1',
+          'status': status,
+          if (title != null) 'title': title,
+          'kind': 'read',
+          if (status == 'completed')
+            'content': [
+              {
+                'type': 'content',
+                'content': {
+                  'type': 'text',
+                  'text': 'never display secret result',
+                },
+              },
+              {'type': 'diff', 'path': 'never display private path'},
+            ],
+          'rawInput': {'secret': 'never display secret input'},
+          'rawOutput': 'never display raw output',
+        },
+      };
+      final f = Fixture();
+      f.toolEvents.addAll([
+        {'kind': 'userPrompt', 'text': 'Inspect project'},
+        tool('tool_call', 'pending', title: 'Read project files'),
+        tool('tool_call_update', 'in_progress'),
+      ]);
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(panel(f, policy: access, scale: 1.25));
+      await settle(tester);
+      expect(find.text('Read project files'), findsOneWidget);
+      expect(find.text('Running · 2 events'), findsOneWidget);
+      expect(find.text('Reported status history'), findsNothing);
+      await tester.tap(find.text('Read project files'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reported status history'), findsOneWidget);
+      expect(find.text('• Queued'), findsOneWidget);
+      expect(find.text('• Running'), findsOneWidget);
+      f.toolEvents.add(tool('tool_call_update', 'completed'));
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      expect(find.text('Completed · 3 events'), findsOneWidget);
+      expect(find.text('• Completed'), findsOneWidget);
+      expect(find.text('Tool type: read'), findsOneWidget);
+      expect(find.text('Latest reported result'), findsOneWidget);
+      expect(find.text('text: 1'), findsOneWidget);
+      expect(find.text('diff: 1'), findsOneWidget);
+      expect(find.text('never display secret result'), findsNothing);
+      expect(find.text('never display private path'), findsNothing);
+      expect(find.text('never display secret input'), findsNothing);
+      expect(find.text('never display raw output'), findsNothing);
+      final cache = f.memory.cache(session);
+      expect(cache.messages.where((m) => m.tool != null).length, 1);
+      final key = cache.messages.firstWhere((m) => m.tool != null).tool!.key;
+      f.toolEvents.addAll([
+        {'kind': 'userPrompt', 'text': 'Next turn'},
+        tool('tool_call', 'failed', title: 'Second call'),
+      ]);
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      final cards = cache.messages.where((m) => m.tool != null).toList();
+      expect(cards.length, 2);
+      expect(cards[0].tool!.key, key);
+      expect(cards[0].tool!.status, 'completed');
+      expect(cards[0].tool!.resultSummary, {
+        'text': 1,
+        'diff': 1,
+        'terminal': 0,
+        'other': 0,
+      });
+      expect(cards[0].tool!.rawOutputReported, isTrue);
+      expect(cards[1].tool!.status, 'failed');
+      expect(cards[1].tool!.key, isNot(key));
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
+    'history and list failures preserve verified status, draft and chat',
+    (tester) async {
+      final f = Fixture()..includeSavedMessage = true;
+      await tester.pumpWidget(panel(f, policy: access));
+      await settle(tester);
+      final input = find.byKey(
+        const ValueKey('management-agent-input-$session'),
+      );
+      final send = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Send',
+      );
+      await tester.enterText(input, 'Keep this draft');
+      await settle(tester);
+      expect(find.text('Saved message survives'), findsOneWidget);
+      f.failHistory = true;
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      expect(find.textContaining('History sync interrupted'), findsOneWidget);
+      expect(find.text('Saved message survives'), findsOneWidget);
+      expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+      expect(
+        tester.widget<TextField>(input).controller!.text,
+        'Keep this draft',
+      );
+      f.failHistory = false;
+      f.failList = true;
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      // Force a list refresh without depending on real wall clock time.
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      expect(
+        find.textContaining('Session list sync interrupted'),
+        findsOneWidget,
+      );
+      expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+      f.failList = false;
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(find.textContaining('sync interrupted'), findsNothing);
+      expect(find.text('Saved message survives'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
+    'status failure and wrong generation identity fail closed and recover',
+    (tester) async {
+      final f = Fixture()..includeSavedMessage = true;
+      await tester.pumpWidget(panel(f, policy: access));
+      await settle(tester);
+      final input = find.byKey(
+        const ValueKey('management-agent-input-$session'),
+      );
+      final send = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Send',
+      );
+      await tester.enterText(input, 'Unsaved draft');
+      f.failStatus = true;
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      expect(
+        find.textContaining('Cached history is read-only'),
+        findsOneWidget,
+      );
+      expect(tester.widget<IconButton>(send).onPressed, isNull);
+      expect(find.text('Saved message survives'), findsOneWidget);
+      f.failStatus = false;
+      f.wrongLiveIdentity = true;
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(tester.widget<IconButton>(send).onPressed, isNull);
+      f.wrongLiveIdentity = false;
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+      expect(tester.widget<TextField>(input).controller!.text, 'Unsaved draft');
+      expect(find.text('Saved message survives'), findsOneWidget);
+      expect(find.textContaining('Cached history is read-only'), findsNothing);
+      await tester.pumpWidget(panel(f, policy: access, connected: false));
+      await settle(tester);
+      expect(tester.widget<IconButton>(send).onPressed, isNull);
+      expect(find.text('Saved message survives'), findsOneWidget);
+      await tester.pumpWidget(panel(f, policy: access));
+      await settle(tester);
+      expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+      expect(tester.widget<TextField>(input).controller!.text, 'Unsaved draft');
+      expect(
+        f.requests.where((r) => r.$1 == 'mobile.management.prompt'),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
+    'late failure from a previous session cannot disable the current conversation',
+    (tester) async {
+      final f = Fixture()..includeSecondSession = true;
+      await tester.pumpWidget(panel(f, policy: access));
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('management-agent-input-$session')),
+        'First draft',
+      );
+      final oldStatus = Completer<ManagementJson>();
+      f.delayedStatus = oldStatus;
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      expect(f.delayedStatus, isNull);
+      await tester.tap(find.byKey(const Key('management-session-selector')));
+      await settle(tester);
+      await tester.tap(find.text('Second conversation'));
+      await settle(tester);
+      oldStatus.completeError(StateError('late failure from previous session'));
+      await settle(tester);
+      final input = find.byKey(
+        const ValueKey('management-agent-input-$secondSession'),
+      );
+      await tester.enterText(input, 'Second draft');
+      final send = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Send',
+      );
+      expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+      expect(
+        find.textContaining('Could not refresh Management Agent'),
+        findsNothing,
+      );
+      await tester.tap(send);
+      await settle(tester);
+      final prompt = f.requests
+          .where((r) => r.$1 == 'mobile.management.prompt')
+          .single
+          .$2;
+      expect(prompt['managementSessionId'], secondSession);
+      expect(prompt['generation'], secondGeneration);
+      expect(f.memory.draft(session), 'First draft');
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
+    'twelve reconnect and resize cycles retain the transcript and draft',
+    (tester) async {
+      final f = Fixture()..includeSavedMessage = true;
+      tester.view.physicalSize = const Size(1024, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(panel(f, policy: access));
+      await settle(tester);
+      final input = find.byKey(
+        const ValueKey('management-agent-input-$session'),
+      );
+      final send = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Send',
+      );
+      await tester.enterText(input, 'Retained draft');
+      for (var i = 0; i < 12; i++) {
+        await tester.pumpWidget(
+          panel(f, policy: access, connected: false, expanded: i.isEven),
+        );
+        await settle(tester);
+        expect(tester.widget<IconButton>(send).onPressed, isNull);
+        expect(find.text('Saved message survives'), findsOneWidget);
+        await tester.pumpWidget(panel(f, policy: access, expanded: i.isOdd));
+        await settle(tester);
+        expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+        expect(
+          tester.widget<TextField>(input).controller!.text,
+          'Retained draft',
+        );
+        expect(find.text('Saved message survives'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      expect(
+        f.requests.where((r) => r.$1 == 'mobile.management.prompt'),
+        isEmpty,
+      );
+      await disposePanel(tester);
+    },
+  );
   testWidgets('Stop preserves original identity and reports forced exit', (
     tester,
   ) async {
@@ -910,6 +1646,45 @@ void main() {
     },
   );
 
+  testWidgets('sending a stopped session starts the exact generation once', (
+    tester,
+  ) async {
+    final f = Fixture()..stopped = true;
+    await tester.pumpWidget(panel(f, policy: access));
+    await settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('management-agent-input-$session')),
+      'Start automatically',
+    );
+    // The simulated Host returns the exact start generation; its subsequent
+    // status is not ready until the Agent finishes starting.
+    f.stopped = false;
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pump();
+    expect(
+      f.requests.where((r) => r.$1 == 'mobile.management.startSession').length,
+      1,
+    );
+    expect(
+      f.requests.where((r) => r.$1 == 'mobile.management.prompt'),
+      isEmpty,
+    );
+    f.phaseOverride = 'ready';
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    final prompts = f.requests
+        .where((r) => r.$1 == 'mobile.management.prompt')
+        .toList();
+    expect(prompts.length, 1);
+    expect(prompts.single.$2, {
+      'managementSessionId': session,
+      'generation': generation,
+      'text': 'Start automatically',
+    });
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+
   testWidgets('320dp compact and expanded tablet layouts are usable', (
     tester,
   ) async {
@@ -920,7 +1695,11 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(panel(f, policy: access, scale: 1.25));
     await settle(tester);
-    expect(find.byTooltip('Search sessions'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('management-session-selector')));
+    await settle(tester);
+    expect(find.text('Daily management · 1 pending'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('management-session-selector')));
+    await settle(tester);
     expect(tester.takeException(), isNull);
     await disposePanel(tester);
     tester.view.physicalSize = const Size(1024, 800);
