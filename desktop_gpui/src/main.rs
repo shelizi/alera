@@ -971,6 +971,7 @@ struct SidebarResizeDrag {
 #[derive(Clone)]
 struct GitFileDiffPaging {
     scoped: Option<native_git_scoped_ui::ScopedGitDiffRoute>,
+    scoped_all_changes: Option<native_git_scoped_ui::ScopedGitAllChangesRoute>,
     relative: PathBuf,
     area: Option<GitChangeArea>,
     /// Stable for this exact file AND status area, even as each request increments
@@ -4793,7 +4794,22 @@ impl Workbench {
     /// Reopen a fresh, bounded, read-only all-area patch in the virtual center
     /// Diff instead of silently staging or editing any Source Control file.
     fn open_git_all_changes_diff(&mut self, cx: &mut Context<Self>) {
-        if self.git_loading || self.git_snapshot.is_none() {
+        self.open_git_all_changes_diff_for_scope(None, cx);
+    }
+
+    fn open_git_all_changes_diff_for_scope(
+        &mut self,
+        scoped: Option<native_git_scoped_ui::ScopedGitAllChangesRoute>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.git_action_busy {
+            return;
+        }
+        let current = match &scoped {
+            Some(route) => self.scoped_git.all_changes_route_is_current(route),
+            None => !self.scoped_git.active() && !self.git_loading && self.git_snapshot.is_some(),
+        };
+        if !current {
             self.git_action_status = "Load Source Control before opening All Changes".into();
             cx.notify();
             return;
@@ -4807,6 +4823,7 @@ impl Workbench {
         self.center_git_conflict = None;
         self.git_file_diff_paging = Some(GitFileDiffPaging {
             scoped: None,
+            scoped_all_changes: scoped.clone(),
             relative: relative.clone(),
             area: None,
             source_ticket: ticket,
@@ -4829,10 +4846,20 @@ impl Workbench {
         self.git_diff_loading = true;
         cx.spawn(async move |view, cx| {
             let result = cx
-                .background_spawn(async move { read_all_changes_diff(&root) })
+                .background_spawn(async move {
+                    match scoped {
+                        Some(route) => alera_gpui_desktop::git_inspect::read_scoped_all_changes_diff(&route.scope),
+                        None => read_all_changes_diff(&root),
+                    }
+                })
                 .await;
             view.update(cx, |view, cx| {
                 if view.workspace_generation != generation || view.git_diff_request != ticket {
+                    return;
+                }
+                if !view.center_git_diff_is_current() {
+                    view.invalidate_git_file_diff_projection();
+                    cx.notify();
                     return;
                 }
                 view.git_diff_loading = false;
@@ -5691,6 +5718,13 @@ impl Workbench {
         let Some(state) = self.git_file_diff_paging.as_ref() else {
             return;
         };
+        // All Changes has no file cursor and must never dispatch a page
+        // request against its synthetic display path.
+        if state.scoped_all_changes.is_some()
+            || (state.area.is_none() && state.relative == Path::new(ALL_CHANGES_PREVIEW_PATH))
+        {
+            return;
+        }
         let mut previous = state.previous_starts.clone();
         let next_start = if forward {
             if previous.len() >= 31 {
@@ -5737,11 +5771,12 @@ impl Workbench {
         let source_ticket = self
             .git_file_diff_paging
             .as_ref()
-            .filter(|current| current.relative == relative && current.area == area && current.scoped == scoped)
+            .filter(|current| current.scoped_all_changes.is_none() && current.relative == relative && current.area == area && current.scoped == scoped)
             .map(|current| current.source_ticket)
             .unwrap_or(ticket);
         self.git_file_diff_paging = Some(GitFileDiffPaging {
             scoped: scoped.clone(),
+            scoped_all_changes: None,
             relative: relative.clone(),
             area,
             source_ticket,

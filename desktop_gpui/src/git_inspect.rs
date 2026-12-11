@@ -432,15 +432,15 @@ fn branch_names(repo: &git2::Repository) -> Result<Vec<String>, String> {
 
 impl GitSnapshot {
     pub fn load(workspace: &Path) -> Result<Self, String> {
-        let repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
-        Self::load_repository(repo)
+        let mut repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+        Self::load_repository(&mut repo)
     }
 
     pub fn load_scoped(scope: &GitSourceControlScope) -> Result<Self, String> {
-        Self::load_repository(scope.open_repository()?)
+        Self::load_repository(&mut scope.open_repository()?)
     }
 
-    fn load_repository(mut repo: git2::Repository) -> Result<Self, String> {
+    fn load_repository(repo: &mut git2::Repository) -> Result<Self, String> {
         let workdir = repo
             .workdir()
             .ok_or("A bare repository has no editable working tree")?;
@@ -575,7 +575,20 @@ impl GitSnapshot {
 /// "All Changes" entry. It does not stage, discard, checkout or resolve files.
 /// Conflicted paths are listed without fabricating a two-way patch.
 pub fn read_all_changes_diff(workspace: &Path) -> Result<GitPatchPage, String> {
-    let snapshot = GitSnapshot::load(workspace)?;
+    let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
+    read_repository_all_changes_diff(repo)
+}
+
+/// All Changes for the exact selected nested worktree. Opening the scope
+/// first prevents repository discovery from falling back to its parent.
+pub fn read_scoped_all_changes_diff(scope: &GitSourceControlScope) -> Result<GitPatchPage, String> {
+    read_repository_all_changes_diff(scope.open_repository()?)
+}
+
+fn read_repository_all_changes_diff(mut repo: git2::Repository) -> Result<GitPatchPage, String> {
+    // Use the same repository handle for status and every patch in this
+    // aggregate instead of rediscovering a repository for each filename.
+    let snapshot = GitSnapshot::load_repository(&mut repo)?;
     let rows = snapshot.visible_rows("");
     let mut text = format!(
         "All Changes · {} · {} Git area(s) · read-only\n\n",
@@ -598,7 +611,7 @@ pub fn read_all_changes_diff(workspace: &Path) -> Result<GitPatchPage, String> {
             text.push_str("Merge conflict: open this file in Source Control for Base/Ours/Theirs.\n");
             continue;
         }
-        let patch = match read_file_diff_page_for_area(workspace, &row.relative, row.area, 0) {
+        let patch = match read_repository_file_diff_page_for_area(&repo, &row.relative, row.area, 0) {
             Ok(page) => page,
             Err(error) => {
                 text.push_str(&format!("Read-only preview unavailable: {error}\n"));
@@ -1656,6 +1669,24 @@ mod tests {
         let new_file = Path::new("new.txt");
         let page = read_scoped_file_diff_page(&scope, new_file, GitChangeArea::Untracked, 0).unwrap();
         assert!(page.text.contains("new child file") && page.next_line.is_none());
+        let parent_head = parent.head().unwrap().target();
+        let child_head = child.head().unwrap().target();
+        let all = read_scoped_all_changes_diff(&scope).unwrap();
+        assert!(all.text.contains("# STAGED CHANGES · same.txt"));
+        assert!(all.text.contains("# CHANGES · same.txt"));
+        assert!(all.text.contains("# UNTRACKED · new.txt"));
+        // This fixture's removed lines alone exceed the per-file budget.
+        // Verify the two different bases rather than expecting later adds.
+        assert!(all.text.contains("-child-head"));
+        assert!(all.text.contains("-child-index"));
+        assert!(all.text.contains("new child file"));
+        assert!(!all.text.contains("parent dirty"));
+        assert!(!all.text.contains("parent-head"));
+        assert!(all.text.contains("file preview limited"));
+        assert!(all.text.len() <= MAX_ALL_CHANGES_BYTES + 200);
+        assert!(all.next_line.is_none());
+        assert_eq!(parent.head().unwrap().target(), parent_head);
+        assert_eq!(child.head().unwrap().target(), child_head);
         assert!(read_scoped_git_original_snapshot(&scope, new_file, GitChangeArea::Untracked).is_err());
         assert!(read_scoped_file_diff_page(&scope, new_file, GitChangeArea::Untracked, 1).is_err());
         assert!(read_scoped_file_diff_page(&scope, path, GitChangeArea::Conflicts, 0).is_err());
@@ -1665,6 +1696,8 @@ mod tests {
         assert_eq!(fs::read_to_string(child_root.join("same.txt")).unwrap(), working);
         drop(child);
         fs::rename(child_root.join(".git"), child_root.join(".retired-git")).unwrap();
+        assert!(read_scoped_all_changes_diff(&scope).is_err(),
+            "a missing nested repository must never show the enclosing repository's patches");
         assert!(read_scoped_file_diff_page(&scope, path, GitChangeArea::Changes, 0).is_err());
         assert!(read_scoped_git_original_snapshot(&scope, path, GitChangeArea::Staged).is_err());
     }

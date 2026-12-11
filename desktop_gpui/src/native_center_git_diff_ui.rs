@@ -140,14 +140,18 @@ fn center_hunk_target(
 
 impl Workbench {
     pub(super) fn git_file_diff_route_is_current(&self, paging: &GitFileDiffPaging) -> bool {
-        match &paging.scoped {
-            Some(route) => self.scoped_git.diff_route_is_current(route) && !self.git_action_busy,
-            None => !self.scoped_git.active(),
+        match (&paging.scoped, &paging.scoped_all_changes) {
+            (Some(route), None) => self.scoped_git.diff_route_is_current(route) && !self.git_action_busy,
+            (None, Some(route)) => paging.area.is_none()
+                && paging.relative == std::path::Path::new(ALL_CHANGES_PREVIEW_PATH)
+                && !self.git_action_busy && self.scoped_git.all_changes_route_is_current(route),
+            (None, None) => !self.scoped_git.active(),
+            (Some(_), Some(_)) => false,
         }
     }
 
     pub(super) fn invalidate_scoped_file_diff(&mut self) {
-        if self.git_file_diff_paging.as_ref().is_some_and(|page| page.scoped.is_some()) {
+        if self.git_file_diff_paging.as_ref().is_some_and(|page| page.scoped.is_some() || page.scoped_all_changes.is_some()) {
             self.invalidate_git_file_diff_projection();
         }
     }
@@ -262,13 +266,18 @@ impl Workbench {
                 && source.relative == std::path::Path::new(ALL_CHANGES_PREVIEW_PATH)
         });
         let scoped = paging.and_then(|page| page.scoped.as_ref());
+        let scoped_all_changes = paging.and_then(|page| page.scoped_all_changes.as_ref());
         let scoped_path = scoped.and_then(|route| route.scope.to_workspace_relative(&route.row.relative));
         let status = if !valid {
             "Git file or Workspace changed; close this preview and select a file again".to_owned()
         } else if self.git_diff_loading {
             "Reading next read-only Git page…".to_owned()
         } else if all_changes {
-            "All Changes · current Git index/worktree · bounded 24 KiB read-only preview · no Stage/Commit writes".to_owned()
+            if let Some(route) = scoped_all_changes {
+                format!("All Changes · {} · bounded 24 KiB read-only preview", route.scope.repository_root().display())
+            } else {
+                "All Changes · current Git index/worktree · bounded 24 KiB read-only preview · no Stage/Commit writes".to_owned()
+            }
         } else if let Some(route) = scoped {
             format!("Page {page_index} · {} · 32 KiB/page · read-only", route.scope.repository_root().display())
         } else {
@@ -312,7 +321,11 @@ impl Workbench {
                             .text_color(rgb(TEXT))
                             .truncate()
                             .child(if all_changes {
-                                tr(self.settings_menu_locale, "All Changes").to_owned()
+                                if let Some(route) = scoped_all_changes {
+                                    format!("{} · {}", tr(self.settings_menu_locale, "All Changes"), route.scope.repository_root().display())
+                                } else {
+                                    tr(self.settings_menu_locale, "All Changes").to_owned()
+                                }
                             } else {
                                 format!(
                                     "Git Diff · {} · {}",

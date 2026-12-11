@@ -1003,6 +1003,7 @@ mod git_preview_tests {
         };
         let mut paging = GitFileDiffPaging {
             scoped: None,
+            scoped_all_changes: None,
             relative: "src/dirty.rs".into(),
             area: Some(GitChangeArea::Changes),
             source_ticket: 7,
@@ -1051,6 +1052,7 @@ mod git_preview_tests {
         };
         let mut paging = GitFileDiffPaging {
             scoped: None,
+            scoped_all_changes: None,
             relative: "same.txt".into(),
             area: Some(GitChangeArea::Staged),
             source_ticket: 9,

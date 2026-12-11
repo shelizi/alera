@@ -18,6 +18,14 @@ pub(super) struct ScopedGitDiffRoute {
     filter_revision: u64,
 }
 
+/// A repository-wide read-only preview is bound to the selected scope and
+/// its snapshot ticket, not to a synthetic changed-file row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ScopedGitAllChangesRoute {
+    pub(super) scope: GitSourceControlScope,
+    ticket: u64,
+}
+
 #[derive(Default)]
 pub(super) struct ScopedGitUi {
     pub(super) scope: Option<GitSourceControlScope>,
@@ -48,6 +56,9 @@ impl ScopedGitUi {
     pub(super) fn diff_route_is_current(&self, route: &ScopedGitDiffRoute) -> bool {
         self.scope.as_ref() == Some(&route.scope)
             && self.visible_row_is_current(&route.row, route.ticket, route.filter_revision)
+    }
+    pub(super) fn all_changes_route_is_current(&self, route: &ScopedGitAllChangesRoute) -> bool {
+        self.snapshot.is_some() && self.stash_route_is_current(&route.scope, route.ticket)
     }
     pub(super) fn external_row_is_current(&self, scope: &GitSourceControlScope, row: &GitChangeRow, relative: &Path, ticket: u64, filter_revision: u64) -> bool {
         self.visible_row_is_current(row, ticket, filter_revision)
@@ -690,6 +701,15 @@ impl Workbench {
         self.run_scoped_git_action(ScopedAction::ResolveConflict(review, resolution), route.ticket, cx);
     }
 
+    fn open_scoped_all_changes(&mut self, expected: u64, cx: &mut Context<Self>) {
+        let Some(scope) = self.scoped_git.scope.clone() else { return; };
+        let route = ScopedGitAllChangesRoute { scope, ticket: expected };
+        if self.git_action_busy || !self.scoped_git.all_changes_route_is_current(&route) {
+            return;
+        }
+        self.open_git_all_changes_diff_for_scope(Some(route), cx);
+    }
+
     fn preview_scoped_git_row(&mut self, row: GitChangeRow, expected: u64, filter_revision: u64, cx: &mut Context<Self>) {
         if !self.scoped_git.visible_row_is_current(&row, expected, filter_revision) || self.git_action_busy { return; }
         let Some(scope) = self.scoped_git.scope.clone() else { return; };
@@ -777,6 +797,9 @@ impl Workbench {
                 .child(div().flex().items_center().gap_1()
                     .child(native_components::compact_action("scoped-git-refresh",tr(locale,"Refresh"),enabled && (ui.scope.is_some() || ui.unavailable.is_some())).on_click(cx.listener(|view,_,_,cx| view.refresh_scoped_git(cx))))
                     .child(native_components::compact_action("scoped-git-clear",tr(locale,"Clear Source Control Root"),enabled).on_click(cx.listener(|view,_,_,cx| view.clear_scoped_git_root(cx)))))
+                .when(snapshot.is_some() && ui.scope.is_some(), |body| body.child(
+                    native_components::compact_action("scoped-git-all-changes",tr(locale,"All Changes"),enabled && ui.unavailable.is_none())
+                        .on_click(cx.listener(move |view,_,_,cx| view.open_scoped_all_changes(ticket,cx)))))
                 .when_some(snapshot, |body,s| body.child(native_components::select_trigger("scoped-git-branch", format!("{}{}",s.branch,if s.truncated {" · truncated"} else {""}), false)
                     .compact().disabled(!enabled || ui.local_branches.is_empty())
                     .on_click(cx.listener(move |view,_,window,cx| view.open_scoped_branch_picker(ticket,window,cx)))))
