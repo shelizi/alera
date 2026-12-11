@@ -277,6 +277,9 @@ final class TerminalRuntimeSessionOwner
     handle._errorMessage = null;
     handle._operation = operation;
     handle._starting = true;
+    // A recovery can reuse the same session object and PTY generation.
+    // Invalidate a pending initial status read before the Host operation.
+    handle._pulseReadRevision++;
     handle._notifySessionListeners();
     final generationBeforeRecovery = handle._activePtyGeneration;
     final restoredExitedGeneration =
@@ -297,6 +300,7 @@ final class TerminalRuntimeSessionOwner
                 !handle._disposed &&
                 generation != null &&
                 handle._activePtyGeneration == generation &&
+                !handle._exitedPtyGenerations.contains(generation) &&
                 identical(handle._ptySession, pulseSession),
           );
         }

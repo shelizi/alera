@@ -5,6 +5,10 @@ mixin _TerminalSessionCapabilitiesSupport on TerminalSessionHandle {
 
   TerminalPtySession? get _ptySession;
 
+  bool get _disposed;
+
+  int _pulseReadRevision = 0;
+
   void _notifyInteraction(String message, {bool error = false});
 
   late final ValueNotifier<TerminalPulseState> _terminalPulseNotifier =
@@ -42,11 +46,17 @@ mixin _TerminalSessionCapabilitiesSupport on TerminalSessionHandle {
         'The running terminal host does not support Terminal Pulse.',
       );
     }
+    // A supplementary startup read must not overwrite an explicit change.
+    _pulseReadRevision++;
     final state = await session.configureTerminalPulse(
       configuration: configuration,
       armed: armed,
     );
-    _terminalPulseNotifier.value = identical(_ptySession, session) && isRunning
+    if (_disposed || !identical(_ptySession, session)) {
+      return;
+    }
+    _pulseReadRevision++;
+    _terminalPulseNotifier.value = isRunning
         ? state
         : TerminalPulseState(configuration: state.configuration, armed: false);
     notifyListeners();
@@ -57,6 +67,7 @@ mixin _TerminalSessionCapabilitiesSupport on TerminalSessionHandle {
     if (pulse.configuration == tab.terminalPulse) {
       return;
     }
+    _pulseReadRevision++;
     _terminalPulseNotifier.value = TerminalPulseState(
       configuration: tab.terminalPulse,
       armed: pulse.armed,
@@ -69,19 +80,31 @@ mixin _TerminalSessionCapabilitiesSupport on TerminalSessionHandle {
     TerminalPtySession session, {
     required bool Function() isCurrent,
   }) async {
+    final revision = ++_pulseReadRevision;
+    bool canApply() => isCurrent() && _pulseReadRevision == revision;
     if (session is! TerminalPulsePtySession || !session.supportsTerminalPulse) {
-      if (isCurrent()) {
+      if (canApply()) {
         _markTerminalPulseDisarmed();
       }
       return;
     }
+    if (!canApply()) {
+      return;
+    }
+    final current = _terminalPulseNotifier.value;
+    _terminalPulseNotifier.value = TerminalPulseState(
+      configuration: current.configuration,
+      armed: current.armed,
+      statusKnown: false,
+      error: current.error,
+    );
     try {
       final state = await session.terminalPulseStatus();
-      if (isCurrent()) {
+      if (canApply()) {
         _terminalPulseNotifier.value = state;
       }
     } catch (error) {
-      if (!isCurrent()) {
+      if (!canApply()) {
         return;
       }
       final current = _terminalPulseNotifier.value;
@@ -97,6 +120,7 @@ mixin _TerminalSessionCapabilitiesSupport on TerminalSessionHandle {
   }
 
   void _markTerminalPulseDisarmed() {
+    _pulseReadRevision++;
     final current = _terminalPulseNotifier.value;
     if (current.statusKnown &&
         !current.armed &&
@@ -110,6 +134,7 @@ mixin _TerminalSessionCapabilitiesSupport on TerminalSessionHandle {
   }
 
   void _handleTerminalPulseChanged(TerminalPulseState state) {
+    _pulseReadRevision++;
     _terminalPulseNotifier.value = state;
     if (state.error case final error?) {
       _notifyInteraction(error, error: true);

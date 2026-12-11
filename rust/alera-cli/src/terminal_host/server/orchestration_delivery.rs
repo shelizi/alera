@@ -101,7 +101,11 @@ impl ServerActor {
             && skips_auto_enter(self.agent_presence.agent_type(&session_id));
         let current_instance_id = self.sessions.get(&session_id).map(Session::instance_id);
         if current_instance_id != Some(session_instance_id) {
-            self.orchestration_delivery_in_flight.remove(&session_id);
+            // Teardown cleared the old instance's marker. A deferred Enter
+            // must never release a replacement instance's newer batch.
+            if current_instance_id.is_none() {
+                self.orchestration_delivery_in_flight.remove(&session_id);
+            }
             return;
         }
         if !message_ids.is_empty() && self.is_active_coordinator_handle(&session_id) {

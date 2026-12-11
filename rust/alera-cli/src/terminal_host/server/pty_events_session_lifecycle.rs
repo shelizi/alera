@@ -195,6 +195,73 @@ mod fault_isolation_tests {
     use crate::terminal_host::session::PtyEvent;
 
     #[tokio::test]
+    async fn deferred_enter_does_not_release_replacement_session_delivery() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = Session::driver_test_stub("same", 80, 24);
+        let old_instance = old.instance_id();
+        let mut replacement = Session::driver_test_stub("same", 80, 24);
+        let new_instance = replacement.instance_id();
+        assert_ne!(old_instance, new_instance);
+        let mut capture = replacement.capture_test_write_receipts();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::new(),
+            HashMap::from([("same".to_string(), replacement)]),
+        )
+        .await;
+        actor.orchestration_delivery_in_flight.insert("same".into());
+        actor
+            .agent_presence
+            .update("same", "codex".into(), AgentPresenceState::Done);
+
+        actor
+            .handle_orchestration_deferred_enter(
+                "same".into(),
+                old_instance,
+                vec!["old-message".into()],
+                true,
+            )
+            .await;
+        assert!(actor.orchestration_delivery_in_flight.contains("same"));
+        assert!(actor.agent_presence.is_injection_ready("same"));
+        assert!(capture().is_none(), "old Enter must not reach the new PTY");
+
+        actor
+            .handle_orchestration_deferred_enter(
+                "same".into(),
+                new_instance,
+                vec!["new-message".into()],
+                true,
+            )
+            .await;
+        let (completion, bytes, deferred) = capture().expect("new instance can submit");
+        assert!(matches!(
+            completion,
+            crate::terminal_host::session::PtyWriteCompletion::OrchestrationEnter {
+                session_instance_id, message_ids
+            } if session_instance_id == new_instance && message_ids == vec!["new-message".to_string()]
+        ));
+        assert_eq!(
+            bytes,
+            crate::terminal_host::orchestration::agent_prompt_injection::AGENT_PROMPT_SUBMIT
+        );
+        assert!(deferred.is_empty());
+        assert!(actor.orchestration_delivery_in_flight.contains("same"));
+
+        actor.sessions.remove("same");
+        actor
+            .handle_orchestration_deferred_enter(
+                "same".into(),
+                old_instance,
+                vec!["old-message".into()],
+                true,
+            )
+            .await;
+        assert!(!actor.orchestration_delivery_in_flight.contains("same"));
+        assert!(capture().is_none());
+    }
+
+    #[tokio::test]
     async fn crashing_pty_does_not_stop_another_terminal_session() {
         let dir = tempfile::tempdir().unwrap();
         let mut actor = test_actor(

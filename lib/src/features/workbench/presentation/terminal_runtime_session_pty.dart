@@ -96,7 +96,6 @@ extension _XtermTerminalSessionPty on _XtermTerminalSessionHandle {
             !_disposed &&
             _activePtyGeneration == generation &&
             identical(_ptySession, session);
-        await _refreshTerminalPulseState(session, isCurrent: isCurrent);
         if (!isCurrent()) {
           unawaited(sub.cancel());
           session.dispose();
@@ -110,6 +109,18 @@ extension _XtermTerminalSessionPty on _XtermTerminalSessionHandle {
         _running = !_exitedPtyGenerations.contains(generation);
         _prunePtyGenerationState();
         _notifySessionListeners();
+        // Pulse is supplementary Host state, not part of PTY readiness.
+        // Preserve the first-input ordering above and release the startup
+        // overlay even if this independent status RPC is delayed.
+        bool pulseIsCurrent() =>
+            isCurrent() &&
+            _running &&
+            !_exitedPtyGenerations.contains(generation);
+        if (pulseIsCurrent()) {
+          unawaited(
+            _refreshTerminalPulseState(session, isCurrent: pulseIsCurrent),
+          );
+        }
         return !_disposed &&
             _activePtyGeneration == generation &&
             identical(_ptySession, session);

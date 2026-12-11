@@ -76,8 +76,10 @@ class AleraCliTerminalShimService({
       'exit /b %ERRORLEVEL%',
       '',
     ].join('\r\n');
-    await _writeShimIfChanged(File(p.join(shimDir.path, 'alera.cmd')), content);
-    await _writeShimIfChanged(File(p.join(shimDir.path, 'alera.bat')), content);
+    await Future.wait(<Future<void>>[
+      _writeShimIfChanged(File(p.join(shimDir.path, 'alera.cmd')), content),
+      _writeShimIfChanged(File(p.join(shimDir.path, 'alera.bat')), content),
+    ]);
   }
 
   // A terminal launch may call this for every new tab. Avoid rewriting an

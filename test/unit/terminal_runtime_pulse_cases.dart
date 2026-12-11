@@ -1,6 +1,88 @@
 part of 'terminal_runtime_native_test.dart';
 
 void _registerTerminalRuntimePulseTests() {
+  test('initial Pulse RPC does not hold the startup spinner', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    final delayedStatus = Completer<TerminalPulseState>();
+    final pty = _FakeRecoverablePulseTerminalPtySession(
+      delayedStatus,
+      delayInitialStatus: true,
+    );
+    final runtime = XtermTerminalRuntime(
+      ptySessionFactory: _FakeTerminalPtySessionFactory(sessions: [pty]),
+      shellLaunchesBuilder: () => [_launch('shell', shell: '/bin/sh')],
+    );
+    addTearDown(runtime.dispose);
+    final session = runtime.sessionFor(workspace: _workspace(), tab: _tab());
+    try {
+      await session.ensureStarted().timeout(const Duration(seconds: 3));
+      expect(pty.statusCalls, 1);
+      expect(delayedStatus.isCompleted, isFalse);
+      expect(session.isStarting, isFalse);
+      expect(session.isRunning, isTrue);
+      expect(session.terminalPulseState.value.statusKnown, isFalse);
+      feedTerminalInputForTesting(session, 'ready');
+      expect(
+        utf8.decode(pty.writes.expand((bytes) => bytes).toList()),
+        'ready',
+      );
+      delayedStatus.complete(_armedPulseState);
+      await Future.pause(.zero);
+      expect(session.terminalPulseState.value.armed, isTrue);
+      expect(session.terminalPulseState.value.statusKnown, isTrue);
+    } finally {
+      if (!delayedStatus.isCompleted) delayedStatus.complete(_pulseState);
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  for (final source in ['configure', 'event', 'restart']) {
+    test('late initial Pulse status cannot overwrite $source', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final delayedStatus = Completer<TerminalPulseState>();
+      final recoveredStatus = Completer<TerminalPulseState>();
+      final pty = _FakeRecoverablePulseTerminalPtySession(
+        delayedStatus,
+        delayInitialStatus: true,
+        recoveryStatus: recoveredStatus.future,
+      );
+      final runtime = XtermTerminalRuntime(
+        ptySessionFactory: _FakeTerminalPtySessionFactory(sessions: [pty]),
+        shellLaunchesBuilder: () => [_launch('shell', shell: '/bin/sh')],
+      );
+      addTearDown(runtime.dispose);
+      final session = runtime.sessionFor(workspace: _workspace(), tab: _tab());
+      try {
+        await session.ensureStarted().timeout(const Duration(seconds: 3));
+        expect(session.terminalPulseState.value.statusKnown, isFalse);
+        if (source == 'configure') {
+          await session.configureTerminalPulse(
+            configuration: _pulseState.configuration,
+            armed: false,
+          );
+        } else if (source == 'event') {
+          pty._events.add(TerminalPtyPulseChangedEvent(_pulseState));
+          await Future.pause(.zero);
+        } else {
+          final restart = session.restart();
+          recoveredStatus.complete(_pulseState);
+          await restart.timeout(const Duration(seconds: 3));
+          expect(pty.statusCalls, 2);
+        }
+        expect(session.terminalPulseState.value.statusKnown, isTrue);
+        expect(session.terminalPulseState.value.armed, isFalse);
+        delayedStatus.complete(_armedPulseState);
+        await Future.pause(.zero);
+        expect(session.terminalPulseState.value.statusKnown, isTrue);
+        expect(session.terminalPulseState.value.armed, isFalse);
+      } finally {
+        if (!delayedStatus.isCompleted) delayedStatus.complete(_pulseState);
+        if (!recoveredStatus.isCompleted) recoveredStatus.complete(_pulseState);
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+
   test('input remains ordered across delayed initial pulse status', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     final delayedStatus = Completer<TerminalPulseState>();
@@ -59,6 +141,7 @@ void _registerTerminalRuntimePulseTests() {
       await Future.pause(.zero);
       delayedStatus.complete(_pulseState);
       await startup;
+      await Future.pause(.zero);
 
       expect(session.isRunning, isFalse);
       expect(session.supportsTerminalPulse, isFalse);
@@ -126,6 +209,7 @@ void _registerTerminalRuntimePulseTests() {
     final session = runtime.sessionFor(workspace: _workspace(), tab: _tab());
     try {
       await session.ensureStarted();
+      await Future.pause(.zero);
       expect(session.terminalPulseState.value.armed, isTrue);
 
       await session.restart();
@@ -161,6 +245,7 @@ class _FakeRecoverablePulseTerminalPtySession(
   final bool delayInitialStatus = false,
   final TerminalPulseState initialStatus = _pulseState,
   final Object? restartError,
+  final Future<TerminalPulseState>? recoveryStatus,
 }) extends _FakeTerminalPtySession
     implements RecoverableTerminalPtySession, TerminalPulsePtySession {
   int statusCalls = 0;
@@ -185,9 +270,12 @@ class _FakeRecoverablePulseTerminalPtySession(
   @override
   Future<TerminalPulseState> terminalPulseStatus() {
     statusCalls += 1;
-    return !delayInitialStatus && statusCalls == 1
-        ? Future<TerminalPulseState>.value(initialStatus)
-        : delayedStatus.future;
+    if (statusCalls == 1) {
+      return delayInitialStatus
+          ? delayedStatus.future
+          : Future<TerminalPulseState>.value(initialStatus);
+    }
+    return recoveryStatus ?? delayedStatus.future;
   }
 
   @override
