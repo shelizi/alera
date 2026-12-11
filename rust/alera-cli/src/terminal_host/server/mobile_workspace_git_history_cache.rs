@@ -353,6 +353,70 @@ mod tests {
     }
 
     #[test]
+    fn mobile_git_history_linear_prefix_experiment() {
+        // Diagnostic only: do not change the production walk until the
+        // bounded approach proves equivalent and materially faster.
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+        let mut ids = Vec::new();
+        for i in 0..1024 {
+            // Deliberately non-monotonic commit times: topology must win.
+            let sig = git2::Signature::new("Test", "test@example.invalid",
+                &git2::Time::new(1_700_000_000 + (i % 17) as i64, 0)).unwrap();
+            let parent = ids.last().map(|id| repo.find_commit(*id).unwrap());
+            let parents = parent.iter().collect::<Vec<_>>();
+            ids.push(repo.commit(None, &sig, &sig, &format!("commit {i}"), &tree, &parents).unwrap());
+        }
+        fn bounded(repo: &Repository, tip: Oid, count: usize) -> Result<Option<Vec<Oid>>, git2::Error> {
+            let mut result = Vec::with_capacity(count);
+            let mut next = Some(tip);
+            while result.len() < count {
+                let Some(id) = next else { break };
+                let commit = repo.find_commit(id)?;
+                if commit.parent_count() > 1 { return Ok(None); }
+                result.push(id);
+                next = commit.parent_ids().next();
+            }
+            Ok(Some(result))
+        }
+        let tip = *ids.last().unwrap();
+        for count in [61, 81, 501, 1001] {
+            let mut legacy = Vec::new();
+            let mut narrow = Vec::new();
+            for round in 0..5 {
+                for linear in [round % 2 == 0, round % 2 != 0] {
+                    let fresh = Repository::open(dir.path()).unwrap();
+                    assert!(eligible(&fresh));
+                    let start = Instant::now();
+                    let result = if linear {
+                        bounded(&fresh, tip, count).unwrap().unwrap()
+                    } else {
+                        build_walk(&fresh, Some(tip), std::iter::empty(), None).unwrap()
+                            .take(count).collect::<Result<Vec<_>, _>>().unwrap()
+                    };
+                    let elapsed = start.elapsed();
+                    if linear { narrow.push(elapsed); } else { legacy.push(elapsed); }
+                    assert!(result.iter().copied().eq(ids.iter().rev().copied().take(count)));
+                }
+            }
+            legacy.sort_unstable();
+            narrow.sort_unstable();
+            eprintln!("linear prefix {count}/1024 commits: revwalk {:?}; bounded {:?}", legacy[2], narrow[2]);
+        }
+        // A merge inside the requested prefix must decline the shortcut.
+        let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        let left = repo.find_commit(tip).unwrap();
+        let right = repo.find_commit(ids[900]).unwrap();
+        let merge = repo.commit(None, &sig, &sig, "merge", &tree, &[&left, &right]).unwrap();
+        assert!(bounded(&repo, merge, 61).unwrap().is_none());
+        let child = repo.commit(None, &sig, &sig, "after merge", &tree, &[&repo.find_commit(merge).unwrap()]).unwrap();
+        assert!(bounded(&repo, child, 2).unwrap().is_none());
+        assert_eq!(bounded(&repo, child, 1).unwrap().unwrap(), vec![child]);
+        assert_eq!(bounded(&repo, ids[0], 61).unwrap().unwrap(), vec![ids[0]]);
+    }
+
+    #[test]
     fn mobile_git_history_cache_speculative_error_does_not_fail_current_page() {
         let entries = || [
             Ok(oid(1)),
