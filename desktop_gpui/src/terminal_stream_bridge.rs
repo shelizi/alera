@@ -164,6 +164,8 @@ pub enum StreamViewUpdate {
     Output {
         identity: StreamSessionIdentity,
         bytes: Vec<u8>,
+        /// False for replay, buffered attach output, or snapshot fragments.
+        clipboard_live: bool,
     },
     AgentPresenceChanged {
         changes: Option<Vec<AgentPresenceChange>>,
@@ -236,8 +238,10 @@ pub enum StreamEvent {
 struct StreamSubscriptions {
     pending: HashMap<u64, StreamSessionIdentity>,
     resume_cursors: HashMap<u64, u64>,
+    replay_remaining: HashMap<String, u64>,
     pending_resizes: HashMap<u64, PendingObservedResize>,
     pending_composers: HashMap<u64, StreamSessionIdentity>,
+    pending_writes: HashSet<u64>,
     active: HashMap<String, StreamSessionIdentity>,
     rejected: HashSet<String>,
     buffered: HashMap<String, Vec<Vec<u8>>>,
@@ -268,6 +272,10 @@ impl StreamSubscriptions {
                 payload,
                 error,
             } => {
+                // Plain writes previously had no local receipt tracker.
+                // Remember completion so memory-driven recycle never drops
+                // a queued detached-window key frame.
+                self.pending_writes.remove(&request_id);
                 if let Some(identity) = self.pending_composers.remove(&request_id) {
                     let accepted = ok
                         && payload.is_object()
@@ -315,15 +323,18 @@ impl StreamSubscriptions {
                             && payload.get("resumed") == Some(&Value::Bool(true))
                             && payload.get("sessionId").and_then(Value::as_str) == Some(session_id.as_str()))
                     {
-                        let _ = end_cursor;
+                        let mut replay_remaining = end_cursor - from_cursor;
                         self.active.insert(session_id.clone(), identity.clone());
                         self.rejected.remove(&session_id);
                         let mut updates = vec![StreamViewUpdate::Resumed {
                             identity: identity.clone(), from_cursor, rows: rows as u16, cols: cols as u16,
                         }];
                         for bytes in self.buffered.remove(&session_id).unwrap_or_default() {
-                            updates.push(StreamViewUpdate::Output { identity: identity.clone(), bytes });
+                            replay_remaining = replay_remaining.saturating_sub(bytes.len() as u64);
+                            updates.push(StreamViewUpdate::Output { identity: identity.clone(), bytes, clipboard_live: false });
                         }
+                        self.replay_remaining.remove(&session_id);
+                        if replay_remaining > 0 { self.replay_remaining.insert(session_id, replay_remaining); }
                         return updates;
                     }
                     self.active.remove(&session_id);
@@ -354,6 +365,7 @@ impl StreamSubscriptions {
                         "Host cannot observe this existing Terminal".into()
                     }))];
                 }
+                self.replay_remaining.remove(&session_id);
                 let (cursor, bytes) = (cursor.unwrap(), bytes.unwrap());
                 let rows = payload
                     .get("snapshotRows")
@@ -383,15 +395,24 @@ impl StreamSubscriptions {
                     updates.push(StreamViewUpdate::Output {
                         identity: identity.clone(),
                         bytes,
+                        clipboard_live: false,
                     });
                 }
                 updates
             }
             StreamEvent::Output { session_id, data } => {
                 if let Some(identity) = self.active.get(&session_id).cloned() {
+                    // A resume reply can precede the terminal lane. Suppress
+                    // side effects for every frame touching replayed bytes.
+                    let clipboard_live = !self.replay_remaining.contains_key(&session_id);
+                    if let Some(remaining) = self.replay_remaining.get_mut(&session_id) {
+                        *remaining = remaining.saturating_sub(data.len() as u64);
+                        if *remaining == 0 { self.replay_remaining.remove(&session_id); }
+                    }
                     vec![StreamViewUpdate::Output {
                         identity,
                         bytes: data,
+                        clipboard_live,
                     }]
                 } else if self.pending.values().any(|it| it.session_id == session_id) {
                     let queue = self.buffered.entry(session_id.clone()).or_default();
@@ -867,6 +888,19 @@ impl NativeTerminalStreamBridge {
         }
     }
 
+    /// Do not recycle a sidecar while a reviewed observe/resize/composer
+    /// operation is awaiting its Host receipt. The old subscriptions are
+    /// released on disconnect; the Host PTYs themselves stay alive.
+    pub fn can_recycle_for_buffer_budget(&self)->bool {
+        self.subscriptions.pending.is_empty()
+            && self.subscriptions.pending_resizes.is_empty()
+            && self.subscriptions.pending_composers.is_empty()
+            && self.subscriptions.pending_writes.is_empty()
+            && !self.ready_updates.iter().any(|update|matches!(update,
+                StreamViewUpdate::ComposerReceipt{..} | StreamViewUpdate::ViewportResize{..}
+            ))
+    }
+
     pub fn stream_epoch(&self) -> &str {
         &self.lease_prefix
     }
@@ -892,9 +926,10 @@ impl NativeTerminalStreamBridge {
             return false;
         }
         let id = self.next_request_id();
-        self.requests
-            .try_send(observed_write_request(id, &identity, bytes))
-            .is_ok()
+        if self.requests.try_send(observed_write_request(id,&identity,bytes)).is_ok(){
+            self.subscriptions.pending_writes.insert(id);
+            true
+        }else{false}
     }
 
     /// Explicit Composer submission, separate from raw key writes. The
@@ -1019,6 +1054,7 @@ impl NativeTerminalStreamBridge {
                         self.ready_updates.push_front(StreamViewUpdate::Output {
                             identity: identity.clone(),
                             bytes: tail,
+                            clipboard_live: false,
                         });
                         remaining = 0;
                         result.push(StreamViewUpdate::Snapshot {
@@ -1042,10 +1078,11 @@ impl NativeTerminalStreamBridge {
                 StreamViewUpdate::Output {
                     identity,
                     mut bytes,
+                    clipboard_live,
                 } => {
                     if remaining == 0 {
                         self.ready_updates
-                            .push_front(StreamViewUpdate::Output { identity, bytes });
+                            .push_front(StreamViewUpdate::Output { identity, bytes, clipboard_live });
                         break;
                     }
                     if bytes.len() > remaining {
@@ -1053,12 +1090,13 @@ impl NativeTerminalStreamBridge {
                         self.ready_updates.push_front(StreamViewUpdate::Output {
                             identity: identity.clone(),
                             bytes: tail,
+                            clipboard_live,
                         });
                         remaining = 0;
                     } else {
                         remaining -= bytes.len();
                     }
-                    result.push(StreamViewUpdate::Output { identity, bytes });
+                    result.push(StreamViewUpdate::Output { identity, bytes, clipboard_live });
                 }
                 other => result.push(other),
             }
@@ -1092,6 +1130,18 @@ impl Drop for NativeTerminalStreamBridge {
 #[cfg(test)]
 mod subscription_tests {
     use super::*;
+
+    #[test]
+    fn memory_budget_plain_write_receipt_retires_only_matching_request(){
+        let mut subs=StreamSubscriptions::default();
+        subs.pending_writes.extend([17,18]);
+        let result=subs.process(StreamEvent::Response{request_id:17,ok:true,payload:json!({}),error:None});
+        assert!(result.is_empty());
+        assert!(!subs.pending_writes.contains(&17));
+        assert!(subs.pending_writes.contains(&18));
+        let _=subs.process(StreamEvent::Response{request_id:18,ok:false,payload:Value::Null,error:Some("rejected".into())});
+        assert!(subs.pending_writes.is_empty());
+    }
 
     #[test]
     fn agent_tab_add_and_reorder_do_not_restart_shared_stream() {
@@ -1150,7 +1200,7 @@ mod subscription_tests {
             &updates[1],
             StreamViewUpdate::SnapshotComplete { .. }
         ));
-        assert!(matches!(&updates[2], StreamViewUpdate::Output { bytes, .. } if bytes==b"new"));
+        assert!(matches!(&updates[2], StreamViewUpdate::Output { bytes, clipboard_live: false, .. } if bytes==b"new"));
         assert!(sessions.active("pty-1", "ws-1", "tab-1"));
         assert!(!sessions.active("pty-1", "wrong-worktree", "tab-1"));
     }
@@ -1172,11 +1222,32 @@ mod subscription_tests {
         });
         assert!(matches!(updates.as_slice(), [
             StreamViewUpdate::Resumed { identity: got, from_cursor:100, rows:24, cols:80 },
-            StreamViewUpdate::Output { identity: next, bytes }
+            StreamViewUpdate::Output { identity: next, bytes, clipboard_live: false }
         ] if got == &identity && next == &identity && bytes == b"abc"));
         assert!(sessions.active("pty-1", "ws-1", "tab-1"));
         let cmd = observe_request_with_cursor(18, "pty-1", "ws-1", "tab-1", "lease-2", Some(103));
         assert_eq!(cmd["payload"]["resumeCursor"], 103);
+    }
+
+    #[test]
+    fn osc52_resume_output_is_not_live_until_replayed_bytes_are_consumed() {
+        let mut sessions = StreamSubscriptions::default();
+        let identity = StreamSessionIdentity {
+            session_id: "pty-1".into(), workspace_id: "ws-1".into(),
+            tab_id: "tab-1".into(), lease_id: "lease-1".into(),
+        };
+        sessions.pending.insert(7, identity.clone());
+        sessions.resume_cursors.insert(7, 100);
+        let updates = sessions.process(StreamEvent::Response {
+            request_id:7, ok:true, error:None,
+            payload:json!({"sessionId":"pty-1","running":true,"created":false,"delta":true,
+                "resumed":true,"outputCursor":106,"snapshotRows":24,"snapshotCols":80}),
+        });
+        assert!(matches!(updates.as_slice(), [StreamViewUpdate::Resumed { .. }]));
+        for (data, live) in [(b"abc".as_slice(),false),(b"defnew".as_slice(),false),(b"fresh".as_slice(),true)] {
+            let updates = sessions.process(StreamEvent::Output { session_id: "pty-1".into(), data:data.to_vec() });
+            assert!(matches!(updates.as_slice(), [StreamViewUpdate::Output { clipboard_live, bytes, .. }] if *clipboard_live == live && bytes==data));
+        }
     }
 
     #[test]

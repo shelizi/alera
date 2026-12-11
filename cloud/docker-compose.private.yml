@@ -1,0 +1,106 @@
+# Separate project and volumes; never starts PostgreSQL.
+# Default mode publishes only a loopback HTTP gateway for an existing HTTPS proxy.
+name: alera-private
+services:
+  cloud:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: private
+    image: alera-cloud-private:local
+    command: ["private", "serve"]
+    user: "65532:65532"
+    init: true
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 20s
+    mem_limit: 512m
+    pids_limit: 128
+    environment:
+      ALERA_DEPLOYMENT_MODE: private
+      DATABASE_DRIVER: sqlite
+      ALERA_BIND: "127.0.0.1:6769"
+      ALERA_PRIVATE_PROXY_SOURCE: local
+      ALERA_SQLITE_PATH: /var/lib/alera-cloud/private.sqlite
+      ALERA_PUBLIC_BASE_URL: "https://${ALERA_PRIVATE_DOMAIN:?set ALERA_PRIVATE_DOMAIN in .env.private}"
+      ALERA_SIGNING_KEY_ID: "${ALERA_SIGNING_KEY_ID:-private-v1}"
+      ALERA_SIGNING_SEED_B64URL_FILE: /run/secrets/alera/signing-seed
+      ALERA_GOOGLE_CLIENT_ID: "${ALERA_GOOGLE_CLIENT_ID:-}"
+      ALERA_GOOGLE_CLIENT_SECRET_FILE: "${ALERA_GOOGLE_CLIENT_SECRET_FILE:-}"
+      ALERA_GITHUB_CLIENT_ID: "${ALERA_GITHUB_CLIENT_ID:-}"
+      ALERA_GITHUB_CLIENT_SECRET_FILE: "${ALERA_GITHUB_CLIENT_SECRET_FILE:-}"
+      RUST_LOG: alera_cloud=info
+      TOKIO_WORKER_THREADS: "2"
+    volumes:
+      - private-db:/var/lib/alera-cloud
+      - type: bind
+        source: ./private-secrets
+        target: /run/secrets/alera
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    # Published port belongs to Caddy in the shared network namespace.
+    # Never publish the Rust loopback API's port (6769).
+    ports:
+      - "127.0.0.1:${ALERA_PRIVATE_PROXY_PORT:-16769}:8080/tcp"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:6769/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile.private-proxy
+    image: alera-cloud-private-proxy:local
+    # Shares the Cloud loopback; the API never binds a container bridge address.
+    network_mode: "service:cloud"
+    depends_on:
+      cloud:
+        condition: service_healthy
+        restart: true
+    user: "65532:65532"
+    entrypoint: ["caddy"]
+    command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    init: true
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 20s
+    mem_limit: 128m
+    pids_limit: 64
+    environment:
+      GOMAXPROCS: "2"
+    volumes:
+      - private-caddy-data:/data
+      - private-caddy-config:/config
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  private-db:
+  private-caddy-data:
+  private-caddy-config:

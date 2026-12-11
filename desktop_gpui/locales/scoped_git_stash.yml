@@ -1,0 +1,21 @@
+_version: 2
+"Restore Stash":
+  en: "Restore Stash"
+  zh-TW: "還原暫藏"
+  zh-CN: "还原暂藏"
+  ja: "スタッシュを復元"
+"Confirm Stash":
+  en: "Confirm Stash"
+  zh-TW: "確認暫藏"
+  zh-CN: "确认暂藏"
+  ja: "スタッシュを確定"
+"Stash description (optional)":
+  en: "Stash description (optional)"
+  zh-TW: "暫藏說明（選填）"
+  zh-CN: "暂藏说明（选填）"
+  ja: "スタッシュの説明（任意）"
+"Stash all reviewed tracked changes? Untracked files stay in place.":
+  en: "Stash all reviewed tracked changes? Untracked files stay in place."
+  zh-TW: "暫藏所有已檢閱的追蹤變更？未追蹤檔案將保留。"
+  zh-CN: "暂藏所有已查看的跟踪变更？未跟踪文件将保留。"
+  ja: "確認済みの追跡対象の変更をすべてスタッシュしますか？未追跡ファイルは保持されます。"

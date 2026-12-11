@@ -19,6 +19,28 @@ void main() {
   });
 
   group('AleraAccountStatus', () {
+    test('parses private cloud state without enabling hosted services', () {
+      final status = AleraAccountStatus.fromRuntime(
+        accountStatus: const <String, Object?>{
+          'activeOrigin': 'https://private.example.test',
+          'nextStartOrigin': 'https://other.example.test',
+          'cloudEnabled': false,
+          'canEnable': false,
+          'restartRequired': true,
+          'environmentOverride': false,
+          'accountOperationPending': false,
+          'relayStatus': {'state': 'disabled'},
+        },
+        runtimeSettings: const <String, Object?>{},
+      );
+      expect(status.privateCloud?.activeOrigin, 'https://private.example.test');
+      expect(status.privateCloud?.restartRequired, isTrue);
+      expect(status.privateCloud?.enabled, isFalse);
+      expect(status.privateCloud?.canEnable, isFalse);
+      expect(status.privateCloud?.relayState, 'disabled');
+      expect(status.connected, isFalse);
+    });
+
     test('parses account identity and push preferences', () {
       final status = AleraAccountStatus.fromRuntime(
         accountStatus: <String, Object?>{

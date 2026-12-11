@@ -126,3 +126,103 @@ async fn relay_invalid_scope_lifetime_and_expiry_fail_before_network_access() {
     assert_eq!(count.load(Ordering::SeqCst), 0);
     server.abort();
 }
+
+fn call_claims() -> Value {
+    let now = chrono::Utc::now().timestamp();
+    json!({
+        "iss":"https://fixture.test", "aud":"alera-runtime-mcp",
+        "sub":"account", "accountId":"account", "runtimeId":"runtime",
+        "iat":now, "nbf":now-5, "exp":now+120, "jti":"call",
+        "grantId":"consent", "clientId":"https://client.example/metadata",
+        "clientName":"Fixture", "tool":"workspace_list", "access":"read"
+    })
+}
+
+fn call_token(key: &SigningKey, kid: &str, value: &Value, typ: &str) -> String {
+    let header = encode(serde_json::to_vec(&json!({"alg":"EdDSA", "typ":typ, "kid":kid})).unwrap());
+    let input = format!("{header}.{}", encode(serde_json::to_vec(value).unwrap()));
+    format!("{input}.{}", encode(key.sign(input.as_bytes()).to_bytes()))
+}
+
+#[tokio::test]
+async fn mcp_grants_share_jwks_but_are_not_mobile_relay_grants() {
+    let key = SigningKey::from_bytes(&[4; 32]);
+    let (verifier, _, count, server) = origin(jwks(&key, "one")).await;
+    let call = call_token(&key, "one", &call_claims(), "mcp-call+jwt");
+    let verified = verifier.verify_call(&call).await.unwrap();
+    assert_eq!(verified.account_id, "account");
+    assert_eq!(verified.runtime_id, "runtime");
+    assert_eq!(verified.tool, "workspace_list");
+    assert_eq!(
+        verified.access,
+        super::super::remote_mcp_policy::ToolAccess::Read
+    );
+    assert!(verifier.verify(&call).await.is_err());
+    let relay = token(&key, "one", &claims());
+    assert!(verifier.verify_call(&relay).await.is_err());
+    assert!(verifier.verify(&relay).await.is_ok());
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    server.abort();
+}
+
+#[tokio::test]
+async fn mcp_invalid_claims_are_rejected_before_key_fetch() {
+    let key = SigningKey::from_bytes(&[4; 32]);
+    let (verifier, _, count, server) = origin(jwks(&key, "one")).await;
+    let original = call_claims();
+    for (field, value) in [
+        ("aud", json!("alera-cloud")),
+        ("iss", json!("https://other.example")),
+        ("sub", json!("other-account")),
+        ("access", json!("admin")),
+        ("clientId", json!("x".repeat(2049))),
+        ("tool", json!("")),
+        ("runtimeId", json!("runtime\nother")),
+        ("exp", json!(0)),
+        ("exp", json!(original["iat"].as_i64().unwrap() + 121)),
+        ("nbf", json!(original["exp"].as_i64().unwrap() + 1)),
+        ("iat", json!(original["iat"].as_i64().unwrap() + 60)),
+    ] {
+        let mut invalid = original.clone();
+        invalid[field] = value;
+        assert!(
+            verifier
+                .verify_call(&call_token(&key, "one", &invalid, "mcp-call+jwt"))
+                .await
+                .is_err(),
+            "invalid {field}"
+        );
+    }
+    assert!(verifier
+        .verify_call(&call_token(&key, "one", &original, "at+jwt"))
+        .await
+        .is_err());
+    assert!(verifier.verify_call(&"x".repeat(16385)).await.is_err());
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+    server.abort();
+}
+
+#[tokio::test]
+async fn mcp_bad_signature_and_tampered_tool_are_rejected() {
+    let key = SigningKey::from_bytes(&[4; 32]);
+    let other = SigningKey::from_bytes(&[5; 32]);
+    let (verifier, _, _, server) = origin(jwks(&key, "one")).await;
+    let original = call_claims();
+    assert!(verifier
+        .verify_call(&call_token(&other, "one", &original, "mcp-call+jwt"))
+        .await
+        .is_err());
+    let signed = call_token(&key, "one", &original, "mcp-call+jwt");
+    let segments: Vec<_> = signed.split('.').collect();
+    let mut changed = original.clone();
+    changed["tool"] = json!("terminal_write");
+    let tampered = format!(
+        "{}.{}.{}",
+        segments[0],
+        encode(serde_json::to_vec(&changed).unwrap()),
+        segments[2]
+    );
+    assert!(verifier.verify_call(&tampered).await.is_err());
+    assert!(verifier.verify_call(&signed).await.is_ok());
+    server.abort();
+}

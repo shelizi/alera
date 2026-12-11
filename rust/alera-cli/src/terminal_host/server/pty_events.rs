@@ -2,6 +2,54 @@ use super::*;
 use crate::terminal_host::session::PtyEvent;
 
 impl ServerActor {
+    /// A reused session handle is not a process generation. On Windows the
+    /// previous ConPTY's ChildExited/Exit can be queued behind restart and
+    /// otherwise close the newly created input writer or remove its Tab.
+    /// Fence every reader/writer event by the immutable Session instance.
+    pub(super) async fn handle_pty_instance_event(
+        &mut self,
+        session_id: String,
+        instance_id: u64,
+        event: PtyEvent,
+    ) {
+        if self.sessions.get(&session_id).map(Session::instance_id) == Some(instance_id) {
+            self.handle_pty_event(session_id, event).await;
+        } else if let PtyEvent::InputWritten {
+            completion:
+                PtyWriteCompletion::ManagementAgentMessage {
+                    generation,
+                    action_id,
+                    session_instance_id,
+                    permit,
+                },
+            ..
+        } = &event
+        {
+            permit.revoke();
+            self.finish_management_agent_message(
+                &session_id,
+                *session_instance_id,
+                generation,
+                action_id,
+                Some("Original PTY changed before acknowledgment.".into()),
+            )
+            .await;
+        } else if let PtyEvent::InputWritten {
+            completion:
+                PtyWriteCompletion::ClientRequest {
+                    client_id,
+                    request_id,
+                },
+            ..
+        } = event
+        {
+            // The old write may have reached the old process. Settle the
+            // caller explicitly, but never retry it or touch the new PTY.
+            self.finish_terminal_client_write(&session_id,client_id,request_id,
+                Some("Terminal PTY changed before write completion; old write outcome is uncertain and was not replayed".into())).await;
+        }
+    }
+
     pub(super) async fn handle_pty_event(&mut self, session_id: String, pty_event: PtyEvent) {
         match pty_event {
             PtyEvent::Output(data) => self.handle_pty_output(session_id, data).await,
@@ -122,6 +170,22 @@ impl ServerActor {
         error: Option<String>,
     ) {
         match completion {
+            PtyWriteCompletion::ManagementAgentMessage {
+                generation,
+                action_id,
+                session_instance_id,
+                permit,
+            } => {
+                permit.revoke();
+                self.finish_management_agent_message(
+                    &session_id,
+                    session_instance_id,
+                    &generation,
+                    &action_id,
+                    error,
+                )
+                .await;
+            }
             PtyWriteCompletion::ClientRequest {
                 client_id,
                 request_id,
@@ -304,5 +368,73 @@ impl ServerActor {
             session.invalidate_checkpoint();
             session.queue_live_checkpoint(&self.history, self.config.scrollback_bytes as usize);
         }
+    }
+}
+
+#[cfg(test)]
+mod instance_fence_tests {
+    use super::super::actor_test_harness::{local_client, test_actor};
+    use super::*;
+
+    #[tokio::test]
+    async fn desktop_shell_restart_ignores_retired_pty_events_and_settles_old_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let (handle, mut receiver) = ClientHandle::test_channels();
+        let old = Session::driver_test_stub("same-handle", 80, 24).instance_id();
+        let mut current = Session::driver_test_stub("same-handle", 80, 24);
+        let live = current.instance_id();
+        current.append_output(b"new PTY");
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([(1, local_client(handle))]),
+            HashMap::from([("same-handle".into(), current)]),
+        )
+        .await;
+        let mut events = vec![
+            PtyEvent::Output(b"stale bytes".to_vec()),
+            PtyEvent::Error("old failure".into()),
+            PtyEvent::Exit(0),
+        ];
+        #[cfg(windows)]
+        events.insert(1, PtyEvent::ChildExited);
+        for event in events {
+            let (handled, ack) = std::sync::mpsc::sync_channel(1);
+            actor
+                .handle(ServerCommand::Pty {
+                    session_id: "same-handle".into(),
+                    instance_id: old,
+                    event,
+                    handled,
+                })
+                .await;
+            assert!(ack.try_recv().is_ok());
+        }
+        let session = &actor.sessions["same-handle"];
+        assert_eq!(session.instance_id(), live);
+        assert!(session.running());
+        assert_eq!(session.buffer.to_bytes(), b"new PTY");
+        assert!(receiver.try_recv().is_err());
+        let (handled, ack) = std::sync::mpsc::sync_channel(1);
+        actor
+            .handle(ServerCommand::Pty {
+                session_id: "same-handle".into(),
+                instance_id: old,
+                handled,
+                event: PtyEvent::InputWritten {
+                    completion: PtyWriteCompletion::ClientRequest {
+                        client_id: 1,
+                        request_id: 41,
+                    },
+                    error: None,
+                },
+            })
+            .await;
+        assert!(ack.try_recv().is_ok());
+        let response = receiver.try_recv().unwrap().as_json().unwrap();
+        assert_eq!(response["id"], 41);
+        assert_eq!(response["ok"], false);
+        assert!(response["error"].as_str().unwrap().contains("not replayed"));
+        assert_eq!(actor.sessions["same-handle"].instance_id(), live);
+        assert!(actor.sessions["same-handle"].running());
     }
 }

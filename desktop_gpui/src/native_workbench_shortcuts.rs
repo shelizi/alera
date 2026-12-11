@@ -63,6 +63,7 @@ impl Workbench {
             && self.explorer_action.is_none()
             && !self.sidebar_options_modal_open
             && self.global_agent_inspector.is_none()
+            && self.management_panel.as_ref().is_none_or(|panel| !panel.read(cx).is_open())
     }
 
     pub(super) fn reload_document_shortcut(

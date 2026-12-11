@@ -1,0 +1,734 @@
+//! Explicit mobile Management Agent surface. The desktop's machine-local
+//! policy grants access only to already authenticated mobile identities.
+//! Never forwards desktop adapter paths, arbitrary RPCs or unscoped runs.
+use super::{ClientKind, ServerActor};
+use crate::terminal_host::host_error::{HostError, HostResult};
+use alera_core::{
+    management_acp::ManagementProvider,
+    runtime::{ManagementMobileAccess, MobileDevicePermission},
+};
+use serde_json::{json, Value};
+
+const PREFIX: &str = "mobile.management.";
+fn denied() -> HostError {
+    HostError::unauthorized("Mobile Management Agent access is not authorized.")
+}
+
+fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> {
+    // (exact accepted fields, named session required, live generation required)
+    Some(match method {
+        "access" => (&[], false, false),
+        "attention" => (&[], false, false),
+        "sessions" => (&["includeArchived"], false, false),
+        "sessionStatus" | "startSession" | "flushHistory" => {
+            (&["managementSessionId"], true, false)
+        }
+        "actionReceipts" => (
+            &["managementSessionId", "beforeActionId", "actionId", "limit"],
+            true,
+            false,
+        ),
+        "sessionHistory" => (
+            &[
+                "managementSessionId",
+                "beforeSequence",
+                "afterSequence",
+                "limit",
+            ],
+            true,
+            false,
+        ),
+        "createSession" => (
+            &["managementSessionId", "provider", "title", "mcpEnabled"],
+            true,
+            false,
+        ),
+        "updateSession" => (
+            &[
+                "managementSessionId",
+                "expectedRevision",
+                "title",
+                "pinned",
+                "archived",
+            ],
+            true,
+            false,
+        ),
+        "events" => (
+            &["managementSessionId", "generation", "afterCursor", "limit"],
+            true,
+            true,
+        ),
+        "prompt" => (&["managementSessionId", "generation", "text"], true, true),
+        "cancel" => (&["managementSessionId", "generation", "turnId"], true, true),
+        "stop" => (&["managementSessionId", "generation"], true, true),
+        "permission" => (
+            &[
+                "managementSessionId",
+                "generation",
+                "turnId",
+                "permissionKey",
+                "optionId",
+            ],
+            true,
+            true,
+        ),
+        "actionDecision" => (
+            &[
+                "managementSessionId",
+                "generation",
+                "turnId",
+                "actionId",
+                "approved",
+            ],
+            true,
+            true,
+        ),
+        _ => return None,
+    })
+}
+fn canonical(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok_and(|u| u.to_string() == s))
+}
+fn validate(method: &str, payload: &Value) -> HostResult<()> {
+    let (fields, session, live) = mobile_fields(method).ok_or_else(denied)?;
+    if payload
+        .as_object()
+        .is_none_or(|p| p.keys().any(|key| !fields.contains(&key.as_str())))
+        || session && !canonical(&payload["managementSessionId"])
+        || live && !canonical(&payload["generation"])
+    {
+        return Err(HostError::format(
+            "Invalid named mobile management scope or request field.",
+        ));
+    }
+    Ok(())
+}
+fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
+    use ManagementMobileAccess::*;
+    match method {
+        "access" => true,
+        "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
+        | "events" => mode != Disabled,
+        "permission" | "actionDecision" => mode == Review,
+        "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
+        | "flushHistory" => matches!(mode, Control | Review),
+        _ => false,
+    }
+}
+fn project_status(view: &mut Value, review: bool) {
+    if let Some(live) = view.get_mut("live").and_then(Value::as_object_mut) {
+        // The native ID is an internal provider identifier; mobile only
+        // addresses Alera's saved session ID and live generation.
+        live.remove("sessionId");
+        let pending = live
+            .get("actions")
+            .and_then(Value::as_array)
+            .map_or(0, |rows| {
+                rows.iter()
+                    .filter(|r| r["status"] == "pendingApproval")
+                    .count()
+            })
+            + live
+                .get("permissions")
+                .and_then(Value::as_array)
+                .map_or(0, |rows| {
+                    rows.iter().filter(|r| r["submitted"] != true).count()
+                });
+        if !live.contains_key("pendingApprovals") {
+            live.insert("pendingApprovals".into(), json!(pending));
+        }
+        if !review {
+            live.remove("permissions");
+            live.remove("actions");
+        }
+    }
+    if let Some(record) = view.get_mut("record").and_then(Value::as_object_mut) {
+        // Preserve whether an original conversation exists without returning
+        // the provider's internal identifier to the phone.
+        let bound = record.get("nativeSessionId").is_some_and(Value::is_string);
+        record.remove("nativeSessionId");
+        record.insert("nativeSessionBound".into(), json!(bound));
+    }
+}
+fn project_events(page: &mut Value) {
+    if let Some(items) = page["items"].as_array_mut() {
+        for row in items {
+            // Keep every cursor, including omitted/replay updates, so the
+            // shared cache can validate contiguous incremental pages.
+            row["event"] = crate::management_agent::history_event(&row["event"])
+                .unwrap_or_else(|| json!({"kind":"remoteOmitted"}));
+            if row["event"]["kind"] == "managementActionResult" {
+                // Full review payloads are only exposed in live Review-mode
+                // status, never the cached remote transcript. Apply this
+                // projection identically to durable and incremental events.
+                row["event"] = json!({"kind":"managementActionResult",
+                    "actionId":row["event"]["actionId"],"status":row["event"]["status"]});
+            }
+        }
+    }
+}
+impl ServerActor {
+    async fn require_management_mobile(&self, client_id: u64) -> HostResult<()> {
+        self.require_auth(client_id)?;
+        let client = self
+            .clients
+            .get(&client_id)
+            .filter(|c| c.kind == ClientKind::Mobile)
+            .ok_or_else(denied)?;
+        let id = client
+            .mobile_device_id
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(denied)?;
+        if let Some(relay) = client.relay_client_id.as_deref() {
+            // Relay expiry/revocation is enforced by the existing encrypted
+            // transport before handle_line. Never trust cloudDeviceId alone.
+            if relay != id {
+                return Err(denied());
+            }
+        } else {
+            self.runtime_store
+                .find_mobile_device(id)
+                .await
+                .map_err(|_| HostError::state("Paired device unavailable."))?
+                .filter(|d| {
+                    d.revoked_at.is_none() && d.permission == MobileDevicePermission::FullControl
+                })
+                .ok_or_else(denied)?;
+        }
+        Ok(())
+    }
+    pub(super) async fn handle_mobile_management_request(
+        &mut self,
+        client_id: u64,
+        request_type: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        self.require_request_allowed(client_id, request_type)?;
+        self.require_management_mobile(client_id).await?;
+        let method = request_type.strip_prefix(PREFIX).ok_or_else(denied)?;
+        validate(method, payload)?;
+        let stored = self
+            .runtime_store
+            .management_preferences()
+            .await
+            .map_err(|_| HostError::state("Management preferences unavailable."))?;
+        let mode = stored.preferences.mobile_access;
+        if !permitted(mode, method) {
+            return Err(denied());
+        }
+        let review = mode == ManagementMobileAccess::Review;
+        let control = matches!(
+            mode,
+            ManagementMobileAccess::Control | ManagementMobileAccess::Review
+        );
+        if method == "access" {
+            let enabled = mode != ManagementMobileAccess::Disabled;
+            return Ok(
+                json!({"enabled":enabled,"mode":mode,"canControl":control,"canReview":review,
+                "defaultProvider":if enabled{json!(stored.preferences.default_provider)}else{Value::Null},
+                "mcpEnabled":enabled&&stored.preferences.mcp_enabled,
+                "providers":if enabled{json!(ManagementProvider::ALL)}else{json!([])}}),
+            );
+        }
+        if method == "createSession"
+            && payload["mcpEnabled"] == true
+            && !stored.preferences.mcp_enabled
+        {
+            return Err(HostError::unauthorized(
+                "Mobile cannot enable MCP beyond the Host's configured default.",
+            ));
+        }
+        if method == "actionDecision" {
+            // Exact named generation and one-time turn/action receipt are
+            // verified by the same desktop owner. No replacement payload.
+            return self
+                .dispatch_management_action_decision(client_id, payload)
+                .await;
+        }
+        let mut result = self
+            .dispatch_management_agent(&format!("managementAgent.{method}"), payload)
+            .await?;
+        match method {
+            "sessions" => {
+                if let Some(items) = result["items"].as_array_mut() {
+                    for row in items {
+                        project_status(row, review);
+                    }
+                }
+            }
+            "sessionStatus" | "createSession" | "updateSession" => {
+                project_status(&mut result, review)
+            }
+            "events" | "sessionHistory" => project_events(&mut result),
+            "startSession" | "stop" | "flushHistory" => {
+                if let Some(obj) = result.as_object_mut() {
+                    obj.remove("sessionId");
+                    if !review {
+                        obj.remove("permissions");
+                        obj.remove("actions");
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(result)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terminal_host::server::ClientState;
+    use crate::terminal_host::{
+        client::ClientHandle,
+        server::actor_test_harness::{local_client, mobile_client, test_actor},
+    };
+    use alera_core::runtime::MobileDevice;
+    use std::collections::HashMap;
+    fn uuid() -> String {
+        uuid::Uuid::new_v4().to_string()
+    }
+    #[test]
+    fn management_mobile_cached_action_events_exclude_full_review_payload() {
+        let event = json!({"kind":"managementActionResult","actionId":"action","status":"delivered",
+            "receipt":{"action":{"kind":"agentMessage","text":"private reviewed instruction","target":{"conversationId":"internal"}}}});
+        let mut live = json!({"items":[{"cursor":7,"event":event}]});
+        let mut stored = json!({"items":[{"sequence":22,"cursor":7,"event":event}]});
+        project_events(&mut live);
+        project_events(&mut stored);
+        assert_eq!(live["items"][0]["event"], stored["items"][0]["event"]);
+        assert_eq!(
+            live["items"][0]["event"],
+            json!({"kind":"managementActionResult","actionId":"action","status":"delivered"})
+        );
+        assert_eq!(stored["items"][0]["sequence"], 22);
+        assert!(!stored.to_string().contains("private reviewed instruction"));
+    }
+    #[tokio::test]
+    async fn management_mobile_desktop_share_one_exact_action_decision() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = ClientHandle::test_channels();
+        let (cli, _) = ClientHandle::test_channels();
+        let (phone, _) = ClientHandle::test_channels();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([
+                (1, ClientState::local(app, true)),
+                (2, local_client(cli)),
+                (3, mobile_client(phone, "phone")),
+            ]),
+            HashMap::new(),
+        )
+        .await;
+        actor
+            .runtime_store
+            .upsert_mobile_device(MobileDevice {
+                id: "phone".into(),
+                display_name: "Phone".into(),
+                token_hash: "hash".into(),
+                public_key_b64: None,
+                permission: MobileDevicePermission::FullControl,
+                paired_at: chrono::Utc::now(),
+                last_seen_at: None,
+                revoked_at: None,
+            })
+            .await
+            .unwrap();
+        let id = uuid();
+        let other = uuid();
+        for session in [&id, &other] {
+            actor.handle_management_agent_request(1,"managementAgent.createSession",
+                &json!({"managementSessionId":session,"provider":"claude","title":session,"mcpEnabled":true})).await.unwrap();
+        }
+        let (generation, token) = actor.management_agent.test_named_capability(&id);
+        let (other_generation, _) = actor.management_agent.test_named_capability(&other);
+        actor
+            .runtime_store
+            .begin_management_native_open(&id, &generation, None)
+            .await
+            .unwrap();
+        actor
+            .runtime_store
+            .bind_management_native_session(&id, &generation, "mobile-fixture-native", true)
+            .await
+            .unwrap();
+        actor
+            .runtime_store
+            .begin_management_native_open(&other, &other_generation, None)
+            .await
+            .unwrap();
+        actor
+            .runtime_store
+            .bind_management_native_session(
+                &other,
+                &other_generation,
+                "mobile-other-fixture-native",
+                true,
+            )
+            .await
+            .unwrap();
+        let turn = actor.management_agent.test_begin_action_turn(&generation);
+        actor
+            .management_agent
+            .test_begin_action_turn(&other_generation);
+        let proposal = actor
+            .handle_management_mcp_request(
+                2,
+                "managementMcp.call",
+                &json!({"generation":generation,"capability":token,"tool":"alera.propose_settings",
+                "arguments":{"changes":[{"path":"editor.tabSize","value":2}]}}),
+            )
+            .await
+            .unwrap();
+        let decision = json!({"managementSessionId":id,"generation":generation,"turnId":turn,
+            "actionId":proposal["actionId"],"approved":true});
+        let mut prefs = actor.runtime_store.management_preferences().await.unwrap();
+        prefs.preferences.mobile_access = ManagementMobileAccess::Control;
+        prefs = actor
+            .runtime_store
+            .compare_and_set_management_preferences(prefs.revision, prefs.preferences)
+            .await
+            .unwrap();
+        assert!(actor
+            .handle_mobile_management_request(3, "mobile.management.actionDecision", &decision)
+            .await
+            .is_err());
+        let view = actor
+            .handle_mobile_management_request(
+                3,
+                "mobile.management.sessionStatus",
+                &json!({"managementSessionId":id}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(view["live"]["pendingApprovals"], 1);
+        assert!(view["live"].get("actions").is_none());
+        let attention = actor
+            .handle_mobile_management_request(3, "mobile.management.attention", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(attention["pendingCount"], 1);
+        assert_eq!(attention["pendingSessions"][0]["managementSessionId"], id);
+        assert_eq!(attention["results"], json!([]));
+        prefs.preferences.mobile_access = ManagementMobileAccess::Review;
+        actor
+            .runtime_store
+            .compare_and_set_management_preferences(prefs.revision, prefs.preferences)
+            .await
+            .unwrap();
+        let view = actor
+            .handle_mobile_management_request(
+                3,
+                "mobile.management.sessionStatus",
+                &json!({"managementSessionId":id}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(view["live"]["actions"][0]["actionId"], proposal["actionId"]);
+        let list = actor
+            .handle_mobile_management_request(3, "mobile.management.sessions", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(
+            list["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["record"]["id"].as_str() == Some(id.as_str()))
+                .unwrap()["live"]["pendingApprovals"],
+            1
+        );
+        let mut wrong = decision.clone();
+        wrong["managementSessionId"] = json!(other);
+        assert!(actor
+            .handle_mobile_management_request(3, "mobile.management.actionDecision", &wrong)
+            .await
+            .is_err());
+        wrong = decision.clone();
+        wrong["generation"] = json!(other_generation);
+        assert!(actor
+            .handle_mobile_management_request(3, "mobile.management.actionDecision", &wrong)
+            .await
+            .is_err());
+        wrong = decision.clone();
+        wrong["turnId"] = json!(uuid());
+        assert!(actor
+            .handle_mobile_management_request(3, "mobile.management.actionDecision", &wrong)
+            .await
+            .is_err());
+        wrong = decision.clone();
+        wrong["action"] = json!({"kind":"settings","changes":[]});
+        assert!(actor
+            .handle_mobile_management_request(3, "mobile.management.actionDecision", &wrong)
+            .await
+            .is_err());
+        let receipt = actor
+            .handle_mobile_management_request(3, "mobile.management.actionDecision", &decision)
+            .await
+            .unwrap();
+        assert_eq!(receipt["status"], "applied");
+        assert_eq!(receipt["durableReceiptStored"], true);
+        let durable = actor
+            .runtime_store
+            .recent_management_action_receipts(&id, None)
+            .await
+            .unwrap();
+        assert_eq!(durable[0]["status"], "applied");
+        assert_eq!(durable[0]["actionId"], proposal["actionId"]);
+        let attention = actor
+            .handle_mobile_management_request(3, "mobile.management.attention", &json!({}))
+            .await
+            .unwrap();
+        assert_eq!(attention["pendingCount"], 0);
+        assert_eq!(attention["results"][0]["actionId"], proposal["actionId"]);
+        assert_eq!(attention["results"][0]["status"], "applied");
+        assert!(attention["results"][0].get("action").is_none());
+        let archive = actor
+            .handle_mobile_management_request(
+                3,
+                "mobile.management.actionReceipts",
+                &json!({"managementSessionId":id,"actionId":proposal["actionId"]}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(archive["items"][0]["status"], "applied");
+        assert!(archive["items"][0].get("action").is_none());
+        let cross = actor
+            .handle_mobile_management_request(
+                3,
+                "mobile.management.actionReceipts",
+                &json!({"managementSessionId":other,"actionId":proposal["actionId"]}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cross["items"], json!([]));
+        assert_eq!(
+            actor
+                .runtime_store
+                .desktop_shared_setting("editor.tabSize")
+                .await
+                .unwrap(),
+            2
+        );
+        // A second UI's stale click, even with all original identifiers,
+        // cannot consume the same action or apply settings again.
+        assert!(actor
+            .handle_management_action_decision(1, &decision)
+            .await
+            .is_err());
+        assert!(actor
+            .handle_mobile_management_request(3, "mobile.management.actionDecision", &decision)
+            .await
+            .is_err());
+        let view = actor
+            .handle_management_agent_request(
+                1,
+                "managementAgent.sessionStatus",
+                &json!({"managementSessionId":id}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(view["live"]["actions"][0]["status"], "applied");
+        actor
+            .runtime_store
+            .revoke_mobile_device("phone")
+            .await
+            .unwrap();
+        assert!(actor
+            .handle_mobile_management_request(
+                3,
+                "mobile.management.sessionStatus",
+                &json!({"managementSessionId":id})
+            )
+            .await
+            .is_err());
+    }
+    #[test]
+    fn management_mobile_exact_routes_and_projection() {
+        let s = uuid();
+        let g = uuid();
+        assert!(validate(
+            "prompt",
+            &json!({"managementSessionId":s,"generation":g,"text":"hi"})
+        )
+        .is_ok());
+        assert!(validate("prompt", &json!({"generation":g,"text":"hi"})).is_err());
+        assert!(validate(
+            "startSession",
+            &json!({"managementSessionId":s,"executable":"evil"})
+        )
+        .is_err());
+        assert!(validate(
+            "actionDecision",
+            &json!({"managementSessionId":s,"generation":g,"approved":true,"action":{}})
+        )
+        .is_err());
+        for name in [
+            "start",
+            "status",
+            "setPreferences",
+            "providers",
+            "preferences",
+            "managementMcp.toolsCall",
+        ] {
+            assert!(!permitted(ManagementMobileAccess::Review, name));
+        }
+        assert!(!permitted(ManagementMobileAccess::Control, "permission"));
+        let mut page = json!({"items":[{"cursor":1,"event":{"kind":"update","update":{"sessionUpdate":"tool_call","title":"Test","rawInput":{"secret":"no"}}}},
+            {"cursor":2,"event":{"kind":"update","replay":true,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old"}}}}]});
+        project_events(&mut page);
+        assert!(page["items"][0]["event"]["update"]
+            .get("rawInput")
+            .is_none());
+        assert_eq!(page["items"][1]["cursor"], 2);
+        assert_eq!(page["items"][1]["event"]["kind"], "remoteOmitted");
+        let mut status = json!({"record":{"nativeSessionId":"internal"},"live":{"sessionId":"internal","actions":[{"status":"pendingApproval"}],"permissions":[{"params":{"secret":"hidden"},"submitted":false}]}});
+        project_status(&mut status, false);
+        assert_eq!(status["live"]["pendingApprovals"], 2);
+        assert!(status["live"].get("permissions").is_none());
+        assert_eq!(status["record"]["nativeSessionBound"], true);
+        assert!(status["record"].get("nativeSessionId").is_none());
+    }
+
+    #[tokio::test]
+    async fn management_mobile_opt_in_scope_and_revocation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = ClientHandle::test_channels();
+        let (cli, _) = ClientHandle::test_channels();
+        let (phone, _) = ClientHandle::test_channels();
+        let (other, _) = ClientHandle::test_channels();
+        let (relay, _) = ClientHandle::test_channels();
+        let (forged, _) = ClientHandle::test_channels();
+        let mut relay = mobile_client(relay, "relay");
+        relay.relay_client_id = Some("relay".into());
+        let mut forged = mobile_client(forged, "other");
+        forged.relay_client_id = Some("relay".into());
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([
+                (1, ClientState::local(app, true)),
+                (2, local_client(cli)),
+                (3, mobile_client(phone, "phone")),
+                (4, mobile_client(other, "other")),
+                (5, relay),
+                (6, forged),
+            ]),
+            HashMap::new(),
+        )
+        .await;
+        actor
+            .runtime_store
+            .upsert_mobile_device(MobileDevice {
+                id: "phone".into(),
+                display_name: "Phone".into(),
+                token_hash: "hash".into(),
+                public_key_b64: None,
+                permission: MobileDevicePermission::FullControl,
+                paired_at: chrono::Utc::now(),
+                last_seen_at: None,
+                revoked_at: None,
+            })
+            .await
+            .unwrap();
+        let access = "mobile.management.access";
+        let sessions = "mobile.management.sessions";
+        let create = "mobile.management.createSession";
+        assert_eq!(
+            actor
+                .handle_mobile_management_request(3, access, &json!({}))
+                .await
+                .unwrap()["enabled"],
+            false
+        );
+        assert!(actor
+            .handle_mobile_management_request(3, sessions, &json!({}))
+            .await
+            .is_err());
+        for client in [1, 2, 4, 6] {
+            assert!(actor
+                .handle_mobile_management_request(client, access, &json!({}))
+                .await
+                .is_err());
+        }
+        let id = uuid();
+        let creation = json!({"managementSessionId":id,"provider":"claude","title":"Phone","mcpEnabled":false});
+        let mut snapshot = actor.runtime_store.management_preferences().await.unwrap();
+        for mode in [
+            ManagementMobileAccess::ReadOnly,
+            ManagementMobileAccess::Control,
+            ManagementMobileAccess::Review,
+        ] {
+            snapshot.preferences.mobile_access = mode;
+            snapshot = actor
+                .runtime_store
+                .compare_and_set_management_preferences(snapshot.revision, snapshot.preferences)
+                .await
+                .unwrap();
+            assert!(actor
+                .handle_mobile_management_request(3, sessions, &json!({}))
+                .await
+                .is_ok());
+            let access = actor
+                .handle_mobile_management_request(5, access, &json!({}))
+                .await
+                .unwrap();
+            assert_eq!(
+                access["canControl"],
+                mode != ManagementMobileAccess::ReadOnly
+            );
+            assert_eq!(access["canReview"], mode == ManagementMobileAccess::Review);
+            assert!(access.get("adapterPaths").is_none());
+            assert_eq!(
+                actor
+                    .handle_mobile_management_request(3, create, &creation)
+                    .await
+                    .is_ok(),
+                mode != ManagementMobileAccess::ReadOnly
+            );
+        }
+        assert_eq!(
+            actor
+                .handle_mobile_management_request(3, sessions, &json!({}))
+                .await
+                .unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(actor
+            .handle_management_agent_request(3, "managementAgent.sessions", &json!({}))
+            .await
+            .is_err());
+        assert!(actor
+            .handle_management_mcp_request(3, "managementMcp.inventory", &json!({}))
+            .await
+            .is_err());
+        actor
+            .runtime_store
+            .revoke_mobile_device("phone")
+            .await
+            .unwrap();
+        assert!(actor
+            .handle_mobile_management_request(3, sessions, &json!({}))
+            .await
+            .is_err());
+        assert!(actor
+            .handle_mobile_management_request(5, sessions, &json!({}))
+            .await
+            .is_ok());
+        snapshot.preferences.mobile_access = ManagementMobileAccess::Disabled;
+        actor
+            .runtime_store
+            .compare_and_set_management_preferences(snapshot.revision, snapshot.preferences)
+            .await
+            .unwrap();
+        assert!(actor
+            .handle_mobile_management_request(5, sessions, &json!({}))
+            .await
+            .is_err());
+    }
+}

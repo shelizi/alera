@@ -72,11 +72,15 @@ final class MobileTerminalLineHistory implements MobileRemoteTerminalHistory {
   }
 
   final Map<String, Object?> window;
+  @override
   final int beforeCursor;
   final Future<Map<String, Object?>> Function(Map<String, Object?>, int) _read;
+  @override
   int get startCursor => window['startCursor'] as int;
+  @override
   int get cols => window['cols'] as int;
 
+  @override
   Future<MobileTerminalLinePage> previous(int before) async {
     if (before <= startCursor || before > beforeCursor) {
       throw ArgumentError('Invalid line-history cursor');
@@ -118,7 +122,9 @@ final class MobileTerminalLinePage implements MobileRemoteTerminalPage {
     this.rowCount,
     Uint8List bytes,
   ) : bytes = bytes.asUnmodifiableView();
+  @override
   final MobileTerminalLineHistory source;
+  @override
   final int startCursor, endCursor, rowCount;
   final Uint8List bytes;
 }
@@ -141,8 +147,9 @@ int _certify(List<int> data, int cols, {required bool completeLines}) {
     switch (state) {
       case 0:
         if (byte >= 32 && byte <= 126) {
-          if (++width >= cols)
+          if (++width >= cols) {
             throw const FormatException('Wrapped line checkpoint');
+          }
         } else if (byte == 13 && !styled) {
           state = 1;
         } else if (byte == 27) {
@@ -156,8 +163,9 @@ int _certify(List<int> data, int cols, {required bool completeLines}) {
         width = 0;
         state = 0;
       case 2:
-        if (byte != 91)
+        if (byte != 91) {
           throw const FormatException('Unsupported VT checkpoint');
+        }
         sgr.clear();
         state = 3;
       case 3:

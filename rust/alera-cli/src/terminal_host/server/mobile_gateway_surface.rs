@@ -56,6 +56,8 @@ use super::request_route_policy::request_route_policy;
 /// capability is in it: features are independent of release versions and of
 /// the negotiated wire range. An omission leaves phones on the older code path.
 pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
+    "mobileManagementAgentV1",
+    "mobileManagementAttentionV1",
     "configurationSyncV1",
     "relayAuthorizationRenewalV1",
     RUNTIME_HOST_CAPABILITY,
@@ -107,6 +109,8 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_CODEX_WORKSPACE_FILES_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_SEARCH_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_CURSOR_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_FILENAME_CURSOR_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_FILENAME_REFRESH_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_OPTIONS_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DIFF_SNAPSHOT_CAPABILITY,
@@ -425,6 +429,17 @@ mod mobile_codex_file_surface_tests {
         for route in ["mobile.workspaceContent.start", "mobile.workspaceContent.next", "mobile.workspaceContent.cancel"] {
             assert!(mobile_request_allowed(route), "{route}");
         }
+    }
+
+    #[test]
+    fn mobile_filename_search_advertises_only_registered_routes() {
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(
+            &crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_FILENAME_CURSOR_CAPABILITY
+        ));
+        for route in ["mobile.workspaceFilename.start", "mobile.workspaceFilename.next", "mobile.workspaceFilename.cancel"] {
+            assert!(mobile_request_allowed(route), "{route}");
+        }
+        assert!(!mobile_request_allowed("mobile.workspaceFilename.write"));
     }
 
     #[test]

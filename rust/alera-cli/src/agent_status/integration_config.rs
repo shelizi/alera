@@ -125,7 +125,7 @@ pub(super) fn install_claude_hooks_into(settings: &mut Map<String, Value>, scrip
     let hooks = object_field(settings, "hooks");
     for (event, matcher) in CLAUDE_HOOK_EVENTS {
         let command = claude_managed_command(script, event);
-        let mut definitions = clean_managed_definitions(hooks.remove(*event));
+        let mut definitions = clean_claude_definitions(hooks.remove(*event));
         definitions.push(managed_hook_definition(*matcher, &command));
         hooks.insert((*event).to_string(), Value::Array(definitions));
     }
@@ -671,6 +671,36 @@ pub(super) fn clean_managed_definitions(value: Option<Value>) -> Vec<Value> {
         .into_iter()
         .filter(|definition| !is_alera_managed_definition(definition))
         .collect()
+}
+
+// Preserve user hooks sharing a matcher with a managed Claude hook.
+pub(super) fn clean_claude_definitions(value: Option<Value>) -> Vec<Value> {
+    value
+        .and_then(|value| value.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|mut definition| {
+            if let Some(handlers) = definition.get_mut("hooks").and_then(Value::as_array_mut) {
+                let had = handlers.len();
+                handlers.retain(|handler| !is_managed_claude_handler(handler));
+                if had > 0 && handlers.is_empty() {
+                    return None;
+                }
+                Some(definition)
+            } else if is_managed_claude_handler(&definition) {
+                None
+            } else {
+                Some(definition)
+            }
+        })
+        .collect()
+}
+
+fn is_managed_claude_handler(handler: &Value) -> bool {
+    ["command", "bash", "powershell"]
+        .into_iter()
+        .filter_map(|key| handler.get(key).and_then(Value::as_str))
+        .any(|command| command.contains(MANAGED_MARKER) || command.contains("alera-claude-hook."))
 }
 
 pub(super) fn is_alera_managed_definition(definition: &Value) -> bool {

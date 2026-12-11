@@ -104,6 +104,12 @@ bool Win32DocumentPreview::Load() {
       ::GetProcAddress(module_, "alera_preview_search_poll"));
   auto search_cancel = reinterpret_cast<CloseFn>(
       ::GetProcAddress(module_, "alera_preview_search_cancel"));
+  auto navigate = reinterpret_cast<NavigateFn>(
+      ::GetProcAddress(module_, "alera_preview_navigate"));
+  auto navigation_status = reinterpret_cast<FailureFn>(
+      ::GetProcAddress(module_, "alera_preview_navigation_status"));
+  auto navigation_cancel = reinterpret_cast<CloseFn>(
+      ::GetProcAddress(module_, "alera_preview_navigation_cancel"));
   auto close = reinterpret_cast<CloseFn>(
       ::GetProcAddress(module_, "alera_preview_close"));
   auto sweep = reinterpret_cast<SweepFn>(
@@ -120,6 +126,9 @@ bool Win32DocumentPreview::Load() {
   search_start_ = search_start;
   search_poll_ = search_poll;
   search_cancel_ = search_cancel;
+  navigate_ = navigate;
+  navigation_status_ = navigation_status;
+  navigation_cancel_ = navigation_cancel;
   close_ = close;
   sweep_ = sweep;
   close_all_ = close_all;
@@ -142,6 +151,34 @@ void Win32DocumentPreview::HandleCall(
     std::unique_ptr<flutter::MethodResult<Value>> result) {
   const auto* args = std::get_if<Map>(call.arguments());
   const auto& method = call.method_name();
+  if (method == "navigate" || method == "navigationStatus" ||
+      method == "navigationCancel") {
+    const auto id = args ? Number(*args, "id") : std::nullopt;
+    if (!id || *id <= 0 || !navigate_ || !navigation_status_ ||
+        !navigation_cancel_) {
+      result->Success(Value(int32_t{3}));
+      return;
+    }
+    const auto token = static_cast<uint64_t>(*id);
+    if (method == "navigationCancel") {
+      navigation_cancel_(token);
+      result->Success();
+      return;
+    }
+    if (method == "navigationStatus") {
+      result->Success(Value(navigation_status_(token)));
+      return;
+    }
+    const auto* value = Find(*args, "request");
+    const auto* request = value ? std::get_if<std::string>(value) : nullptr;
+    if (!request || request->empty() || request->size() > 4096) {
+      result->Success(Value(int32_t{3}));
+      return;
+    }
+    result->Success(Value(navigate_(token,
+        reinterpret_cast<const uint8_t*>(request->data()), request->size())));
+    return;
+  }
   if (method == "searchStart") {
     const auto root = args ? Path(*args, "root") : std::nullopt;
     const auto path = args ? Path(*args, "path") : std::nullopt;

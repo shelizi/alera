@@ -208,6 +208,7 @@ fn broadcast_hints(root: &Path, keys: &[Key], broad: bool) {
 /// The persistent index still verifies the current handle's file identity and
 /// change time on every lookup, including when no cursor was subscribed.
 pub(super) fn note_written_path(root: &Path, relative: &str) {
+    super::mobile_workspace_filename_cursor::registry().invalidate_path(&root.join(relative));
     super::mobile_workspace_git_status_preview::invalidate_root(root);
     if let Some(key) = relative_key(Path::new(relative)) {
         broadcast_hints(root, &[key], false);
@@ -218,6 +219,24 @@ pub(super) fn note_written_path(root: &Path, relative: &str) {
 
 pub(super) fn note_change(root: &Path, event: Option<&Event>) {
     use notify::event::{CreateKind, ModifyKind, RemoveKind};
+    let filename_cache = super::mobile_workspace_filename_cursor::registry();
+    match event {
+        None => filename_cache.invalidate_root(root),
+        Some(event) if event.need_rescan() || event.paths.is_empty() => {
+            filename_cache.invalidate_root(root);
+        }
+        Some(event) if !matches!(event.kind, EventKind::Access(_)) => {
+            for path in &event.paths {
+                match path.strip_prefix(root) {
+                    Ok(relative) if !relative.as_os_str().is_empty()
+                        && !is_protected_workspace_path(relative) => filename_cache.invalidate_path(path),
+                    Ok(relative) if is_protected_workspace_path(relative) => {}
+                    _ => filename_cache.invalidate_root(root),
+                }
+            }
+        }
+        Some(_) => {}
+    }
     let Some(event) = event else {
         broadcast_hints(root, &[], true);
         return;

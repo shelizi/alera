@@ -21,7 +21,8 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitIgnoreClient,
         MobileWorkspaceGitStatusPreviewClient,
         MobileWorkspaceContentSearchClient,
-        MobileWorkspaceContentOptionsClient {
+        MobileWorkspaceContentOptionsClient,
+        MobileWorkspaceFilenameCursorClient {
   Set<String> get runtimeCapabilities;
   final _gitListDelta = MobileGitListDeltaCache();
   final _gitDiffSnapshot = MobileGitDiffSnapshotCache();
@@ -423,6 +424,101 @@ mixin MobileRuntimeCodexWorkspaceRequests
 
   bool get supportsCodexWorkspaceFiles =>
       runtimeCapabilities.contains(mobileCodexWorkspaceFilesCapability);
+
+  @override
+  bool get supportsWorkspaceFilenameCursor =>
+      supportsWorkspaceDirectoryBrowse &&
+      runtimeCapabilities.contains(mobileWorkspaceFilenameCursorCapability);
+
+  @override
+  bool get supportsWorkspaceFilenameRefresh =>
+      supportsWorkspaceFilenameCursor &&
+      runtimeCapabilities.contains(mobileWorkspaceFilenameRefreshCapability);
+
+  void _requireFilenameCursor() {
+    if (!supportsWorkspaceFilenameCursor) {
+      throw UnsupportedError('Update the paired runtime for paged filename search.');
+    }
+  }
+
+  @override
+  Future<MobileWorkspaceFilenameCursorPage> startWorkspaceFilenameCursor({
+    required String workspaceId,
+    required String query,
+    required bool showHidden,
+    bool fresh = false,
+  }) async {
+    _requireFilenameCursor();
+    if (fresh && !supportsWorkspaceFilenameRefresh) {
+      throw UnsupportedError('The paired runtime cannot refresh filename snapshots.');
+    }
+    if (workspaceId.isEmpty || !validMobileFilenameCursorQuery(query)) {
+      throw ArgumentError('Invalid filename search scope');
+    }
+    final payload = await requestMap('mobile.workspaceFilename.start', {
+      'workspaceId': workspaceId,
+      'query': query,
+      'showHidden': showHidden,
+      if (fresh) 'fresh': true,
+    }, const Duration(seconds: 30));
+    try {
+      final page = MobileWorkspaceFilenameCursorPage.fromJson(payload);
+      if (page.workspaceId != workspaceId || page.query != query ||
+          page.showHidden != showHidden || page.page != 0 ||
+          (fresh && payload['fresh'] != true)) {
+        throw const FormatException('Filename search identity mismatch');
+      }
+      return page;
+    } on FormatException {
+      final id = payload['sessionId'];
+      if (id is String && RegExp(r'^[0-9a-f-]{36}$').hasMatch(id)) {
+        try {
+          await cancelWorkspaceFilenameCursor(id);
+        } on Object {
+          // A disconnect or server-side expiry releases the cursor.
+        }
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<MobileWorkspaceFilenameCursorPage> nextWorkspaceFilenameCursor(
+    MobileWorkspaceFilenameCursorPage previous,
+  ) async {
+    _requireFilenameCursor();
+    if (!previous.hasMore || previous.page >= 0xfffffffe) {
+      throw StateError('Filename search has no next page');
+    }
+    final page = MobileWorkspaceFilenameCursorPage.fromJson(
+      await requestMap('mobile.workspaceFilename.next', {
+        'workspaceId': previous.workspaceId,
+        'sessionId': previous.sessionId,
+        'page': previous.page + 1,
+      }, const Duration(seconds: 30)),
+    );
+    if (page.sessionId != previous.sessionId ||
+        page.workspaceId != previous.workspaceId ||
+        page.query != previous.query ||
+        page.showHidden != previous.showHidden ||
+        page.page != previous.page + 1 ||
+        page.scannedDirectories < previous.scannedDirectories ||
+        page.scannedEntries < previous.scannedEntries) {
+      throw const FormatException('Filename search page identity mismatch');
+    }
+    return page;
+  }
+
+  @override
+  Future<void> cancelWorkspaceFilenameCursor(String sessionId) async {
+    _requireFilenameCursor();
+    final payload = await requestMap('mobile.workspaceFilename.cancel', {
+      'sessionId': sessionId,
+    }, const Duration(seconds: 10));
+    if (payload['sessionId'] != sessionId || payload['cancelled'] != true) {
+      throw const FormatException('Filename search cancellation not acknowledged');
+    }
+  }
 
   @override
   bool get supportsWorkspaceContentSearch =>

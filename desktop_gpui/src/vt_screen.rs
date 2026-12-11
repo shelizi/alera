@@ -431,6 +431,7 @@ pub struct VtScreen {
     cols: u16,
     scrollback_lines: usize,
     resize_probe: ConptyResizeProbe,
+    osc52: crate::terminal_osc52::Osc52Probe,
     search_revision: AtomicU64,
     #[cfg(feature = "ghostty-vt-experiment")]
     pub(crate) ghostty: RefCell<Option<crate::ghostty_stream_mirror::GhosttyStreamMirror>>,
@@ -485,6 +486,7 @@ impl VtScreen {
             cols,
             scrollback_lines,
             resize_probe: ConptyResizeProbe::default(),
+            osc52: crate::terminal_osc52::Osc52Probe::default(),
             search_revision: AtomicU64::new(next_search_revision()),
             #[cfg(feature = "ghostty-vt-experiment")]
             ghostty: RefCell::new(None),
@@ -652,6 +654,17 @@ impl VtScreen {
     }
 
     pub fn feed(&mut self, text: &str) {
+        let _ = self.feed_with_osc52(text, false);
+    }
+
+    pub fn invalidate_pending_osc52(&mut self) {
+        self.osc52.invalidate();
+    }
+
+    /// History and ordinary rendering use feed(), with effects disabled.
+    /// Only the caller that verified a fresh foreground stream may opt in.
+    pub fn feed_with_osc52(&mut self, text: &str, allow: bool) -> Option<String> {
+        let clipboard = self.osc52.feed(text.as_bytes(), allow);
         if !text.is_empty() {
             self.search_revision.store(next_search_revision(), Ordering::Relaxed);
         }
@@ -669,6 +682,7 @@ impl VtScreen {
             }
         }
         self.processor.advance(&mut self.terminal, &bytes[start..]);
+        clipboard
     }
 
     pub fn reset(&mut self) {
@@ -707,6 +721,15 @@ impl VtScreen {
         #[cfg(feature = "ghostty-vt-experiment")]
         if let Some(rows) = self.try_visible(|m| Ok(m.vt.scrollback()?.available)) { return rows; }
         self.terminal.grid().history_size()
+    }
+
+    /// Estimate live cell storage in both grids and primary scrollback.
+    /// Allocator slack, extended graphemes and renderer caches are not RSS.
+    pub fn estimated_buffer_bytes(&self) -> usize {
+        let lines=self.scrollback_available().saturating_add(usize::from(self.rows)*2);
+        lines.saturating_mul(
+            usize::from(self.cols).saturating_mul(std::mem::size_of::<Cell>()).saturating_add(32),
+        )
     }
 
     /// Scroll only the standard terminal buffer, never a full-screen TUI's

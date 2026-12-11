@@ -14,7 +14,7 @@ use super::ai_assist_command_execution::run_command_capture;
 use super::ai_assist_fx_plan::plan_fx_command;
 use super::ai_assist_grok_plan::plan_grok_command;
 use super::ai_assist_model_defaults::default_model;
-use super::ai_assist_open_code::open_code_run_arguments;
+use super::ai_assist_open_code::{open_code_run_arguments, OpenCodeGeneration};
 use super::ai_assist_workspace_identity::{parse_workspace_identity, workspace_identity_prompt};
 use super::host_service_requests::required_non_blank;
 use super::{ServerActor, ServerCommand};
@@ -458,7 +458,7 @@ pub(super) fn plan_command(
         }
         "opencode" | "opencode2" => (
             agent,
-            open_code_run_arguments(model, thinking),
+            open_code_run_arguments(model, thinking, if agent == "opencode2" { OpenCodeGeneration::V2 } else { OpenCodeGeneration::V1 }),
             Some(prompt.to_string()),
             if agent == "opencode2" {
                 "OpenCode 2"

@@ -21,6 +21,7 @@ class WorkspaceTabNavigatorScreen extends ConsumerStatefulWidget {
     required this.selectedTabId,
     required this.canOpen,
     required this.protectedIds,
+    this.onChoose,
   });
 
   final String hostId;
@@ -29,6 +30,7 @@ class WorkspaceTabNavigatorScreen extends ConsumerStatefulWidget {
   final String? selectedTabId;
   final bool Function(WorkspaceTabSummary) canOpen;
   final Set<String> protectedIds;
+  final ValueChanged<MobileTabNavigatorSelection>? onChoose;
 
   @override
   ConsumerState<WorkspaceTabNavigatorScreen> createState() =>
@@ -74,8 +76,15 @@ class _WorkspaceTabNavigatorScreenState
     _ => Icons.tab,
   };
 
-  void _choose(WorkspaceTabSummary tab, {required bool actions}) =>
-      Navigator.of(context).pop((tab: tab, actions: actions));
+  void _choose(WorkspaceTabSummary tab, {required bool actions}) {
+    final selection = (tab: tab, actions: actions);
+    final onChoose = widget.onChoose;
+    if (onChoose != null) {
+      onChoose(selection);
+    } else {
+      Navigator.of(context).pop(selection);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -118,7 +127,10 @@ class _WorkspaceTabNavigatorScreenState
     }).toList();
     final available = tabs is AsyncData<List<WorkspaceTabSummary>>;
     return Scaffold(
-      appBar: AppBar(title: const Text('Workspace tabs')),
+      appBar: AppBar(
+        automaticallyImplyLeading: widget.onChoose == null,
+        title: const Text('Workspace tabs'),
+      ),
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

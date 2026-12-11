@@ -44,6 +44,8 @@ class _Host implements MobileRuntimeClient {
   bool get supportsNestedGitScope => false;
   @override
   bool get supportsWorkspaceDirectoryBrowse => true;
+  @override
+  bool get supportsWorkspaceFilenameCursor => false;
 
   final directories = <(String, bool)>[];
   final directoryViews = <(int, MobileWorkspaceDirectoryView?)>[];
@@ -1675,6 +1677,50 @@ void main() {
     await _tap(tester, find.text('Reset view'));
     expect(host.directoryViews.last.$2, isNull);
     expect(find.byKey(const ValueKey('directory-view-summary')), findsNothing);
+  });
+
+  testWidgets('Inline workspace search traverses nested paginated entries and retains long press actions', (tester) async {
+    final host = _batchHost()..batchEntries = [
+      const MobileWorkspaceDirectoryEntry(name: 'src', relativePath: 'src', isDirectory: true, sizeBytes: 0),
+      const MobileWorkspaceDirectoryEntry(name: 'nested', relativePath: 'src/nested', isDirectory: true, sizeBytes: 0),
+      for (var i = 0; i < 105; i++)
+        MobileWorkspaceDirectoryEntry(name: 'file$i.bin', relativePath: 'src/nested/file$i.bin',
+            isDirectory: false, sizeBytes: i),
+      const MobileWorkspaceDirectoryEntry(name: 'Target.PNG', relativePath: 'src/nested/Target.PNG',
+          isDirectory: false, sizeBytes: 5),
+    ];
+    await _mount(tester, host, _browser);
+    final field = find.byKey(const ValueKey('directory-inline-name-filter'));
+    expect(find.byKey(const ValueKey('src/nested/Target.PNG')), findsNothing);
+    await tester.enterText(field, 'tar');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.enterText(field, 'target');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(host.directories.map((r) => r.$1), containsAll(['', 'src', 'src/nested']));
+    expect(host.directoryViews.every((r) => r.$2 == null), isTrue);
+    expect(host.directoryViews.any((r) => r.$1 == 100), isTrue);
+    final target = find.byKey(const ValueKey('src/nested/Target.PNG'));
+    expect(target, findsOneWidget);
+    expect(find.byKey(const ValueKey('src/nested/file0.bin')), findsNothing);
+    await tester.longPress(target);
+    await tester.pumpAndSettle();
+    expect(find.text('Open file'), findsOneWidget);
+    expect(find.text('Copy relative path'), findsOneWidget);
+    expect(find.text('File details'), findsOneWidget);
+    await _tap(tester, find.text('Rename file'));
+    await tester.enterText(find.widgetWithText(TextFormField, 'New filename'), 'Target-renamed.PNG');
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    expect(find.text('src/nested/Target-renamed.PNG'), findsOneWidget);
+    expect(host.regularRenames, isEmpty);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    expect(host.regularRenames.single.destination, 'src/nested/Target-renamed.PNG');
+    expect(find.byKey(const ValueKey('src/nested/Target-renamed.PNG')), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.byTooltip('Clear filename filter'));
+    expect(host.directoryViews.last.$2, isNull);
+    expect(find.byKey(const ValueKey('src')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Folder view filters unloaded names and types, handles invalid and empty filters', (tester) async {
@@ -3924,7 +3970,8 @@ void main() {
       final host = _Host();
       final navigator = await _mount(tester, host, _browser);
       expect(find.text('Alera project').hitTestable(), findsOneWidget);
-      expect(find.text('Find file').hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('directory-inline-name-filter')).hitTestable(), findsOneWidget);
+      expect(find.text('Find file'), findsNothing);
       expect(find.text('Find text').hitTestable(), findsOneWidget);
       expect(find.text('New text file').hitTestable(), findsOneWidget);
       expect(find.text('Recoverable files'), findsNothing);

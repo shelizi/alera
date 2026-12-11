@@ -20,6 +20,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_terminal_portabl
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
@@ -191,6 +192,7 @@ class MobileRuntimeClient._(
   late final StreamSubscription<Object?> _subscription;
   int _nextRequestId = 1;
   bool _disposed = false;
+  Future<void>? _disposeFuture;
   DateTime? lastActivityAt;
   Object? _closedError;
   StackTrace? _closedStackTrace;
@@ -202,6 +204,7 @@ class MobileRuntimeClient._(
   Future<CloudRelayGrant> Function()? _requestRelayGrant;
   Timer? _relayRenewalTimer;
   Timer? _relayExpiryTimer;
+  int _relayRenewalRetryIndex = 0;
   ConnectionAttempt? _renewalAttempt;
   Completer<Map<String, Object?>>? _relayAuthorizationReply;
   int _relayAuthorizationId = 0;
@@ -292,11 +295,21 @@ class MobileRuntimeClient._(
     return payload;
   }
 
-  Future<String> createCloudEnrollment() async {
+  Future<String> createCloudEnrollment({
+    required Uri expectedCloudOrigin,
+  }) async {
     if (!supportsCloudEnrollment) {
       throw StateError('This host does not support account enrollment');
     }
     final payload = await requestMap('mobile.cloudEnrollment.create');
+    final origin = payload['cloudBaseUrl'];
+    if (origin is! String ||
+        normalizeCloudOrigin(origin) !=
+            normalizeCloudOrigin(expectedCloudOrigin.toString())) {
+      throw StateError(
+        'This host uses a different or unknown cloud server. Check Cloud Server settings.',
+      );
+    }
     return payload.requiredString('code');
   }
 

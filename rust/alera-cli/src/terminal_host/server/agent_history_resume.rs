@@ -467,6 +467,13 @@ fn parse_messages_request(payload: &Value) -> HostResult<(String, String, Option
     }
     let workspace = bounded_identifier(payload, "workspaceId", 256)?;
     let tab_id = bounded_identifier(payload, "tabId", 256)?;
+    let (before, limit) = parse_history_page(payload)?;
+    Ok((workspace, tab_id, before, limit))
+}
+
+/// Cursor/limit validation is shared by exact local Tabs and the independently
+/// verified paired-device mobile history route; local Tab consent stays above.
+fn parse_history_page(payload: &Value) -> HostResult<(Option<u64>, usize)> {
     let before = match payload.get("before") {
         None | Some(Value::Null) => None,
         Some(Value::Number(value)) => Some(
@@ -488,7 +495,7 @@ fn parse_messages_request(payload: &Value) -> HostResult<(String, String, Option
             as usize,
         _ => return Err(HostError::format("Invalid history page size")),
     };
-    Ok((workspace, tab_id, before, limit))
+    Ok((before, limit))
 }
 
 async fn resolve_mobile_history_account(store: &RuntimeStore, mut target: ExactResumeRequest) -> HostResult<(ExactResumeRequest, String)> {
@@ -510,11 +517,10 @@ fn mobile_history_owner(target: &ExactResumeRequest, opaque_account: &str) -> Va
 
 pub(super) async fn preview_mobile_history(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     let (target, opaque_account) = resolve_mobile_history_account(store, ExactResumeRequest::parse_source(payload)?).await?;
-    let mut page_payload = payload.clone();
-    // The existing bounded cursor parser requires a Tab id for resumed Tabs.
-    // Preview instead uses the independently verified native source identity.
-    page_payload["tabId"] = json!("preview-only");
-    let (_, _, before, limit) = parse_messages_request(&page_payload)?;
+    // The paired-device route checks the connection identity before and
+    // after this read. Its exact source proof is independent of a local Tab;
+    // reuse only the bounded page parser, not the local Tab consent contract.
+    let (before, limit) = parse_history_page(payload)?;
     let verified = verify_native_source_impl(store, &target, false).await?;
     let path = verified.source_file;
     let provider = target.provider.clone();
@@ -607,21 +613,20 @@ impl ServerActor {
         })
     }
 
-    /// Read only the conversational text of a Host-pinned, provider-native
-    /// resumed session. This does not attach, resize, start or write to a PTY.
-    /// The source proof is checked afresh on every explicitly requested page.
-    pub(super) async fn read_exact_agent_history_messages(
+    /// Resolve a verified native transcript for an existing exact Tab owner.
+    /// Shared by the original pager and the read-only MCP index accelerator.
+    pub(super) async fn resolve_exact_agent_history_source(
         &mut self,
         payload: &Value,
-    ) -> HostResult<Value> {
-        let (workspace_id, tab_id, before, limit) = parse_messages_request(payload)?;
+    ) -> HostResult<super::mcp_history_search::NativeHistorySource> {
+        let (workspace_id, tab_id, _, _) = parse_messages_request(payload)?;
         let workspace = self
             .runtime_store
             .find_workspace(&workspace_id)
             .await
             .map_err(|error| HostError::state(error.to_string()))?
             .ok_or_else(|| HostError::state("Original historical Workspace no longer exists"))?;
-        if workspace.status != WorkspaceStatus::Active || workspace.project_id.is_empty() {
+        if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() || workspace.project_id.is_empty() {
             return Err(HostError::state(
                 "Original historical Workspace is not active",
             ));
@@ -696,6 +701,19 @@ impl ServerActor {
             .await
             .map_err(|_| HostError::state("Native Session source lookup failed"))??
         };
+        Ok(super::mcp_history_search::NativeHistorySource { path, provider, native_id })
+    }
+
+    /// Read only the conversational text of a Host-pinned, provider-native
+    /// resumed session. This does not attach, resize, start or write to a PTY.
+    /// The source proof is checked afresh on every explicitly requested page.
+    pub(super) async fn read_exact_agent_history_messages(
+        &mut self,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let (_, _, before, limit) = parse_messages_request(payload)?;
+        let source = self.resolve_exact_agent_history_source(payload).await?;
+        let super::mcp_history_search::NativeHistorySource { path, provider, native_id } = source;
         let page = tokio::task::spawn_blocking(move || {
             super::agent_history_transcript::read_visible_page(
                 &path, &provider, &native_id, before, limit,

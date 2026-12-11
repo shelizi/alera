@@ -23,15 +23,20 @@ pub(super) async fn run_command(
     timeout_seconds: u64,
     cancel_rx: oneshot::Receiver<()>,
 ) -> HostResult<String> {
-    Ok(run_command_capture(plan, working_directory, timeout_seconds, cancel_rx).await?.stdout)
+    Ok(
+        run_command_capture(plan, working_directory, timeout_seconds, cancel_rx)
+            .await?
+            .stdout,
+    )
 }
 
 pub(super) async fn run_command_capture(
-    plan: AiAssistCommandPlan,
+    mut plan: AiAssistCommandPlan,
     working_directory: &str,
     timeout_seconds: u64,
     cancel_rx: oneshot::Receiver<()>,
 ) -> HostResult<AiAssistCommandOutput> {
+    super::ai_assist_open_code::adapt_detected_generation(&mut plan).await;
     let path = plan.environment.get("PATH").map(String::as_str);
     let mut command = windowless_async_shell_command(
         &plan.binary,

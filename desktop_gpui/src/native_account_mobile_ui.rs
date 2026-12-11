@@ -38,6 +38,8 @@ impl Workbench {
         if self.account_mobile_ui.busy { return; }
         self.account_mobile_ui.clear_drafts();
         self.account_mobile_ui.pairing.close();
+        // Failed Host discovery must not leave an older snapshot visible.
+        if account { self.account_mobile_ui.account = None; } else { self.account_mobile_ui.mobile = None; }
         let Some(bridge) = self.runtime_bridge.clone().or_else(||RuntimeCliBridge::discover().ok()) else {
             self.account_mobile_ui.status = "Local Runtime Host unavailable.".into();
             cx.notify();
@@ -45,7 +47,6 @@ impl Workbench {
         };
         self.account_mobile_ui.busy = true;
         self.account_mobile_ui.status = "Reading local Host settings…".into();
-        if account { self.account_mobile_ui.account = None; } else { self.account_mobile_ui.mobile = None; }
         cx.notify();
         cx.spawn(async move |owner,cx| {
             let result = cx.background_spawn(async move {
@@ -115,6 +116,49 @@ impl Workbench {
             .on_click(cx.listener(move |view,_,_,cx|view.run_mobile_change(action.clone(),id.clone(),None,cx)))
     }
 
+    fn render_connected_relay_devices(&self, snapshot: &Value, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let mut section = div().pt_3().border_t_1().border_color(rgb(BORDER))
+            .flex().flex_col().gap_2()
+            .child(div().text_sm().child(tr(locale, "Connected Remote Devices")))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(
+                locale, "Refresh to check current relay connections. Remote access is managed separately.",
+            )));
+        match snapshot["connectedRelayDevices"].as_array() {
+            None => {
+                section = section.child(div().text_xs().text_color(rgb(MUTED))
+                    .child(tr(locale, "Remote device status unavailable.")));
+            }
+            Some(devices) if devices.is_empty() => {
+                section = section.child(div().text_xs().text_color(rgb(MUTED))
+                    .child(tr(locale, "No connected remote devices.")));
+            }
+            Some(devices) => {
+                for device in devices {
+                    let Some(name) = device["displayName"].as_str() else { continue; };
+                    let timestamp = |key: &str| {
+                        device[key].as_str()
+                            .and_then(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
+                            .map(|value| value.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S %:z").to_string())
+                            .unwrap_or_else(|| tr(locale, "Unknown"))
+                    };
+                    section = section.child(div().p_2().border_b_1().border_color(rgb(BORDER))
+                        .flex().flex_col().gap_1()
+                        .child(div().text_sm().child(name.to_owned()))
+                        .child(div().text_xs().text_color(rgb(MUTED)).child(
+                            format!("{}: {}", tr(locale, "Connected at"), timestamp("connectedAt"))))
+                        .child(div().text_xs().text_color(rgb(MUTED)).child(
+                            format!("{}: {}", tr(locale, "Last seen"), timestamp("lastSeenAt")))));
+                }
+            }
+        }
+        // Relay peers have no local rename/revoke/delete action.
+        section.child(native_components::compact_action(
+            "mobile-relay-refresh", tr(locale, "Refresh"), !self.account_mobile_ui.busy,
+        ).on_click(cx.listener(|view,_,_,cx|view.refresh_account_mobile(false,cx))))
+            .into_any_element()
+    }
+
     pub(super) fn render_account_mobile_row(&self,title:&str,cx:&mut Context<Self>)->gpui::AnyElement {
         let state=&self.account_mobile_ui;
         let account=self.settings_section.as_deref()==Some("account");
@@ -133,7 +177,7 @@ impl Workbench {
                         None=>"Local account status not loaded.".into(),
                     };
                     panel=panel.child(div().text_sm().child(text))
-                        .child(div().text_xs().text_color(rgb(MUTED)).child("Google/GitHub sign-in, linking and cloud sign-out are disabled in this privacy portable build. Local features do not require an account."))
+                        .child(div().text_xs().text_color(rgb(MUTED)).child("Official cloud sign-in is disabled in this privacy portable build. Configure your own account under Private Cloud Server. Local features do not require an account."))
                         .child(native_components::compact_action("account-local-refresh","Refresh",!state.busy)
                             .on_click(cx.listener(|view,_,_,cx|view.refresh_account_mobile(true,cx))));
                 }
@@ -160,7 +204,7 @@ impl Workbench {
                     let gateway=&snapshot["gateway"];
                     let enabled=gateway["enabled"]==true;
                     panel=panel.child(div().text_sm().child(format!("{} · {}:{} · {}",if snapshot["gatewayRunning"]==true{"Running"}else{"Stopped"},gateway["bindHost"].as_str().unwrap_or("?"),gateway["port"],gateway["endpointMode"].as_str().unwrap_or("?"))))
-                        .child(div().text_xs().text_color(rgb(MUTED)).child("Configure the local gateway. Applying changes may disconnect phones. Cloud relay remains disabled."))
+                        .child(div().text_xs().text_color(rgb(MUTED)).child("Configure the local gateway. Applying changes may disconnect phones. Private relay is managed under Account."))
                         .child(self.render_mobile_gateway_draft(cx))
                         .child(self.mobile_action_button("gateway",if enabled{"disable"}else{"enable"},if enabled{"Disable"}else{"Enable"},cx))
                         .child(native_components::compact_action("mobile-local-refresh","Refresh",!state.busy)
@@ -215,6 +259,7 @@ impl Workbench {
                         }
                         panel=panel.child(entry);
                     }
+                    panel=panel.child(self.render_connected_relay_devices(snapshot,cx));
                 }
                 _=>{}
             }

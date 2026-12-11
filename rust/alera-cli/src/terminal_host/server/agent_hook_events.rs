@@ -207,6 +207,15 @@ impl ServerActor {
         let completed = identity.effective_agent_type == event.agent_type
             && normalized.state == AgentPresenceState::Done
             && normalized.interrupted != Some(true);
+        if identity.effective_agent_type == event.agent_type {
+            self.observe_management_native_turn(
+                &event,
+                conversation_id,
+                normalized.interrupted == Some(true),
+                now,
+            )
+            .await;
+        }
         let _ = self
             .orchestration_agent_status_bound(
                 &json!({
@@ -287,6 +296,174 @@ mod tests {
                 "session_id": "disposable-native-claude",
             }),
         }
+    }
+
+    #[tokio::test]
+    async fn management_native_turn_requires_verified_hook_and_exact_writer_receipt() {
+        use crate::management_actions::{AgentInputTarget, WorkspaceTarget};
+        use crate::terminal_host::orchestration::agent_presence::ManagementInputPermit;
+        use alera_core::{management_acp::ManagementProvider, runtime::WorkspaceTabRecord};
+        let dir = tempfile::tempdir().unwrap();
+        let session = Session::driver_test_stub("recipient", 80, 24);
+        let instance = session.instance_id();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::new(),
+            HashMap::from([("recipient".into(), session)]),
+        )
+        .await;
+        let store = actor.runtime_store.clone();
+        store
+            .set_metadata("settings.agents.agentStatusHooks", r#"{"codex":true}"#)
+            .await
+            .unwrap();
+        let now = chrono::Utc::now();
+        let mut tab = WorkspaceTabRecord {
+            id: "tab-recipient".into(),
+            workspace_id: "workspace".into(),
+            kind: "terminal".into(),
+            title: "Codex".into(),
+            created_at: now,
+            updated_at: now,
+            payload: json!({"agentType":"codex","terminalSessionId":"recipient"}),
+        };
+        super::super::agent_title_state::initialize(&mut tab, "");
+        store.upsert_workspace_tab(tab).await.unwrap();
+        let id = || uuid::Uuid::new_v4().to_string();
+        let native = id();
+        let old_turn = id();
+        let new_turn = id();
+        let foreign = id();
+        let history = dir.path().join("sessions/2026/12/10");
+        std::fs::create_dir_all(&history).unwrap();
+        let source = history.join(format!("rollout-2026-12-10T09-00-00-{native}.jsonl"));
+        std::fs::write(
+            &source,
+            format!(
+                "{}\n",
+                json!({"type":"session_meta","payload":{"id":native,"cwd":dir.path()}})
+            ),
+        )
+        .unwrap();
+        let hook = |name: &str, turn: &str, prompt: &str, report: &str| {
+            let mut event = native_hook(name);
+            event.agent_type = "codex".into();
+            event.payload = json!({"hook_event_name":name,"session_id":native,"turn_id":turn,"cwd":dir.path(),"transcript_path":source});
+            if !prompt.is_empty() {
+                event.payload["prompt"] = json!(prompt);
+            }
+            if !report.is_empty() {
+                event.payload["last_agent_message"] = json!(report);
+            }
+            event
+        };
+        actor
+            .handle_agent_hook_event(hook("SessionStart", &old_turn, "", ""))
+            .await;
+        actor
+            .handle_agent_hook_event(hook("UserPromptSubmit", &old_turn, "Previous task", ""))
+            .await;
+        actor
+            .handle_agent_hook_event(hook("Stop", &old_turn, "", "Old reply"))
+            .await;
+        let presence = actor.agent_presence.get("recipient").unwrap();
+        assert_eq!(presence.state, AgentPresenceState::Done);
+        let target = AgentInputTarget {
+            workspace: WorkspaceTarget {
+                workspace_id: "workspace".into(),
+                instance_id: "workspace-instance".into(),
+                project_id: "project".into(),
+                host_id: "local".into(),
+                name: "Fixture".into(),
+                path: dir.path().to_string_lossy().into_owned(),
+                branch: None,
+            },
+            session_id: "recipient".into(),
+            tab_id: "tab-recipient".into(),
+            session_instance_id: instance,
+            provider: "codex".into(),
+            conversation_id: presence.conversation_id.clone().unwrap(),
+            state_started_at: presence.state_started_at,
+        };
+        let management = id();
+        let generation = id();
+        let action = id();
+        let turn = id();
+        store
+            .create_management_session(&management, ManagementProvider::Codex, "Manage", true)
+            .await
+            .unwrap();
+        store
+            .begin_management_native_open(&management, &generation, None)
+            .await
+            .unwrap();
+        store
+            .bind_management_native_session(&management, &generation, "management-native", true)
+            .await
+            .unwrap();
+        let mut receipt = json!({"actionId":action,"turnId":turn,"status":"applying","action":{"kind":"agentMessage","target":target,"text":"Build it"}});
+        store
+            .claim_management_action_receipt(&management, &generation, &receipt)
+            .await
+            .unwrap();
+        receipt["status"] = json!("queued");
+        store
+            .settle_management_action_receipt(&management, &generation, &receipt)
+            .await
+            .unwrap();
+        let permit = ManagementInputPermit::new();
+        actor.agent_presence.management_tasks.arm(
+            target,
+            &generation,
+            &action,
+            "Build it",
+            permit.clone(),
+        );
+        permit.mark_submit_started();
+        actor
+            .handle_agent_hook_event(hook("UserPromptSubmit", &new_turn, "Build it", ""))
+            .await;
+        let (_, before) = store
+            .management_action_receipt(&generation, &action)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(before["taskObservation"].is_null());
+        actor
+            .finish_management_agent_message("recipient", instance, &generation, &action, None)
+            .await;
+        let (_, started) = store
+            .management_action_receipt(&generation, &action)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(started["status"], "delivered");
+        assert_eq!(started["taskObservation"]["status"], "startObserved");
+        actor
+            .handle_agent_hook_event(hook("Stop", &foreign, "", "Wrong turn"))
+            .await;
+        let (_, unchanged) = store
+            .management_action_receipt(&generation, &action)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(unchanged["taskObservation"]["status"], "startObserved");
+        actor
+            .handle_agent_hook_event(hook("Stop", &new_turn, "", "Actual matching reply"))
+            .await;
+        let (_, ended) = store
+            .management_action_receipt(&generation, &action)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ended["status"], "delivered");
+        assert_eq!(ended["taskObservation"]["status"], "turnEnded");
+        assert_eq!(ended["taskObservation"]["nativeTurnId"], new_turn);
+        assert_eq!(
+            ended["taskObservation"]["reportExcerpt"],
+            "Actual matching reply"
+        );
+        assert_eq!(ended["taskObservation"]["taskSuccessVerified"], false);
     }
 
     #[tokio::test]

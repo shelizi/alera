@@ -16,7 +16,7 @@ use crate::cli::NativeUiBridgeCommand;
 use crate::runtime_host_client::RuntimeHostRpcClient;
 
 const MAX_PENDING_RECEIPTS: usize = 32;
-const MAX_RECEIPT_BYTES: usize = 2048;
+const MAX_RECEIPT_BYTES: usize = 18 * 1024;
 type PendingUiCommands = HashMap<String, (Instant, String)>;
 
 fn valid_ui_id(value: &str) -> bool {
@@ -51,7 +51,13 @@ fn validate_completion(value: &Value, pending: &PendingUiCommands) -> Result<Val
     if object.keys().any(|key| {
         !matches!(
             key.as_str(),
-            "requestId" | "applied" | "tabId" | "errorCode" | "createdWorkspaceId" | "settingValue"
+            "requestId"
+                | "applied"
+                | "tabId"
+                | "errorCode"
+                | "createdWorkspaceId"
+                | "settingValue"
+                | "editorResult"
         )
     }) {
         return Err(anyhow!("Native UI receipt contains unsupported fields"));
@@ -72,6 +78,30 @@ fn validate_completion(value: &Value, pending: &PendingUiCommands) -> Result<Val
     let error = object.get("errorCode").and_then(Value::as_str);
     let created = object.get("createdWorkspaceId").and_then(Value::as_str);
     let requested_action = pending.get(id).map(|(_, action)| action.as_str());
+    let editor = object.get("editorResult");
+    let expects_editor = matches!(
+        requested_action,
+        Some("list_native_editor_tabs" | "read_editor_tab" | "search_editor_tab")
+    );
+    if editor.is_some() != (applied && expects_editor)
+        || editor.is_some_and(|value| {
+            !value.is_object() || serde_json::to_vec(value).map_or(true, |b| b.len() > 16 * 1024)
+        })
+        || (applied && requested_action == Some("list_native_editor_tabs") && tab.is_some())
+        || (applied
+            && matches!(
+                requested_action,
+                Some("read_editor_tab" | "search_editor_tab")
+            )
+            && tab.is_none())
+    {
+        return Err(anyhow!(
+            "Unexpected or missing Native Editor inspection result"
+        ));
+    }
+    if !expects_editor && serde_json::to_vec(value)?.len() > 2048 {
+        return Err(anyhow!("Non-Editor UI receipt exceeds bound"));
+    }
     let setting = object.get("settingValue");
     let expects_setting = matches!(requested_action, Some("get_setting" | "update_setting"));
     if (applied && expects_setting) != setting.is_some()
@@ -118,6 +148,9 @@ fn validate_completion(value: &Value, pending: &PendingUiCommands) -> Result<Val
         }
         if let Some(value) = setting {
             result["settingValue"] = value.clone();
+        }
+        if let Some(value) = editor {
+            result["editorResult"] = value.clone();
         }
     } else {
         result["errorCode"] = json!(error.unwrap_or("ui_not_ready"));
@@ -292,6 +325,45 @@ mod tests {
             &pending
         )
         .is_err());
+    }
+
+    #[test]
+    fn native_editor_receipts_are_only_accepted_for_matching_actions() {
+        let mut pending = HashMap::new();
+        pending.insert(
+            "catalog".into(),
+            (Instant::now(), "list_native_editor_tabs".into()),
+        );
+        pending.insert("read".into(), (Instant::now(), "read_editor_tab".into()));
+        pending.insert("open".into(), (Instant::now(), "open_file".into()));
+        let result =
+            json!({"workspaceId":"w","items":[{"instance":1,"title":"file","dirty":true}]});
+        assert!(validate_completion(
+            &json!({"requestId":"catalog","applied":true,"editorResult":result}),
+            &pending
+        )
+        .is_ok());
+        assert!(validate_completion(
+            &json!({"requestId":"catalog","applied":true,"tabId":"t","editorResult":result}),
+            &pending
+        )
+        .is_err());
+        assert!(validate_completion(
+            &json!({"requestId":"open","applied":true,"editorResult":result}),
+            &pending
+        )
+        .is_err());
+        assert!(validate_completion(
+            &json!({"requestId":"read","applied":true,"editorResult":{}}),
+            &pending
+        )
+        .is_err());
+        assert!(validate_completion(
+            &json!({"requestId":"read","applied":false,"editorResult":{}}),
+            &pending
+        )
+        .is_err());
+        assert!(validate_completion(&json!({"requestId":"read","applied":true,"tabId":"gpui-editor:native-1:1","editorResult":{"text":"dirty","offset":0,"totalChars":5,"nextOffset":null,"dirty":true}}),&pending).is_ok());
     }
 
     #[test]

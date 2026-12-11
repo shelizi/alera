@@ -38,7 +38,7 @@ fn poll(bridge: &mut NativeTerminalStreamBridge, dock: &mut TerminalDock, counts
                     &identity.tab_id, from_cursor, rows, cols), "resume identity/cursor/geometry rejected");
                 counts.resumed += 1;
             }
-            StreamViewUpdate::Output { identity, bytes } => {
+            StreamViewUpdate::Output { identity, bytes, .. } => {
                 if !bytes.is_empty() {
                     assert!(dock.apply_stream_output(&identity.session_id, &identity.workspace_id,
                         &identity.tab_id, &bytes), "ordered output rejected");

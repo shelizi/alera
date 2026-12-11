@@ -600,6 +600,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                         const ResourceStatusBarControl(),
                         const KeepAliveStatusBarControl(),
                         const RuntimeHostStatusBarControl(),
+                        const ManagementAgentDock(),
                       ],
                     ),
                   ),

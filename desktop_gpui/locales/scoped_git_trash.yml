@@ -1,0 +1,16 @@
+_version: 2
+"Review Recycle Bin":
+  en: "Review Recycle Bin"
+  zh-TW: "檢閱回收項目"
+  zh-CN: "查看回收项"
+  ja: "ごみ箱に移動する項目を確認"
+"Confirm Recycle Bin":
+  en: "Confirm Recycle Bin"
+  zh-TW: "確認移至資源回收筒"
+  zh-CN: "确认移至回收站"
+  ja: "ごみ箱への移動を確定"
+"Move only these untracked files to the Recycle Bin? No permanent-delete fallback.":
+  en: "Move only these untracked files to the Recycle Bin? No permanent-delete fallback."
+  zh-TW: "只將這些未追蹤檔案移至資源回收筒？不會使用永久刪除作為備援。"
+  zh-CN: "仅将这些未跟踪文件移至回收站？不使用永久删除作为备用。"
+  ja: "この未追跡ファイルだけをごみ箱に移動しますか？完全削除へのフォールバックはありません。"

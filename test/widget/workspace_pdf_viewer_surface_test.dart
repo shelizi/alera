@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_pdf_viewer_surface.dart';
@@ -9,6 +12,98 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('PDF batch inspection revalidates registry ownership and document lifetime', () async {
+    final registry = McpPreviewRegistry();
+    final workspace = _workspace();
+    final tab = _tab('tab-pdf', 'guide.pdf');
+    final owner = Object();
+    var live = true;
+    final pending = Completer<void>();
+    registry.register(workspace, tab, owner, () => null, searchPdf: (_) async {
+      await pending.future;
+      return (result: <String, Object?>{'found': false}, isCurrent: () => live);
+    });
+    final request = registry.searchPdf(workspace, tab, {'pdfCursor': 'start'});
+    pending.complete();
+    final inspection = (await request)!;
+    expect(inspection.isCurrent(), isTrue);
+    live = false;
+    expect(inspection.isCurrent(), isFalse);
+    live = true;
+    registry.unregister(workspace, tab, owner);
+    expect(inspection.isCurrent(), isFalse);
+    expect(await registry.searchPdf(workspace, tab, {}), isNull);
+  });
+
+  test(
+    'deferred MCP PDF extraction discards results after owner rebind',
+    () async {
+      final registry = McpPreviewRegistry();
+      final workspace = _workspace();
+      final tab = _tab('tab-pdf', 'guide.pdf');
+      final owner = Object();
+      final pending = Completer<void>();
+      McpPreviewSnapshot? text;
+      registry.register(
+        workspace,
+        tab,
+        owner,
+        () => text,
+        prepare: () async {
+          await pending.future;
+          text = (text: 'stale pdf', dirty: false);
+        },
+      );
+      final stale = registry.snapshotAsync(workspace, tab);
+      registry.unregister(workspace, tab, owner);
+      registry.register(
+        workspace,
+        tab,
+        owner,
+        () => (text: 'current PDF', dirty: false),
+      );
+      pending.complete();
+      expect(await stale, isNull);
+      expect(
+        (await registry.snapshotAsync(workspace, tab))?.text,
+        'current PDF',
+      );
+    },
+  );
+
+  test(
+    'deferred PDF owner is revalidated when ownership becomes ambiguous',
+    () async {
+      final registry = McpPreviewRegistry();
+      final workspace = _workspace();
+      final tab = _tab('tab-pdf', 'guide.pdf');
+      final owner = Object();
+      final pending = Completer<void>();
+      McpPreviewSnapshot? text;
+      registry.register(
+        workspace,
+        tab,
+        owner,
+        () => text,
+        prepare: () async {
+          await pending.future;
+          text = (text: 'extracted PDF', dirty: false);
+        },
+      );
+      final result = registry.snapshotAsync(workspace, tab);
+      registry.register(
+        workspace,
+        tab,
+        Object(),
+        () => (text: 'duplicate', dirty: false),
+      );
+      pending.complete();
+      expect(await result, isNull);
+      registry.clear();
+      expect(await registry.snapshotAsync(workspace, tab), isNull);
+    },
+  );
+
   test('cache key changes when resolved PDF metadata changes', () {
     const first = ResolvedWorkspaceFile(
       path: '/repo/alera/spec.pdf',

@@ -3,6 +3,10 @@ import 'package:alera_mobile/src/features/workbench/presentation/section_picker_
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
@@ -79,6 +83,8 @@ class _RuntimeWorkspacesScreenState
     extends ConsumerState<RuntimeWorkspacesScreen> {
   _HostSection _selected = _HostSection.workspaces;
   final _visited = <_HostSection>{_HostSection.workspaces};
+  ManagementSessionMemory _managementMemory = ManagementSessionMemory();
+  MobileManagementHostIdentity? _managementIdentity;
 
   @override
   void didUpdateWidget(RuntimeWorkspacesScreen oldWidget) {
@@ -131,6 +137,25 @@ class _RuntimeWorkspacesScreenState
             ?.where((profile) => profile.id == widget.host.id)
             .firstOrNull ??
         widget.host;
+    final managementIdentity = mobileManagementIdentity(host);
+    if (_managementIdentity != managementIdentity) {
+      _managementMemory.clear();
+      _managementMemory = ManagementSessionMemory();
+      _managementIdentity = managementIdentity;
+    }
+    final managementConnection=ref.watch(hostConnectionControllerProvider(host.id));
+    final managementClient=managementConnection.value;
+    final attentionAvailable=!managementConnection.isLoading&&!managementConnection.hasError&&managementClient!=null&&
+        managementClient.isConnectionUsable&&managementClient.runtimeCapabilities.contains('mobileManagementAttentionV1');
+    bool attentionScopeMatches(){
+      if(!mounted)return false;
+      final profiles=ref.read(pairedHostsControllerProvider);
+      final current=profiles.value?.where((p)=>p.id==host.id).firstOrNull;
+      final state=ref.read(hostConnectionControllerProvider(host.id));
+      return !profiles.hasError&&current!=null&&mobileManagementIdentity(current)==managementIdentity&&
+          !state.isLoading&&!state.hasError&&identical(state.value,managementClient)&&
+          managementClient!=null&&managementClient.isConnectionUsable;
+    }
     return Scaffold(
       body: WorkspaceTabSwipeRegion(
         canStart: () => MediaQuery.viewInsetsOf(context).bottom == 0,
@@ -148,7 +173,31 @@ class _RuntimeWorkspacesScreenState
       ),
       bottomNavigationBar: SafeArea(
         top: false,
-        child: _HostSectionBar(selected: _selected, onSelected: _select),
+        child: Row(
+          children: [
+            Expanded(
+              child: _HostSectionBar(selected: _selected, onSelected: _select),
+            ),
+            ManagementAttentionButton(
+              key: ValueKey(('mobile-management-agent',managementIdentity)),
+              connectionIdentity: managementClient,
+              active: attentionAvailable&&ModalRoute.of(context)?.isCurrent==true,
+              load: () async {
+                if(!attentionScopeMatches())throw StateError('Management Host changed');
+                final result=await managementClient!.request('mobile.management.attention',const {},const Duration(seconds:10));
+                if(!attentionScopeMatches())throw StateError('Management Host changed');
+                return managementJson(result);
+              },
+              onTap: (target) {
+                if (ModalRoute.of(context)?.isCurrent != true) return;
+                if(target!=null&&attentionScopeMatches())_managementMemory.selectedId=target;
+                unawaited(
+                  showMobileManagementAgent(context, host, _managementMemory),
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

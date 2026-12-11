@@ -34,6 +34,15 @@ mod hosted_review_retention;
 mod login_shell_environment;
 mod managed_workspace;
 #[cfg(test)]
+#[path = "management_acp_acceptance.rs"]
+mod acp_live_acceptance;
+mod management_acp_transport;
+mod management_agent;
+mod management_permission_review;
+mod management_actions;
+mod management_settings;
+mod management_mcp;
+#[cfg(test)]
 mod managed_workspace_removal_tests;
 #[cfg(test)]
 mod managed_workspace_setup_tests;
@@ -43,6 +52,7 @@ mod mcp;
 mod mobile_access;
 mod native_credential_entry;
 mod native_ui_bridge;
+mod native_management_bridge;
 mod netbird;
 mod orchestration_command_summaries;
 mod orchestration_commands;
@@ -220,6 +230,7 @@ async fn run(cli: Cli) -> i32 {
         }
         Command::Mcp(command) => mcp::run(command).await,
         Command::NativeUiBridge(command) => native_ui_bridge::run(command).await,
+        Command::NativeManagementBridge(command) => native_management_bridge::run(command).await,
     }
 }
 

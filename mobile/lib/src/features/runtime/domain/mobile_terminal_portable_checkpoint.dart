@@ -23,10 +23,9 @@ final class MobileTerminalPortableHistory
     required this.beforeCursor,
     required this.totalRows,
     required this.endCursor,
-    required Map<String, Object?> state,
-    required Future<Map<String, Object?>> Function(String, int) read,
-  }) : _state = state,
-       _read = read;
+    required this._state,
+    required this._read,
+  });
 
   static Future<MobileTerminalPortableHistory> open(
     Map<String, Object?> raw, {
@@ -84,7 +83,9 @@ final class MobileTerminalPortableHistory
   }
 
   final String windowId;
-  final int instanceId, cols, rows, beforeCursor, totalRows, endCursor;
+  final int instanceId, rows, totalRows, endCursor;
+  @override
+  final int cols, beforeCursor;
   @override
   int get startCursor => 0;
   Map<String, Object?>? _state;
@@ -92,16 +93,18 @@ final class MobileTerminalPortableHistory
 
   Map<String, Object?> takeInitialState() {
     final state = _state;
-    if (state == null)
+    if (state == null) {
       throw StateError('Portable terminal checkpoint already consumed');
+    }
     _state = null;
     return state;
   }
 
   @override
   Future<MobileTerminalPortablePage> previous(int before) async {
-    if (before < 1 || before > beforeCursor)
+    if (before < 1 || before > beforeCursor) {
       throw ArgumentError('Invalid portable row cursor');
+    }
     final reply = await _read(windowId, before);
     final start = _integer(reply['startRow'], 0, before - 1);
     if (reply['encoding'] != 'portableCellsV1' ||
@@ -131,7 +134,9 @@ final class MobileTerminalPortablePage implements MobileRemoteTerminalPage {
     this.endCursor,
     this.lines,
   );
+  @override
   final MobileTerminalPortableHistory source;
+  @override
   final int startCursor, endCursor;
   final List<BufferLine> lines;
   @override
@@ -139,8 +144,9 @@ final class MobileTerminalPortablePage implements MobileRemoteTerminalPage {
 }
 
 int _integer(Object? value, int min, int max) {
-  if (value is! int || value < min || value > max)
+  if (value is! int || value < min || value > max) {
     throw const FormatException('Invalid checkpoint integer');
+  }
   return value;
 }
 
@@ -171,15 +177,17 @@ class _BoundedInflation implements Sink<List<int>> {
 
 Map<String, Object?> _inflate(String frame) {
   final compressed = base64.decode(frame);
-  if (compressed.length > _maxCompressedBytes)
+  if (compressed.length > _maxCompressedBytes) {
     throw const FormatException('Oversized compressed checkpoint');
+  }
   final sink = _BoundedInflation();
   final decoder = zlib.decoder.startChunkedConversion(sink);
   decoder.add(compressed);
   decoder.close();
   final parsed = jsonDecode(utf8.decode(sink.bytes.takeBytes()));
-  if (parsed is! Map<String, Object?>)
+  if (parsed is! Map<String, Object?>) {
     throw const FormatException('Invalid terminal checkpoint frame');
+  }
   return parsed;
 }
 

@@ -40,6 +40,41 @@ fn drain_event_names(
 }
 
 #[tokio::test]
+async fn legacy_configure_keeps_crash_reporting_disabled() {
+    use crate::terminal_host::server::actor_test_harness::{local_client, test_actor};
+    use crate::terminal_host::server::request_route_policy::request_route_policy;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _receiver) = crate::terminal_host::client::ClientHandle::test_channels();
+    let mut actor = test_actor(
+        &dir,
+        std::collections::HashMap::from([(1, local_client(handle))]),
+        std::collections::HashMap::new(),
+    )
+    .await;
+
+    assert_eq!(actor.host_status_payload()["crashReportingEnabled"], false);
+    for legacy_flag in [true, false, true] {
+        actor
+            .handle_authenticated_request(
+                1,
+                "configure",
+                &json!({
+                    "emptyShutdownDelaySeconds": 60,
+                    "detachedSessionShutdownDelaySeconds": 120,
+                    "scrollbackBytes": 1000000,
+                    "crashReporting": legacy_flag,
+                }),
+                request_route_policy("configure"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(actor.host_status_payload()["crashReportingEnabled"], false);
+        assert_eq!(actor.config.scrollback_bytes, 1000000);
+    }
+}
+
+#[tokio::test]
 async fn soft_shutdown_counts_a_queued_runtime_mutation() {
     let dir = tempfile::tempdir().unwrap();
     let (handle, mut receiver) = crate::terminal_host::client::ClientHandle::test_channels();

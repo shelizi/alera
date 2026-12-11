@@ -56,6 +56,7 @@ async fn relay_cross_language_fixture() {
         &verifier,
         &mut backoff,
         1,
+        None,
     );
     tokio::pin!(transport);
     let mut handles = HashMap::<u64, ClientHandle>::new();
@@ -85,7 +86,7 @@ async fn relay_cross_language_fixture() {
             command = commands.recv() => match command.unwrap() {
                 ServerCommand::RelayStatus { payload, .. } if payload["state"] == "connected" => println!("RELAY_FIXTURE_READY"),
                 ServerCommand::RelayClientConnected { id, handle, .. } => { connected += 1; handles.insert(id, handle); }
-                ServerCommand::RelayClientLine { id, line, accepted, expires_at } => {
+                ServerCommand::RelayClientLine { id, line, accepted, expires_at, .. } => {
                     assert!(expires_at > chrono::Utc::now().timestamp());
                     let request: serde_json::Value = serde_json::from_str(&line).unwrap();
                     let payload = if request["type"] == "mobile.hello" {

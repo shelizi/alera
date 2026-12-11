@@ -12,7 +12,7 @@ class LineFixture {
     (i) => '\x1b[3${i % 8}mrow-$i ${'x' * (10 + i % 51)}\x1b[0m\r\n',
   );
   late final String prefix = lines.take(1200).join();
-  late final String latest = lines.skip(1200).join() + 'prompt> ';
+  late final String latest = '${lines.skip(1200).join()}prompt> ';
   late final Map<String, Object?> window = {
     'instanceId': 3,
     'startCursor': 0,
@@ -51,7 +51,7 @@ class LineFixture {
             'rowCount': endLine - startLine,
             'hasEarlier': start > 0,
             'dataBase64': base64.encode(
-              ascii.encode(invalid ? '\x1b[2J' + data.substring(4) : data),
+              ascii.encode(invalid ? '\x1b[2J${data.substring(4)}' : data),
             ),
           };
         },

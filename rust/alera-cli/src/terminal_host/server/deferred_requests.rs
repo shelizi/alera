@@ -76,11 +76,15 @@ impl ServerActor {
                     request_id,
                     request_type,
                     payload,
-                );
+                ).await;
             }
             None => {}
         }
         let route_policy = request_route_policy(request_type);
+        if request_type == "managementMcp.call" && payload["tool"] == "alera.search_agent_sessions" {
+            self.start_management_history_search(client_id, request_id, payload).await?;
+            return Ok(true);
+        }
         if request_type=="terminal.attach"
             && self.try_start_portable_attach(client_id,request_id,payload).await? {
             return Ok(true);

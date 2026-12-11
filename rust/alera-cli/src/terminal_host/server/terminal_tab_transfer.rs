@@ -713,6 +713,9 @@ impl ServerActor {
             ));
         }
 
+        // Revoke before awaiting the storage transaction, not only after
+        // its commit: the blocking writer can run while SQLite is awaited.
+        self.agent_presence.invalidate_management_input(session_id);
         let moved = self
             .runtime_store
             .transfer_terminal_tab_storage(

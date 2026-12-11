@@ -24,6 +24,7 @@ import 'package:alera/src/features/workbench/application/workspace_file_open_coo
 import 'package:alera/src/features/workbench/application/workspace_git_branch_compare_cache.dart';
 import 'package:alera/src/features/workbench/application/workspace_git_diff_blob_reader.dart';
 import 'package:alera/src/features/workbench/application/workspace_git_diff_page_reader.dart';
+import 'package:alera/src/features/workbench/application/mcp_git_diff_snapshot.dart';
 import 'package:alera/src/features/workbench/application/workspace_text_encoding.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_preview_kind.dart';
 import 'package:alera/src/features/workbench/domain/workbench_view_prefs.dart';
@@ -61,6 +62,7 @@ class const WorkspaceGitDiffSurface({
   required final Workspace workspace,
   required final WorkspaceTabRecord tab,
   final WorkspaceGitBranchCompareCache? branchCompareCache,
+  final GitCommitCompareResult? branchComparison,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceGitDiffSurface> createState() =>
@@ -71,6 +73,8 @@ class _WorkspaceGitDiffSurfaceState
     extends ConsumerState<WorkspaceGitDiffSurface> {
   Future<GitDiffResult>? _future;
   GitDiffResult? _loadedResult;
+  late final McpGitDiffRegistry _mcpDiffRegistry;
+  bool _mcpDiffReady = false;
   String? _branchCompareExistingWorkingTreePath;
   Map<GitDiffFile, _FullFileContents> _fullFileContents =
       const <GitDiffFile, _FullFileContents>{};
@@ -196,6 +200,13 @@ class _WorkspaceGitDiffSurfaceState
   void initState() {
     super.initState();
     _readingDiffService = ref.read(readingDiffServiceProvider);
+    _mcpDiffRegistry = ref.read(mcpGitDiffRegistryProvider);
+    _mcpDiffRegistry.register(
+      widget.workspace.id,
+      widget.tab.id,
+      this,
+      _mcpDiffSnapshot,
+    );
     _whitespaceMode = _persistedWhitespaceMode();
     ref.listenManual<String>(
       workbenchControllerProvider.select(
@@ -215,13 +226,65 @@ class _WorkspaceGitDiffSurfaceState
   @override
   void didUpdateWidget(covariant WorkspaceGitDiffSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.workspace.path != widget.workspace.path ||
+    if (oldWidget.workspace.id != widget.workspace.id ||
+        oldWidget.tab.id != widget.tab.id) {
+      _mcpDiffRegistry.unregister(
+        oldWidget.workspace.id,
+        oldWidget.tab.id,
+        this,
+      );
+      _mcpDiffRegistry.register(
+        widget.workspace.id,
+        widget.tab.id,
+        this,
+        _mcpDiffSnapshot,
+      );
+      _mcpDiffReady = false;
+    }
+    if (oldWidget.workspace.id != widget.workspace.id ||
+        oldWidget.workspace.path != widget.workspace.path ||
         oldWidget.tab.id != widget.tab.id ||
         _diffSelectionChanged(oldWidget.tab, widget.tab)) {
       _selectionRevision += 1;
       _changeNavigator.reset();
       _load();
     }
+  }
+
+  String? _mcpDiffSnapshot() {
+    if (!mounted) return null;
+    final loaded = _mcpDiffReady ? _loadedResult : null;
+    final comparison = widget.branchComparison;
+    final cache = widget.branchCompareCache;
+    if (comparison != null && cache != null) {
+      final parent = comparison.summary.parentOid;
+      final head = comparison.summary.commitOid;
+      if (parent == null ||
+          head != widget.tab.gitDiffCommitOid ||
+          parent != widget.tab.gitDiffParentOid ||
+          comparison.summary.status != GitCommitCompareStatus.ready) {
+        return null;
+      }
+      final scope = _sourceControlScope;
+      final resident = cache.residentDiffs(
+        path: scope.path,
+        commitOid: head,
+        parentOid: parent,
+        whitespaceMode: _whitespaceMode,
+      );
+      if (resident == null) return null;
+      return projectMcpBranchDiff(
+        comparison: comparison,
+        resident: resident,
+        selectedKey: (
+          scope.toSourceRelativePath(widget.tab.filePath),
+          scope.toSourceRelativePath(widget.tab.gitDiffOldPath),
+        ),
+        selected: loaded,
+      );
+    }
+    if (loaded == null) return null;
+    return projectMcpGitDiff(loaded);
   }
 
   bool _diffSelectionChanged(
@@ -245,6 +308,7 @@ class _WorkspaceGitDiffSurfaceState
 
   @override
   void dispose() {
+    _mcpDiffRegistry.unregister(widget.workspace.id, widget.tab.id, this);
     final activeRequest = _activeReadingDiffRequest;
     if (activeRequest != null) {
       _readingDiffService.cancel(activeRequest);

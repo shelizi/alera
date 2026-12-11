@@ -116,6 +116,7 @@ impl ServerActor {
             session_instance_id,
             active: write.active,
         };
+        self.agent_presence.invalidate_management_input(&session_id);
         if let Some(session) = self.sessions.get_mut(&session_id) {
             match session.queue_write(completion, &write.bytes) {
                 Ok(()) => {

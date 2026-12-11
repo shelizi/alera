@@ -1952,7 +1952,10 @@ impl Workbench {
         if section == "application" && row.title == "Send Crash Reports" {
             return Some(self.render_crash_report_policy(cx));
         }
-        if matches!(section, "account" | "mobileDevices") {
+        if matches!(section, "account" | "mobileDevices")
+            && settings_operational_action(section, row.title)
+                != Some(SettingsOperationalAction::ManagePrivateCloud)
+        {
             return Some(self.render_account_mobile_row(row.title, cx));
         }
         if section == "aiAssist" && matches!(row.title, "Generation" | "Commit Messages" | "Merge Conflicts" | "Pull Request Details" | "Reading Diffs" | "Workspace Identity" | "Agent Titles" | "Agent Work Reports" | "Speech Messages") {
@@ -1985,6 +1988,15 @@ impl Workbench {
                 .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,row.detail)))
                 .child(div().text_xs().text_color(rgb(MUTED)).child(self.native_close_confirmation_status.clone())).into_any_element());
         }
+        if section == "terminal" && row.title == "Allow OSC 52 Clipboard Writes" {
+            return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+                .child(Switch::new("native-terminal-osc52").label(tr(self.settings_menu_locale,row.title))
+                    .checked(self.native_settings.terminal_allow_osc52_clipboard)
+                    .disabled(self.native_osc52_busy || self.native_settings_store.is_none())
+                    .on_change(cx.listener(|view,checked,_,cx|view.change_native_osc52(*checked,cx))))
+                .child(div().text_xs().text_color(rgb(MUTED)).child("Opt in only for trusted terminal applications. Only the focused docked terminal can replace clipboard text; clipboard queries and replay are always blocked."))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(self.native_osc52_status.clone())).into_any_element());
+        }
         if section == "terminal" && row.title == "Show Code Block Copy Button" {
             return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
                 .child(Switch::new("native-terminal-code-copy").label(tr(self.settings_menu_locale,row.title))
@@ -2001,6 +2013,9 @@ impl Workbench {
             return Some(self.render_external_editor_local_row(row.title, cx));
         }
         match settings_operational_action(section, row.title) {
+            Some(SettingsOperationalAction::ManagePrivateCloud) => {
+                return Some(self.render_private_cloud_settings(cx));
+            }
             Some(SettingsOperationalAction::StarAlera) => {
                 return Some(self.render_github_star(cx));
             }
@@ -2076,6 +2091,9 @@ impl Workbench {
             }
             Some(SettingsOperationalAction::ConfigureNativeScrollback) => {
                 return Some(self.render_native_scrollback_setting(cx));
+            }
+            Some(SettingsOperationalAction::ConfigureNativeTerminalEngine) => {
+                return Some(self.render_terminal_engine_setting(cx));
             }
             None => {}
         }
@@ -2208,6 +2226,11 @@ impl Workbench {
         let numeric = match path {
             "general.autoGitFetchIntervalMinutes" => Some((1.0, 1.0, 60.0)),
             "terminal.fontSize" => Some((1.0, 8.0, 32.0)),
+            "terminal.hostScrollbackBytes" => Some((1.0,1.0,256.0)),
+            "terminal.outputRefreshFps" => Some((5.0,5.0,120.0)),
+            "terminal.bufferBudgetMegabytes" => Some((64.0,0.0,4096.0)),
+            "terminal.hostEmptyShutdownDelaySeconds" => Some((5.0,5.0,3600.0)),
+            "terminal.hostDetachedSessionShutdownDelaySeconds" => Some((60.0,5.0,86400.0)),
             "terminal.fontWeight" => Some((100.0, 100.0, 900.0)),
             "terminal.cursorOpacity" => Some((0.05, 0.0, 1.0)),
             "terminal.paddingX" | "terminal.paddingY" => Some((1.0, 0.0, 64.0)),

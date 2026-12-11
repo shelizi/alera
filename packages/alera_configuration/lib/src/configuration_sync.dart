@@ -5,6 +5,7 @@ import 'configuration_document.dart';
 import 'configuration_merge.dart';
 import 'portable_settings.dart';
 import 'configuration_history.dart';
+import 'private_preferences.dart';
 
 abstract interface class ConfigurationCloud {
   Future<ConfigurationRevision?> head();
@@ -37,14 +38,25 @@ class ConfigurationReview(
   final ConfigurationLocalSnapshot local,
   final ConfigurationRevision? head,
   final ConfigurationRevision? source,
-  final ConfigurationMerge merge,
-);
+  final ConfigurationMerge merge, {
+  final Object? privateScope,
+});
 
 class ConfigurationSyncService({
   required final ConfigurationCloud cloud,
   required final ConfigurationLocalTarget target,
   final void Function() Function()? retain,
+  final bool preferencesOnly = false,
+  final String? privateOrigin,
 }) {
+  final _privateScope = Object();
+
+  void _requireReviewScope(ConfigurationReview review) {
+    if (preferencesOnly && !identical(review.privateScope, _privateScope)) {
+      throw StateError('The private server or account changed. Review again.');
+    }
+  }
+
   Future<ConfigurationReview> review({int? historicalRevision}) async {
     final head = await cloud.head();
     final source = historicalRevision == null
@@ -52,8 +64,20 @@ class ConfigurationSyncService({
         : await cloud.revision(historicalRevision);
     final local = await target.read();
     final remote = source?.document ?? ConfigurationDocument.empty();
+    if (preferencesOnly) {
+      requirePrivatePreferences(remote);
+      if (head != null) requirePrivatePreferences(head.document);
+    }
+    final localDocument = preferencesOnly
+        ? privatePreferences(local.document)
+        : local.document;
+    final baseDocument = local.base == null
+        ? null
+        : preferencesOnly
+        ? privatePreferences(local.base!.document)
+        : local.base!.document;
     // An old revision supplies only supported blocks. Preserve today's opaque data.
-    final input = head != null && historicalRevision != null
+    final input = head != null && historicalRevision != null && !preferencesOnly
         ? configurationForRestore(head.document, remote, target.ownedBlocks)
         : head == null
         ? remote
@@ -61,35 +85,45 @@ class ConfigurationSyncService({
             for (final block in target.ownedBlocks) block: remote.json[block],
           });
     final ownedBlocks = target.ownedBlocks;
-    final merge = await Isolate.run(
-      () => ConfigurationMerge(
-        local: local.document,
-        remote: input,
-        base: local.base?.document,
-        ownedBlocks: ownedBlocks,
-      ),
+    final merge = await _buildMerge(
+      localDocument,
+      input,
+      baseDocument,
+      ownedBlocks,
     );
-    return ConfigurationReview(local, head, source, merge);
+    return ConfigurationReview(
+      local,
+      head,
+      source,
+      merge,
+      privateScope: preferencesOnly ? _privateScope : null,
+    );
   }
 
   Future<void> apply(ConfigurationReview review, {required bool upload}) async {
+    _requireReviewScope(review);
     final merge = review.merge;
     final ownedBlocks = target.ownedBlocks;
-    final document = await Isolate.run(() {
-      final result = merge.resolve();
-      final errors = validateConfiguration(result, ownedBlocks: ownedBlocks);
-      if (errors.isNotEmpty) throw StateError(errors.join('\n'));
-      return result;
-    });
+    final document = await _resolveMerge(merge, ownedBlocks, preferencesOnly);
     final current = await cloud.head();
-    if (current?.revision != review.head?.revision) {
+    if (current?.revision != review.head?.revision ||
+        (preferencesOnly &&
+            current?.document.digest != review.head?.document.digest)) {
       throw StateError(
         'The shared configuration changed. Review the latest version.',
+      );
+    }
+    if (upload &&
+        preferencesOnly &&
+        (privateOrigin == null || privateOrigin!.isEmpty)) {
+      throw StateError(
+        'Review preferences against an explicitly selected private server.',
       );
     }
     final operation = upload
         ? <String, Object?>{
             'operationId': _operationId(),
+            if (preferencesOnly) '_privateOrigin': privateOrigin,
             'expectedRevision': current?.revision,
             'document': document.json,
             'deviceName': target.label,
@@ -97,8 +131,11 @@ class ConfigurationSyncService({
                 '${review.merge.differences.length} configuration differences',
           }
         : null;
+    final localDocument = preferencesOnly
+        ? applyPrivatePreferences(review.local.document, document, ownedBlocks)
+        : document;
     await target.apply(
-      document: document,
+      document: localDocument,
       expectedFingerprint: review.local.fingerprint,
       base: current,
       pending: operation,
@@ -115,6 +152,7 @@ class ConfigurationSyncService({
   Future<ConfigurationReview> recoverReview(
     ConfigurationReview previous,
   ) async {
+    _requireReviewScope(previous);
     final local = await target.read();
     try {
       final head = await cloud.head();
@@ -141,14 +179,58 @@ class ConfigurationSyncService({
       previous.head,
       previous.source,
       previous.merge,
+      privateScope: previous.privateScope,
     );
   }
 
   Future<void> _publish(JsonMap operation) async {
-    final revision = await cloud.publish(operation);
+    var payload = operation;
+    if (preferencesOnly) {
+      if (privateOrigin == null ||
+          operation['_privateOrigin'] != privateOrigin) {
+        throw StateError(
+          'Pending upload belongs to another server or an older format. Review again.',
+        );
+      }
+      requirePrivatePreferences(
+        ConfigurationDocument(jsonMap(operation['document'])),
+      );
+      payload = {...operation}..remove('_privateOrigin');
+    }
+    final revision = await cloud.publish(payload);
+    if (preferencesOnly) requirePrivatePreferences(revision.document);
     await target.published(operation['operationId'] as String, revision);
   }
 }
+
+// Top-level helpers deliberately keep the isolate closure outside the service
+// instance. Capturing the service also captures the live HTTP client, Runtime
+// connection, callbacks and providers, none of which are isolate-sendable.
+Future<ConfigurationMerge> _buildMerge(
+  ConfigurationDocument local,
+  ConfigurationDocument remote,
+  ConfigurationDocument? base,
+  Set<String> ownedBlocks,
+) => Isolate.run(
+  () => ConfigurationMerge(
+    local: local,
+    remote: remote,
+    base: base,
+    ownedBlocks: ownedBlocks,
+  ),
+);
+
+Future<ConfigurationDocument> _resolveMerge(
+  ConfigurationMerge merge,
+  Set<String> ownedBlocks,
+  bool preferencesOnly,
+) => Isolate.run(() {
+  final result = merge.resolve();
+  if (preferencesOnly) return privatePreferences(result);
+  final errors = validateConfiguration(result, ownedBlocks: ownedBlocks);
+  if (errors.isNotEmpty) throw StateError(errors.join('\n'));
+  return result;
+});
 
 String _operationId() {
   final random = Random.secure();

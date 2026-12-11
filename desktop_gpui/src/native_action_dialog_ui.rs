@@ -241,6 +241,7 @@ impl Workbench {
                                 return None;
                             }
                             let paging = view.git_file_diff_paging.as_ref()?;
+                            if !view.git_file_diff_route_is_current(paging) { return None; }
                             let page = paging.previous_starts.len() + 1;
                             let can_previous =
                                 !view.git_diff_loading && !paging.previous_starts.is_empty();
@@ -729,7 +730,12 @@ impl Workbench {
                         let (filename, parent, full_path) =
                             quick_open_display_parts(&path, &workspace);
                         let displayed_query = query.clone();
-                        ListItem::new(("native-quick-open-result", index))
+                        let external_target = path.strip_prefix(&workspace).ok().map(|relative| {
+                            crate::native_external_editor_ui::SelectedExternalEditorTarget::QuickOpen {
+                                input: input_id, query: displayed_query.clone(), relative: relative.to_path_buf(),
+                            }
+                        });
+                        let row = ListItem::new(("native-quick-open-result", index))
                             .w_full().min_w_0().h(px(28.0)).px_2().py_0().rounded_sm().text_sm()
                             .selected(index == selected_index)
                             .accessibility_label(full_path.clone())
@@ -762,7 +768,15 @@ impl Workbench {
                             })
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 view.choose_quick_open_result(input_id, generation, &displayed_query, &path, window, cx);
-                            }))
+                            }));
+                        if let Some(target) = external_target {
+                            div().id(("quick-open-external-menu", index)).w_full().child(row)
+                                .context_menu(Self::kit_selected_external_editor_menu(
+                                    cx.entity().downgrade(), target, generation,
+                                )).into_any_element()
+                        } else {
+                            row.into_any_element()
+                        }
                         }).collect::<Vec<_>>()
                     }),
                 ).track_scroll(&self.quick_open_results_scroll).flex_1().min_h_0().w_full(),
@@ -988,6 +1002,7 @@ mod git_preview_tests {
             area: Some(GitChangeArea::Changes),
         };
         let mut paging = GitFileDiffPaging {
+            scoped: None,
             relative: "src/dirty.rs".into(),
             area: Some(GitChangeArea::Changes),
             source_ticket: 7,
@@ -1035,6 +1050,7 @@ mod git_preview_tests {
             area: Some(GitChangeArea::Staged),
         };
         let mut paging = GitFileDiffPaging {
+            scoped: None,
             relative: "same.txt".into(),
             area: Some(GitChangeArea::Staged),
             source_ticket: 9,

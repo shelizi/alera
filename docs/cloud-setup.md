@@ -410,7 +410,16 @@ flutter run \
   --dart-define=ALERA_FIREBASE_PROJECT_ID=...
 ```
 
-The mobile cloud client defaults to `https://api.alera.build/`. Override it only for explicit local development with `ALERA_CLOUD_BASE_URL`.
+### Self-hosted privacy policy (Alera fork)
+
+The upstream hosted Cloud, Google/GitHub OAuth, Firebase Push and Sentry reporting are disabled in this fork. The earlier Firebase setup above is retained as upstream reference only; the fork does not initialize Firebase.
+
+- Runtime: set `ALERA_CLOUD_URL` to your own HTTPS endpoint (HTTP is accepted only for loopback). Missing or invalid configuration leaves local features working with Cloud disabled.
+- Mobile: supply the same endpoint through `--dart-define=ALERA_CLOUD_BASE_URL=https://your-cloud.example/` when building. The mobile app requires a newly enrolled session bound to that origin; legacy sessions without an origin cannot send tokens.
+- Configuration sync: the Classic review/apply workflow can contact only a configured self-hosted endpoint using a matching Runtime account. GPUI currently reports the policy; its sync review UI is not connected.
+- Relay: additionally set `ALERA_SELF_HOSTED_RELAY=1` for the Runtime, enable its mobile gateway, and use a matching account. Serve the WebSocket relay on the same host and port as the HTTPS endpoint. HTTP redirects and cross-origin relay grants are refused.
+
+An existing account authenticated to the self-hosted deployment is required. Private account provisioning is a separate integration; no upstream sign-in or background Cloud migration is enabled by these flags.
 
 Android test devices must have compatible Google Play Services. A force-stop from Android system settings blocks FCM delivery until the app is opened again.
 

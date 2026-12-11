@@ -2245,6 +2245,10 @@ pub struct TerminalTab {
     stream_resume_cursor: Option<u64>,
     stream_resume_deadline: Option<Instant>,
     staged_snapshot: Option<StagedTerminalSnapshot>,
+    buffer_evicted: bool,
+    buffer_restoring: bool,
+    buffer_read_epoch: u64,
+    last_buffer_visible_at: Option<Instant>,
 }
 
 /// Build a Host restore snapshot offscreen at the same adaptive byte budget
@@ -3062,7 +3066,45 @@ impl TerminalTab {
             stream_resume_cursor: None,
             stream_resume_deadline: None,
             staged_snapshot: None,
+            buffer_evicted: false,
+            buffer_restoring: false,
+            buffer_read_epoch: 0,
+            last_buffer_visible_at: None,
         }
+    }
+
+    pub fn estimated_buffer_bytes(&self) -> usize {
+        let staged=self.staged_snapshot.as_ref().map_or(0,|staged|{
+            staged.screen.estimated_buffer_bytes().saturating_add(staged.output.capacity())
+                .saturating_add(staged.utf8_pending.capacity())
+        });
+        self.screen.estimated_buffer_bytes().saturating_add(self.output.capacity())
+            .saturating_add(self.stream_utf8_pending.capacity()).saturating_add(staged)
+    }
+
+    pub fn buffer_is_evicted(&self)->bool{self.buffer_evicted}
+
+    pub fn buffer_is_restoring(&self)->bool{self.buffer_restoring}
+
+    /// Only the local presentation is dropped. Host, tab and context
+    /// generations are unchanged; invalidate only the old read tickets.
+    fn evict_buffer(&mut self,scrollback_lines:usize) {
+        let (rows,cols)=self.screen.dimensions();
+        self.screen=VtScreen::with_scrollback(rows,cols,scrollback_lines);
+        self.output=String::new();
+        self.transcript=TranscriptHistory::new(scrollback_lines);
+        self.decoder=TextDecoder::default();
+        self.stream_utf8_pending=Vec::new();
+        self.parse_budget=TerminalParseBudget::default();
+        self.next_cursor=None;
+        self.stream_attached=false;
+        self.stream_fallback_pending=false;
+        self.stream_resume_cursor=None;
+        self.stream_resume_deadline=None;
+        self.staged_snapshot=None;
+        self.buffer_evicted=true;
+        self.buffer_restoring=true;
+        self.buffer_read_epoch=self.buffer_read_epoch.wrapping_add(1);
     }
 
     pub fn transcript_page(&self) -> TranscriptPage {
@@ -3085,9 +3127,10 @@ impl TerminalTab {
     }
 
     fn apply(&mut self, chunk: TerminalChunk) -> bool {
-        if self.handle != chunk.handle {
+        if self.buffer_evicted || self.handle != chunk.handle {
             return false;
         }
+        self.buffer_restoring = false;
         // Only authenticated raw stream frames can maintain a Ghostty mirror.
         // A polled CLI read has different replay/UTF-8 semantics.
         #[cfg(feature = "ghostty-vt-experiment")]
@@ -3163,6 +3206,7 @@ pub struct TerminalReadTicket {
     pub cursor: Option<u64>,
     pub max_bytes: u64,
     generation: u64,
+    buffer_read_epoch: u64,
 }
 
 /// Host creation confirmation uses the slower 1.5s housekeeping timer.
@@ -3411,6 +3455,11 @@ impl TerminalPollCadence {
         }
     }
 
+    pub fn wake_interval_with_fps(stream_active:bool,terminal_visible:bool,fps:u64)->Duration{
+        if !stream_active||!terminal_visible{return Self::WAKE_INTERVAL;}
+        Duration::from_nanos(1_000_000_000u64.div_ceil(fps.clamp(5,120)))
+    }
+
     pub fn new(now: Instant) -> Self {
         Self {
             last_poll: now.checked_sub(Self::HIDDEN_INTERVAL).unwrap_or(now),
@@ -3456,6 +3505,15 @@ mod terminal_poll_cadence_tests {
             TerminalPollCadence::wake_interval(false, true),
             TerminalPollCadence::WAKE_INTERVAL
         );
+    }
+
+    #[test]
+    fn configured_output_refresh_fps_changes_only_visible_stream_cadence(){
+        assert_eq!(TerminalPollCadence::wake_interval_with_fps(true,true,5),Duration::from_millis(200));
+        assert_eq!(TerminalPollCadence::wake_interval_with_fps(true,true,20),Duration::from_millis(50));
+        assert_eq!(TerminalPollCadence::wake_interval_with_fps(true,true,120),Duration::from_nanos(8_333_334));
+        assert_eq!(TerminalPollCadence::wake_interval_with_fps(true,false,120),TerminalPollCadence::WAKE_INTERVAL);
+        assert_eq!(TerminalPollCadence::wake_interval_with_fps(false,true,5),TerminalPollCadence::WAKE_INTERVAL);
     }
 
     #[test]
@@ -3566,6 +3624,22 @@ impl Default for TerminalDock {
 }
 
 impl TerminalDock {
+    /// Preserve the immutable process-start choice across workspace changes.
+    /// Saving a preference never changes a live parser or a Host PTY.
+    pub fn for_workspace_with_backend(
+        generation: u64, backend: crate::ghostty_backend_policy::GhosttyBackendPolicy,
+    ) -> Self {
+        let mut dock = Self::for_workspace(generation);
+        #[cfg(feature = "ghostty-vt-experiment")]
+        {
+            dock.ghostty_stream_experiment = backend.stream_enabled();
+            dock.ghostty_visible_experiment = backend.visible_enabled();
+        }
+        #[cfg(not(feature = "ghostty-vt-experiment"))]
+        let _ = backend;
+        dock
+    }
+
     pub fn for_workspace(generation: u64) -> Self {
         Self {
             workspace_generation: generation,
@@ -3588,6 +3662,62 @@ impl TerminalDock {
             if let Some(staged) = tab.staged_snapshot.as_mut() {
                 staged.screen.set_scrollback_lines(lines);
                 staged.transcript.set_lines(&mut staged.output, lines);
+            }
+        }
+    }
+
+    /// Mark all actually protected panes before creating new observe leases.
+    /// A suspended view must request a complete snapshot, not resume a delta.
+    pub fn prepare_visible_buffers(&mut self,protected:&[String],now:Instant)->bool{
+        let mut restoring=false;
+        for tab in &mut self.tabs{
+            if protected.iter().any(|handle|handle==&tab.handle){
+                tab.last_buffer_visible_at=Some(now);
+                if tab.buffer_evicted{
+                    tab.buffer_evicted=false;
+                    restoring=true;
+                }
+            }
+        }
+        if restoring{self.status="Restoring terminal from retained Host output…".into();}
+        restoring
+    }
+
+    /// Soft ceiling over the dock's resident emulator/transcript buffers.
+    /// Keep active, split, detached, stopped, stale and incomplete views.
+    /// Caller must retire the old stream after eviction before observing again.
+    pub fn enforce_buffer_budget(&mut self,budget_bytes:usize,protected:&[String])->usize{
+        if budget_bytes==0 || self.session_list_stale{return 0;}
+        let mut total=self.tabs.iter().fold(0usize,|sum,tab|sum.saturating_add(tab.estimated_buffer_bytes()));
+        if total<=budget_bytes{return 0;}
+        let mut candidates=self.tabs.iter().enumerate().filter(|(_,tab)|{
+            !tab.buffer_evicted && !tab.buffer_restoring && tab.running
+                && tab.next_cursor.is_some() && tab.staged_snapshot.is_none()
+                && !tab.stream_fallback_pending
+                && !protected.iter().any(|handle|handle==&tab.handle)
+                && self.sessions.iter().any(|session|session.running && session.handle==tab.handle
+                    && session.workspace_id==tab.workspace_id && session.tab_id==tab.tab_id)
+        }).map(|(index,tab)|(tab.last_buffer_visible_at,index)).collect::<Vec<_>>();
+        candidates.sort_unstable();
+        let mut evicted=0;
+        for (_,index) in candidates{
+            if total<=budget_bytes{break;}
+            let tab=&mut self.tabs[index];
+            let before=tab.estimated_buffer_bytes();
+            // A blank screen has little releasable memory. Do not churn a
+            // stream to release negligible allocations.
+            if tab.screen.scrollback_available()==0 && tab.output.capacity()<=64*1024{continue;}
+            tab.evict_buffer(self.scrollback_lines);
+            total=total.saturating_sub(before).saturating_add(tab.estimated_buffer_bytes());
+            evicted+=1;
+        }
+        evicted
+    }
+
+    pub fn invalidate_osc52_except(&mut self, allowed_index: Option<usize>) {
+        for (index, tab) in self.tabs.iter_mut().enumerate() {
+            if Some(index) != allowed_index {
+                tab.screen.invalidate_pending_osc52();
             }
         }
     }
@@ -3695,6 +3825,7 @@ impl TerminalDock {
             let cursor = if tab.stream_attached && !tab.stream_fallback_pending
                 && tab.staged_snapshot.is_none() { tab.next_cursor } else { None };
             tab.staged_snapshot = None;
+            tab.screen.invalidate_pending_osc52();
             tab.stream_resume_cursor = cursor;
             tab.stream_resume_deadline = cursor.map(|_| deadline);
             if tab.stream_attached {
@@ -3741,7 +3872,7 @@ impl TerminalDock {
             return None;
         }
         self.tabs.iter_mut().find(|tab| {
-            tab.handle == session_id && tab.workspace_id == workspace_id && tab.tab_id == tab_id
+            !tab.buffer_evicted && tab.handle == session_id && tab.workspace_id == workspace_id && tab.tab_id == tab_id
         })
     }
 
@@ -3802,6 +3933,7 @@ impl TerminalDock {
         tab.stream_utf8_pending = staged.utf8_pending;
         tab.parse_budget = staged.parse_budget;
         tab.next_cursor = Some(staged.cursor);
+        tab.buffer_restoring=false;
         tab.running = true;
         tab.stream_attached = true;
         tab.stream_fallback_pending = false;
@@ -3836,24 +3968,35 @@ impl TerminalDock {
         tab_id: &str,
         bytes: &[u8],
     ) -> bool {
+        self.apply_stream_output_with_clipboard(session_id, workspace_id, tab_id, bytes, false).0
+    }
+
+    pub fn apply_stream_output_with_clipboard(
+        &mut self,
+        session_id: &str,
+        workspace_id: &str,
+        tab_id: &str,
+        bytes: &[u8],
+        allow_clipboard: bool,
+    ) -> (bool, Option<String>) {
         if bytes.is_empty() {
-            return false;
+            return (false, None);
         }
         let Some(tab) = self.live_stream_tab_mut(session_id, workspace_id, tab_id) else {
-            return false;
+            return (false, None);
         };
         if let Some(staged) = tab.staged_snapshot.as_mut() {
             // These bytes may be the *rest* of a large Host snapshot.
             // Keep decoding offscreen until SnapshotComplete arrives.
             staged.feed(bytes);
-            return true;
+            return (true, None);
         }
-        if !tab.stream_attached || tab.stream_fallback_pending { return false; }
+        if !tab.stream_attached || tab.stream_fallback_pending { return (false, None); }
         let started = Instant::now();
         #[cfg(feature = "ghostty-vt-experiment")]
         tab.screen.feed_ghostty_raw(bytes);
         let text = decode_terminal_stream_text(&mut tab.stream_utf8_pending, bytes);
-        tab.screen.feed(&text);
+        let clipboard = tab.screen.feed_with_osc52(&text, allow_clipboard);
         tab.decoder.append(&mut tab.output, &text);
         tab.transcript.trim(&mut tab.output);
         tab.parse_budget
@@ -3862,7 +4005,7 @@ impl TerminalDock {
             .next_cursor
             .map(|cursor| cursor.saturating_add(bytes.len() as u64));
         tab.stream_attached = true;
-        true
+        (true, clipboard)
     }
 
     /// A resize acknowledgement must not update a private incomplete VT
@@ -4275,7 +4418,7 @@ impl TerminalDock {
     }
 
     pub fn read_request(&self) -> Option<(String, Option<u64>)> {
-        self.active()
+        self.active().filter(|tab|!tab.buffer_evicted)
             .map(|tab| (tab.handle.clone(), tab.next_cursor))
     }
 
@@ -4287,6 +4430,7 @@ impl TerminalDock {
     /// focus, while retaining the exact stale-response identity checks.
     pub fn ticket_at(&self, index: usize) -> Option<TerminalReadTicket> {
         let tab = self.tabs.get(index)?;
+        if tab.buffer_evicted{return None;}
         if !self.sessions.iter().any(|session| {
             session.handle == tab.handle
                 && session.tab_id == tab.tab_id
@@ -4299,6 +4443,7 @@ impl TerminalDock {
             cursor: tab.next_cursor,
             max_bytes: tab.parse_budget.max_read_bytes(),
             generation: tab.generation,
+            buffer_read_epoch:tab.buffer_read_epoch,
         })
     }
 
@@ -4334,7 +4479,7 @@ impl TerminalDock {
         {
             return false;
         }
-        if ticket.generation != tab.generation || ticket.cursor != tab.next_cursor {
+        if tab.buffer_evicted || ticket.buffer_read_epoch!=tab.buffer_read_epoch || ticket.generation != tab.generation || ticket.cursor != tab.next_cursor {
             return false;
         }
         self.apply_chunk(chunk)
@@ -5494,6 +5639,86 @@ mod tests {
     }
 
     #[test]
+    fn osc52_dock_requires_fresh_verified_live_output_and_never_replays_history() {
+        let mut dock = TerminalDock::for_workspace(7);
+        dock.update_sessions(vec![session("pty-1")]);
+        assert!(dock.open("pty-1"));
+        let write = b"\x1b]52;c;aGVsbG8=\x07";
+        let snapshot = b"history\x1b]52;c;b2xk\x07";
+        assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",snapshot.len() as u64,24,80,snapshot));
+        assert!(!dock.tabs[0].output.contains("b2xk"));
+        assert_eq!(dock.apply_stream_output_with_clipboard("pty-1","wrong","tab-pty-1",write,true), (false,None));
+        assert_eq!(dock.apply_stream_output_with_clipboard("pty-1","workspace-1","tab-pty-1",write,false), (true,None));
+        assert_eq!(dock.apply_stream_output_with_clipboard("pty-1","workspace-1","tab-pty-1",write,true), (true,Some("hello".into())));
+        assert_eq!(dock.apply_stream_output_with_clipboard("pty-1","workspace-1","tab-pty-1",b"\x1b]52;c;",true), (true,None));
+        dock.invalidate_osc52_except(None);
+        assert_eq!(dock.apply_stream_output_with_clipboard("pty-1","workspace-1","tab-pty-1",b"aGVsbG8=\x07",true), (true,None));
+        assert!(!dock.tabs[0].output.contains("aGVsbG8="));
+    }
+
+    #[test]
+    fn terminal_memory_budget_evicts_lru_and_restores_verified_snapshot_without_changing_identity(){
+        let mut dock=TerminalDock::for_workspace(7);
+        dock.update_sessions(vec![session("pty-1"),session("pty-2"),session("pty-3")]);
+        for handle in ["pty-1","pty-2","pty-3"]{
+            assert!(dock.open(handle));
+            let data=format!("{handle}\r\n{}", "row data\r\n".repeat(2000));
+            assert!(dock.apply_stream_snapshot(handle,"workspace-1",&format!("tab-{handle}"),data.len() as u64,24,80,data.as_bytes()));
+        }
+        let now=Instant::now();
+        let pinned=vec!["pty-3".to_owned()];
+        dock.prepare_visible_buffers(&["pty-1".to_owned()],now-Duration::from_secs(10));
+        dock.prepare_visible_buffers(&["pty-2".to_owned()],now-Duration::from_secs(5));
+        dock.prepare_visible_buffers(&pinned,now);
+        let old=dock.tabs.iter().position(|tab|tab.handle=="pty-1").unwrap();
+        let target=dock.context_target_at(old).unwrap();
+        let ticket=dock.ticket_at(old).unwrap();
+        let before=dock.tabs[old].estimated_buffer_bytes();
+        let total=dock.tabs.iter().map(TerminalTab::estimated_buffer_bytes).sum::<usize>();
+        assert_eq!(dock.enforce_buffer_budget(0,&pinned),0);
+        assert_eq!(dock.enforce_buffer_budget(total-before/2,&pinned),1);
+        assert!(dock.tabs[old].buffer_is_evicted());
+        assert!(dock.tabs[old].estimated_buffer_bytes()<before);
+        assert!(dock.tabs.iter().filter(|tab|tab.handle!="pty-1").all(|tab|!tab.buffer_is_evicted()));
+        assert!(dock.context_target_is_live(&target));
+        assert_eq!(dock.sessions.len(),3);
+        assert!(dock.ticket_at(old).is_none());
+        assert!(!dock.apply_stream_output("pty-1","workspace-1","tab-pty-1",b"late"));
+        assert!(!dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",10,24,80,b"late"));
+        dock.prepare_stream_reconnect();
+        assert!(dock.tabs[old].retained_stream_resume_cursor().is_none());
+        assert!(dock.prepare_visible_buffers(&["pty-1".to_owned()],now));
+        assert!(dock.tabs[old].buffer_is_restoring());
+        assert!(!dock.apply_ticket_chunk(&ticket,chunk("pty-1",0,10,"stale")));
+        assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",500,24,80,b"restored Host history"));
+        assert!(!dock.tabs[old].buffer_is_restoring());
+        assert!(dock.tabs[old].output.contains("restored Host history"));
+        assert!(dock.context_target_is_live(&target));
+        assert_eq!(dock.tabs[old].next_cursor,Some(500));
+        assert!(dock.apply_stream_output("pty-1","workspace-1","tab-pty-1",b" new"));
+        assert!(dock.tabs[old].output.ends_with("new"));
+    }
+
+    #[test]
+    fn terminal_memory_budget_protects_visible_stopped_and_unverified_tabs(){
+        let mut dock=TerminalDock::for_workspace(7);
+        dock.update_sessions(vec![session("pty-1"),session("pty-2")]);
+        for handle in ["pty-1","pty-2"]{
+            assert!(dock.open(handle));
+            let data="row\r\n".repeat(2000);
+            assert!(dock.apply_stream_snapshot(handle,"workspace-1",&format!("tab-{handle}"),data.len() as u64,24,80,data.as_bytes()));
+        }
+        let pinned=vec!["pty-2".to_owned()];
+        dock.note_session_list_failure();
+        assert_eq!(dock.enforce_buffer_budget(1,&pinned),0);
+        let mut stopped=session("pty-1");
+        stopped.running=false;
+        dock.update_sessions(vec![stopped,session("pty-2")]);
+        assert_eq!(dock.enforce_buffer_budget(1,&pinned),0);
+        assert!(dock.tabs.iter().all(|tab|!tab.buffer_is_evicted()));
+    }
+
+    #[test]
     fn reconnect_delta_preserves_old_grid_and_split_utf8_across_unrelated_tab_close() {
         let mut dock = TerminalDock::for_workspace(7);
         assert!(dock.apply_session_list(7, vec![session("pty-1"), session("pty-2")]));
@@ -5777,6 +6002,41 @@ mod tests {
         assert!(terminal_clipboard_payload_on_screen(&screen,"bad\x1b[201~").is_err());
         screen.disable_ghostty();
         assert_eq!(encode_terminal_key_on_screen(&screen,"up",None,false,false,false,false).as_deref(),Some("\x1b[A"));
+    }
+
+    #[cfg(feature = "ghostty-vt-experiment")]
+    #[test]
+    fn ghostty_persisted_engine_requires_restart_and_new_authoritative_snapshot() {
+        use crate::ghostty_backend_policy::GhosttyBackendPolicy::{self, Alacritty, Visible, Mirror};
+        use crate::terminal_engine_preference::{TerminalEnginePreference, TerminalEngineStore};
+        let state = tempfile::tempdir().unwrap();
+        let store = TerminalEngineStore::new(state.path());
+        store.compare_and_set(TerminalEnginePreference::Automatic, TerminalEnginePreference::Ghostty).unwrap();
+        let launch = |generation, backend: GhosttyBackendPolicy| {
+            let mut dock = TerminalDock::for_workspace_with_backend(generation, backend);
+            dock.update_sessions(vec![session("pty-1")]);
+            assert!(dock.open("pty-1"));
+            assert!(!dock.active().unwrap().screen.uses_ghostty());
+            assert!(dock.apply_stream_snapshot("pty-1", "workspace-1", "tab-pty-1", 5, 5, 40, b"hello"));
+            dock
+        };
+        let startup = Visible;
+        let mut current = launch(1, startup);
+        assert!(current.active().unwrap().screen.uses_ghostty());
+        let target = current.context_target_at(0).unwrap();
+        store.compare_and_set(TerminalEnginePreference::Ghostty, TerminalEnginePreference::Alacritty).unwrap();
+        assert_eq!(store.read().unwrap(), TerminalEnginePreference::Alacritty);
+        assert!(current.apply_stream_output("pty-1", "workspace-1", "tab-pty-1", b" world"));
+        assert!(current.active().unwrap().screen.uses_ghostty());
+        assert_eq!(current.context_target_at(0).unwrap(), target);
+        assert_eq!(current.active().unwrap().next_cursor, Some(11));
+        assert!(launch(2, startup).active().unwrap().screen.uses_ghostty());
+        let rollback = launch(3, Alacritty);
+        assert!(!rollback.active().unwrap().screen.uses_ghostty());
+        assert!(rollback.active().unwrap().screen.contents().contains("hello"));
+        let mirror = launch(4, Mirror);
+        assert!(!mirror.active().unwrap().screen.uses_ghostty());
+        assert!(mirror.active().unwrap().screen.ghostty.borrow().is_some());
     }
 
     #[cfg(feature = "ghostty-vt-experiment")]

@@ -6,6 +6,7 @@ mod native_agent_quota_ui;
 mod native_center_git_diff_ui;
 mod native_components;
 mod native_file_icons;
+mod native_explorer_tooltip;
 mod native_git_conflict_ui;
 mod native_git_favorites_ui;
 mod native_git_file_compare_ui;
@@ -22,11 +23,14 @@ mod native_git_graph_rows_ui;
 mod native_git_graph_sidebar_ui;
 mod native_git_ref_menu_ui;
 mod native_git_commit_ops_ui;
+mod native_git_stash_ui;
+mod native_git_scoped_ui;
 mod native_git_working_boundary_ui;
 use native_git_commit_ops_ui::GraphCommitTarget;
 use native_git_ref_menu_ui::GraphRefTarget;
 mod native_git_graph_ui;
 mod native_global_agents_ui;
+mod native_management_agent_ui;
 mod dashboard_lane_ui;
 mod native_history_sync_ui;
 mod native_host_pins_ui;
@@ -35,6 +39,7 @@ mod native_external_terminal_ui;
 mod native_detached_terminal_ui;
 mod native_terminal_grid_ui;
 mod native_detached_editor_ui;
+mod native_mcp_editor_ui;
 mod native_popup_ui;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
@@ -47,6 +52,7 @@ mod native_semantic_navigation_ui;
 mod native_external_editor_ui;
 mod native_powershell_ui;
 mod native_settings_ui;
+mod native_terminal_engine_ui;
 mod native_workspace_directory_ui;
 #[path = "../../rust/src/api/keep_alive.rs"]
 mod keep_alive_backend;
@@ -64,6 +70,7 @@ mod native_skill_install_ui;
 mod native_privacy_support_ui;
 mod native_automations_ui;
 mod native_whisper_models_ui;
+mod native_private_cloud_ui;
 mod native_shared_settings_ui;
 #[cfg(windows)]
 mod native_tray;
@@ -138,7 +145,7 @@ use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected
 use alera_gpui_desktop::git_graph_render::{GraphViewportProjection, GraphViewportEntry, PreparedGitGraph, PreparedGitGraphRow};
 use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch, GitRefLookup, GitRefProjection};
 use alera_gpui_desktop::git_history::{
-    compare_git_refs, GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
+    GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
     GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP,
     MAX_HISTORY_PAGE,
 };
@@ -414,8 +421,7 @@ enum GitUiAction {
     PullSelected(String),
     PushSelected(String),
     StashSave,
-    StashApply,
-    StashPop,
+    StashReviewed(alera_gpui_desktop::git_stash_review::StashTarget, alera_gpui_desktop::git_stash_review::StashRestoreMode),
     PullFfOnly,
     PushUpstream,
     Sync,
@@ -719,8 +725,6 @@ mod g03_commit_input_tests {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ConfirmGitAction {
     StashSave,
-    StashApply,
-    StashPop,
     PullFfOnly,
     PushUpstream,
     Sync,
@@ -731,8 +735,6 @@ impl ConfirmGitAction {
     fn action(self) -> GitUiAction {
         match self {
             Self::StashSave => GitUiAction::StashSave,
-            Self::StashApply => GitUiAction::StashApply,
-            Self::StashPop => GitUiAction::StashPop,
             Self::PullFfOnly => GitUiAction::PullFfOnly,
             Self::PushUpstream => GitUiAction::PushUpstream,
             Self::Sync => GitUiAction::Sync,
@@ -744,10 +746,6 @@ impl ConfirmGitAction {
         match self {
             Self::StashSave =>
                 "Confirm Stash: move tracked index/worktree changes into a new stash; untracked files stay",
-            Self::StashApply =>
-                "Confirm Apply: restore the newest stash only into a clean worktree; the stash entry will remain",
-            Self::StashPop =>
-                "Confirm Stash Pop: restore the newest stash into a clean worktree and remove that stash only after success",
             Self::PullFfOnly =>
                 "Confirm Pull: fetch configured upstream and fast-forward only; never rebase or create a merge commit",
             Self::PushUpstream =>
@@ -972,6 +970,7 @@ struct SidebarResizeDrag {
 /// inherit a file's paging cursor, and pages are replaced, not concatenated.
 #[derive(Clone)]
 struct GitFileDiffPaging {
+    scoped: Option<native_git_scoped_ui::ScopedGitDiffRoute>,
     relative: PathBuf,
     area: Option<GitChangeArea>,
     /// Stable for this exact file AND status area, even as each request increments
@@ -992,6 +991,7 @@ struct ProjectCopyRowInputs {
 }
 
 struct Workbench {
+    management_panel: Option<Entity<native_management_agent_ui::NativeManagementPanel>>,
     model: WorkbenchModel,
     agent_context_selection: Option<(String, String, String, String)>,
     agent_context_expanded: HashSet<String>,
@@ -1148,6 +1148,7 @@ struct Workbench {
     review_browser_url: Option<String>,
     review_browser_error: Option<String>,
     git_snapshot: Option<GitSnapshot>,
+    scoped_git: native_git_scoped_ui::ScopedGitUi,
     git_local_branches: Vec<String>,
     git_graph_selected_commit: Option<String>,
     git_graph_range_anchor: Option<native_git_graph_rows_ui::GraphRangeAnchor>,
@@ -1185,6 +1186,7 @@ struct Workbench {
     /// Temporary full-height Graph projection; mixed Terminal/Editor tabs stay untouched.
     /// Whether the real, workspace-local mixed-pane Git History tab exists.
     git_history_tab_open: bool,
+    mcp_git_history_instance: alera_core::mcp_editor::NativeOpenInstance,
     /// Whether the Git History tab currently has foreground focus.
     git_graph_center_open: bool,
     git_graph_ref_tab: GitGraphRefTab,
@@ -1363,6 +1365,7 @@ struct Workbench {
     mcp_workspace_create_request: u64,
     native_settings_store: Option<NativeSettingsStore>,
     native_settings: NativeSettings,
+    terminal_engine_ui: native_terminal_engine_ui::TerminalEngineUi,
     native_settings_error: Option<String>,
     keep_alive_busy: bool,
     keep_alive_active: bool,
@@ -1382,10 +1385,18 @@ struct Workbench {
     native_scrollback_status: String,
     native_code_copy_busy: bool,
     native_code_copy_status: String,
+    native_osc52_busy: bool,
+    native_osc52_status: String,
     native_close_confirmation_busy: bool,
     native_close_confirmation_status: String,
     shell_environment_reload_busy: bool,
     shell_environment_reload_status: String,
+    private_cloud_snapshot: Option<serde_json::Value>,
+    private_cloud_busy: bool,
+    private_cloud_status: String,
+    private_cloud_request: u64,
+    private_cloud_input: Entity<QuickOpenInput>,
+    private_cloud_preferences: native_private_cloud_ui::PrivatePreferenceState,
     history_sync_snapshot: Option<HistorySyncSnapshot>,
     history_sync_loading: bool,
     history_sync_busy: bool,
@@ -3274,6 +3285,7 @@ impl Workbench {
         action: GitFolderMenuAction,
         cx: &mut Context<Self>,
     ) {
+        if self.scoped_git.active() { return; }
         // The menu can outlive a filter/section transition; never operate
         // on an invisible Git folder or infer a different target.
         let mut options = self.git_sidebar_options.clone();
@@ -3325,6 +3337,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.scoped_git.active() { return; }
         // Recompute the current visible set at click time. A menu opened
         // before collapsing a folder or changing the filter cannot operate
         // on a now-hidden or stale row, even when it remains in selection.
@@ -3719,7 +3732,9 @@ impl Workbench {
                         view.git_graph_render_cache = Some(cache);
                         view.git_history_error = None;
                         view.start_next_sidebar_commit_files(cx);
-                        applied = view.git_history_open;
+                        applied = view.git_history_open && (mcp_command.is_none()
+                            || (view.git_history_tab_open && view.mcp_git_history_instance.current().is_some()
+                                && view.mixed_panes.active_in(view.mixed_panes.focused_pane()) == Some(&WorkbenchTabIdentity::GitHistory)));
                     }
                     Err(error) => {
                         view.git_graph_range_anchor=None;
@@ -4509,6 +4524,7 @@ impl Workbench {
     fn run_git_source_control_menu_action(
         &mut self,
         action: GitSourceControlMenuAction,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // Cancelling an in-flight AI request must work even during a Git refresh.
@@ -4522,6 +4538,11 @@ impl Workbench {
                 self.prepare_staged_ai_prompt(cx);
                 return;
             }
+        }
+        if self.scoped_git.active() {
+            self.model.set_status("Clear the nested Source Control root before running workspace-root Git actions");
+            cx.notify();
+            return;
         }
         if self.git_loading || self.git_action_busy {
             self.git_action_status = "Finish refreshing or running Git before another action".into();
@@ -4657,7 +4678,7 @@ impl Workbench {
                 self.confirm_sensitive_git_action(ConfirmGitAction::StashSave, cx);
             }
             GitSourceControlMenuAction::StashApply => {
-                self.confirm_sensitive_git_action(ConfirmGitAction::StashPop, cx);
+                self.open_git_stash_review(window, cx);
             }
         }
     }
@@ -4729,6 +4750,7 @@ impl Workbench {
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
         self.center_git_conflict = None;
         self.git_file_diff_paging = Some(GitFileDiffPaging {
+            scoped: None,
             relative: relative.clone(),
             area: None,
             source_ticket: ticket,
@@ -4778,6 +4800,11 @@ impl Workbench {
     }
 
     fn run_git_action(&mut self, action: GitUiAction, cx: &mut Context<Self>) {
+        if self.scoped_git.active() {
+            self.model.set_status("Clear the nested Source Control root before running workspace-root Git actions");
+            cx.notify();
+            return;
+        }
         if self.git_action_busy {
             self.git_action_status = "Finish the current Git operation first".into();
             cx.notify();
@@ -4928,8 +4955,7 @@ impl Workbench {
                             git.push_branch_without_switch(&branch)
                         }
                         GitUiAction::StashSave => git.stash_tracked_changes(),
-                        GitUiAction::StashApply => git.apply_latest_stash(),
-                        GitUiAction::StashPop => git.pop_latest_stash(),
+                        GitUiAction::StashReviewed(target, mode) => alera_gpui_desktop::git_stash_review::restore_reviewed_stash(&root, &target, mode),
                         GitUiAction::PullFfOnly => git.pull_ff_only(),
                         GitUiAction::PushUpstream => git.push_current_upstream(),
                         GitUiAction::Sync => {
@@ -5564,7 +5590,7 @@ impl Workbench {
         self.center_git_diff_hunk = None;
         self.center_git_diff_rows = Arc::new(Vec::new());
         self.git_file_diff_paging = None;
-        self.load_git_file_diff_page(relative, area, 0, Vec::new(), cx);
+        self.load_git_file_diff_page(relative, area, 0, Vec::new(), None, cx);
     }
 
     /// Classic opens a selected Source Control file's diff in the workbench,
@@ -5623,9 +5649,11 @@ impl Workbench {
             };
             previous_start
         };
+        if !self.git_file_diff_route_is_current(state) { return; }
         let relative = state.relative.clone();
         let area = state.area;
-        self.load_git_file_diff_page(relative, area, next_start, previous, cx);
+        let scoped = state.scoped.clone();
+        self.load_git_file_diff_page(relative, area, next_start, previous, scoped, cx);
     }
 
     fn load_git_file_diff_page(
@@ -5634,8 +5662,13 @@ impl Workbench {
         area: Option<GitChangeArea>,
         start_line: usize,
         previous_starts: Vec<usize>,
+        scoped: Option<native_git_scoped_ui::ScopedGitDiffRoute>,
         cx: &mut Context<Self>,
     ) {
+        if let Some(route) = &scoped {
+            if !self.scoped_git.diff_route_is_current(route) || self.git_action_busy
+                || route.row.relative != relative || Some(route.row.area) != area { return; }
+        } else if self.scoped_git.active() { return; }
         self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         let generation = self.workspace_generation;
@@ -5648,10 +5681,11 @@ impl Workbench {
         let source_ticket = self
             .git_file_diff_paging
             .as_ref()
-            .filter(|current| current.relative == relative && current.area == area)
+            .filter(|current| current.relative == relative && current.area == area && current.scoped == scoped)
             .map(|current| current.source_ticket)
             .unwrap_or(ticket);
         self.git_file_diff_paging = Some(GitFileDiffPaging {
+            scoped: scoped.clone(),
             relative: relative.clone(),
             area,
             source_ticket,
@@ -5664,11 +5698,15 @@ impl Workbench {
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
-                    match area {
-                        Some(area) => {
-                            read_file_diff_page_for_area(&root, &relative, area, start_line)
+                    if let Some(route) = scoped {
+                        alera_gpui_desktop::git_inspect::read_scoped_file_diff_page(
+                            &route.scope, &route.row.relative, route.row.area, start_line,
+                        )
+                    } else {
+                        match area {
+                            Some(area) => read_file_diff_page_for_area(&root, &relative, area, start_line),
+                            None => read_file_diff_page(&root, &relative, start_line),
                         }
-                        None => read_file_diff_page(&root, &relative, start_line),
                     }
                 })
                 .await;
@@ -5677,6 +5715,14 @@ impl Workbench {
                     return;
                 }
                 view.git_diff_loading = false;
+                if !view.git_file_diff_paging.as_ref().is_some_and(|page| view.git_file_diff_route_is_current(page)) {
+                    view.git_file_diff_paging = None;
+                    view.center_git_diff_source = None;
+                    view.center_git_diff_rows = Arc::new(Vec::new());
+                    view.git_diff = None;
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(page) => {
                         view.center_git_diff_rows =
@@ -5687,9 +5733,17 @@ impl Workbench {
                         view.git_diff = Some(page.text);
                     }
                     Err(error) => {
-                        view.center_git_diff_rows = Arc::new(Vec::new());
-                        view.git_file_diff_paging = None;
-                        view.git_diff = Some(format!("Diff unavailable: {error}"));
+                        let message = format!("Diff unavailable: {error}");
+                        if view.git_file_diff_paging.as_ref().is_some_and(|page| page.scoped.is_some()) {
+                            // Keep the scoped overlay visible with the explicit error,
+                            // never fall through to an unrelated parent patch.
+                            view.center_git_diff_rows = Arc::new(native_center_git_diff_ui::center_git_diff_rows(&message));
+                            view.model.set_status(message.clone());
+                        } else {
+                            view.center_git_diff_rows = Arc::new(Vec::new());
+                            view.git_file_diff_paging = None;
+                        }
+                        view.git_diff = Some(message);
                     }
                 }
                 cx.notify();
@@ -5718,6 +5772,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
+            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.set_git_file_clipboard(None, ExplorerClipboardMode::Copy, cx);
@@ -5731,6 +5786,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
+            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.set_git_file_clipboard(None, ExplorerClipboardMode::Cut, cx);
@@ -5744,6 +5800,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.right_sidebar_view == RightSidebarView::Git
+            && !self.scoped_git.active()
             && self.git_keyboard_focus.is_focused(window)
         {
             self.paste_git_at_selection(cx);
@@ -7578,7 +7635,7 @@ impl Workbench {
         self.model = next;
         self.refresh_review_browser_url();
         self.center_view = CenterView::Terminal;
-        self.git_history_tab_open = false;
+        self.set_mcp_git_history_tab_open(false);
         self.git_history_sidebar_open = false;
         self.git_history_open = false;
         self.git_graph_center_open = false;
@@ -7662,6 +7719,7 @@ impl Workbench {
         self.references_error = None;
         self.references_truncated = false;
         self.git_snapshot = None;
+        self.scoped_git.reset();
         self.git_local_branches.clear();
         self.git_graph_selected_commit = None;
         self.git_graph_range_anchor = None;
@@ -7817,7 +7875,10 @@ impl Workbench {
         self.cancel_local_dictation(cx);
         self.terminal_tool = None;
         self.composer_drafts.clear();
-        self.terminals = TerminalDock::for_workspace(self.workspace_generation);
+        self.terminals = TerminalDock::for_workspace_with_backend(
+            self.workspace_generation,
+            self.terminal_engine_ui.startup_policy(),
+        );
         self.initial_terminal_pending = true;
         self.terminals
             .set_scrollback_lines(self.native_settings.terminal_scrollback_lines as usize);
@@ -7859,6 +7920,7 @@ impl Workbench {
         self.refresh_mcp_host_workspaces(cx);
         self.refresh_project_tree(cx);
         self.refresh_worktrees(cx);
+        self.restore_scoped_git_root(cx);
         self.start_git_watch(cx);
         self.refresh_git(cx);
         self.refresh_shared_git_favorites(cx);
@@ -8380,7 +8442,14 @@ impl Workbench {
             }
             return;
         }
-        let args = args.expect("validated graph arguments");
+        if self.mixed_panes.active_in(self.mixed_panes.focused_pane()) != Some(&WorkbenchTabIdentity::GitHistory)
+            && !self.allow_terminal_handoff(cx) {
+            if let Some(bridge) = self.mcp_ui_bridge.as_mut() {
+                let _ = bridge.complete(&command.request_id, false, None, Some("not_visible"));
+            }
+            return;
+        }
+        let args = command.arguments.as_object().expect("validated graph arguments");
         self.git_history_options.all_branches = args
             .get("allBranches")
             .and_then(serde_json::Value::as_bool)
@@ -8404,8 +8473,7 @@ impl Workbench {
             .get("gitDiffRoot")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
-        self.git_history_open = true;
-        self.git_history_sidebar_open = true;
+        self.activate_center_git_graph_tab(cx);
         self.load_git_history(Some(command), cx);
     }
 
@@ -8534,64 +8602,11 @@ impl Workbench {
             return;
         }
         let (base, head, scope) = refs.expect("refs checked");
-        self.mcp_compare_busy = true;
-        self.mcp_compare_request = self.mcp_compare_request.wrapping_add(1);
-        let ticket = self.mcp_compare_request;
-        self.advance_git_diff_request();
-        let diff_ticket = self.git_diff_request;
-        let generation = self.workspace_generation;
-        let root = self.model.root().to_path_buf();
-        self.git_history_open = true;
-        self.git_history_sidebar_open = true;
-        self.git_file_diff_paging = None;
-        self.git_diff_loading = true;
-        self.git_diff = None;
-        self.model
-            .set_status(format!("Comparing {base}..{head} for MCP Agent…"));
-        cx.notify();
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(
-                    async move { compare_git_refs(&root, &base, &head, scope.as_deref()) },
-                )
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.mcp_compare_request != ticket {
-                    return;
-                }
-                view.mcp_compare_busy = false;
-                let visible = view.git_diff_request == diff_ticket && view.git_history_open;
-                let mut applied = false;
-                if visible {
-                    view.git_diff_loading = false;
-                    match result {
-                        Ok(comparison) => {
-                            view.git_diff = Some(comparison);
-                            applied = true;
-                            view.model.set_status("MCP Git branch comparison displayed");
-                        }
-                        Err(error) => {
-                            view.git_diff = Some(format!("MCP Git comparison refused: {error}"));
-                        }
-                    }
-                }
-                if let Some(bridge) = view.mcp_ui_bridge.as_mut() {
-                    let _ = bridge.complete(
-                        &command.request_id,
-                        applied,
-                        None,
-                        if applied {
-                            None
-                        } else {
-                            Some("git_compare_failed")
-                        },
-                    );
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        if !self.start_branch_range_tab(base, head, scope, Some(command.clone()), cx) {
+            if let Some(bridge) = self.mcp_ui_bridge.as_mut() {
+                let _ = bridge.complete(&command.request_id, false, None, Some("not_visible"));
+            }
+        }
     }
 
     fn poll_native_mcp_commands(&mut self, cx: &mut Context<Self>) {
@@ -8611,6 +8626,7 @@ impl Workbench {
                     self.refresh_mcp_host_workspaces(cx);
                 }
                 NativeMcpUiEvent::Command(command) => {
+                    if self.handle_native_mcp_editor_command(&command, cx) { continue; }
                     if matches!(command.action.as_str(), "get_setting" | "update_setting") {
                         self.apply_native_mcp_setting(&command, cx);
                         continue;
@@ -11017,7 +11033,7 @@ impl Workbench {
                 {
                     self.mixed_panes.toggle_axis();
                 }
-                self.git_history_tab_open = saved.git_history_tab_open;
+                self.set_mcp_git_history_tab_open(saved.git_history_tab_open);
                 self.git_graph_center_open = saved.git_history_tab_active;
                 if saved.git_history_tab_open {
                     self.git_history_options.all_branches =
@@ -12392,7 +12408,7 @@ impl Workbench {
                     self.git_graph_preview_queue.cancel();
                     self.git_graph_preview_cache.clear();
                 }
-                self.git_history_tab_open = false;
+                self.set_mcp_git_history_tab_open(false);
                 self.git_graph_center_open = false;
                 self.git_history_open = self.git_history_sidebar_open;
                 if !self.git_history_open {
@@ -13221,7 +13237,23 @@ impl Workbench {
             cx.notify();
         }
     }
-    fn pump_native_terminal_stream(&mut self, cx: &mut Context<Self>) {
+    fn pump_native_terminal_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let osc52_target = if self.native_settings.terminal_allow_osc52_clipboard
+            && !self.native_osc52_busy && self.native_settings_error.is_none()
+            && window.is_window_active() && self.workbench_shortcut_ready(window, cx)
+            && self.terminals.view_mode == TerminalViewMode::Screen
+        {
+            let pane = self.mixed_panes.focused_pane();
+            let focused = match pane {
+                PaneSlot::Primary => self.terminal_input.read(cx).focus_handle(cx).is_focused(window)
+                    || self.terminal_keyboard_focus.is_focused(window),
+                PaneSlot::Secondary => self.secondary_terminal_input.read(cx).focus_handle(cx).is_focused(window)
+                    || self.secondary_terminal_keyboard_focus.is_focused(window),
+            };
+            if focused { self.terminal_tool_target(pane) } else { None }
+        } else { None };
+        let osc52_index = osc52_target.as_ref().and_then(|target| self.terminals.index_for_context(target));
+        self.terminals.invalidate_osc52_except(osc52_index);
         let live_views: Vec<_> = self
             .terminals
             .tabs
@@ -13278,6 +13310,34 @@ impl Workbench {
                     visible.push((tab.handle.clone(), tab.workspace_id.clone(), tab.tab_id.clone()));
                 }
             }
+        }
+        // Protect every displayed view, even if its worker stopped while
+        // hidden. The shared stream is recycled as one batch only after
+        // pending interactive receipts have drained.
+        let mut protected=visible.iter().map(|(handle,_,_)|handle.clone()).collect::<Vec<_>>();
+        for index in [self.terminals.active_tab,split_index,self.detached_index()].into_iter().flatten(){
+            if let Some(tab)=self.terminals.tabs.get(index){
+                if !protected.contains(&tab.handle){protected.push(tab.handle.clone());}
+            }
+        }
+        if self.terminals.prepare_visible_buffers(&protected,Instant::now()){cx.notify();}
+        let memory_mb=self.settings_extra_values.get("terminal.bufferBudgetMegabytes")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(alera_core::desktop_settings_contract::DEFAULT_TERMINAL_MEMORY_BUDGET_MB).min(4096);
+        let budget_bytes=memory_mb.saturating_mul(1024*1024).min(usize::MAX as u64) as usize;
+        if !self.terminal_key_sending && self.terminal_key_queue.is_empty()
+            && self.main_terminal_resize_inflight.is_empty()
+            && self.terminal_stream.as_ref().is_none_or(|stream|stream.can_recycle_for_buffer_budget())
+            && self.terminals.enforce_buffer_budget(budget_bytes,&protected)>0 {
+            // The CLI sidecar has no per-lease unobserve command. Drop the
+            // old observer connection, never terminate its Host PTYs.
+            // Intact visible grids keep their validated resume cursors.
+            self.terminal_stream=None;
+            self.terminals.prepare_stream_reconnect();
+            self.terminal_stream_retry.recovered(Instant::now());
+            self.detached_resize_stream_lost();
+            self.composer_stream_lost(cx);
+            cx.notify();
         }
         // Even when a newly restarted Host temporarily reports zero live
         // sessions, display-only Native tabs may still have valid persistent
@@ -13384,13 +13444,19 @@ impl Workbench {
                     self.terminal_stream_retry.recovered(Instant::now());
                     repaint = true;
                 }
-                StreamViewUpdate::Output { identity, bytes } => {
-                    if self.terminals.apply_stream_output(
-                        &identity.session_id,
-                        &identity.workspace_id,
-                        &identity.tab_id,
-                        &bytes,
-                    ) {
+                StreamViewUpdate::Output { identity, bytes, clipboard_live } => {
+                    let allow = clipboard_live && osc52_target.as_ref().is_some_and(|target|
+                        target.handle == identity.session_id
+                            && target.workspace_id() == identity.workspace_id
+                            && target.tab_id() == identity.tab_id
+                            && self.terminals.context_target_is_live(target));
+                    let (applied, clipboard) = self.terminals.apply_stream_output_with_clipboard(
+                        &identity.session_id, &identity.workspace_id, &identity.tab_id, &bytes, allow,
+                    );
+                    if applied {
+                        if let Some(text) = clipboard {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                        }
                         parsed_bytes += bytes.len();
                         self.terminal_poll_cadence.record_activity(Instant::now());
                         repaint = true;
@@ -13524,6 +13590,35 @@ impl Workbench {
                             eprintln!("GPUI_GHOSTTY_DIAG cursor={} native={} ready={} frames={} marker={} alternate={}",tab.next_cursor.unwrap_or(0),u8::from(native),u8::from(ready),frames,u8::from(visible_marker),u8::from(tab.screen.alternate_screen()));
                         }
                     }
+                    // Explicit debug-only split fixture. Both counters come
+                    // from distinct pane-owned, themed grid projections.
+                    // Never report a hidden Tab as a second viewport or log
+                    // the actual PTY content or Host identity.
+                    #[cfg(debug_assertions)]
+                    if std::env::var_os("ALERA_GPUI_ISOLATED_DUAL_GHOSTTY").is_some()
+                        && self.center_view == CenterView::Terminal && self.mixed_panes.has_secondary()
+                    {
+                        if let (Some(a), Some(b), Some(marker)) = (
+                            self.terminal_index_in_pane(PaneSlot::Primary),
+                            self.terminal_index_in_pane(PaneSlot::Secondary),
+                            marker.as_ref(),
+                        ) {
+                            if a != b {
+                                let pane = |index: usize, own: &str, other: &str| {
+                                    let tab = &self.terminals.tabs[index];
+                                    let ready = self.terminals.context_target_at(index)
+                                        .is_some_and(|target| self.terminals.observed_screen_ready(&target));
+                                    let contents = tab.screen.contents();
+                                    (tab.next_cursor.unwrap_or(0), tab.screen.ghostty_input_epoch().is_some(),
+                                        ready, tab.screen.ghostty_projected_frames(), contents.contains(own),
+                                        contents.contains(other), tab.screen.alternate_screen())
+                                };
+                                let first = format!("{marker}_P0");
+                                let second = format!("{marker}_P1");
+                                eprintln!("GPUI_GHOSTTY_DUAL primary={:?} secondary={:?}", pane(a, first.as_str(), second.as_str()), pane(b, second.as_str(), first.as_str()));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -13535,7 +13630,7 @@ impl Workbench {
         }
     }
 
-    fn start_terminal_polling(&mut self, cx: &mut Context<Self>) {
+    fn start_terminal_polling(&mut self, terminal_window: gpui::AnyWindowHandle, cx: &mut Context<Self>) {
         // One bounded Git invalidation timer for the entire Workbench,
         // independent of Terminal sessions and invisible when idle.
         cx.spawn(async move |view, cx| loop {
@@ -13555,7 +13650,7 @@ impl Workbench {
                 break;
             }
         }).detach();
-        // Native Host push is consumed on a 16ms visible-screen frame.
+        // Native Host push uses the reviewed local Output Refresh FPS.
         // Legacy CLI reads retain their adaptive 100/350/1500ms rate and
         // hidden/stream-disconnected views retain the 50ms housekeeping wake.
         // One lifecycle-bound timer, never one timer per Terminal tab.
@@ -13563,15 +13658,14 @@ impl Workbench {
             let mut wake = TerminalPollCadence::WAKE_INTERVAL;
             loop {
                 cx.background_executor().timer(wake).await;
-                let next = view.update(cx, |view, cx| {
-                    view.pump_native_terminal_stream(cx);
+                let next = terminal_window.update(cx, |_, window, cx| view.update(cx, |view, cx| {
+                    view.pump_native_terminal_stream(window, cx);
                     let foreground = view.center_view == CenterView::Terminal
                         || view.mixed_panes.background_host_target().is_some()
                         || view.detached_index().is_some();
-                    let next_wake = TerminalPollCadence::wake_interval(
-                        view.terminal_stream.is_some(),
-                        foreground,
-                    );
+                    let fps=view.settings_extra_values.get("terminal.outputRefreshFps")
+                        .and_then(serde_json::Value::as_u64).unwrap_or(alera_core::desktop_settings_contract::DEFAULT_OUTPUT_REFRESH_FPS);
+                    let next_wake = TerminalPollCadence::wake_interval_with_fps(view.terminal_stream.is_some(),foreground,fps);
                     if (view.terminals.active_ticket().is_none()
                         && view.mixed_panes.background_host_target().is_none())
                         || !view
@@ -13584,10 +13678,10 @@ impl Workbench {
                     view.refresh_terminal_output(cx);
                     view.refresh_terminal_split_output(cx);
                     next_wake
-                });
+                }));
                 match next {
-                    Ok(next) => wake = next,
-                    Err(_) => break,
+                    Ok(Ok(next)) => wake = next,
+                    _ => break,
                 }
             }
         })
@@ -13699,6 +13793,7 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_management_panel(cx);
         self.sync_mixed_tabs(cx);
         if let Some((epoch, notice)) = self.agent_navigation.take_deferred() {
             // Toast clicks and historical Host lookups share this queued
@@ -14677,7 +14772,7 @@ impl Render for Workbench {
             self.git_history_error.clone().unwrap_or_else(|| "No commits yet".into())
         };
         let (sidebar_history_view, _) =
-            if self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && git_graph_open {
+            if self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active() && git_graph_open {
                 self.render_sidebar_git_history(&git_graph_current_query, git_graph_full_search_active, (context_width - 16.).max(0.), cx)
             } else {
                 (None, None)
@@ -15194,6 +15289,7 @@ impl Render for Workbench {
                                             let row_icon = explorer_file_icon_element(&label, hit.is_directory, false, 15.0, if selected { TEXT } else { MUTED });
                                             let status_badge = explorer_git_badges.get(&path);
                                             let full_relative = relative.display().to_string();
+                                            let tooltip_path = path.clone();
                                             let parent_label = relative
                                                 .parent()
                                                 .filter(|p| !p.as_os_str().is_empty())
@@ -15203,7 +15299,11 @@ impl Render for Workbench {
                                                 .w_full().min_w_0().px_2().py_0().h(px(28.0)).selected(selected)
                                                 .accessibility_label(full_relative.clone())
                                                 .tooltip(move |window, cx| {
-                                                    gpui_kit::component::tooltip::Tooltip::new(full_relative.clone())
+                                                    let message = native_explorer_tooltip::file_tooltip(
+                                                        &full_relative, &tooltip_path, hit.is_directory,
+                                                        &tr(explorer_locale, "Last Modified"),
+                                                    );
+                                                    gpui_kit::component::tooltip::Tooltip::new(message)
                                                         .build(window, cx)
                                                 })
                                                 .child(div().w_full().min_w_0().flex().items_center().gap_2().child(row_icon)
@@ -15289,11 +15389,18 @@ impl Render for Workbench {
                                             let status_badge = explorer_git_badges.get(&row_path);
                                             let row_icon = explorer_file_icon_element(&item.name, is_directory, item.expanded, 15.0, if selected { TEXT } else { MUTED });
                                             let row_label = item.name;
+                                            let tooltip_path = row_path.clone();
+                                            let tooltip_label = relative.display().to_string();
                                             gpui_kit::component::list::ListItem::new(("explorer-tree-row", i))
                                                 .w_full().min_w_0()
                                                 .pl(px(8.0 + item.depth as f32 * 16.0)).pr_2().py_0().h(px(28.0))
                                                 .selected(selected)
                                                 .accessibility_label(relative.display().to_string())
+                                                .when(!is_directory, |row| row.tooltip(move |window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(native_explorer_tooltip::file_tooltip(
+                                                        &tooltip_label, &tooltip_path, false, &tr(explorer_locale, "Last Modified"),
+                                                    )).build(window, cx)
+                                                }))
                                                 .child(div().w_full().min_w_0().flex().items_center().gap_1()
                                                 .child(if is_directory {
                                                     let arrow_path = relative.clone();
@@ -15391,10 +15498,17 @@ impl Render for Workbench {
                                             let selected = explorer_multi_selection.contains(&file_path);
                                             let status_badge = explorer_git_badges.get(&file_path);
                                             let row_icon = explorer_file_icon_element(&item.name, is_directory, false, 15.0, if selected { TEXT } else { MUTED });
+                                            let tooltip_path = file_path.clone();
+                                            let tooltip_label = file_path.strip_prefix(&workspace_root).unwrap_or(&file_path).display().to_string();
                                             gpui_kit::component::list::ListItem::new(("explorer-flat-row", i))
                                                 .w_full().min_w_0().px_2().py_0().h(px(28.0))
                                                 .selected(selected)
                                                 .accessibility_label(file_path.display().to_string())
+                                                .when(!is_directory, |row| row.tooltip(move |window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(native_explorer_tooltip::file_tooltip(
+                                                        &tooltip_label, &tooltip_path, false, &tr(explorer_locale, "Last Modified"),
+                                                    )).build(window, cx)
+                                                }))
                                                 .child(div().w_full().min_w_0().flex().items_center().gap_2()
                                                     .child(row_icon)
                                                     .child(div().flex_1().min_w_0().truncate().text_sm().child(item.name))
@@ -15803,7 +15917,8 @@ impl Render for Workbench {
                                     .child(div().px_3().py_3().text_xs().text_color(rgb(MUTED))
                                         .child("In-app PR listing, review, comments and creation require the Native forge provider controller and are not connected yet.")),
                             ))
-                            .when(self.right_sidebar_view == RightSidebarView::Git, |sidebar| sidebar.child(
+                            .when(self.right_sidebar_view == RightSidebarView::Git && self.scoped_git.active(), |sidebar| sidebar.child(self.render_scoped_git_sidebar(cx)))
+                            .when(self.right_sidebar_view == RightSidebarView::Git && !self.scoped_git.active(), |sidebar| sidebar.child(
                                 div()
                                     .id("right-git-panel")
                                     .flex_1()
@@ -15949,9 +16064,9 @@ impl Render for Workbench {
                                                      .accessibility_label(git_ai_tooltip.clone())
                                                      .tooltip(git_ai_tooltip.clone())
                                                      .disabled(!git_ai_active && !git_ai_can_start)
-                                                     .on_click(cx.listener(|this, _, _, cx| {
+                                                     .on_click(cx.listener(|this, _, window, cx| {
                                                          this.run_git_source_control_menu_action(
-                                                             GitSourceControlMenuAction::AiCommitMessage, cx,
+                                                             GitSourceControlMenuAction::AiCommitMessage, window, cx,
                                                          );
                                                      }))))
                                              .child(div()
@@ -16046,9 +16161,9 @@ impl Render for Workbench {
                                                             let action_owner = owner.clone();
                                                             menu = menu.item(PopupMenuItem::new(tr(locale, label))
                                                                 .disabled(!available)
-                                                                .on_click(move |_, _, cx| {
+                                                                .on_click(move |_, window, cx| {
                                                                     let _ = action_owner.update(cx, |view, cx| {
-                                                                        view.run_git_source_control_menu_action(action, cx);
+                                                                        view.run_git_source_control_menu_action(action, window, cx);
                                                                     });
                                                                 }));
                                                         }
@@ -16165,16 +16280,10 @@ impl Render for Workbench {
                                                     }),
                                                 )
                                                 .item(
-                                                    PopupMenuItem::new(
-                                                        if armed == Some(ConfirmGitAction::StashApply) {
-                                                            "Confirm apply latest stash"
-                                                        } else {
-                                                            "Apply latest stash"
-                                                        }
-                                                    )
-                                                    .on_click(move |_, _, cx| {
+                                                    PopupMenuItem::new("Restore stash…")
+                                                    .on_click(move |_, window, cx| {
                                                         let _ = apply_owner.update(cx, |view, cx| {
-                                                            view.confirm_sensitive_git_action(ConfirmGitAction::StashApply, cx);
+                                                            view.open_git_stash_review(window, cx);
                                                         });
                                                     }),
                                                 )
@@ -17337,6 +17446,8 @@ impl Render for Workbench {
                             .child(
                                 if show_center_git_conflict {
                                     self.render_center_git_conflict(window, cx)
+                                } else if show_center_git_diff && self.scoped_git.active() {
+                                    self.render_center_git_diff(cx)
                                 } else if let Some(instance) = conflict_in_primary {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
@@ -19176,11 +19287,13 @@ impl Render for Workbench {
                         format!("{} · {}", branch, NATIVE_APP_NAME),
                         window,
                         cx,
-                    )),
+                    ))
+                    .child(self.render_management_entry(cx)),
             )
             .when(self.global_agent_inspector.is_some(), |root| {
                 root.child(native_global_agents_ui::inspector_overlay(self, cx))
             })
+            .children(self.management_panel.clone())
     }
 }
 
@@ -19352,6 +19465,11 @@ fn main() {
     };
 
     let initial_native_scrollback_lines = native_settings.terminal_scrollback_lines as usize;
+    let terminal_engine_ui = native_terminal_engine_ui::TerminalEngineUi::new(
+        session_store.as_ref().map(|store|
+            alera_gpui_desktop::terminal_engine_preference::TerminalEngineStore::new(store.state_dir())),
+    );
+    let initial_terminal_backend = terminal_engine_ui.startup_policy();
     trace_native_startup(startup_started, "settings_and_cli_discovered");
 
     gpui_kit::application()
@@ -19433,7 +19551,10 @@ fn main() {
                 ..Default::default()
             };
             if graph_smoke && !matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) {
-                options.show = false;
+                // UI Automation requires a visible ancestor hierarchy. Only
+                // the explicit navigation smoke shows its isolated fixture.
+                options.show = native_preview_smoke
+                    && std::env::var("ALERA_GPUI_NATIVE_NAVIGATION_SMOKE").as_deref() == Ok("1");
                 options.focus = false;
             }
             let (_handle, _view) = gpui_kit::open_window(
@@ -19651,6 +19772,7 @@ fn main() {
                         cx.observe(&git_commit_input, |_: &mut Workbench, _, cx| cx.notify())
                             .detach();
                         let mut workbench = Workbench {
+                            management_panel: None,
                             tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
                                 .ok(),
                             tree_mode: true,
@@ -19814,6 +19936,7 @@ fn main() {
                             review_browser_url: initial_review_url,
                             review_browser_error: None,
                             git_snapshot: None,
+                            scoped_git: native_git_scoped_ui::ScopedGitUi::default(),
                             git_local_branches: Vec::new(),
                             git_graph_selected_commit: None,
                             git_graph_range_anchor: None,
@@ -19845,6 +19968,7 @@ fn main() {
                             git_history_open: false,
                             git_history_sidebar_open: false,
                             git_history_tab_open: false,
+                            mcp_git_history_instance: Default::default(),
                             git_graph_center_open: false,
                             git_graph_ref_tab: GitGraphRefTab::Local,
                             git_history_options: GitHistoryOptions {
@@ -20020,6 +20144,7 @@ fn main() {
                             mcp_workspace_create_request: 0,
                             native_settings_store,
                             native_settings,
+                            terminal_engine_ui,
                             native_settings_error,
                             keep_alive_busy: false,
                             keep_alive_active: false,
@@ -20039,10 +20164,18 @@ fn main() {
                             native_scrollback_status: String::new(),
                             native_code_copy_busy: false,
                             native_code_copy_status: String::new(),
+                            native_osc52_busy: false,
+                            native_osc52_status: String::new(),
                             native_close_confirmation_busy: false,
                             native_close_confirmation_status: String::new(),
                             shell_environment_reload_busy: false,
                             shell_environment_reload_status: String::new(),
+                            private_cloud_snapshot: None,
+                            private_cloud_busy: false,
+                            private_cloud_status: String::new(),
+                            private_cloud_request: 0,
+                            private_cloud_input: cx.new(|cx| QuickOpenInput::with_placeholder("https://alera.example.com", cx)),
+                            private_cloud_preferences: native_private_cloud_ui::PrivatePreferenceState::default(),
                             history_sync_snapshot: None,
                             history_sync_loading: false,
                             history_sync_busy: false,
@@ -20239,7 +20372,7 @@ fn main() {
                             global_agent_create_ack_armed: false,
                             global_agent_create_status: String::new(),
                             terminals: {
-                                let mut dock = TerminalDock::for_workspace(0);
+                                let mut dock = TerminalDock::for_workspace_with_backend(0, initial_terminal_backend);
                                 dock.set_scrollback_lines(initial_native_scrollback_lines);
                                 dock
                             },
@@ -20363,8 +20496,9 @@ fn main() {
                         // All visible form controls now own their composition
                         // cancellation through the standard Input / Textarea adapter.
                         if graph_smoke { return; }
+                        view.restore_scoped_git_root(cx);
                         view.restore_keep_alive(cx);
-                        view.start_terminal_polling(cx);
+                        view.start_terminal_polling(window.window_handle(), cx);
                         view.start_pull_request_monitor(cx);
                         view.start_archive_sweep(cx);
                         view.start_remote_hosts_polling(cx);

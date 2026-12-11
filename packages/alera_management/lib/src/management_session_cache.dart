@@ -1,0 +1,512 @@
+import 'dart:collection';
+import 'dart:convert';
+
+typedef ManagementJson = Map<String, Object?>;
+
+ManagementJson managementJson(Object? value) {
+  if (value is! Map) throw const FormatException('Invalid management response');
+  return Map<String, Object?>.from(value);
+}
+
+List<ManagementJson> managementItems(Object? value) =>
+    value is List ? value.map(managementJson).toList() : [];
+
+List<ManagementJson> _requiredItems(Object? value) {
+  if (value is! List) throw const FormatException('Invalid management items');
+  return value.map(managementJson).toList();
+}
+
+int _integer(Object? value, String field, {int min = 0}) {
+  if (value is! int || value < min) throw FormatException('Invalid $field');
+  return value;
+}
+
+/// Execution targets are immutable. A UI selection is not an authorization
+/// proof. Both identifiers must accompany every live request.
+class ManagementScope {
+  const ManagementScope(this.sessionId, this.generation);
+  final String sessionId;
+  final String generation;
+  ManagementJson get fields => {
+    'managementSessionId': sessionId,
+    'generation': generation,
+  };
+}
+
+class ManagementMessage {
+  const ManagementMessage(this.kind, this.text);
+  final String kind;
+  final String text;
+}
+
+typedef _EventKey = (String, int);
+
+class _Event {
+  _Event(this.generation, this.cursor, this.event, {this.sequence})
+    : chars = jsonEncode(event).length;
+  final String generation;
+  final int cursor;
+  final int? sequence;
+  final ManagementJson event;
+  final int chars;
+  _EventKey get key => (generation, cursor);
+}
+
+/// Pure Dart, per-Host/per-session cache shared by Classic and mobile.
+/// Persistent pages use sequence; live pages use generation+cursor.
+/// The same event can be observed by both streams and is displayed once.
+/// Pending permission/action controls are deliberately *not* cached here.
+class ManagementSessionCache {
+  ManagementSessionCache(
+    this.sessionId, {
+    this.maxEvents = 4096,
+    this.maxChars = 4 * 1024 * 1024,
+  }) : assert(maxEvents > 0),
+       assert(maxChars > 0);
+
+  final String sessionId;
+  final int maxEvents;
+  final int maxChars;
+  final _saved = SplayTreeMap<int, _Event>();
+  final _savedKeys = <_EventKey, int>{};
+  final _live = SplayTreeMap<int, _Event>();
+  int _chars = 0;
+  String? _generation;
+  int _liveCursor = 0;
+  int _afterSequence = 0;
+  bool _historyLoaded = false;
+  bool _hasOlder = false;
+  bool _historyPruned = false;
+  bool _historyGap = false;
+  bool _localLimit = false;
+  int _version = 0;
+  int _renderedVersion = -1;
+  List<ManagementMessage> _messages = const [];
+
+  String? get generation => _generation;
+  int get liveCursor => _liveCursor;
+  int get afterSequence => _afterSequence;
+  int? get beforeSequence => _saved.isEmpty ? null : _saved.firstKey();
+  bool get historyLoaded => _historyLoaded;
+  bool get hasOlder => _hasOlder && beforeSequence != null && !_localLimit;
+  bool get historyPruned => _historyPruned;
+  bool get historyGap => _historyGap;
+  bool get localLimit => _localLimit;
+  int get version => _version;
+  int get eventCount => _saved.length + _live.length;
+
+  void _changed() => _version++;
+
+  int durableCursor(String generation) {
+    var cursor = 0;
+    for (final e in _saved.values) {
+      if (e.generation == generation && e.cursor > cursor) cursor = e.cursor;
+    }
+    return cursor;
+  }
+
+  /// Call after the durable stream has been caught up for the session.
+  /// Do not silently relabel unsaved events from an interrupted generation.
+  void selectGeneration(String? generation) {
+    if (_generation == generation) return;
+    if (_live.isNotEmpty) {
+      _historyGap = true;
+      for (final event in _live.values) {
+        _chars -= event.chars;
+      }
+      _live.clear();
+    }
+    _generation = generation;
+    _liveCursor = generation == null ? 0 : durableCursor(generation);
+    _changed();
+  }
+
+  List<_Event> _parseStored(ManagementJson page) {
+    if (page['managementSessionId'] != sessionId) {
+      throw const FormatException('Management session changed');
+    }
+    var previous = 0;
+    final keys = <_EventKey>{};
+    final events = <_Event>[];
+    for (final row in _requiredItems(page['items'])) {
+      final seq = _integer(row['sequence'], 'sequence', min: 1);
+      final cursor = _integer(row['cursor'], 'cursor', min: 1);
+      final generation = row['generation'];
+      if (seq <= previous || generation is! String || generation.isEmpty) {
+        throw const FormatException('Invalid stored history order');
+      }
+      final event = _Event(
+        generation,
+        cursor,
+        managementJson(row['event']),
+        sequence: seq,
+      );
+      if (!keys.add(event.key)) {
+        throw const FormatException('Duplicate stored history key');
+      }
+      final existing = _saved[seq];
+      final existingSeq = _savedKeys[event.key];
+      if ((existing != null &&
+              (existing.key != event.key ||
+                  jsonEncode(existing.event) != jsonEncode(event.event))) ||
+          (existingSeq != null && existingSeq != seq)) {
+        throw const FormatException('Conflicting stored history event');
+      }
+      events.add(event);
+      previous = seq;
+    }
+    return events;
+  }
+
+  void _insertStored(_Event event) {
+    final seq = event.sequence!;
+    if (_saved.containsKey(seq)) return;
+    _saved[seq] = event;
+    _savedKeys[event.key] = seq;
+    _chars += event.chars;
+    if (_generation == event.generation) {
+      final duplicate = _live.remove(event.cursor);
+      if (duplicate != null) _chars -= duplicate.chars;
+      if (event.cursor > _liveCursor) _liveCursor = event.cursor;
+    }
+  }
+
+  void _trim() {
+    while (eventCount > maxEvents || _chars > maxChars) {
+      if (_saved.isNotEmpty) {
+        final event = _saved.remove(_saved.firstKey())!;
+        _savedKeys.remove(event.key);
+        _chars -= event.chars;
+        _hasOlder = true;
+      } else if (_live.isNotEmpty) {
+        _chars -= _live.remove(_live.firstKey())!.chars;
+        _historyGap = true;
+      } else {
+        break;
+      }
+      _localLimit = true;
+    }
+  }
+
+  /// Initial tail or explicitly requested older page, chronological order.
+  void appendTail(ManagementJson page, {int? before}) {
+    final events = _parseStored(page);
+    if (before == null ? _historyLoaded : before != beforeSequence) {
+      throw const FormatException('Stale management history request');
+    }
+    if (before != null && events.any((e) => e.sequence! >= before)) {
+      throw const FormatException('Invalid older history page');
+    }
+    final first = events.isEmpty ? null : events.first.sequence;
+    final last = events.isEmpty ? null : events.last.sequence;
+    if (page['nextBeforeSequence'] != first ||
+        page['latestSequence'] != last ||
+        (page['hasOlder'] == true && events.isEmpty)) {
+      throw const FormatException('Invalid history tail cursor');
+    }
+    if (before != null &&
+        (eventCount + events.length > maxEvents ||
+            _chars + events.fold<int>(0, (sum, e) => sum + e.chars) >
+                maxChars)) {
+      _localLimit = true;
+      _changed();
+      return;
+    }
+    for (final event in events) {
+      _insertStored(event);
+    }
+    if (before == null) {
+      _historyLoaded = true;
+      _afterSequence = last ?? 0;
+    }
+    _hasOlder = page['hasOlder'] == true;
+    _historyPruned |= page['historyPruned'] == true;
+    _trim();
+    _changed();
+  }
+
+  /// Forward catch-up from the latest known durable sequence. The global
+  /// SQLite sequence may contain gaps belonging to other sessions.
+  void appendForward(ManagementJson page, {required int after}) {
+    if (!_historyLoaded || after != _afterSequence) {
+      throw const FormatException('Stale management history request');
+    }
+    final events = _parseStored(page);
+    if (events.any((e) => e.sequence! <= after)) {
+      throw const FormatException('Invalid forward history page');
+    }
+    final next = events.isEmpty ? after : events.last.sequence!;
+    if (page['nextSequence'] != next ||
+        (page['hasMore'] == true && events.isEmpty)) {
+      throw const FormatException('Invalid forward history cursor');
+    }
+    final wasPruned = _historyPruned;
+    for (final event in events) {
+      _insertStored(event);
+    }
+    _afterSequence = next;
+    _historyPruned |= page['historyPruned'] == true;
+    _trim();
+    if (events.isNotEmpty || wasPruned != _historyPruned) _changed();
+  }
+
+  /// Validates the entire live page before applying it. Stored events may
+  /// have advanced the live cursor while a client was disconnected.
+  void appendLive(ManagementJson page, {required int after}) {
+    final generation = _generation;
+    if (generation == null ||
+        page['generation'] != generation ||
+        after != _liveCursor) {
+      throw const FormatException('Stale management generation or cursor');
+    }
+    final next = _integer(page['nextCursor'], 'nextCursor');
+    final first = _integer(page['firstCursor'], 'firstCursor', min: 1);
+    final latest = _integer(page['latestCursor'], 'latestCursor');
+    final gap = page['historyGap'] == true;
+    if (next < after || next > latest || gap != (after + 1 < first)) {
+      throw const FormatException('Invalid live cursor');
+    }
+    var previous = gap ? first - 1 : after;
+    final events = <_Event>[];
+    for (final row in _requiredItems(page['items'])) {
+      final cursor = _integer(row['cursor'], 'cursor', min: 1);
+      if (cursor != previous + 1) {
+        throw const FormatException('Noncontiguous live management history');
+      }
+      final event = _project(managementJson(row['event']));
+      if (event != null && !_savedKeys.containsKey((generation, cursor))) {
+        events.add(_Event(generation, cursor, event));
+      }
+      previous = cursor;
+    }
+    if (next != previous || (page['hasMore'] == true && next >= latest)) {
+      throw const FormatException('Invalid next live cursor');
+    }
+    if (gap) _historyGap = true;
+    for (final event in events) {
+      final prior = _live[event.cursor];
+      if (prior != null) _chars -= prior.chars;
+      _live[event.cursor] = event;
+      _chars += event.chars;
+    }
+    _liveCursor = next;
+    _trim();
+    if (events.isNotEmpty || gap) _changed();
+  }
+
+  // ACP replay is not a new turn. Match the Host's durable projection.
+  // Do not retain raw tool input/output, permission contents or credentials.
+  static ManagementJson? _project(ManagementJson event) {
+    switch (event['kind']) {
+      case 'userPrompt':
+      case 'promptFinished':
+      case 'promptRejected':
+      case 'turnInterrupted':
+      case 'omitted':
+      case 'historyGap':
+      case 'managementActionResult':
+      case 'permissionCancelled':
+        return event;
+      case 'update':
+        if (event['replay'] == true || event['update'] is! Map) return null;
+        final update = managementJson(event['update']);
+        switch (update['sessionUpdate']) {
+          case 'agent_message_chunk':
+            if (update['content'] is! Map) return null;
+            final content = managementJson(update['content']);
+            if (content['type'] != 'text' || content['text'] is! String) {
+              return null;
+            }
+            return {
+              'kind': 'update',
+              'update': {
+                'sessionUpdate': 'agent_message_chunk',
+                'content': {'type': 'text', 'text': content['text']},
+              },
+            };
+          case 'tool_call':
+          case 'tool_call_update':
+            return {
+              'kind': 'update',
+              'update': {
+                'sessionUpdate': update['sessionUpdate'],
+                'toolCallId': update['toolCallId'],
+                'title': update['title'],
+                'status': update['status'],
+              },
+            };
+        }
+    }
+    return null;
+  }
+
+  List<ManagementMessage> get messages {
+    if (_renderedVersion == _version) return _messages;
+    final messages = <ManagementMessage>[];
+    String? lastGeneration;
+    String? lastKind;
+    StringBuffer? chunk;
+    void flush() {
+      if (chunk != null && chunk!.isNotEmpty) {
+        messages.add(ManagementMessage(lastKind!, chunk.toString()));
+      }
+      chunk = null;
+      lastKind = null;
+    }
+
+    void add(
+      String generation,
+      String kind,
+      Object? value, {
+      bool merge = false,
+    }) {
+      if (value is! String || value.isEmpty) return;
+      if (merge &&
+          lastGeneration == generation &&
+          lastKind == kind &&
+          chunk != null &&
+          chunk!.length + value.length <= 65536) {
+        chunk!.write(value);
+        return;
+      }
+      flush();
+      lastGeneration = generation;
+      lastKind = kind;
+      chunk = StringBuffer(value);
+    }
+
+    for (final e in [..._saved.values, ..._live.values]) {
+      final event = e.event;
+      switch (event['kind']) {
+        case 'userPrompt':
+          add(e.generation, 'user', event['text']);
+        case 'update':
+          if (event['update'] is! Map) break;
+          final update = managementJson(event['update']);
+          switch (update['sessionUpdate']) {
+            case 'agent_message_chunk':
+              if (update['content'] is Map) {
+                add(
+                  e.generation,
+                  'assistant',
+                  managementJson(update['content'])['text'],
+                  merge: true,
+                );
+              }
+            case 'tool_call':
+              add(e.generation, 'tool', update['title'] ?? 'Tool call');
+            case 'tool_call_update':
+              if (update['status'] != null) {
+                add(e.generation, 'tool', 'Tool: ${update['status']}');
+              }
+          }
+        case 'promptFinished':
+          add(e.generation, 'status', 'Turn: ${event['stopReason']}');
+        case 'promptRejected':
+          add(e.generation, 'status', 'Prompt rejected (${event['code']})');
+        case 'turnInterrupted':
+          add(
+            e.generation,
+            'status',
+            'Turn interrupted; outcome unknown. Verify before retrying.',
+          );
+        case 'managementActionResult':
+          add(e.generation, 'status', 'Management action: ${event['status']}');
+        case 'historyGap':
+        case 'omitted':
+          add(
+            e.generation,
+            'status',
+            'Part of the conversation is unavailable.',
+          );
+        case 'permissionCancelled':
+          add(e.generation, 'status', 'Agent permission cancelled.');
+      }
+    }
+    flush();
+    _messages = List.unmodifiable(messages);
+    _renderedVersion = _version;
+    return _messages;
+  }
+}
+
+/// Local prompt admission survives collapse and uncertain network outcomes.
+class ManagementPendingPrompt {
+  ManagementPendingPrompt(this.scope, this.text);
+  final ManagementScope scope;
+  final String text;
+  bool uncertain = false;
+}
+
+/// View-local data is retained while the panel is collapsed, but belongs
+/// to one Host connection. No selection is persisted back to the Host.
+class ManagementSessionMemory {
+  ManagementSessionMemory({this.maxCachedSessions = 4})
+    : assert(maxCachedSessions > 0);
+  final int maxCachedSessions;
+  final _caches = LinkedHashMap<String, ManagementSessionCache>();
+  final _drafts = <String, String>{};
+  final _scrolls = <String, double>{};
+  final _prompts = <String, ManagementPendingPrompt>{};
+  String? selectedId;
+  List<ManagementJson> sessionSummaries = const [];
+  bool includeArchived = false;
+  ManagementJson? pendingCreate;
+
+  ManagementSessionCache cache(String id) {
+    final cached = _caches.remove(id) ?? ManagementSessionCache(id);
+    _caches[id] = cached;
+    while (_caches.length > maxCachedSessions) {
+      _caches.remove(_caches.keys.first);
+    }
+    return cached;
+  }
+
+  String draft(String id) => _drafts[id] ?? '';
+  ManagementPendingPrompt? pendingPrompt(String id) => _prompts[id];
+  ManagementPendingPrompt? beginPrompt(ManagementScope scope, String text) {
+    if (_prompts.containsKey(scope.sessionId)) return null;
+    final pending = ManagementPendingPrompt(scope, text);
+    _prompts[scope.sessionId] = pending;
+    return pending;
+  }
+
+  void finishPrompt(ManagementPendingPrompt pending, {required bool accepted}) {
+    final id = pending.scope.sessionId;
+    if (!identical(_prompts[id], pending)) return;
+    if (!accepted) {
+      pending.uncertain = true;
+      return;
+    }
+    _prompts.remove(id);
+    if (draft(id) == pending.text) saveDraft(id, '');
+  }
+
+  void acknowledgeUnknownPrompt(String id) {
+    if (_prompts[id]?.uncertain == true) _prompts.remove(id);
+  }
+
+  void saveDraft(String id, String value) {
+    if (value.isEmpty) {
+      _drafts.remove(id);
+    } else {
+      _drafts[id] = value.length <= 65536 ? value : value.substring(0, 65536);
+    }
+  }
+
+  double? scroll(String id) => _scrolls[id];
+  void saveScroll(String id, double offset) {
+    if (offset.isFinite && offset >= 0) _scrolls[id] = offset;
+  }
+
+  void clear() {
+    _caches.clear();
+    _drafts.clear();
+    _scrolls.clear();
+    _prompts.clear();
+    selectedId = null;
+    sessionSummaries = const [];
+    includeArchived = false;
+    pendingCreate = null;
+  }
+}

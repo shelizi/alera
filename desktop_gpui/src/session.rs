@@ -67,6 +67,14 @@ struct SavedExplorerExpansion {
     expanded: Vec<PathBuf>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedSourceControlRoot {
+    version: u32,
+    root: PathBuf,
+    relative: Option<PathBuf>,
+}
+
 /// Only public Host session identities, never PTY text or credentials.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalLayoutTab {
@@ -278,6 +286,38 @@ impl PreviewSessionStore {
         }
         self.write_json(&self.explorer_expansion_path(root), &SavedExplorerExpansion {
             version: VERSION, root: root.to_path_buf(), expanded,
+        })
+    }
+
+    fn source_control_root_path(&self, root: &Path) -> PathBuf {
+        let file = self.session_path(root);
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        self.state_dir.join(name.replacen("workspace-", "source-control-root-", 1))
+    }
+
+    /// Keep a relative selection even if the repository is temporarily gone.
+    /// The caller must reopen the exact Git worktree before offering actions.
+    pub fn load_source_control_root(&self, root: &Path) -> io::Result<Option<PathBuf>> {
+        if dunce::canonicalize(root)? != root || !root.is_dir() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Source Control workspace must be canonical"));
+        }
+        let Some(saved) = self.read_json::<SavedSourceControlRoot>(&self.source_control_root_path(root))? else {
+            return Ok(None);
+        };
+        if saved.version != VERSION || saved.root != root || saved.relative.as_ref().is_some_and(|path| path.as_os_str().is_empty() || !is_safe_relative(path)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid Source Control root state"));
+        }
+        Ok(saved.relative)
+    }
+
+    pub fn save_source_control_root(&self, root: &Path, relative: Option<&Path>) -> io::Result<()> {
+        // Preserve malformed/future-version state rather than overwriting it.
+        self.load_source_control_root(root)?;
+        if relative.is_some_and(|path| path.as_os_str().is_empty() || !is_safe_relative(path)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid Source Control relative path"));
+        }
+        self.write_json(&self.source_control_root_path(root), &SavedSourceControlRoot {
+            version: VERSION, root: root.to_path_buf(), relative: relative.map(Path::to_path_buf),
         })
     }
 
@@ -1088,6 +1128,40 @@ fn is_safe_relative(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_control_scope_preferences_survive_restart_and_isolate_workspaces() {
+        let state = tempfile::tempdir().unwrap();
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let a = dunce::canonicalize(a.path()).unwrap();
+        let b = dunce::canonicalize(b.path()).unwrap();
+        let store = PreviewSessionStore::new(state.path());
+        let nested = Path::new("packages/child");
+        store.save_source_control_root(&a, Some(nested)).unwrap();
+        let reopened = PreviewSessionStore::new(state.path());
+        assert_eq!(reopened.load_source_control_root(&a).unwrap(), Some(nested.to_path_buf()));
+        assert_eq!(reopened.load_source_control_root(&b).unwrap(), None);
+        for invalid in ["", "../outside", "packages/../other"] {
+            assert!(reopened.save_source_control_root(&a, Some(Path::new(invalid))).is_err());
+        }
+        assert_eq!(reopened.load_source_control_root(&a).unwrap(), Some(nested.to_path_buf()));
+        reopened.save_source_control_root(&a, None).unwrap();
+        assert_eq!(PreviewSessionStore::new(state.path()).load_source_control_root(&a).unwrap(), None);
+    }
+
+    #[test]
+    fn source_control_scope_preferences_refuse_corrupt_state_overwrite() {
+        let state = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(workspace.path()).unwrap();
+        let store = PreviewSessionStore::new(state.path());
+        let path = store.source_control_root_path(&root);
+        fs::write(&path, b"{bad state}").unwrap();
+        assert!(store.load_source_control_root(&root).is_err());
+        assert!(store.save_source_control_root(&root, None).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{bad state}");
+    }
 
     #[test]
     fn dashboard_profile_launch_marker_is_distinct_and_survives_restart() {

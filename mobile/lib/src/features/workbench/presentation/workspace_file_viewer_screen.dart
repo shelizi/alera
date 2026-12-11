@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -34,6 +35,7 @@ enum _FilePreviewAction {
   rename,
   move,
   duplicate,
+  saveCopy,
   recovery,
   diff,
   history,
@@ -102,6 +104,8 @@ class _WorkspaceFileViewerScreenState
   bool _moving = false;
   bool _duplicating = false;
   bool _confirmingDuplicate = false;
+  bool _copyFlowActive = false;
+  bool _savingCopy = false;
   late bool _shortcutPending =
       widget.initialShortcut != null && !widget.embedded;
   late bool _showContentLocation = widget.contentHit != null;
@@ -626,9 +630,216 @@ class _WorkspaceFileViewerScreenState
     }
   }
 
-  bool get _mutating => _renaming || _trashing || _moving || _duplicating;
+  /// Copy the reviewed preview into another verified workspace folder.
+  /// New Hosts bind the preview digest to the regular-copy source receipt;
+  /// older Hosts may use the existing verified, no-clobber text-create path.
+  Future<void> _savePreviewCopy(MobileWorkspaceTextPreview preview) async {
+    if (_mutating || _copyFlowActive || _confirmingDuplicate ||
+        widget.embedded) {
+      return;
+    }
+    final generation = _generation;
+    final scope = _scope;
+    final source = _source;
+    bool current() =>
+        _previewReady &&
+        _scope == scope &&
+        _isCurrent(generation, source) &&
+        preview.relativePath == widget.relativePath &&
+        ModalRoute.of(context)?.isCurrent == true;
+    final hash = preview.originalSha256;
+    if (source == null || !current() || hash == null ||
+        exactWorkspaceDuplicateText(preview) == null ||
+        !(source.supportsWorkspaceTextCreate ||
+            source.supportsWorkspaceRegularCopy)) {
+      return;
+    }
+    final slash = preview.relativePath.lastIndexOf('/');
+    final directory = slash < 0 ? '' : preview.relativePath.substring(0, slash);
+    final originalName = preview.relativePath.substring(slash + 1);
+    var name = suggestWorkspaceDuplicateName(originalName);
+    bool validName(String value) => isSafeMobileWorkspaceFileName(value) &&
+        utf8.encode(value).length <= 255;
+    var attempted = false;
+    setState(() => _copyFlowActive = true);
+    try {
+      final chosen = await showDialog<String>(
+        context: context,
+        builder: (dialog) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('Save copy as'),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Source: /${preview.relativePath}'),
+                const SizedBox(height: 12),
+                TextFormField(
+                  initialValue: name,
+                  decoration: const InputDecoration(labelText: 'Copy filename'),
+                  onChanged: (value) => update(() => name = value),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: validName(name)
+                    ? () => Navigator.of(dialog).pop(name)
+                    : null,
+                child: const Text('Choose folder'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (chosen == null || !current() || !validName(chosen)) return;
+      final folder = await Navigator.of(context).push<String>(
+        MaterialPageRoute<String>(
+          builder: (_) => WorkspaceDirectoryPickerScreen(
+            hostId: scope.$1,
+            workspaceId: scope.$2,
+            sourceDirectory: directory,
+            fileName: chosen,
+            allowSourceDirectory:
+                chosen.toLowerCase() != originalName.toLowerCase(),
+            // The copy is the only mutation in this workflow. A connection
+            // change while picking a folder must not create a folder elsewhere.
+            allowCreateFolder: false,
+          ),
+        ),
+      );
+      if (folder == null || !current()) return;
+      final destination = workspaceCopyPath(preview.relativePath, folder, chosen);
+      MobileWorkspaceRegularRenameReview? review;
+      if (source.supportsWorkspaceRegularCopy) {
+        setState(() => _savingCopy = true);
+        final selection = await source.selectWorkspaceRegularCopy(
+          workspaceId: scope.$2,
+          relativePath: scope.$3,
+        );
+        if (!current()) return;
+        if (selection.workspaceId != scope.$2 ||
+            selection.relativePath != scope.$3 ||
+            selection.sizeBytes != preview.totalBytes ||
+            (selection.sha256 != null && selection.sha256 != hash)) {
+          throw StateError('Source changed. Reload before copying.');
+        }
+        if (selection.sha256 != null) {
+          review = await source.reviewWorkspaceRegularCopy(
+            source: selection,
+            destinationDirectory: folder,
+            newName: chosen,
+          );
+          if (!current()) return;
+          if (review.workspaceId != scope.$2 ||
+              review.relativePath != scope.$3 ||
+              review.destination != destination ||
+              review.sizeBytes != preview.totalBytes) {
+            throw StateError('Host reviewed another file or destination.');
+          }
+        }
+        setState(() => _savingCopy = false);
+      }
+      if (review == null && !source.supportsWorkspaceTextCreate) {
+        throw UnsupportedError('Update the paired Host to copy reviewed text.');
+      }
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Confirm file copy'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('From: /${preview.relativePath}'),
+              const SizedBox(height: 8),
+              Text('To: /$destination'),
+              const SizedBox(height: 8),
+              const Text('The original stays unchanged. Existing files will not be overwritten.'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('Create copy'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !current()) return;
+      setState(() => _savingCopy = true);
+      if (review != null) {
+        attempted = true;
+        _potentialChange();
+        final receipt = await source.copyWorkspaceRegularFile(review);
+        if (receipt != destination) {
+          throw StateError('Copy receipt did not match the destination.');
+        }
+      } else {
+        await duplicateReviewedWorkspaceText(
+          observed: preview,
+          newName: chosen,
+          destinationDirectory: folder,
+          scopeCurrent: current,
+          reread: () => loadWorkspaceTextPreview((offset, length) {
+            if (!current()) throw StateError('Connection or file changed.');
+            return source.readWorkspaceFile(
+              workspaceId: scope.$2,
+              relativePath: scope.$3,
+              offset: offset,
+              length: length,
+            );
+          }, maxBytes: maxMobileWorkspaceTextEditBytes),
+          create: (path, text) {
+            if (!current()) throw StateError('Connection or file changed.');
+            attempted = true;
+            _potentialChange();
+            return source.createWorkspaceText(
+              workspaceId: scope.$2,
+              relativePath: path,
+              text: text,
+            );
+          },
+        );
+      }
+      if (current()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Copied $destination')),
+        );
+      }
+    } on Object catch (error, trace) {
+      _logger.warning('Preview copy not confirmed', error, trace);
+      if (current()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(attempted
+              ? 'Copy not confirmed. Refresh before retrying.'
+              : 'Cannot review copy. Reload the source or choose another destination.')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _copyFlowActive = false;
+          _savingCopy = false;
+        });
+      }
+    }
+  }
+
+  bool get _mutating =>
+      _renaming || _trashing || _moving || _duplicating || _savingCopy;
   bool get _actionsDisabled =>
-      _mutating || _shortcutPending || widget.searchNavigationBusy;
+      _mutating || _copyFlowActive || _shortcutPending || widget.searchNavigationBusy;
 
   void _reload({bool force = false}) {
     if (_actionsDisabled && !force) return;
@@ -732,6 +943,8 @@ class _WorkspaceFileViewerScreenState
         if (sha != null) await _moveText(sha);
       case _FilePreviewAction.duplicate:
         if (sha != null && preview != null) await _duplicateText(preview);
+      case _FilePreviewAction.saveCopy:
+        if (sha != null && preview != null) await _savePreviewCopy(preview);
       case _FilePreviewAction.recovery:
         if (sha != null) await _moveToTrash(sha);
       case _FilePreviewAction.diff:
@@ -974,6 +1187,20 @@ class _WorkspaceFileViewerScreenState
                           dense: true,
                           leading: Icon(Icons.drive_file_rename_outline),
                           title: Text('Rename file'),
+                        ),
+                      ),
+                    if (!widget.embedded &&
+                        writable &&
+                        preview?.isText == true &&
+                        (client?.supportsWorkspaceTextCreate == true ||
+                            client?.supportsWorkspaceRegularCopy == true) &&
+                        exactWorkspaceDuplicateText(preview!) != null)
+                      const PopupMenuItem(
+                        value: _FilePreviewAction.saveCopy,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.file_copy_outlined),
+                          title: Text('Save copy as'),
                         ),
                       ),
                     if (!widget.embedded && canMove && writable)

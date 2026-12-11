@@ -6,13 +6,15 @@ use alera_core::runtime::{
 };
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 const KEYRING_SERVICE: &str = "dev.leynier.alera.account";
-const FALLBACK_FILE_NAME: &str = "alera-account.credentials.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StoredAccountCredential {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) account_id: Option<String>,
     pub(crate) refresh_token: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) relay_private_key_b64: Option<String>,
@@ -28,14 +30,25 @@ fn default_relay_key_version() -> i32 {
 pub(crate) struct AccountCredentialStore {
     runtime_dir: PathBuf,
     runtime_id: String,
+    origin_digest: String,
+    #[cfg(test)]
+    isolated_test_file: bool,
 }
 
 impl AccountCredentialStore {
-    pub(crate) fn new(runtime_dir: PathBuf, runtime_id: String) -> Self {
+    pub(crate) fn new(runtime_dir: PathBuf, runtime_id: String, canonical_origin: &str) -> Self {
         Self {
             runtime_dir,
             runtime_id,
+            origin_digest: hex::encode(Sha256::digest(canonical_origin.as_bytes())),
+            #[cfg(test)]
+            isolated_test_file: false,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn isolate_test_credentials(&mut self) {
+        self.isolated_test_file = true;
     }
 
     pub(crate) async fn load(&self) -> Result<Option<StoredAccountCredential>> {
@@ -61,6 +74,10 @@ impl AccountCredentialStore {
     }
 
     fn load_blocking(&self) -> Result<Option<StoredAccountCredential>> {
+        #[cfg(test)]
+        if self.isolated_test_file {
+            return self.load_fallback();
+        }
         match self.keyring_entry().and_then(|entry| entry.get_password()) {
             Ok(value) => Ok(Some(serde_json::from_str(&value)?)),
             Err(keyring::Error::NoEntry) => self.load_fallback(),
@@ -74,6 +91,10 @@ impl AccountCredentialStore {
 
     fn save_blocking(&self, credential: &StoredAccountCredential) -> Result<()> {
         let value = serde_json::to_string(credential)?;
+        #[cfg(test)]
+        if self.isolated_test_file {
+            return write_fallback(&self.fallback_path(), value.as_bytes());
+        }
         match self
             .keyring_entry()
             .and_then(|entry| entry.set_password(&value))
@@ -91,6 +112,10 @@ impl AccountCredentialStore {
     }
 
     fn delete_blocking(&self) -> Result<()> {
+        #[cfg(test)]
+        if self.isolated_test_file {
+            return remove_fallback(&self.fallback_path());
+        }
         let keyring_result = self
             .keyring_entry()
             .and_then(|entry| entry.delete_credential());
@@ -112,12 +137,36 @@ impl AccountCredentialStore {
     }
 
     fn keyring_entry(&self) -> keyring::Result<keyring::Entry> {
-        crate::native_credential_entry::native_credential_entry(KEYRING_SERVICE, &self.runtime_id)
+        crate::native_credential_entry::native_credential_entry(
+            KEYRING_SERVICE,
+            &self.credential_user(),
+        )
     }
 
     fn fallback_path(&self) -> PathBuf {
-        self.runtime_dir.join(FALLBACK_FILE_NAME)
+        self.runtime_dir.join(format!(
+            "alera-account.{}.credentials.json",
+            self.origin_digest
+        ))
     }
+
+    fn credential_user(&self) -> String {
+        format!("{}:cloud-v1:{}", self.runtime_id, self.origin_digest)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn cloud_credential_slots_are_origin_isolated() {
+    let dir = PathBuf::from("fixture");
+    let a = AccountCredentialStore::new(dir.clone(), "runtime".into(), "https://a.test");
+    let b = AccountCredentialStore::new(dir.clone(), "runtime".into(), "https://b.test");
+    assert_ne!(a.credential_user(), b.credential_user());
+    assert_ne!(a.fallback_path(), b.fallback_path());
+    assert_ne!(
+        a.fallback_path(),
+        dir.join("alera-account.credentials.json")
+    );
 }
 
 fn write_fallback(path: &Path, contents: &[u8]) -> Result<()> {
@@ -154,6 +203,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("runtime").join("credentials.json");
         let value = serde_json::to_vec(&StoredAccountCredential {
+            account_id: Some("fixture".into()),
             refresh_token: "secret".to_string(),
             relay_private_key_b64: None,
             relay_key_version: 1,

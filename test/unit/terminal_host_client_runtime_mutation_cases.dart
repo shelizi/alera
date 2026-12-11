@@ -36,7 +36,6 @@ void _registerTerminalHostClientRuntimeMutationTests() {
       CrashReporting.resetForTesting();
       addTearDown(CrashReporting.resetForTesting);
       CrashReporting.configureAppVersion(version: '0.64.0', build: '112');
-      CrashReporting.setEnabled(true);
       final tempDir = await Directory.systemTemp.createTemp(
         'alera-host-status-',
       );
@@ -55,7 +54,7 @@ void _registerTerminalHostClientRuntimeMutationTests() {
       addTearDown(client.dispose);
 
       final status = await client.probeRuntimeStatus();
-      final event = CrashReporting.filterEvent(SentryEvent());
+      final event = CrashReporting.previewEventForTesting(SentryEvent());
 
       expect(status, containsPair('runtimeHostVersion', '1.7.0'));
       expect(event!.tags, containsPair('runtime_version', '1.7.0'));

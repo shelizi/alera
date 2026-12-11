@@ -144,6 +144,49 @@ void main() {
       );
     },
   );
+  test(
+    'private preference apply keeps distinct per-host Codex overrides',
+    () async {
+      final prefs = SharedPreferencesAsync();
+      const hostA = 'alera.mobile.codex.preferences.fixture-a';
+      const hostB = 'alera.mobile.codex.preferences.fixture-b';
+      const a = '{"reasoningEffort":"low","future":"host-a"}';
+      const b = '{"reasoningEffort":"high","future":"host-b"}';
+      await prefs.setString(
+        MobileConfigurationTarget.codexKey,
+        '{"reasoningEffort":"medium"}',
+      );
+      await prefs.setString(hostA, a);
+      await prefs.setString(hostB, b);
+      final phone = target('one');
+      final before = await phone.read();
+      final portable = privatePreferences(before.document);
+      final mobile = jsonMap(portable.json['mobile']);
+      final dictation = jsonMap(mobile['dictation']);
+      dictation['language'] = 'ja';
+      final desired = portable.withBlocks({
+        'mobile': {...mobile, 'dictation': dictation},
+      });
+      final full = applyPrivatePreferences(before.document, desired, {
+        'mobile',
+      });
+      await phone.apply(
+        document: full,
+        expectedFingerprint: before.fingerprint,
+        base: null,
+        pending: null,
+      );
+      expect(await prefs.getString(hostA), a);
+      expect(await prefs.getString(hostB), b);
+      expect(
+        jsonMap(
+          jsonDecode((await prefs.getString('aiDictation.settings'))!),
+        )['language'],
+        'ja',
+      );
+    },
+  );
+
   test('signing out prevents phone configuration application', () async {
     final phone = MobileConfigurationTarget(
       accountId: 'one',

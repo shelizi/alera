@@ -41,7 +41,7 @@ pub fn prepare_enabled_integrations(
                 if !settings.is_enabled(descriptor.id) {
                     if descriptor.id == "claude" {
                         if let Some(directory) = environment.get("CLAUDE_CONFIG_DIR") {
-                            if let Err(error) = user_hooks::cleanup_managed_hooks_file(
+                            if let Err(error) = user_hooks::cleanup_claude_hooks_file(
                                 &Path::new(directory).join("settings.json"),
                             ) {
                                 warnings.push(format!("Claude: {error}"));

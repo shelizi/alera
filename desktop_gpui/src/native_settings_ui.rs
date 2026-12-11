@@ -94,7 +94,12 @@ impl NumberSettingSpec {
         }
     }
 
+    fn display_value(self, value:f64)->f64 {
+        if self.path=="terminal.hostScrollbackBytes"{value/1_000_000.0}else{value}
+    }
+
     fn json(self, value: f64) -> serde_json::Value {
+        if self.path=="terminal.hostScrollbackBytes"{return serde_json::json!((value*1_000_000.0).round() as u64);}
         if self.integer { serde_json::json!(value as u64) } else { serde_json::json!(value) }
     }
 }
@@ -149,7 +154,7 @@ impl NativeNumberDraft {
         let accepted = self.owner.update(cx, |view, cx| {
             let current = view.native_settings.get(spec.path)
                 .or_else(|| view.settings_extra_values.get(spec.path).cloned())
-                .and_then(|value| value.as_f64());
+                .and_then(|value| value.as_f64()).map(|value|spec.display_value(value));
             if view.settings_section.is_none() || view.settings_shared_busy
                 || view.settings_shared_error.is_some() || !view.settings_native_profile_migrated
                 || current != Some(confirmed)
@@ -236,6 +241,10 @@ mod settings_number_tests {
         assert_eq!(decimal.parse_draft("0.123"), None);
         assert_eq!(decimal.step_from(0.7, StepAction::Increment), 0.75);
         assert_eq!(decimal.json(0.75), serde_json::json!(0.75));
+        let retention=NumberSettingSpec{path:"terminal.hostScrollbackBytes",step:1.0,min:1.0,max:256.0,integer:true};
+        assert_eq!(retention.display_value(30_000_000.0),30.0);
+        assert_eq!(retention.json(30.0),serde_json::json!(30_000_000));
+        assert_eq!(retention.parse_draft("257"),None);
     }
 
     #[test]
@@ -354,6 +363,36 @@ impl Workbench {
             });
         }).detach();
         cx.notify();
+    }
+
+    pub(super) fn change_native_osc52(&mut self, next: bool, cx: &mut Context<Self>) {
+        if self.settings_section.as_deref() != Some("terminal") || self.native_osc52_busy { return; }
+        let expected = self.native_settings.terminal_allow_osc52_clipboard;
+        if next == expected { return; }
+        let Some(store) = self.native_settings_store.clone() else { return; };
+        self.native_osc52_busy = true;
+        // Do not allow a partial sequence to survive either consent change.
+        self.terminals.invalidate_osc52_except(None);
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let result = cx.background_spawn(async move { store.compare_and_set_terminal_osc52(expected, next) }).await;
+            let _ = owner.update(cx, |view, cx| {
+                view.native_osc52_busy = false;
+                match result {
+                    Ok(()) => {
+                        view.native_settings.terminal_allow_osc52_clipboard = next;
+                        view.native_osc52_status = "Saved on this device".into();
+                    }
+                    Err(error) => {
+                        // Fail closed even if a conflicting window enabled it.
+                        view.native_settings.terminal_allow_osc52_clipboard = false;
+                        view.native_osc52_status = format!("Disabled for this window: {error}. Reopen Settings to review.");
+                    }
+                }
+                view.terminals.invalidate_osc52_except(None);
+                cx.notify();
+            });
+        }).detach();
     }
 
     pub(super) fn change_native_code_copy(&mut self,next:bool,cx:&mut Context<Self>){
@@ -1239,7 +1278,10 @@ impl Workbench {
         match section {
             "application" => { self.refresh_workspace_directory(cx); self.refresh_privacy_policy(cx); }
             "configurationSync" => self.refresh_privacy_policy(cx),
-            "account" => self.refresh_account_mobile(true, cx),
+            "account" => {
+                self.refresh_account_mobile(true, cx);
+                self.refresh_private_cloud(cx);
+            }
             "mobileDevices" => self.refresh_account_mobile(false, cx),
             "remoteHosts" => self.refresh_remote_hosts(cx),
             "quotas" => self.refresh_quota_settings(cx),
@@ -2606,6 +2648,9 @@ impl Workbench {
             path,
             "terminal.fontSize" | "terminal.lineHeight" | "terminal.backgroundOpacity" | "terminal.cursorOpacity" | "terminal.paddingX" | "terminal.paddingY"
         );
+        let spec=NumberSettingSpec{path,step,min,max,integer};
+        let value=spec.display_value(value);
+        let unit=match path{"terminal.hostScrollbackBytes"=>" MB","terminal.bufferBudgetMegabytes"=>" MiB (0 = unlimited)","terminal.outputRefreshFps"=>" FPS","terminal.hostEmptyShutdownDelaySeconds"|"terminal.hostDetachedSessionShutdownDelaySeconds"=>" s",_=>""};
         let label = gpui::SharedString::from(tr(self.settings_menu_locale, label));
         div()
             .flex()
@@ -2619,14 +2664,14 @@ impl Workbench {
                 div().flex().flex_col().items_end().gap_1()
                     .child(NativeNumberControl {
                         owner: cx.entity().downgrade(),
-                        spec: NumberSettingSpec { path, step, min, max, integer },
+                        spec,
                         label,
                         confirmed: value,
                         busy: self.settings_shared_busy,
                         disabled: self.settings_shared_error.is_some() || !self.settings_native_profile_migrated,
                     })
                     .child(div().text_xs().text_color(rgb(MUTED)).child(
-                        format!("{min}–{max} · {}", tr(self.settings_menu_locale, "Enter to save"))
+                        format!("{min}–{max}{unit} · {}", tr(self.settings_menu_locale, "Enter to save"))
                     )),
             )
             .into_any_element()

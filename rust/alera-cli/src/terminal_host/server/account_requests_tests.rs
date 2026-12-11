@@ -68,6 +68,10 @@ async fn configuration_mobile_surface_never_exposes_cloud_credentials_or_setting
     for (id, request) in [
         "configuration.cloud.head",
         "configuration.cloud.publish",
+        "configuration.cloud.nativeReview",
+        "configuration.cloud.nativeApply",
+        "configuration.cloud.nativeHistory",
+        "configuration.cloud.nativeRetry",
         "configuration.settings.seed",
     ]
     .iter()

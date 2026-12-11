@@ -1,0 +1,61 @@
+_version: 2
+"Scoped Git index stages 1/2/3 · explicit reviewed resolution":
+  en: "Scoped Git index stages 1/2/3 · explicit reviewed resolution"
+  zh-TW: "巢狀 Git 索引階段 1/2/3 · 明確確認後解決"
+  zh-CN: "嵌套 Git 索引阶段 1/2/3 · 明确确认后解决"
+  ja: "ネストされた Git のインデックスステージ 1/2/3 · 確認して解決"
+"Open Working File":
+  en: "Open Working File"
+  zh-TW: "開啟工作檔案"
+  zh-CN: "打开工作文件"
+  ja: "作業ファイルを開く"
+"Refresh Conflict Review":
+  en: "Refresh Conflict Review"
+  zh-TW: "重新檢閱衝突"
+  zh-CN: "重新查看冲突"
+  ja: "競合の確認を更新"
+"Accept Current":
+  en: "Accept Current"
+  zh-TW: "採用目前版本"
+  zh-CN: "采用当前版本"
+  ja: "現在の変更を採用"
+"Accept Incoming":
+  en: "Accept Incoming"
+  zh-TW: "採用傳入版本"
+  zh-CN: "采用传入版本"
+  ja: "取り込む変更を採用"
+"Mark as Resolved":
+  en: "Mark as Resolved"
+  zh-TW: "標記為已解決"
+  zh-CN: "标记为已解决"
+  ja: "解決済みにする"
+"For manual resolution, edit and save the working file, remove conflict markers, then refresh the review.":
+  en: "For manual resolution, edit and save the working file, remove conflict markers, then refresh the review."
+  zh-TW: "手動解決時，請編輯並儲存工作檔案、移除衝突標記，再重新檢閱。"
+  zh-CN: "手动解决时，请编辑并保存工作文件、移除冲突标记，再重新查看。"
+  ja: "手動で解決するには作業ファイルを編集・保存し、競合マーカーを除去してから確認を更新してください。"
+"Replace the working file with Current (stage 2) and stage it?":
+  en: "Replace the working file with Current (stage 2) and stage it?"
+  zh-TW: "以目前版本（階段 2）取代工作檔案並暫存？"
+  zh-CN: "以当前版本（阶段 2）替换工作文件并暂存？"
+  ja: "現在の変更（ステージ 2）で作業ファイルを置き換えてステージしますか？"
+"Replace the working file with Incoming (stage 3) and stage it?":
+  en: "Replace the working file with Incoming (stage 3) and stage it?"
+  zh-TW: "以傳入版本（階段 3）取代工作檔案並暫存？"
+  zh-CN: "以传入版本（阶段 3）替换工作文件并暂存？"
+  ja: "取り込む変更（ステージ 3）で作業ファイルを置き換えてステージしますか？"
+"Stage this reviewed marker-free working file as resolved?":
+  en: "Stage this reviewed marker-free working file as resolved?"
+  zh-TW: "將已檢閱且無衝突標記的工作檔案暫存為已解決？"
+  zh-CN: "将已查看且无冲突标记的工作文件暂存为已解决？"
+  ja: "確認済みで競合マーカーのない作業ファイルを解決済みとしてステージしますか？"
+"Confirm Resolution":
+  en: "Confirm Resolution"
+  zh-TW: "確認解決衝突"
+  zh-CN: "确认解决冲突"
+  ja: "競合の解決を確定"
+"Resolution unavailable":
+  en: "Resolution unavailable"
+  zh-TW: "目前無法解決衝突"
+  zh-CN: "当前无法解决冲突"
+  ja: "競合を解決できません"

@@ -103,6 +103,128 @@ pub struct GitChangeRow {
     pub area: GitChangeArea,
 }
 
+/// Selection owned by one explicit Source Control snapshot. The caller clears
+/// it on repository switches and refreshes; a range stays within one area.
+#[derive(Debug, Default)]
+pub struct ScopedChangeSelection {
+    rows: std::collections::BTreeSet<GitChangeRow>,
+    anchor: Option<GitChangeRow>,
+}
+
+/// A search revision is independent of the repository/worker ticket: editing
+/// a search invalidates stale row actions, not a running operation's completion.
+#[derive(Debug, Default)]
+pub struct ScopedChangeFilter {
+    query: String,
+    revision: u64,
+}
+
+impl ScopedChangeFilter {
+    pub fn update(&mut self, query: String, selection: &mut ScopedChangeSelection) -> bool {
+        if self.query == query {
+            return false;
+        }
+        self.query = query;
+        self.revision = self.revision.wrapping_add(1);
+        selection.clear();
+        true
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn active(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
+
+    pub fn rows(&self, snapshot: &GitSnapshot) -> Vec<GitChangeRow> {
+        snapshot.visible_rows(&self.query)
+    }
+
+    pub fn contains(&self, snapshot: &GitSnapshot, row: &GitChangeRow, revision: u64) -> bool {
+        self.revision == revision && self.rows(snapshot).contains(row)
+    }
+
+    /// A filtered group never silently becomes the whole repository or changes
+    /// membership between rendering and button activation.
+    pub fn group_is_current(&self, snapshot: &GitSnapshot, area: GitChangeArea, reviewed: &[GitChangeRow], revision: u64) -> bool {
+        !snapshot.truncated && self.revision == revision && !reviewed.is_empty()
+            && self.rows(snapshot).into_iter().filter(|row| row.area == area).eq(reviewed.iter().cloned())
+    }
+}
+
+impl ScopedChangeSelection {
+    pub fn clear(&mut self) {
+        self.rows.clear();
+        self.anchor = None;
+    }
+
+    pub fn contains(&self, row: &GitChangeRow) -> bool {
+        self.rows.contains(row)
+    }
+
+    pub fn select(&mut self, row: GitChangeRow, visible: &[GitChangeRow], toggle: bool, shift: bool) -> bool {
+        if !visible.contains(&row) {
+            return false;
+        }
+        self.rows.retain(|item| visible.contains(item));
+        if shift {
+            let area: Vec<_> = visible.iter().filter(|item| item.area == row.area).collect();
+            if let Some(anchor) = self.anchor.as_ref().filter(|anchor| anchor.area == row.area) {
+                if let (Some(from), Some(to)) = (
+                    area.iter().position(|item| *item == anchor),
+                    area.iter().position(|item| *item == &row),
+                ) {
+                    if !toggle { self.rows.clear(); }
+                    for item in &area[from.min(to)..=from.max(to)] {
+                        if self.rows.len() >= MAX_CHANGES { break; }
+                        self.rows.insert((*item).clone());
+                    }
+                    return true;
+                }
+            }
+        }
+        if !toggle { self.rows.clear(); }
+        if toggle && self.rows.contains(&row) {
+            self.rows.remove(&row);
+        } else if self.rows.len() < MAX_CHANGES {
+            self.rows.insert(row.clone());
+        }
+        self.anchor = Some(row);
+        true
+    }
+
+    pub fn eligible(&self, visible: &[GitChangeRow], stage: bool) -> Vec<GitChangeRow> {
+        visible.iter().filter(|row| self.contains(row) &&
+            if stage { row.area.can_stage() } else { row.area.can_unstage() }).cloned().collect()
+    }
+}
+
+/// Validate the entire reviewed batch before any index mutation. Never add
+/// files discovered by the fresh status read; require the exact reviewed row
+/// (including area and status label) to still exist.
+pub fn reviewed_scoped_batch_paths(
+    reviewed: &[GitChangeRow],
+    live: &[GitChangeRow],
+    selected: &[GitChangeRow],
+    stage: bool,
+) -> Result<Vec<PathBuf>, String> {
+    if selected.is_empty() || selected.len() > MAX_CHANGES {
+        return Err("Select between 1 and 120 Git files".into());
+    }
+    let mut paths = std::collections::BTreeSet::new();
+    for row in selected {
+        if !(if stage { row.area.can_stage() } else { row.area.can_unstage() })
+            || !reviewed.contains(row) || !live.contains(row)
+            || !paths.insert(row.relative.clone())
+        {
+            return Err("Git selection changed; refresh and review again".into());
+        }
+    }
+    Ok(paths.into_iter().collect())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitUpstreamState {
     pub name: String,
@@ -182,9 +304,117 @@ pub struct GitSnapshot {
     pub repository_root: PathBuf,
 }
 
+/// Classic's explicitly selected Source Control root is a Git worktree,
+/// not merely a directory filter on its enclosing repository. Keep the
+/// workspace identity and the repository-relative path space separate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopedLocalBranch {
+    pub name: String,
+    pub oid: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSourceControlScope {
+    workspace: PathBuf,
+    relative_root: Option<PathBuf>,
+    repository_root: PathBuf,
+}
+
+impl GitSourceControlScope {
+    pub fn new(workspace: &Path, relative_root: Option<&Path>) -> Result<Self, String> {
+        let workspace = dunce::canonicalize(workspace).map_err(|error| error.to_string())?;
+        if !workspace.is_dir() {
+            return Err("Source Control workspace is unavailable".into());
+        }
+        if relative_root.is_some_and(|path| !safe_relative(path)) {
+            return Err("Invalid relative Source Control root".into());
+        }
+        let repository_root = relative_root.map_or_else(|| workspace.clone(), |path| workspace.join(path));
+        let scope = Self {
+            workspace,
+            relative_root: relative_root.map(Path::to_path_buf),
+            repository_root,
+        };
+        scope.open_repository()?;
+        Ok(scope)
+    }
+
+    pub fn repository_root(&self) -> &Path {
+        &self.repository_root
+    }
+
+    /// Reopen on each operation. A missing nested .git must never cause a
+    /// read or write to fall back to the enclosing repository.
+    pub(crate) fn open_repository(&self) -> Result<git2::Repository, String> {
+        if dunce::canonicalize(&self.workspace).ok().as_ref() != Some(&self.workspace) {
+            return Err("Source Control workspace identity changed".into());
+        }
+        let mut current = self.workspace.clone();
+        if let Some(relative) = &self.relative_root {
+            for component in relative.components() {
+                current.push(component.as_os_str());
+                let metadata = fs::symlink_metadata(&current).map_err(|error| error.to_string())?;
+                if !metadata.is_dir() || metadata.file_type().is_symlink()
+                    || dunce::canonicalize(&current).ok().as_ref() != Some(&current)
+                {
+                    return Err("Source Control root is not an exact workspace directory".into());
+                }
+            }
+        }
+        let repo = git2::Repository::discover(&self.repository_root).map_err(|error| error.to_string())?;
+        let actual = repo.workdir().ok_or("Source Control root has no Git worktree")?;
+        let actual = dunce::canonicalize(actual).map_err(|error| error.to_string())?;
+        if actual != self.repository_root {
+            return Err("Selected folder is not an exact Git worktree root".into());
+        }
+        Ok(repo)
+    }
+
+    /// Lexical conversion also supports deleted Git files. Filesystem
+    /// operations still require their existing exact-target validation.
+    pub fn to_workspace_relative(&self, source: &Path) -> Option<PathBuf> {
+        if !source.as_os_str().is_empty() && !safe_relative(source) {
+            return None;
+        }
+        Some(self.relative_root.as_deref().unwrap_or_else(|| Path::new("")).join(source))
+    }
+
+    pub fn to_source_relative(&self, workspace_path: &Path) -> Option<PathBuf> {
+        if !workspace_path.as_os_str().is_empty() && !safe_relative(workspace_path) {
+            return None;
+        }
+        match &self.relative_root {
+            Some(root) => workspace_path.strip_prefix(root).ok().map(Path::to_path_buf),
+            None => Some(workspace_path.to_path_buf()),
+        }
+    }
+
+    pub fn local_branch_names(&self) -> Result<Vec<String>, String> {
+        branch_names(&self.open_repository()?)
+    }
+
+    /// Capture exact local branch identities for the scoped checkout picker.
+    pub fn local_branch_targets(&self) -> Result<Vec<ScopedLocalBranch>, String> {
+        let repo = self.open_repository()?;
+        let mut branches = Vec::new();
+        for entry in repo.branches(Some(git2::BranchType::Local)).map_err(|e| e.to_string())? {
+            let (branch, _) = entry.map_err(|e| e.to_string())?;
+            if let (Some(name), Some(oid)) = (branch.name().map_err(|e| e.to_string())?, branch.get().target()) {
+                branches.push(ScopedLocalBranch { name: name.to_owned(), oid: oid.to_string() });
+            }
+        }
+        branches.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(branches)
+    }
+}
+
 /// Read local ref names independently of the paged commit graph.
 pub fn local_branch_names(workspace: &Path) -> Result<Vec<String>, String> {
     let repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+    branch_names(&repo)
+}
+
+fn branch_names(repo: &git2::Repository) -> Result<Vec<String>, String> {
     if repo.is_bare() {
         return Err("A bare repository has no editable working tree".into());
     }
@@ -202,7 +432,15 @@ pub fn local_branch_names(workspace: &Path) -> Result<Vec<String>, String> {
 
 impl GitSnapshot {
     pub fn load(workspace: &Path) -> Result<Self, String> {
-        let mut repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+        let repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+        Self::load_repository(repo)
+    }
+
+    pub fn load_scoped(scope: &GitSourceControlScope) -> Result<Self, String> {
+        Self::load_repository(scope.open_repository()?)
+    }
+
+    fn load_repository(mut repo: git2::Repository) -> Result<Self, String> {
         let workdir = repo
             .workdir()
             .ok_or("A bare repository has no editable working tree")?;
@@ -657,10 +895,18 @@ pub fn read_file_diff_for_area(
     relative: &Path,
     area: GitChangeArea,
 ) -> Result<String, String> {
+    let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
+    read_repository_file_diff(&repo, relative, area)
+}
+
+pub fn read_scoped_file_diff(scope: &GitSourceControlScope, relative: &Path, area: GitChangeArea) -> Result<String, String> {
+    read_repository_file_diff(&scope.open_repository()?, relative, area)
+}
+
+fn read_repository_file_diff(repo: &git2::Repository, relative: &Path, area: GitChangeArea) -> Result<String, String> {
     if !safe_relative(relative) {
         return Err("Unsafe Git path".into());
     }
-    let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
     let root = repo.workdir().ok_or("No Git working tree")?;
     let status = repo
         .status_file(relative)
@@ -863,6 +1109,30 @@ pub fn read_git_original_snapshot(
     if root != workspace {
         return Err("Original requires the currently selected worktree root".into());
     }
+    read_repository_original_snapshot(&repo, relative, area)
+}
+
+/// Lookup uses repository-relative paths. The immutable tab identity is
+/// workspace-relative, so parent and child files cannot alias.
+pub fn read_scoped_git_original_snapshot(
+    scope: &GitSourceControlScope,
+    relative: &Path,
+    area: GitChangeArea,
+) -> Result<GitOriginalSnapshot, String> {
+    if !safe_relative(relative) {
+        return Err("Unsafe Git original path".into());
+    }
+    let repo = scope.open_repository()?;
+    let mut snapshot = read_repository_original_snapshot(&repo, relative, area)?;
+    snapshot.relative = scope.to_workspace_relative(relative).ok_or("Unsafe Git original path")?;
+    Ok(snapshot)
+}
+
+fn read_repository_original_snapshot(
+    repo: &git2::Repository,
+    relative: &Path,
+    area: GitChangeArea,
+) -> Result<GitOriginalSnapshot, String> {
     let status = repo.status_file(relative).map_err(|e| e.to_string())?;
     if status.contains(git2::Status::CONFLICTED) {
         return Err("Unresolved conflicts require the merge resolution view".into());
@@ -993,7 +1263,6 @@ pub fn read_file_diff_page_for_area(
     area: GitChangeArea,
     start_line: usize,
 ) -> Result<GitPatchPage, String> {
-    use git2::Status;
     if !safe_relative(relative) {
         return Err("Unsafe Git path".into());
     }
@@ -1004,6 +1273,31 @@ pub fn read_file_diff_page_for_area(
         return Err("Resolve the Git conflict before opening a file diff".into());
     }
     let repo = git2::Repository::discover(workspace).map_err(|error| error.to_string())?;
+    read_repository_file_diff_page_for_area(&repo, relative, area, start_line)
+}
+
+/// Reopen the selected nested worktree for every page; never fall back to
+/// the parent repository when the nested Git metadata disappears.
+pub fn read_scoped_file_diff_page(
+    scope: &GitSourceControlScope,
+    relative: &Path,
+    area: GitChangeArea,
+    start_line: usize,
+) -> Result<GitPatchPage, String> {
+    if !safe_relative(relative) || start_line >= MAX_PAGED_DIFF_LINES || area == GitChangeArea::Conflicts {
+        return Err("Invalid scoped Git page target".into());
+    }
+    let repo = scope.open_repository()?;
+    read_repository_file_diff_page_for_area(&repo, relative, area, start_line)
+}
+
+fn read_repository_file_diff_page_for_area(
+    repo: &git2::Repository,
+    relative: &Path,
+    area: GitChangeArea,
+    start_line: usize,
+) -> Result<GitPatchPage, String> {
+    use git2::Status;
     let status = repo
         .status_file(relative)
         .map_err(|error| error.to_string())?;
@@ -1028,7 +1322,7 @@ pub fn read_file_diff_page_for_area(
         if start_line != 0 {
             return Err("Untracked preview is one page; refresh the selected file".into());
         }
-        let mut text = read_file_diff_for_area(workspace, relative, area)?;
+        let mut text = read_repository_file_diff(repo, relative, area)?;
         let mut clipped = false;
         if text.len() > MAX_PATCH_BYTES {
             text.truncate(text.floor_char_boundary(MAX_PATCH_BYTES));
@@ -1043,7 +1337,7 @@ pub fn read_file_diff_page_for_area(
         });
     }
     let mut opts = git2::DiffOptions::new();
-    opts.pathspec(relative).context_lines(3);
+    opts.pathspec(relative).disable_pathspec_match(true).context_lines(3);
     let patch = match area {
         GitChangeArea::Staged => {
             let tree = repo.head().ok().and_then(|head| head.peel_to_tree().ok());
@@ -1163,6 +1457,333 @@ fn append_diff(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoped_selection_ranges_and_exact_batch_validation() {
+        let row = |path: &str, area| GitChangeRow { relative: path.into(), area, label: "M" };
+        let rows = vec![
+            row("same.txt", GitChangeArea::Staged),
+            row("a.txt", GitChangeArea::Changes),
+            row("same.txt", GitChangeArea::Changes),
+            row("c.txt", GitChangeArea::Changes),
+            row("new.txt", GitChangeArea::Untracked),
+        ];
+        let mut selection = ScopedChangeSelection::default();
+        assert!(selection.select(rows[1].clone(), &rows, false, false));
+        assert!(selection.select(rows[3].clone(), &rows, false, true));
+        assert_eq!(selection.eligible(&rows, true), rows[1..4]);
+        assert!(selection.select(rows[0].clone(), &rows, true, false));
+        assert_eq!(selection.eligible(&rows, false), vec![rows[0].clone()]);
+        assert!(selection.select(rows[2].clone(), &rows, true, false));
+        let staged = selection.eligible(&rows, true);
+        assert_eq!(staged, vec![rows[1].clone(), rows[3].clone()]);
+        assert_eq!(reviewed_scoped_batch_paths(&rows, &rows, &staged, true).unwrap(), vec![PathBuf::from("a.txt"), PathBuf::from("c.txt")]);
+        assert!(reviewed_scoped_batch_paths(&rows, &rows[..3], &staged, true).is_err());
+        assert!(reviewed_scoped_batch_paths(&rows, &rows, &staged, false).is_err());
+        assert!(reviewed_scoped_batch_paths(&rows, &rows, &[rows[1].clone(), rows[1].clone()], true).is_err());
+        let stale = row("not-visible.txt", GitChangeArea::Changes);
+        assert!(!selection.select(stale, &rows, false, false));
+        selection.clear();
+        assert!(selection.eligible(&rows, true).is_empty());
+    }
+
+    #[test]
+    fn scoped_filter_preserves_full_status_and_invalidates_old_selection_and_actions() {
+        use git2::Status;
+        let change = |path: &str, status| GitChange { relative: path.into(), label: "M", status };
+        let snapshot = GitSnapshot {
+            branch: "main".into(), upstream: None, upstream_configured: false,
+            has_stashes: false, has_head_commit: true,
+            changed_files: vec![
+                change("Src/Alpha.rs", Status::WT_MODIFIED),
+                change("Src/文件.rs", Status::WT_MODIFIED | Status::INDEX_MODIFIED),
+                change("test/other.rs", Status::WT_MODIFIED),
+                change("notes.txt", Status::WT_NEW),
+                change("hidden-conflict.txt", Status::CONFLICTED),
+            ],
+            truncated: false, repository_root: PathBuf::from("child"),
+        };
+        let mut filter = ScopedChangeFilter::default();
+        let mut selection = ScopedChangeSelection::default();
+        let all = filter.rows(&snapshot);
+        let revision = filter.revision();
+        let other = all.iter().find(|r| r.relative == Path::new("test/other.rs")).unwrap().clone();
+        assert!(selection.select(other.clone(), &all, false, false));
+        assert!(!filter.update(String::new(), &mut selection));
+        assert!(selection.contains(&other));
+        assert!(filter.update(" sRc/ ".into(), &mut selection));
+        let filtered = filter.rows(&snapshot);
+        assert_eq!(filtered.len(), 3);
+        assert!(filtered.iter().all(|row| row.relative.starts_with("Src")));
+        assert!(!selection.contains(&other));
+        assert!(!filter.contains(&snapshot, &other, filter.revision()));
+        let matching: Vec<_> = filtered.iter().filter(|row| row.area == GitChangeArea::Changes).cloned().collect();
+        assert!(filter.group_is_current(&snapshot, GitChangeArea::Changes, &matching, filter.revision()));
+        assert!(!filter.group_is_current(&snapshot, GitChangeArea::Changes, &matching, revision));
+        assert!(selection.select(matching[0].clone(), &filtered, false, false));
+        assert!(selection.select(matching[1].clone(), &filtered, false, true));
+        assert_eq!(selection.eligible(&filtered, true), matching);
+        let prior = filter.revision();
+        assert!(filter.update("文件".into(), &mut selection));
+        assert_eq!(filter.rows(&snapshot).len(), 2);
+        assert!(!filter.group_is_current(&snapshot, GitChangeArea::Changes, &matching, prior));
+        assert!(selection.eligible(&filter.rows(&snapshot), true).is_empty());
+        assert!(filter.update("nothing matches".into(), &mut selection));
+        assert!(filter.rows(&snapshot).is_empty());
+        assert_eq!(snapshot.visible_rows(""), all);
+        assert!(all.iter().any(|row| row.area == GitChangeArea::Conflicts));
+        assert!(all.iter().any(|row| row.area == GitChangeArea::Staged));
+        assert!(filter.update(String::new(), &mut selection));
+        assert_eq!(filter.rows(&snapshot), all);
+        let mut truncated = snapshot.clone();
+        truncated.truncated = true;
+        let group: Vec<_> = all.iter().filter(|r| r.area == GitChangeArea::Changes).cloned().collect();
+        assert!(!filter.group_is_current(&truncated, GitChangeArea::Changes, &group, filter.revision()));
+    }
+
+    #[test]
+    fn source_control_scope_reads_and_stages_only_the_selected_repository() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = git2::Repository::init(temp.path()).unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let nested = root.join("packages/child");
+        fs::create_dir_all(&nested).unwrap();
+        let child = git2::Repository::init(&nested).unwrap();
+        for (repo, path, branch) in [(&parent, root.as_path(), "parent-only"), (&child, nested.as_path(), "child-only")] {
+            fs::write(path.join("same.txt"), "base\n").unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("same.txt")).unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+            let oid = repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+            repo.branch(branch, &repo.find_commit(oid).unwrap(), false).unwrap();
+            fs::write(path.join("same.txt"), branch).unwrap();
+        }
+        let scope = GitSourceControlScope::new(&root, Some(Path::new("packages/child"))).unwrap();
+        let snapshot = GitSnapshot::load_scoped(&scope).unwrap();
+        assert_eq!(snapshot.repository_root, nested);
+        assert!(snapshot.visible_rows("").iter().any(|row| row.relative == Path::new("same.txt")));
+        let branches = scope.local_branch_names().unwrap();
+        assert!(branches.contains(&"child-only".to_owned()));
+        assert!(!branches.contains(&"parent-only".to_owned()));
+        assert_eq!(scope.to_workspace_relative(Path::new("deleted.txt")), Some(PathBuf::from("packages/child/deleted.txt")));
+        assert_eq!(scope.to_source_relative(Path::new("packages/child/deleted.txt")), Some(PathBuf::from("deleted.txt")));
+        assert_eq!(scope.to_source_relative(Path::new("packages/child")), Some(PathBuf::new()));
+        assert!(scope.to_source_relative(Path::new("packages/child-other/same.txt")).is_none());
+        assert!(scope.to_workspace_relative(Path::new("../same.txt")).is_none());
+        assert!(scope.to_source_relative(Path::new("packages/child/../same.txt")).is_none());
+        let writer = crate::git_actions::GitActions::open_scoped(&scope).unwrap();
+        let patch = read_scoped_file_diff(&scope, Path::new("same.txt"), GitChangeArea::Changes).unwrap();
+        assert!(patch.contains("child-only"));
+        assert!(!patch.contains("parent-only"));
+        writer.stage_file(Path::new("same.txt")).unwrap();
+        assert!(child.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::INDEX_MODIFIED));
+        assert!(!parent.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::INDEX_MODIFIED));
+        assert!(parent.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::WT_MODIFIED));
+        let staged = read_scoped_file_diff(&scope, Path::new("same.txt"), GitChangeArea::Staged).unwrap();
+        assert!(staged.contains("child-only"));
+        writer.unstage_file(Path::new("same.txt")).unwrap();
+        assert!(!child.status_file(Path::new("same.txt")).unwrap().contains(git2::Status::INDEX_MODIFIED));
+        writer.stage_file(Path::new("same.txt")).unwrap();
+        child.config().unwrap().set_str("user.name", "Test").unwrap();
+        child.config().unwrap().set_str("user.email", "test@example.invalid").unwrap();
+        let parent_head = parent.head().unwrap().target();
+        let child_head = child.head().unwrap().target();
+        writer.commit("scoped commit").unwrap();
+        assert_ne!(child.head().unwrap().target(), child_head);
+        assert_eq!(parent.head().unwrap().target(), parent_head);
+    }
+
+    #[test]
+    fn scoped_paged_diff_and_originals_use_exact_area_and_child_repository() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let child_root = root.join("nested");
+        fs::create_dir_all(&child_root).unwrap();
+        let parent = git2::Repository::init(&root).unwrap();
+        let child = git2::Repository::init(&child_root).unwrap();
+        let base = "child-head\n".repeat(1600);
+        for (repo, directory, content) in [(&parent, &root, "parent-head\n".to_owned()), (&child, &child_root, base.clone())] {
+            fs::write(directory.join("same.txt"), content).unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("same.txt")).unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let sig = git2::Signature::now("Fixture", "fixture@example.invalid").unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+        }
+        fs::write(root.join("same.txt"), "parent dirty\n").unwrap();
+        let staged = "child-index\n".repeat(1600);
+        let working = "child-worktree\n".repeat(1600);
+        fs::write(child_root.join("same.txt"), &staged).unwrap();
+        let scope = GitSourceControlScope::new(&root, Some(Path::new("nested"))).unwrap();
+        crate::git_actions::GitActions::open_scoped(&scope).unwrap().stage_file(Path::new("same.txt")).unwrap();
+        fs::write(child_root.join("same.txt"), &working).unwrap();
+        let parent_index = fs::read(parent.path().join("index")).unwrap();
+        let child_index = fs::read(child.path().join("index")).unwrap();
+        let path = Path::new("same.txt");
+        let original = read_scoped_git_original_snapshot(&scope, path, GitChangeArea::Staged).unwrap();
+        assert_eq!(original.relative, Path::new("nested/same.txt"));
+        assert_eq!(original.content, base);
+        let indexed = read_scoped_git_original_snapshot(&scope, path, GitChangeArea::Changes).unwrap();
+        assert_eq!(indexed.relative, original.relative);
+        assert_eq!(indexed.content, staged);
+        assert_ne!(indexed.blob_oid, original.blob_oid);
+        for (area, expected, unexpected) in [
+            (GitChangeArea::Staged, "+child-index", "+child-worktree"),
+            (GitChangeArea::Changes, "+child-worktree", "-child-head"),
+        ] {
+            let mut start = 0;
+            let mut pages = 0;
+            let mut saw_expected = false;
+            loop {
+                let page = read_scoped_file_diff_page(&scope, path, area, start).unwrap();
+                assert_eq!(page.start_line, start);
+                assert!(page.text.len() <= MAX_PATCH_BYTES + 128);
+                assert!(!page.text.contains("parent dirty"));
+                assert!(!page.text.contains(unexpected));
+                saw_expected |= page.text.contains(expected);
+                pages += 1;
+                match page.next_line {
+                    Some(next) => { assert!(next > start && pages < 32); start = next; }
+                    None => break,
+                }
+            }
+            assert!(saw_expected && pages > 1);
+        }
+        fs::write(child_root.join("new.txt"), "new child file\n").unwrap();
+        let new_file = Path::new("new.txt");
+        let page = read_scoped_file_diff_page(&scope, new_file, GitChangeArea::Untracked, 0).unwrap();
+        assert!(page.text.contains("new child file") && page.next_line.is_none());
+        assert!(read_scoped_git_original_snapshot(&scope, new_file, GitChangeArea::Untracked).is_err());
+        assert!(read_scoped_file_diff_page(&scope, new_file, GitChangeArea::Untracked, 1).is_err());
+        assert!(read_scoped_file_diff_page(&scope, path, GitChangeArea::Conflicts, 0).is_err());
+        assert!(read_scoped_file_diff_page(&scope, Path::new("../same.txt"), GitChangeArea::Changes, 0).is_err());
+        assert_eq!(fs::read(parent.path().join("index")).unwrap(), parent_index);
+        assert_eq!(fs::read(child.path().join("index")).unwrap(), child_index);
+        assert_eq!(fs::read_to_string(child_root.join("same.txt")).unwrap(), working);
+        drop(child);
+        fs::rename(child_root.join(".git"), child_root.join(".retired-git")).unwrap();
+        assert!(read_scoped_file_diff_page(&scope, path, GitChangeArea::Changes, 0).is_err());
+        assert!(read_scoped_git_original_snapshot(&scope, path, GitChangeArea::Staged).is_err());
+    }
+
+    #[test]
+    fn scoped_batch_stage_unstage_preserves_parent_index_and_worktree() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let parent = git2::Repository::init(&root).unwrap();
+        let nested = root.join("packages/child");
+        fs::create_dir_all(&nested).unwrap();
+        let child = git2::Repository::init(&nested).unwrap();
+        for (repo, path) in [(&parent, root.as_path()), (&child, nested.as_path())] {
+            for name in ["same.txt", "deleted.txt", "untouched.txt"] {
+                fs::write(path.join(name), "base").unwrap();
+            }
+            let mut index = repo.index().unwrap();
+            for name in ["same.txt", "deleted.txt", "untouched.txt"] { index.add_path(Path::new(name)).unwrap(); }
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+        }
+        fs::write(root.join("same.txt"), "parent dirty").unwrap();
+        fs::write(nested.join("same.txt"), "child dirty").unwrap();
+        fs::remove_file(nested.join("deleted.txt")).unwrap();
+        fs::write(nested.join("new.txt"), "new").unwrap();
+        fs::write(nested.join("untouched.txt"), "not selected").unwrap();
+        let parent_index = fs::read(parent.path().join("index")).unwrap();
+        let scope = GitSourceControlScope::new(&root, Some(Path::new("packages/child"))).unwrap();
+        let reviewed = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
+        let selected = reviewed.iter().filter(|row| row.area.can_stage() && row.relative != Path::new("untouched.txt")).cloned().collect::<Vec<_>>();
+        assert_eq!(selected.len(), 3);
+        let live = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
+        let writer = crate::git_actions::GitActions::open_scoped(&scope).unwrap();
+        let paths = reviewed_scoped_batch_paths(&reviewed, &live, &selected, true).unwrap();
+        assert_eq!(writer.stage_files(&paths).unwrap(), 3);
+        let staged = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
+        assert_eq!(staged.iter().filter(|r| r.area.can_unstage()).count(), 3);
+        assert!(staged.iter().any(|r| r.relative == Path::new("untouched.txt") && r.area == GitChangeArea::Changes));
+        assert!(reviewed_scoped_batch_paths(&reviewed, &staged, &selected, true).is_err());
+        let unstage = staged.iter().filter(|r| r.area.can_unstage()).cloned().collect::<Vec<_>>();
+        assert_eq!(writer.unstage_files(&reviewed_scoped_batch_paths(&staged, &staged, &unstage, false).unwrap()).unwrap(), 3);
+        let after = GitSnapshot::load_scoped(&scope).unwrap().visible_rows("");
+        assert!(!after.iter().any(|r| r.area.can_unstage()));
+        assert_eq!(after, reviewed);
+        assert_eq!(fs::read(parent.path().join("index")).unwrap(), parent_index);
+        assert_eq!(fs::read_to_string(root.join("same.txt")).unwrap(), "parent dirty");
+        assert_eq!(fs::read_to_string(nested.join("same.txt")).unwrap(), "child dirty");
+        assert_eq!(fs::read_to_string(nested.join("new.txt")).unwrap(), "new");
+        assert!(!nested.join("deleted.txt").exists());
+    }
+
+    #[test]
+    fn source_control_scope_switches_only_reviewed_clean_child_branches() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let parent = git2::Repository::init(&root).unwrap();
+        let child_path = root.join("nested");
+        fs::create_dir(&child_path).unwrap();
+        let child = git2::Repository::init(&child_path).unwrap();
+        for (repo, path, content) in [(&parent, root.as_path(), "parent"), (&child, child_path.as_path(), "child")] {
+            fs::write(path.join("same.txt"), content).unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("same.txt")).unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+            let base = repo.commit(Some("HEAD"), &sig, &sig, "base", &tree, &[]).unwrap();
+            repo.branch("shared-topic", &repo.find_commit(base).unwrap(), false).unwrap();
+        }
+        let scope = GitSourceControlScope::new(&root, Some(Path::new("nested"))).unwrap();
+        let target = scope.local_branch_targets().unwrap().into_iter().find(|b| b.name == "shared-topic").unwrap();
+        let parent_head = parent.head().unwrap().target();
+        let parent_branch = parent.head().unwrap().shorthand().unwrap().to_owned();
+        let child_branch = child.head().unwrap().shorthand().unwrap().to_owned();
+        let writer = crate::git_actions::GitActions::open_scoped(&scope).unwrap();
+        // A parent branch with the same name is not a valid child target.
+        let wrong_oid = parent.find_branch("shared-topic", git2::BranchType::Local).unwrap().get().target().unwrap().to_string();
+        assert_ne!(wrong_oid, target.oid);
+        assert!(writer.switch_reviewed_branch(&target.name, &wrong_oid).is_err());
+        fs::write(child_path.join("same.txt"), "dirty").unwrap();
+        assert!(writer.switch_reviewed_branch(&target.name, &target.oid).is_err());
+        assert_eq!(child.head().unwrap().shorthand().unwrap(), child_branch.as_str());
+        fs::write(child_path.join("same.txt"), "child").unwrap();
+        let manager = crate::worktree_manager::WorktreeManager::discover(&child_path).unwrap();
+        let linked = manager.create_existing(&target.name).unwrap();
+        let refused = writer.switch_reviewed_branch(&target.name, &target.oid);
+        manager.remove(&linked, true).unwrap();
+        assert!(refused.unwrap_err().contains("another worktree"));
+        writer.switch_reviewed_branch(&target.name, &target.oid).unwrap();
+        assert_eq!(child.head().unwrap().shorthand().unwrap(), target.name.as_str());
+        assert_eq!(parent.head().unwrap().target(), parent_head);
+        assert_eq!(parent.head().unwrap().shorthand().unwrap(), parent_branch.as_str());
+        assert_eq!(fs::read_to_string(root.join("same.txt")).unwrap(), "parent");
+        assert_eq!(fs::read_to_string(child_path.join("same.txt")).unwrap(), "child");
+    }
+
+    #[test]
+    fn source_control_scope_rejects_parent_fallback_and_stale_nested_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = git2::Repository::init(temp.path()).unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        fs::create_dir_all(root.join("ordinary")).unwrap();
+        assert!(GitSourceControlScope::new(&root, Some(Path::new("ordinary"))).is_err());
+        assert!(GitSourceControlScope::new(&root, Some(Path::new("../outside"))).is_err());
+        assert!(GitSourceControlScope::new(&root, Some(Path::new(""))).is_err());
+        assert_eq!(GitSourceControlScope::new(&root, None).unwrap().repository_root(), root);
+        let nested = root.join("nested");
+        fs::create_dir(&nested).unwrap();
+        drop(git2::Repository::init(&nested).unwrap());
+        let scope = GitSourceControlScope::new(&root, Some(Path::new("nested"))).unwrap();
+        drop(parent);
+        fs::rename(nested.join(".git"), nested.join(".git-saved")).unwrap();
+        assert!(GitSnapshot::load_scoped(&scope).is_err());
+        assert!(scope.local_branch_names().is_err());
+        assert!(read_scoped_file_diff(&scope, Path::new("same.txt"), GitChangeArea::Changes).is_err());
+        assert!(crate::git_actions::GitActions::open_scoped(&scope).is_err());
+    }
 
     #[test]
     fn deleted_file_history_filter_is_lexical_and_cannot_escape_workspace() {

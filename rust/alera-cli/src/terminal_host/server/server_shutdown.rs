@@ -14,6 +14,7 @@ impl ServerActor {
             self.cancel_agent_title_job(&tab_id);
         }
         self.cancel_shutdown_timer();
+        self.management_agent.shutdown().await;
         self.codex = None;
         self.stop_remote_relay().await;
         if let Some(handle) = self.mobile_gateway.take() {

@@ -16,14 +16,14 @@ Terminal checkpointTerminal() => Terminal(
 
 final class PortableCheckpointFixture {
   PortableCheckpointFixture({bool alternate = true, int count = 1600}) {
+    final history = List.generate(
+      count,
+      (i) =>
+          '\x1b[38;5;123mrow-$i 中文😀 e\u0301 ${'long ' * (i % 16)}\x1b[0m\r\n',
+    ).join();
     recording =
-        List.generate(
-          count,
-          (i) =>
-              '\x1b[38;5;123mrow-$i 中文😀 e\u0301 ${'long ' * (i % 16)}\x1b[0m\r\n',
-        ).join() +
-        '\x1b[?2004h\x1b[?1h\x1b[>1u\x1b]2;專案\x07' +
-        (alternate ? '\x1b[?1049h\x1b[3;5Hworking\x1b7' : 'prompt> ');
+        '$history\x1b[?2004h\x1b[?1h\x1b[>1u\x1b]2;專案\x07'
+        '${alternate ? '\x1b[?1049h\x1b[3;5Hworking\x1b7' : 'prompt> '}';
     reference = checkpointTerminal()
       ..resize(80, 24)
       ..write(recording);

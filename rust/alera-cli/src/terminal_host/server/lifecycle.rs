@@ -70,7 +70,51 @@ impl ServerActor {
             .ok().and_then(|value|value.as_bool()).unwrap_or(self.config.login_shell)
     }
 
-    pub(super) async fn apply_config(&mut self, config: TerminalHostConfig) {
+    /// Reuse the existing actor's configure and idle-timer path. Only
+    /// explicitly present preferences may replace startup flags.
+    pub(super) async fn apply_shared_terminal_host_settings(&mut self, snapshot: &Value) {
+        use alera_core::desktop_settings_contract::{
+            HOST_SCROLLBACK_PATH, HOST_EMPTY_SHUTDOWN_PATH, HOST_DETACHED_SHUTDOWN_PATH,
+        };
+        let mut config = self.config;
+        for (path, field) in [
+            (HOST_SCROLLBACK_PATH, &mut config.scrollback_bytes),
+            (HOST_EMPTY_SHUTDOWN_PATH, &mut config.empty_shutdown_delay_seconds),
+            (HOST_DETACHED_SHUTDOWN_PATH, &mut config.detached_session_shutdown_delay_seconds),
+        ] {
+            if snapshot["present"][path] == true {
+                if let Some(next) = snapshot["values"][path].as_u64() {
+                    *field = next;
+                }
+            }
+        }
+        if config.scrollback_bytes == self.config.scrollback_bytes
+            && config.empty_shutdown_delay_seconds == self.config.empty_shutdown_delay_seconds
+            && config.detached_session_shutdown_delay_seconds == self.config.detached_session_shutdown_delay_seconds
+        {
+            return;
+        }
+        self.apply_config(config).await;
+    }
+
+    pub(super) async fn apply_config(&mut self, mut config: TerminalHostConfig) {
+        use alera_core::desktop_settings_contract::{
+            HOST_SCROLLBACK_PATH, HOST_EMPTY_SHUTDOWN_PATH, HOST_DETACHED_SHUTDOWN_PATH,
+        };
+        for (path, field, previous) in [
+            (HOST_SCROLLBACK_PATH, &mut config.scrollback_bytes, self.config.scrollback_bytes),
+            (HOST_EMPTY_SHUTDOWN_PATH, &mut config.empty_shutdown_delay_seconds, self.config.empty_shutdown_delay_seconds),
+            (HOST_DETACHED_SHUTDOWN_PATH, &mut config.detached_session_shutdown_delay_seconds, self.config.detached_session_shutdown_delay_seconds),
+        ] {
+            match self.runtime_store.resolve_desktop_terminal_host_value(path, *field).await {
+                Ok(value) => *field = value,
+                Err(error) => {
+                    tracing::warn!(%error, path, "Could not load local terminal Host limit; preserving active value");
+                    *field = previous;
+                }
+            }
+        }
+        config.restore_snapshot_bytes=config.restore_snapshot_bytes.min(config.scrollback_bytes);
         self.config = TerminalHostConfig {
             persistent: self.config.persistent,
             ..config
@@ -115,6 +159,7 @@ impl ServerActor {
             || !self.coordinators.is_empty()
             || self.account_push.active_subscriptions > 0
             || self.automations_active
+            || self.management_agent.is_active()
         {
             self.cancel_shutdown_timer();
             return;
@@ -177,6 +222,7 @@ impl ServerActor {
         self.shutdown_timer.cancel();
         if !self.disposed
             && !self.has_authenticated_clients()
+            && !self.management_agent.is_active()
             && self.mutation_queue.pending_workspace_shutdowns.is_empty()
         {
             self.dispose().await;

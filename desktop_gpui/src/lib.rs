@@ -31,6 +31,7 @@ pub mod explorer_selection;
 pub mod explorer_visibility;
 pub mod file_search;
 pub mod git_actions;
+pub mod git_stash_review;
 pub mod git_branch_compare;
 pub mod git_committed_preview_cache;
 pub mod git_committed_preview_queue;
@@ -84,6 +85,8 @@ pub mod detached_host_tab;
 pub mod detached_viewport;
 mod external_terminal;
 pub mod runtime_bridge;
+pub mod management_runtime_bridge;
+pub mod management_center;
 pub mod runtime_catalog;
 pub mod session;
 pub mod settings_menu_catalog;
@@ -94,12 +97,13 @@ pub mod terminal_bootstrap;
 pub mod terminal_output_budget;
 pub mod terminal_panes;
 pub mod terminal_stream_bridge;
+pub mod terminal_osc52;
 pub mod terminal_theme;
 pub mod visible_line_hit;
 pub mod visual_tokens;
 pub mod vt_screen;
-#[cfg(feature = "ghostty-vt-experiment")]
-mod ghostty_backend_policy;
+pub mod ghostty_backend_policy;
+pub mod terminal_engine_preference;
 #[cfg(feature = "ghostty-vt-experiment")]
 pub mod ghostty_vt;
 #[cfg(feature = "ghostty-vt-experiment")]

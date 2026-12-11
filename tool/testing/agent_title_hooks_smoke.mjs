@@ -55,13 +55,18 @@ for (const kind of ['opencode', 'opencode2', 'pi']) {
         }
         await plugin.event({ event: { type: 'permission.asked', properties: { sessionID: 'child' } } });
       } else {
-        await module.default.setup({
+        let complete;
+        const finished = new Promise(resolve => { complete = resolve; });
+        const cleanup = await module.default.setup({
           session: { get: ({ sessionID }) => get(sessionID) },
           event: { subscribe: async function* () {
             for (const id of sessions) yield { type: 'session.input.admitted', sessionId: id, data: { input: { data: { text: 'Fix login' } } } };
             yield { type: 'permission.asked', data: { sessionID: 'child' } };
+            complete();
           } },
         });
+        await finished;
+        cleanup?.();
       }
       assert(emitted.some(e => e.role === 'user' && e.sessionId === 'one' && !e.agentTitleIgnore));
       assert(emitted.some(e => e.hook_event_name === 'SessionBusy' && e.sessionId === 'two' && !e.agentTitleIgnore));

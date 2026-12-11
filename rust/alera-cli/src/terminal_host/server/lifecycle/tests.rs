@@ -7,6 +7,61 @@ use crate::terminal_host::control_file;
 use crate::terminal_host::protocol::TerminalHostConfig;
 
 #[tokio::test]
+async fn shared_terminal_retention_applies_immediately_and_survives_stale_configure(){
+    let dir=tempfile::tempdir().unwrap();
+    let mut actor=test_actor(&dir,HashMap::new(),HashMap::new()).await;
+    let path="terminal.hostScrollbackBytes";
+    actor.apply_config(TerminalHostConfig{scrollback_bytes:25_000_000,restore_snapshot_bytes:20_000_000,..TerminalHostConfig::default()}).await;
+    assert_eq!(actor.config.scrollback_bytes,25_000_000);
+    let snapshot=actor.runtime_store.desktop_shared_compare_and_set(path,&serde_json::json!(25_000_000),&serde_json::json!(2_000_000)).await.unwrap();
+    actor.apply_shared_terminal_host_settings(&snapshot).await;
+    assert_eq!(actor.config.scrollback_bytes,2_000_000);
+    assert_eq!(actor.config.restore_snapshot_bytes,2_000_000);
+    actor.apply_config(TerminalHostConfig::default()).await;
+    assert_eq!(actor.config.scrollback_bytes,2_000_000);
+    assert_eq!(actor.config.restore_snapshot_bytes,2_000_000);
+}
+
+#[tokio::test]
+async fn shared_terminal_host_shutdown_delays_reschedule_and_preserve_persistent_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+    let (inbox, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+    actor.config.persistent = false;
+    actor.apply_config(TerminalHostConfig {
+        empty_shutdown_delay_seconds: 120,
+        detached_session_shutdown_delay_seconds: 7200,
+        ..TerminalHostConfig::default()
+    }).await;
+    assert_eq!(actor.config.empty_shutdown_delay_seconds, 120);
+    assert_eq!(actor.config.detached_session_shutdown_delay_seconds, 7200);
+    let old_timer = actor.shutdown_timer.task.as_ref().unwrap().abort_handle();
+    let old_generation = actor.shutdown_gen;
+    let snapshot = actor.runtime_store.desktop_shared_compare_and_set(
+        "terminal.hostEmptyShutdownDelaySeconds", &serde_json::json!(120), &serde_json::json!(300),
+    ).await.unwrap();
+    actor.apply_shared_terminal_host_settings(&snapshot).await;
+    assert_eq!(actor.config.empty_shutdown_delay_seconds, 300);
+    assert!(actor.shutdown_gen > old_generation);
+    wait_for_cancelled(&[old_timer]).await;
+    actor.handle_shutdown_tick(old_generation).await;
+    assert!(!actor.disposed);
+    let snapshot = actor.runtime_store.desktop_shared_compare_and_set(
+        "terminal.hostDetachedSessionShutdownDelaySeconds", &serde_json::json!(7200), &serde_json::json!(14400),
+    ).await.unwrap();
+    actor.apply_shared_terminal_host_settings(&snapshot).await;
+    actor.apply_config(TerminalHostConfig::default()).await;
+    assert_eq!(actor.config.empty_shutdown_delay_seconds, 300);
+    assert_eq!(actor.config.detached_session_shutdown_delay_seconds, 14400);
+    actor.config.persistent = true;
+    actor.apply_config(TerminalHostConfig::default()).await;
+    assert!(actor.config.persistent);
+    assert!(actor.shutdown_timer.task.is_none());
+    assert!(!actor.disposed);
+}
+
+#[tokio::test]
 async fn saved_login_shell_choice_wins_over_stale_configure_until_reset(){
     let dir=tempfile::tempdir().unwrap();
     let mut actor=test_actor(&dir,HashMap::new(),HashMap::new()).await;

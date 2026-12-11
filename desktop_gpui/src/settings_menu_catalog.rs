@@ -186,9 +186,10 @@ pub const SECTIONS: &[SettingsSection] = &[
     },
     SettingsSection {
         id: "account", title: "Account", icon: "◉",
-        description: "Identity, mobile push and runtime ownership.",
+        description: "Private cloud server, sign-in, mobile push and runtime ownership.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
+            group!("Private Cloud" => [row!("Private Cloud Server", "Configure your own server and mobile relay.", Action)]),
             group!("Identity" => [row!("Account", "Manage identity for this device.", Action)]),
             group!("Mobile Push" => [row!("Mobile Push", "Notification configuration.", Toggle)]),
             group!("Ownership" => [row!("Runtime Ownership", "Manage registered runtime owners.", Action)]),
@@ -222,6 +223,8 @@ pub const SECTIONS: &[SettingsSection] = &[
             group!("Runtime" => [
                 row!("Keep Computer Awake", "Prevent idle sleep while Alera is running.", Toggle),
                 row!("Keep Runtime Open When App Quits", "Leave the runtime sidecar running.", Toggle),
+                row!("Empty Host Shutdown", "Seconds to keep an idle Host alive after all clients disconnect and no sessions are running.", Select),
+                row!("Detached Session Shutdown", "Seconds to keep a Host with detached running sessions alive after all clients disconnect. Persistent runtimes are exempt.", Select),
             ]),
             group!("Diagnostics" => [
                 row!("Open Logs Folder", "Show the folder holding app logs.", Action),
@@ -343,8 +346,8 @@ pub const SECTIONS: &[SettingsSection] = &[
             group!("Typography" => [row!("Font Family", "Typeface used in new terminal sessions.", Select), row!("Font Size", "Text size for new sessions.", Select), row!("Font Weight", "Weight used for terminal text.", Select), row!("Line Height", "Vertical spacing for terminal rows.", Select)]),
             group!("Cursor" => [row!("Cursor Shape", "Caret style in new sessions.", Select), row!("Blinking Cursor", "Blink the cursor while focused.", Toggle), row!("Cursor Opacity", "Opacity of the terminal cursor.", Select)]),
             group!("Appearance" => [row!("Theme Preset", "Built-in terminal colors.", Select), row!("Background Opacity", "Opacity of terminal background.", Select), row!("Horizontal Padding", "Horizontal spacing around the terminal grid.", Select), row!("Vertical Padding", "Vertical spacing around the terminal grid.", Select), row!("Toolbar Corner", "Position the terminal toolbar in a viewport corner.", Select), row!("Color Overrides", "Custom Foreground Color, Background Color, Cursor Color and Selection Color.", Input)]),
-            group!("Interaction" => [row!("TUI Scroll Speed", "Mouse wheel speed for terminal applications.", Select), row!("Copy On Select", "Copy selections automatically.", Toggle), row!("Show Code Block Copy Button", "Show copy buttons on recognized terminal code blocks.", Toggle), row!("Show Terminal Composer By Default", "Open the prompt composer when a new terminal session starts.", Toggle), row!("Confirm Before Closing Busy Terminals", "Ask for confirmation before closing tabs with running processes or active agents.", Toggle)]),
-            group!("Advanced" => [row!("Use Login Shell", "Load POSIX login shell profile files for new sessions.", Select), row!("Reload Shell Environment", "Re-read the Host login shell PATH for new sessions.", Action), row!("PowerShell 7 Executable", "Windows pwsh.exe path.", Input), row!("Scrollback Lines", "Maximum terminal history.", Select), row!("Word Separators", "Characters that delimit a double-click word selection. Blank uses Classic defaults.", Input)]),
+            group!("Interaction" => [row!("TUI Scroll Speed", "Mouse wheel speed for terminal applications.", Select), row!("Copy On Select", "Copy selections automatically.", Toggle), row!("Allow OSC 52 Clipboard Writes", "Allow trusted foreground terminal applications to write text to the local clipboard; disabled by default.", Toggle), row!("Show Code Block Copy Button", "Show copy buttons on recognized terminal code blocks.", Toggle), row!("Show Terminal Composer By Default", "Open the prompt composer when a new terminal session starts.", Toggle), row!("Confirm Before Closing Busy Terminals", "Ask for confirmation before closing tabs with running processes or active agents.", Toggle)]),
+            group!("Advanced" => [row!("Use Login Shell", "Load POSIX login shell profile files for new sessions.", Select), row!("Reload Shell Environment", "Re-read the Host login shell PATH for new sessions.", Action), row!("PowerShell 7 Executable", "Windows pwsh.exe path.", Input), row!("Scrollback Lines", "Maximum terminal history.", Select), row!("Host Scrollback Size", "Maximum host-side output retained per session (MB). Reducing it discards older retained output.", Select), row!("Output Refresh FPS", "Refresh cadence for visible Host terminal output streams.", Select), row!("Terminal Memory Budget", "Release least-recently-visible terminal buffers when the estimated local memory exceeds this budget. 0 is unlimited; visible and non-restorable views stay protected.", Select), row!("Terminal Engine", "Choose the Native terminal engine for the next app launch.", Select), row!("Word Separators", "Characters that delimit a double-click word selection. Blank uses Classic defaults.", Input)]),
         ],
     },
     SettingsSection {
@@ -403,6 +406,8 @@ pub fn shared_setting_row_path(section: &str, title: &str) -> Option<&'static st
         ("application", "Show Tray Icon") => "general.showTrayIcon",
         ("application", "Show Dock Badge") => "general.showDockBadge",
         ("application", "Show Tray Badge") => "general.showTrayBadge",
+        ("application", "Empty Host Shutdown") => "terminal.hostEmptyShutdownDelaySeconds",
+        ("application", "Detached Session Shutdown") => "terminal.hostDetachedSessionShutdownDelaySeconds",
         ("editor", "Two-row tabs") => "editor.twoRowTabs",
         ("editor", "External Editor") => "editor.externalEditor",
         ("terminal", "Font Family") => "terminal.fontFamily",
@@ -412,6 +417,9 @@ pub fn shared_setting_row_path(section: &str, title: &str) -> Option<&'static st
         ("terminal", "Color Overrides") => "terminal.colorOverrides",
         ("terminal", "Word Separators") => "terminal.wordSeparators",
         ("terminal", "Use Login Shell") => "terminal.loginShell",
+        ("terminal", "Host Scrollback Size") => "terminal.hostScrollbackBytes",
+        ("terminal", "Output Refresh FPS") => "terminal.outputRefreshFps",
+        ("terminal", "Terminal Memory Budget") => "terminal.bufferBudgetMegabytes",
         ("terminal", "Font Weight") => "terminal.fontWeight",
         ("terminal", "Cursor Opacity") => "terminal.cursorOpacity",
         ("terminal", "Horizontal Padding") => "terminal.paddingX",
@@ -502,6 +510,7 @@ mod shared_row_tests {
             ("application", "Updates", SettingsOperationalAction::CheckNativeUpdates),
             ("application", "Open Logs Folder", SettingsOperationalAction::OpenLogsFolder),
             ("application", "Export Diagnostics", SettingsOperationalAction::ExportDiagnostics),
+            ("account", "Private Cloud Server", SettingsOperationalAction::ManagePrivateCloud),
             ("projects", "Projects", SettingsOperationalAction::ManageProjects),
             ("projects", "Project Settings", SettingsOperationalAction::ViewHostProjectSettings),
             ("quotas", "Provider Quotas", SettingsOperationalAction::OpenQuotaOverview),
@@ -511,6 +520,7 @@ mod shared_row_tests {
             ("keyboard", "Reset Keyboard Shortcuts", SettingsOperationalAction::ResetNativeKeyboardShortcuts),
             ("agentProfiles", "Agent Profiles", SettingsOperationalAction::RefreshHostAgentProfiles),
             ("terminal", "Scrollback Lines", SettingsOperationalAction::ConfigureNativeScrollback),
+            ("terminal", "Terminal Engine", SettingsOperationalAction::ConfigureNativeTerminalEngine),
             ("terminal", "Reload Shell Environment", SettingsOperationalAction::ReloadShellEnvironment),
             ("textActions", "Text Actions", SettingsOperationalAction::ManageTextActions),
             ("editor", "Language Intelligence", SettingsOperationalAction::ManageLanguageServers),
@@ -649,7 +659,7 @@ mod shared_row_tests {
                 | ("aiAssist", "Agent Titles")
                 | ("aiAssist", "Agent Work Reports")
                 | ("aiAssist", "Speech Messages")
-                | ("terminal", "PowerShell 7 Executable") | ("terminal", "Show Code Block Copy Button") | ("terminal", "Confirm Before Closing Busy Terminals")
+                | ("terminal", "PowerShell 7 Executable") | ("terminal", "Allow OSC 52 Clipboard Writes") | ("terminal", "Show Code Block Copy Button") | ("terminal", "Confirm Before Closing Busy Terminals")
                                 ),
                             "Catalog row is marked editable with no authorized handler: {} / {}",
                             section.id,
@@ -713,7 +723,7 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
                 | ("aiAssist", "Agent Titles")
                 | ("aiAssist", "Agent Work Reports")
                 | ("aiAssist", "Speech Messages")
-                | ("terminal", "PowerShell 7 Executable") | ("terminal", "Show Code Block Copy Button") | ("terminal", "Confirm Before Closing Busy Terminals")
+                | ("terminal", "PowerShell 7 Executable") | ("terminal", "Allow OSC 52 Clipboard Writes") | ("terminal", "Show Code Block Copy Button") | ("terminal", "Confirm Before Closing Busy Terminals")
         )
     {
         return SettingsRowSupport::Editable;
@@ -741,6 +751,7 @@ pub enum SettingsOperationalAction {
     CheckNativeUpdates,
     OpenLogsFolder,
     ExportDiagnostics,
+    ManagePrivateCloud,
     ManageProjects,
     ViewHostProjectSettings,
     OpenQuotaOverview,
@@ -751,6 +762,7 @@ pub enum SettingsOperationalAction {
     ResetNativeKeyboardShortcuts,
     RefreshHostAgentProfiles,
     ConfigureNativeScrollback,
+    ConfigureNativeTerminalEngine,
     ReloadShellEnvironment,
     ManageTextActions,
     ManageLanguageServers,
@@ -773,6 +785,7 @@ pub fn settings_operational_action(
         ("application", "Star Alera on GitHub") => Some(SettingsOperationalAction::StarAlera),
         ("application", "Open Logs Folder") => Some(SettingsOperationalAction::OpenLogsFolder),
         ("application", "Export Diagnostics") => Some(SettingsOperationalAction::ExportDiagnostics),
+        ("account", "Private Cloud Server") => Some(SettingsOperationalAction::ManagePrivateCloud),
         ("projects", "Projects") => Some(SettingsOperationalAction::ManageProjects),
         ("projects", "Project Settings") => {
             Some(SettingsOperationalAction::ViewHostProjectSettings)
@@ -796,6 +809,7 @@ pub fn settings_operational_action(
         ("aiDictation", "Test AI Dictation") => Some(SettingsOperationalAction::TestAiDictation),
         ("aiDictation", "Remote Transcription") => Some(SettingsOperationalAction::ConfigureRemoteDictation),
         ("terminal", "Reload Shell Environment") => Some(SettingsOperationalAction::ReloadShellEnvironment),
+        ("terminal", "Terminal Engine") => Some(SettingsOperationalAction::ConfigureNativeTerminalEngine),
         ("terminal", "Scrollback Lines") => {
             Some(SettingsOperationalAction::ConfigureNativeScrollback)
         }

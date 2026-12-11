@@ -147,7 +147,7 @@ impl ServerActor {
             &snapshot,
             previous_cursor,
             &self.history,
-            move |event| forward_pty_event(&inbox, &reader_id, event),
+            move |instance_id,event| forward_pty_event(&inbox, &reader_id, instance_id,event),
         )
         .await?;
         self.sessions.insert(session_id.to_owned(), restored);
@@ -517,6 +517,7 @@ impl ServerActor {
             initial_scrollback,
             initial_output_stream_bytes,
             None,
+            None,
             true,
         )
         .await?;
@@ -612,6 +613,7 @@ impl ServerActor {
             rows,
             initial_scrollback,
             initial_output_stream_bytes,
+            None,
             None,
             false,
         )

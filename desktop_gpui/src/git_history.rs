@@ -122,6 +122,9 @@ pub struct GitCommitRow {
     pub oid: String,
     pub short: String,
     pub subject: String,
+    /// Full UTF-8 message retained by the history worker, shared by graph views.
+    /// None means unavailable or omitted by the bounded message cache.
+    pub full_message: Option<Arc<str>>,
     pub author: String,
     pub timestamp: i64,
     pub parents: usize,
@@ -512,6 +515,20 @@ fn repo_in(workspace: &Path) -> Result<Repository, String> {
 
 fn subject(line: &str, count: usize) -> String {
     line.chars().take(count).collect()
+}
+
+// Retain whole messages only; a large commit must not consume the graph's
+// entire memory budget. Arc avoids duplicating messages in prepared rows.
+const MAX_RETAINED_COMMIT_MESSAGE_BYTES: usize = 256 * 1024;
+const MAX_RETAINED_HISTORY_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
+
+fn retain_commit_message(message: Option<&str>, remaining: &mut usize) -> Option<Arc<str>> {
+    let message = message?;
+    if message.len() > MAX_RETAINED_COMMIT_MESSAGE_BYTES || message.len() > *remaining {
+        return None;
+    }
+    *remaining -= message.len();
+    Some(Arc::from(message))
 }
 
 /// Multiple branches/tags can point at the same immutable object. Share
@@ -961,6 +978,7 @@ impl GitHistorySnapshot {
             };
         let mut reused = 0usize;
         let mut commits = Vec::with_capacity(requested.min(reusable_prefix.len().saturating_add(MAX_HISTORY)));
+        let mut remaining_message_bytes = MAX_RETAINED_HISTORY_MESSAGE_BYTES;
         let mut scanned = 0usize;
         let mut scan_limit_reached = false;
         let scan_limit = if filter.is_some() {
@@ -987,6 +1005,13 @@ impl GitHistorySnapshot {
                 if Oid::from_str(&old.oid).ok() == Some(oid) {
                     let mut row = old.clone();
                     row.labels = labels_by_tip.remove(&oid).unwrap_or_default();
+                    if let Some(message) = row.full_message.as_ref() {
+                        if message.len() > remaining_message_bytes {
+                            row.full_message = None;
+                        } else {
+                            remaining_message_bytes -= message.len();
+                        }
+                    }
                     commits.push(row);
                     reused += 1;
                     reusable_prefix = remaining;
@@ -1053,6 +1078,7 @@ impl GitHistorySnapshot {
                     commit.summary().ok().flatten().unwrap_or("(no subject)"),
                     110,
                 ),
+                full_message: retain_commit_message(commit.message_raw().ok(), &mut remaining_message_bytes),
                 author: subject(commit.author().name().unwrap_or("Unknown"), 48),
                 timestamp: commit.time().seconds(),
                 parents: commit.parent_count(),
@@ -1335,6 +1361,31 @@ mod tests {
 
 
     #[test]
+    fn history_retains_full_utf8_messages_and_rejects_incomplete_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let sig = git2::Signature::now("Message fixture", "fixture@example.invalid").unwrap();
+        let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+        let message = "Short subject\n\n完整提交訊息：body-only needle 😀\n";
+        let oid = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &[]).unwrap();
+        let history = GitHistorySnapshot::load(dir.path()).unwrap();
+        let row = history.commits.iter().find(|row| row.oid == oid.to_string()).unwrap();
+        assert_eq!(row.subject, "Short subject");
+        assert_eq!(row.full_message.as_deref(), Some(message));
+        let mut remaining = 3;
+        assert!(retain_commit_message(Some("😀"), &mut remaining).is_none());
+        assert_eq!(remaining, 3);
+        assert_eq!(retain_commit_message(Some("abc"), &mut remaining).as_deref(), Some("abc"));
+        assert_eq!(remaining, 0);
+        assert!(retain_commit_message(Some("x"), &mut remaining).is_none());
+        let mut remaining = MAX_RETAINED_HISTORY_MESSAGE_BYTES;
+        let oversized = "x".repeat(MAX_RETAINED_COMMIT_MESSAGE_BYTES + 1);
+        assert!(retain_commit_message(Some(&oversized), &mut remaining).is_none());
+        assert!(retain_commit_message(None, &mut remaining).is_none());
+        assert_eq!(remaining, MAX_RETAINED_HISTORY_MESSAGE_BYTES);
+    }
+
+    #[test]
     fn graph_tracking_reads_exact_local_upstream_and_anchors_real_divergence() {
         let dir=tempfile::tempdir().unwrap();
         let repo=Repository::init(dir.path()).unwrap();
@@ -1584,6 +1635,7 @@ mod tests {
                 oid: id.into(),
                 short: id.into(),
                 subject: id.into(),
+                full_message: Some(Arc::from(id)),
                 author: "Test".into(),
                 timestamp: 0,
                 parents: parents.len(),

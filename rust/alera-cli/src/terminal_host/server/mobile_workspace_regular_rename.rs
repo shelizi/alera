@@ -53,7 +53,7 @@ pub(super) async fn handle(store: &RuntimeStore, operation: MobileWorkspaceFileO
                 else { review_regular_file_source(&root, &path) }.map_err(workspace_file_error)?;
             let current = token(&root, &workspace.instance_id, &path, source_purpose, &reviewed);
             return Ok(json!({"workspaceId":workspace.id,"relativePath":path,
-                "sizeBytes":reviewed.size_bytes,"token":current}));
+                "sizeBytes":reviewed.size_bytes,"sha256":reviewed.sha256,"token":current}));
         }
         let reviewed = if copying {
             review_regular_file_copy(&root, &path, &directory, &name)
@@ -93,4 +93,83 @@ pub(super) async fn handle(store: &RuntimeStore, operation: MobileWorkspaceFileO
                 "sizeBytes":reviewed.size_bytes,"token":current}))
         }
     }).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alera_core::runtime::{Workspace, WorkspaceKind, LOCAL_HOST_ID};
+
+    #[tokio::test]
+    async fn preview_copy_source_digest_is_bound_to_review_and_no_clobber() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(&directory.path().join("runtime")).await.unwrap();
+        let root = directory.path().join("workspace");
+        std::fs::create_dir_all(root.join("archive")).unwrap();
+        let root = dunce::canonicalize(root).unwrap();
+        git2::Repository::init(&root).unwrap();
+        let source = root.join("note.txt");
+        let target = root.join("archive/copy.txt");
+        std::fs::write(&source, b"alpha").unwrap();
+        let now = chrono::Utc::now();
+        store.upsert_workspace(Workspace {
+            id: "preview-copy".into(),
+            instance_id: "preview-copy-instance".into(),
+            host_id: LOCAL_HOST_ID.into(),
+            project_id: "project".into(),
+            name: "Preview copy".into(),
+            branch: None,
+            path: root.to_string_lossy().into_owned(),
+            created_at: now,
+            updated_at: now,
+            kind: WorkspaceKind::Linked,
+            status: WorkspaceStatus::Active,
+            source_branch: None,
+            reuses_existing_branch: false,
+            is_pinned: false,
+            tag_ids: vec![],
+            tag_names: vec![],
+            section_id: None,
+            parent_workspace_id: None,
+            child_count: 0,
+            archived_at: None,
+        }).await.unwrap();
+        let selection_request = json!({
+            "workspaceId": "preview-copy", "relativePath": "note.txt"
+        });
+        let review_request = |selected: &Value| json!({
+            "workspaceId": "preview-copy", "relativePath": "note.txt",
+            "destinationDirectory": "archive", "newName": "copy.txt",
+            "sourceToken": selected["token"],
+        });
+        let apply_request = |reviewed: &Value| json!({
+            "workspaceId": "preview-copy", "relativePath": "note.txt",
+            "destinationDirectory": "archive", "newName": "copy.txt",
+            "expectedToken": reviewed["token"], "confirmed": true,
+        });
+        let selected = handle(&store, MobileWorkspaceFileOperation::WorkspaceRegularCopySelect, &selection_request).await.unwrap();
+        assert_eq!(selected["sha256"], hex::encode(Sha256::digest(b"alpha")));
+        assert_eq!(selected["sizeBytes"], 5);
+        std::fs::write(&source, b"bravo").unwrap();
+        assert!(handle(&store, MobileWorkspaceFileOperation::WorkspaceRegularCopyReview, &review_request(&selected)).await.is_err());
+        assert!(!target.exists());
+        let selected = handle(&store, MobileWorkspaceFileOperation::WorkspaceRegularCopySelect, &selection_request).await.unwrap();
+        assert_eq!(selected["sha256"], hex::encode(Sha256::digest(b"bravo")));
+        let reviewed = handle(&store, MobileWorkspaceFileOperation::WorkspaceRegularCopyReview, &review_request(&selected)).await.unwrap();
+        std::fs::write(&source, b"alpha").unwrap();
+        assert!(handle(&store, MobileWorkspaceFileOperation::WorkspaceRegularCopy, &apply_request(&reviewed)).await.is_err());
+        assert!(!target.exists());
+        let selected = handle(&store, MobileWorkspaceFileOperation::WorkspaceRegularCopySelect, &selection_request).await.unwrap();
+        let reviewed = handle(&store, MobileWorkspaceFileOperation::WorkspaceRegularCopyReview, &review_request(&selected)).await.unwrap();
+        std::fs::write(&target, b"occupied").unwrap();
+        assert!(handle(&store, MobileWorkspaceFileOperation::WorkspaceRegularCopy, &apply_request(&reviewed)).await.is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"occupied");
+        std::fs::remove_file(&target).unwrap();
+        let reviewed = handle(&store, MobileWorkspaceFileOperation::WorkspaceRegularCopyReview, &review_request(&selected)).await.unwrap();
+        let receipt = handle(&store, MobileWorkspaceFileOperation::WorkspaceRegularCopy, &apply_request(&reviewed)).await.unwrap();
+        assert_eq!(receipt["destination"], "archive/copy.txt");
+        assert_eq!(receipt["copied"], true);
+        assert_eq!(std::fs::read(&source).unwrap(), b"alpha");
+        assert_eq!(std::fs::read(&target).unwrap(), b"alpha");
+    }
 }

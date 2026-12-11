@@ -1,0 +1,39 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+	servers {
+		protocols h1
+		max_header_size 32KiB
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 60s
+		}
+		# Explicitly trust only the immediate, operator-selected external
+		# proxy. It MUST overwrite X-Alera-Forwarded-IP itself.
+		trusted_proxies static {$ALERA_PRIVATE_TRUSTED_PROXY_IP}
+		trusted_proxies_strict
+		client_ip_headers X-Alera-Forwarded-IP
+	}
+}
+import /etc/caddy/alera-api.caddy
+
+http://:8080 {
+	@health {
+		path /health
+		remote_ip 127.0.0.1/32 ::1/128
+	}
+	handle @health {
+		reverse_proxy 127.0.0.1:6769 {
+			header_up X-Alera-Client-IP {remote_host}
+		}
+	}
+	@trusted remote_ip {$ALERA_PRIVATE_TRUSTED_PROXY_IP}
+	handle @trusted {
+		import alera_private_api
+	}
+	handle {
+		respond 403
+	}
+}

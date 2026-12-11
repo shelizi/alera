@@ -706,3 +706,491 @@ acceptance gate. No user input-method setting was changed. These
 diagnostics are metadata-only. The latest Python tool regression
 suite passed 29/29. No Rust source was changed during the running
 Release build; no commit, merge, install replacement or publication.
+
+### Phase 18 continuation: independent Windows IME comparison
+
+The 12:25 Debug candidate (SHA256
+`8728d9ae5464a60ab6c7ae9ef51b9c565f55f1ed5a72514f500de714bec0a4ed`)
+proved its actual Ghostty grid and isolated dual PTYs. Physical scan-code
+SendInput reached the focused terminal, but same-thread TSF identified
+ASUS Bopomofo (langid 0404, active and native) with two ASCII commits and
+zero preedit events. Candidate confirmation was not reached.
+
+The separate `tests/native_win32_ime_baseline.py` fixture, launched with
+GUI Python and redirected diagnostic output, succeeded with the same
+active ASUS profile and native mode. Standard Windows EDIT received one
+composition start, two nonempty preedit messages, zero ASCII commits,
+then cancellation and a fresh exact single-character Han candidate
+(U+4F60) with one IMM result. The focus guard was corrected to compare
+numeric process/thread IDs individually: this host's pywin32 returns a
+list rather than a tuple. No layout change or foreground-policy bypass
+was required.
+
+This excludes a general inability of this TIP to handle the tested
+synthetic scan codes; it does not yet identify the precise GPUI platform
+defect or establish that every human input path fails. A custom HWND
+comparison and the GPUI-style local HIMC association cycle are provided
+as optional baseline variants; their actual runs were blocked before
+keys by Windows foreground policy and are not counted as passes.
+
+An additional isolated-only subclass observer now records a fixed
+vocabulary of native HWND message classes before forwarding every
+message unchanged. It requires both isolated-input and TSF trace
+environment flags, current foreground ownership, and a focused terminal
+paint, and detaches on WM_NCDESTROY. It never logs actual input text or
+key codes. The strict IME harness reports installation and fresh message
+counts, distinguishing OS delivery from GPUI's marked-text callback.
+The Python regressions passed 37/37 and the standalone Windows Rust
+contract passed 5/5; a full Debug rebuild and real HWND trace are required
+before diagnosing or altering production input dispatch.
+
+### Phase 18 continuation: actual native HWND delivery
+
+The 14:19 Debug candidate (SHA256
+`9cd09c8926abb9a230ffdd24f8dd30c127aee9ddfa919d236667a15a08662354`)
+passed real Ghostty paint, dual PTY setup, owned HWND focus, and observer
+installation. The strict physical scan-code probe again stopped before
+candidate confirmation: active ASUS Bopomofo in native mode produced
+two ordinary native keydown messages and two ASCII WM_CHAR messages;
+no native composition messages and no focused preedit callbacks.
+The observer was installed before input, so this is not missing
+instrumentation. Ghostty rendering is not the failing stage.
+
+Both independent custom HWND comparisons now passed with the same
+active ASUS profile: the plain window and the local disassociate /
+IACE_DEFAULT reassociate cycle each received two VK_PROCESSKEY messages,
+one composition start, two nonempty preedit events, no ASCII characters,
+and exactly one native U+4F60 result after cancellation and recomposition.
+The cycle alone does not reproduce the GPUI failure. This does not yet
+establish which application/platform interaction is responsible.
+
+Added an optional `--gpui-pump` comparison, restricted to the owned
+custom HWND, using the pinned GPUI paint/input PeekMessage masks, a
+normal unfiltered queue drain, and no-state-change ToUnicode before
+translation/dispatch. Verified Windows SDK flags and the host's MSG ABI.
+Both launches were blocked by Windows foreground policy before keys;
+the pump variant is NOT yet a real IME pass. The existing candidate with
+DirectComposition disabled passed initial native rendering but lost
+foreground before sending input, so that comparison is also inconclusive.
+A proposed disposable PE-subsystem experiment was denied by the
+workspace policy and was not performed. No source or installed binary
+was changed by that denied operation.
+
+Latest Python regression suite passed 38/38. Preserve the actual
+candidate and all strict focus/PTY gates. No production input-route fix,
+new release, merge, or system input-method changes in this round.
+
+### Phase 18 continuation: standalone GPUI input acceptance
+
+Added `examples/native_ime_smoke.rs` and a guarded real Windows driver
+`tests/native_gpui_ime_smoke.py`. The standalone binary uses the same
+pinned GPUI Kit and native observer but no Alera Host, PTY or Ghostty
+runtime. The actual Console-subsystem Kit-only binary passed the ASUS
+Bopomofo probe (SHA256
+`e50c238b1db7c5148c260fad29aba0b4e79e56eef5bf5c69c9e17a0b8c8bac59`).
+It received VK_PROCESSKEY, native composition start/update/result/end,
+cancelled to an empty value, then committed exactly U+4F60.
+
+The expanded standalone executable (SHA256
+`32d2aa2473b3650d3481784fb298738ec46cb4feabfebf1ad025ac84108c9fe5`)
+passed all three real variants: Kit Input, the actual production
+QuickOpenInput Terminal capture, and the same capture with delayed
+logical focus. The last variant also observed IME context inactive /
+active messages. All three produced real marked text, cancellation
+without a leaked prefix, and one exact committed Han character. Thus
+the pinned GPUI backend, Console subsystem, 1px capture and simple
+delayed focus each work in the isolated comparison. The remaining
+difference is in the complete workbench/runtime/focus path; the exact
+cause is not yet established.
+
+Added explicit `--native-physical-focus` for the full-workbench A/B.
+The strict Zhuyin CLI requires exactly one explicit focus mode, the
+exact measured painted cell, and rejects keyboard-only fallback.
+The physical attempt reached real Ghostty frames and measured marker
+geometry but stopped at the WindowFromPoint ownership check (target
+reported occluded). No mouse click or key injection occurred. Do not
+count this as an IME failure or weaken foreground/hit guards.
+The latest Python load-probe suite passed 40/40. No production input
+routing, system IME setting, official installation or release changed.
+
+### Phase 18 continuation: nested focus and live Workbench comparison
+
+Added the nested parent focus / absolute 1px capture variant, using the
+same scoped posted mouse down/up as the Workbench. Actual Windows native
+IME acceptance passed twice, including after requiring the native result
+message. Candidate SHA256
+`3eeaefb392967de44cb3964a8580db5892b4a2aa2fdbf1575fec7b5c7d8e365e`.
+The active ASUS profile produced context inactive/active, PROCESSKEY,
+real marked text, cancellation to empty and exactly one U+4F60 commit.
+
+With the previous full Workbench candidate, omitting only the external
+IMM status diagnostic still resulted in two ordinary keydowns and two
+ASCII WM_CHAR commits with no preedit. The external query is therefore
+not required to reproduce the failure. Explicit physical focus now uses
+physical Win32 cursor/hit APIs, exact HWND ownership, per-monitor DPI
+awareness, and one down/up batch. Actual hit comparison returned
+dpi_awareness=2 logical_owned=0 physical_owned=0; no cursor move/click
+occurred. This remains a blocked focus comparison, not IME evidence.
+
+The existing debug-only ghostty-ime Workbench scenario now has an
+explicit token-guarded live variant: no injected EntityInputHandler
+callbacks, no real Host, no persistent settings/session store, two
+actual Ghostty screens, exact primary queue target, and unchanged
+secondary input. The external driver requires real OS preedit and result,
+cancellation, exact single candidate, and a clean scenario exit. This
+isolates complete UI/queue behavior from normal runtime initialization.
+The complete debug candidate built successfully (161.826 seconds,
+SHA256 `8a1de5e93d0a13ecdae657cf0ce258ec3b11964090cf73f7d4e4b62b76ce32b0`).
+The live Workbench scenario established the focused terminal, observer,
+native ASUS profile, and empty queue. The first physical phonetic key
+produced an ordinary keydown and ASCII WM_CHAR rather than composition;
+the fixture then lost foreground and stopped. No real Host was involved.
+The normal runtime/notification initialization is not necessary to
+reproduce the observed ASCII-only delivery. This is not a successful
+candidate commit or proof of the exact cause.
+
+An additional byte-identical standalone image-name comparison used a
+temporary alera-gpui-desktop.exe, verified against the original SHA256.
+It reported native=false at the readiness observation, then context
+inactive/active, and stopped before sending keys. The name comparison
+is inconclusive until the same active native profile is proven after
+context initialization. The installed app and system IME settings
+were not modified.
+
+Latest Python regression suite: 41/41 passed. No production input routing
+fix, merge, release, or deployment in this round.
+
+### Phase 18 continuation: executable identity isolated; real PTY gate passes
+
+The standalone fixture now waits for three consecutive focused native-mode
+samples before announcing readiness. Added an opt-in read-only existing
+TSF thread/document/context/view/status snapshot. It resolves
+TF_GetThreadMgr from the already loaded msctf.dll, avoiding an unavailable
+msctf.lib import library; it does not load or activate a text service.
+Both fixtures reported active ASUS Bopomofo and identical owned writable
+transitory contexts.
+
+Same-directory, byte-identical image-name matrices (2026-12-08) established
+the decisive difference on this Windows/ASUS profile. Standalone hash
+`fe692ea4fbe26c9cc96eed2dde937090e82a7530ef8a8f7a3638986f3310fac8`;
+complete Debug Workbench hash
+`e45ba168eec3cbfd4f8974af61db8773a286befe6863943aad17f4d18732df6e`.
+Both matrices produced the same outcomes, in order:
+
+| Disposable basename | Standalone | Complete Workbench |
+| --- | --- | --- |
+| native_ime_smoke.exe | PASS | PASS |
+| alera-gpui-desktop.exe | ASCII instead of preedit | ASCII instead of preedit |
+| AleraNative.exe | PASS | PASS |
+| native_ime_smoke.exe (repeat) | PASS | PASS |
+
+All successful Workbench variants verified real OS composition, cancelled
+prefix absence, exact single U+4F60 in the original terminal queue and
+unchanged secondary input. This isolates the observed failure to an
+image-name-dependent behavior in the current Windows/IME environment,
+not a Ghostty rendering or Workbench input-routing defect. The underlying
+TIP or Windows compatibility policy is not identified; do not generalize
+to other IMEs, machines or all physical human input.
+
+Real Host/CLI/PTy acceptance then used the same Debug Workbench bytes
+staged as the shipped basename AleraNative.exe in a disposable directory.
+CLI SHA256
+`f0ac73d8e8d75f4ae83393303b1005709ae1733e9989af4c17ae1ebb8c49dca2`
+and SDK DLL SHA256
+`45e329af07f076808694cb82aea44495a7bf72cba94d7217b288a2b7dedf29f3`
+were verified before and after copying. No overrides selected the backend.
+Operation ghostty-canonical-name-real-pty-zhuyin-20261208 exited 0
+in 41.671 seconds: all 14 contracts passed, including actual native
+preedit, exact UTF-8 U+4F60 acknowledgement in the original real PTY,
+cancelled prefix absent, visible native Ghostty projection and unchanged
+secondary PTY cursor. No direct Unicode packet substituted for composition.
+
+Release acceptance now explicitly requires the shipped basename for
+--native-zhuyin. Filename diagnostics remain available separately through
+native_gpui_ime_smoke.py --image-name-matrix. The guard checks the basename;
+the caller must still hash-verify the disposable candidate and its sidecars.
+No installed binary, system IME settings, or production input routing
+changed. The exact packaged Release build still needs its own acceptance;
+the successful candidate was a Debug build using the packaged filename.
+
+### Phase 19: optimized candidate acceptance and exact paint target
+
+The previous independently relinked optimized AleraNative.exe
+(SHA256 `458a40aaa43b03b0894b429529d12297055314a335efa00c67d38580054cf745`)
+was retested with the canonical basename, verified CLI and pinned DLL.
+The actual isolated Host, both PTYs and the native Ghostty grid initialized
+successfully (native=1, ready=1, frames=10, cursor=1652, marker=1).
+The legacy Release had no exact painted-cell trace and its independent
+pixel-band search found zero matching pixels. The strict test stopped
+before sending any key. This is a blocked geometry measurement, not
+evidence of failed Release IME composition.
+
+The same bounded, clipped paint-cell diagnostic used by Debug is now
+available to the local `ghostty-vt-default-preview` optimized candidate,
+and requires both the explicit native-input trace opt-in and the owned
+test marker. Ordinary Release does not compile this diagnostic. All
+isolated Windows input acceptance modes explicitly enable the trace.
+No terminal contents are logged, and the existing HWND/foreground and
+exact measured-cell checks remain intact.
+
+The pinned SDK archive and actual private MSVC import library were
+rechecked (import SHA256
+`718a83dc52aeb5a4b4638c4fedee6010956783a4c2b28151d39729f0c1c2b227`).
+The actual default-preview final-link contract suite passed 23/23,
+including independent relinking, DLL validation and loading without
+SDK PATH; this small contract fixture is not the full UI executable.
+Python regression suite passed 43/43; scoped git diff --check passed.
+The latest full optimized UI build was restarted with the geometry
+diagnostic, reusing the Rust 1.98.0 x64 Phase 13 dependency target.
+Managed operation `ghostty-canonical-release-paint-build-20261208`
+exited 0 in 882.572 seconds with 41 compiler warnings. Fresh optimized
+EXE size 92,730,368 bytes, SHA256
+`3f1431d8d0f69c9b243953d335af7c32a7029defdcfee57f65fa575c3837bb2e`.
+Verified the exact paint-cell and native IME observer markers in the
+new executable. The existing portable packager produced
+`target/ghostty-canonical-release-20261208/AleraNative-ghostty-1.0.2-default-ime-20261208-windows-x64-preview.zip`
+(44,834,933 bytes, SHA256
+`4105be35af7a2d9c3b2e5969c2250c8dafcf4ade0a2bc13d531ad82308caee01`).
+Independently verified all eight ZIP entries' CRCs and the extracted
+EXE, compatible fixture CLI, and pinned Ghostty DLL SHA256 identities.
+The local preview uses the existing compatible CLI, not a newly built
+same-source official release.
+
+Actual extracted optimized candidate acceptance
+`ghostty-canonical-packaged-release-zhuyin-20261208` exited 0 in
+41.538 seconds: all 14 real Host/CLI contracts passed. The default
+Ghostty grid projected actual PTY output without SDK PATH or backend
+overrides, measured the clipped input cell, and received genuine Windows
+ASUS Bopomofo preedit and commit through the scoped fixture HWND.
+Cancelled input was absent; the original PTY acknowledged the exact
+three UTF-8 bytes of U+4F60, and the second PTY cursor stayed unchanged.
+Sustained output exceeded 64 KiB without resync. No direct Unicode
+packet substituted for composition. The prior geometry blocker is
+resolved for this optimized preview. No merge, publication, or
+installation change.
+
+### Phase 19 continuation: packaged reconnect and concurrent output
+
+Re-extracted the same verified preview ZIP. The EXE, CLI and pinned DLL
+hashes matched the prior optimized acceptance. The scoped relay restarted
+and both PTYs survived, with Ghostty still selected. Initial concurrent ANSI
+load attempts completed only the background PTY. The original polling
+read only the newest 64 KiB and could not distinguish missing markers
+from a generator that never started.
+
+The harness now requires contiguous raw Host cursor pages, strict Base64
+byte counts, no truncation or rewind, and independent fresh start/end
+markers for each PTY, including markers split across pages. The foreground
+generator had not emitted its start marker: the Unicode fixture had left
+an interactive nested PowerShell running, expanding the next child's
+double-quoted command. The Unicode fixture now returns to the original
+cmd shell and proves readiness with a fresh cmd-only completion marker.
+No production parser or input dispatch changed.
+
+All 47 Python probe regressions passed. The actual re-extracted optimized
+preview passed all 17 isolated Host/CLI contracts in 21.613 seconds
+(operation ghostty-phase32-shell-restored-packaged-ansi-reconnect).
+Both PTYs completed the 10-second ANSI load with continuous cursor
+evidence (20,485 and 20,088 bytes respectively); the primary visible
+Ghostty projection caught up to cursor 26027 with 39 successful frames.
+Measured load elapsed 11.3 seconds; Native RSS grew 5.7 MiB
+(89.4 to 95.1 MiB) and consumed 0.27 CPU seconds. Only the primary
+viewport was verified visible; background PTY completion is not proof
+of a second rendered viewport. The compatible fixture CLI is unchanged.
+No official release, installed application, or shipping default changed.
+
+### Phase 20: device-local startup engine preference
+
+Native Terminal Settings / Advanced now offers Automatic, Ghostty and
+Alacritty. The independent native-terminal-engine-v1.txt state file uses
+bounded strict parsing, a compare-and-set lock, atomic replacement and
+readback. The older native-settings-v1.json remains unchanged and the
+preference is not part of Classic, Host MCP or portable settings.
+Automatic preserves the build's current default. A non-Ghostty build
+always selects Alacritty; malformed saved state fails closed without
+overwriting its contents. Existing diagnostic environment overrides
+retain precedence for a valid preference.
+
+The Workbench resolves one immutable startup policy before opening the
+window and reuses it when changing workspace. Saving only changes the
+next-launch preference, not live terminal parsers, Host PTYs or session
+ownership. Native failure can still fall back independently per screen.
+The application must not automatically restart or terminate the Host
+when the preference is saved.
+
+Windows standalone Rust policy/store tests passed 12/12 with ordinary
+configuration and 12/12 with default-preview features. The Python load
+probe suite passed 48/48; the complete feature-enabled GPUI cargo check
+passed in 3m 44s. The live Dock restart/snapshot regression is added but
+not yet executed. The new GUI itself still requires a real click, save,
+restart and fallback acceptance on a freshly linked candidate.
+
+The isolated Host probe supports --native-engine-preference alacritty
+with --native-ghostty-fallback, and ghostty with --native-ghostty.
+These runs seed only the disposable Native state, clear both environment
+overrides, require the selected backend to paint real PTY output, and
+check that startup did not rewrite the saved file. To prove the Ghostty
+opt-in independently of the compiled default, use an experiment build
+without ghostty-vt-default-preview. For rollback use a default-preview
+build. No official executable or installation was switched.
+
+### Phase 21: painted engine settings and same-Host restart acceptance
+
+The isolated debug Workbench now passes all seven steps of the engine
+settings GUI suite. It scrolls the actual catalog viewport before clicking
+the painted controls. Alacritty, Automatic and Ghostty were selected using
+real button events, not by directly calling the save handler. The existing
+Ghostty parser, PTY identity, cursor 11 and output stayed unchanged.
+A stale click was rejected and read back the other writer's saved value;
+the subsequent retry succeeded. The legacy settings file and fixture Git
+index remained unchanged. No Host input was emitted.
+
+Two separate real Windows Host runs each passed 15/15 contracts: saved
+Ghostty to Alacritty (cursor 7639, native=0, frames=0), and saved Alacritty
+to Ghostty (cursor 7089, native=1, frames=17). In each run the same Host
+and both original worker/shell identities survived a process restart, with
+nondecreasing authoritative Host cursors and fresh visible primary output.
+The restart changes only the disposable preference file after the owned
+Native process exits; this is not a graceful-close or two-visible-pane
+render acceptance. Both diagnostic environment overrides were removed.
+The 50 Python regressions passed. A first run had succeeded at engine
+switching but failed temporary log cleanup due to a Windows inherited
+stderr handle; the pipe collector removes that disk-handle inheritance,
+and the complete reruns exited successfully.
+
+These tests used a feature-enabled debug candidate and compatible isolated
+Host CLI, not a new shipping package. The compiled default remained the
+preview default. The ordinary non-Ghostty build and explicit opt-in
+without the preview default are separate build gates.
+
+### Phase 22: ordinary-default explicit opt-in and independent split projections
+
+The feature-enabled debug candidate was built WITHOUT
+ghostty-vt-default-preview in 4m 05s. Automatic correctly kept Alacritty
+(cursor 5995, native=0, frames=0). Restarting only that disposable Native
+process with a saved Ghostty choice selected Ghostty (cursor 8698,
+native=1, frames=14), preserved the Host and both original workers, and
+passed all 15 real Host/CLI contracts without diagnostic backend overrides
+in 19.759 seconds (ghostty-phase36-automatic-to-explicit-opt-in).
+
+The split probe seeds two existing authenticated Host triples in the
+ordinary saved workbench layout; it cannot create or clone a PTY. Opt-in
+debug diagnostics sample both distinct visible pane indices together,
+reporting only native/ready/alternate flags, cursors, projection counts
+and owned/foreign marker flags. Independent fresh themed grid projections
+and simultaneous alternate-screen state are required. This is not pixel
+readback or a two-pane keyboard/focus acceptance.
+
+The first split run exposed an error in the harness's cmd /L arguments:
+the primary marker command used a zero step and kept emitting output.
+That run is discarded; its owned temporary processes were cleaned up.
+The corrected one-iteration command is not allowed to pass on input echo.
+A raw-byte continuity and size gate initially also rejected repeated
+markers; both ConPTY streams can redraw the same completed marker. The
+final gate requires bounded contiguous raw bytes, a returned cmd prompt
+after the last marker and a stable authoritative cursor on consecutive
+reads, followed by fresh independent pane projections. All 54 Python
+probe regressions passed.
+
+The full corrected split run
+(ghostty-phase36-two-visible-native-panes-stable-shell) exited 0 after
+22.768 seconds, passing all 17 real Host/CLI contracts. Both 10-second
+ANSI generators completed (11518 and 11471 bytes, 11.9 seconds elapsed).
+Native RSS grew by 0.7 MiB, with 2.00 CPU seconds. Each Shell returned a
+bounded 570-byte delta, including two occurrences of its own marker,
+and a stable cursor. Final paired native cursors were 17739 and 347791;
+frame counts advanced from 20/10 to 57/47. Both alternate screens had
+been active simultaneously and both returned to their normal screens.
+The final stream diagnostics showed two active tabs, zero pending
+subscriptions and an empty queue with stable cursors. No official release,
+installed executable, user preference, or shipping default changed.
+
+### Phase 23: independent Windows split pixels and focus (incomplete)
+
+The opt-in dual-input fixture now prepares two harmless PowerShell
+Read-Host scripts in the disposable workspace. It requires independently
+colored compact bands in actual in-memory desktop pixels, verifies the
+exact owned foreground HWND and client hit, and only then sends targeted
+focus messages and Win32 Unicode/Return packets to the primary, secondary,
+and primary panes. Each round requires an exact fresh Base64 PTY
+acknowledgement, contiguous raw cursor pages, unchanged other-PTY cursor,
+and the focused pane's updated native frame. No screenshot is saved.
+
+After recovering from an MCP error before command admission, the Windows
+interactive-desktop preflight and all dual-PTY ANSI load gates succeeded.
+Three attempts at actual band recognition failed before any keyboard
+events. In the final diagnostic run
+(ghostty-phase38-dual-host-vs-pixel-color), both original PTYs emitted
+their exact expected RGB SGR sequence and one 16-cell marker in
+581-byte deltas. Both native cursors caught up (18467/348372; frames
+74/64). The captured 1502x1039 foreground frame contained zero matching
+pixels for either band; the nearest max-channel distances were 96/78.
+This is not evidence that keyboard focus or the Ghostty renderer is
+correct or incorrect. The root cause remains unresolved.
+
+The next diagnostic candidate traces only marker-cell style, clipping,
+background draw presence and coordinates, behind explicit debug-only
+isolated fixture flags. The Python suite passed 57/57 and Rust formatting
+parse and diff whitespace checks passed. The updated candidate still
+needs a completed build and a real repeat of the pixel gate. No production
+behavior, installed program, user settings, or main branch was changed.
+
+Phase 23 follow-up: the diagnostic candidate built successfully in 3m 16s.
+Both exact Host SGR colors were present in the native row models and
+visible, unselected GPUI background draw commands. At 125% DPI the
+painted cells mapped to screen points inside the owned window and monitor,
+but both logical and physical hit tests failed to identify that HWND.
+MSS saw neither expected color, and Pillow's exact HWND capture returned
+black pixels. A temporary topmost experiment did not resolve the issue;
+the original layer was restored and the workaround removed. The actual
+desktop pixel gate remains failed; the cause of the capture/hit-test
+discrepancy is not proven.
+
+An explicitly separate --native-dual-painted-focus mode verifies the
+measured clipped cell geometry, without claiming desktop pixel acceptance.
+It sends targeted messages only to the foreground disposable HWND, and
+still requires the exact owned foreground process for every keyboard
+packet. The first primary-pane round passed with an exact nine-byte
+acknowledgement and unchanged secondary PTY cursor in
+ghostty-phase39-independent-painted-focus. Windows then reported another
+foreground application and the guard aborted before round two. No attempt
+was made to force focus back. The secondary and return-to-primary rounds
+remain unverified. The latest geometry check also rejects older valid
+paint evidence superseded by a clipped or invalid paint. No production
+behavior or installed program was changed.
+
+Phase 23 focused-input completion: the subsequent isolated run
+(ghostty-phase40-dual-painted-focus-retest) exited 0 after 61.458 seconds,
+passing all 19 Host/CLI contracts. Primary, secondary, then primary again
+each acknowledged exactly nine UTF-8 bytes, with the other original PTY
+cursor unchanged each time. The concurrent ANSI load and independent
+native projections also passed. Both PTYs remained active and the final
+stream diagnostics had zero pending subscriptions and an empty queue.
+All 58 Python regressions passed before this run. This certifies scoped
+window-message focus and Win32 keyboard routing, not actual desktop
+pixel readback or a physical mouse click.
+
+An independent temporary Win32 GDI calibration window was created and
+closed without any input injection. It did not acquire foreground or
+receive a paint callback; its client GetPixel failed. This is an
+inconclusive calibration, not evidence of a Ghostty rendering defect.
+A separate read-only Windows desktop check confirmed WinSta0, Default
+thread/input/foreground desktops, input-desktop access, and the same
+active console session (1). The pixel gate remains separate and failed.
+
+The prior independently relinked Release candidate was also tried as a
+single-pane control (ghostty-phase40-prior-release-pixel-control). Its
+Host and both PTYs were created, but Native stream initialization timed
+out before any pixel or input gate. This result is inconclusive and does
+not establish a renderer regression. No installed executable was
+changed. A merge-tree precheck of the committed feature branch against
+main found no textual conflicts; this is not an integrated build or
+approval to change the shipping default.
+
+The final strict pixel-only retry
+(ghostty-phase41-strict-dual-pixel-retest) again passed the dual ANSI
+load, independent native projections, exact SGR colors and clipped
+background draw evidence, but failed the desktop pixel/physical HWND
+gate. The user explicitly deferred this gate for the current merge.
+The test remains available, strict, and reported as unverified; do not
+interpret the merge as pixel acceptance or a change of shipping default.

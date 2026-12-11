@@ -24,6 +24,7 @@ import 'package:alera/src/features/keep_alive/application/keep_alive_providers.d
 import 'package:alera/src/features/keep_alive/presentation/keep_alive_status_bar.dart';
 import 'package:alera/src/features/language_intelligence/presentation/language_intelligence_status_bar.dart';
 import 'package:alera/src/features/runtime_host/presentation/runtime_host_status_bar.dart';
+import 'package:alera/src/features/management_agent/presentation/management_agent_dock.dart';
 import 'package:alera/src/features/resource_manager/presentation/resource_status_bar_control.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
@@ -42,6 +43,9 @@ import 'package:alera/src/features/workbench/application/workbench_git_repositor
 import 'package:alera/src/features/workbench/application/workspace_language_intelligence_prewarm_coordinator.dart';
 import 'package:alera/src/features/workbench/application/workspace_source_control_controller.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/workbench/application/mcp_editor_snapshot.dart';
+import 'package:alera/src/features/workbench/application/mcp_git_diff_snapshot.dart';
+import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_open_coordinator_provider.dart';
 import 'package:alera/src/features/workbench/application/external_terminal_providers.dart';
 import 'package:alera/src/features/workbench/application/workbench_tab_acknowledgements.dart';

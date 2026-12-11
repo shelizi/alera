@@ -4,7 +4,10 @@ use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use crate::{
-    accounts::identity_tombstone_hash,
+    accounts::{
+        identity_tombstone_hash,
+        provisioning::{choose_account, validate_identity, IdentityPolicy},
+    },
     api_models::{
         AuthTransactionResponse, ClientKind, CreateAuthTransactionRequest, ExchangeAuthRequest,
         LinkAccountRequest, ProviderKind, TokenEnvelope,
@@ -177,6 +180,7 @@ pub async fn exchange_transaction(
         })
         .await
         .map_err(ApiError::upstream)?;
+    validate_identity(IdentityPolicy::Hosted, provider_kind, &identity)?;
     let client_kind = transaction.client_kind.parse()?;
     let account_id =
         resolve_identity_and_runtime(state, &transaction, &identity, client_kind).await?;
@@ -279,25 +283,26 @@ async fn resolve_identity_and_runtime(
     .bind(&identity.provider_user_id)
     .fetch_optional(&mut *transaction)
     .await?;
-    let account_id = if auth.purpose == "link" {
-        let target = auth.account_id.ok_or_else(|| {
+    let link_target = if auth.purpose == "link" {
+        Some(auth.account_id.ok_or_else(|| {
             ApiError::bad_request("invalid_link", "The link transaction has no account.")
-        })?;
-        if existing_account.is_some_and(|value| value != target) {
-            return Err(ApiError::conflict(
-                "identity_already_linked",
-                "That provider identity belongs to another Alera account.",
-            ));
-        }
-        target
-    } else if let Some(existing) = existing_account {
-        existing
+        })?)
     } else {
-        reject_tombstoned_identity(state, &mut transaction, identity).await?;
-        find_verified_email_account(&mut transaction, identity)
-            .await?
-            .unwrap_or_else(Uuid::now_v7)
+        None
     };
+    let email_candidate = if existing_account.is_none() && link_target.is_none() {
+        reject_tombstoned_identity(state, &mut transaction, identity).await?;
+        find_verified_email_account(&mut transaction, identity).await?
+    } else {
+        None
+    };
+    let account_id = choose_account(
+        IdentityPolicy::Hosted,
+        identity,
+        existing_account,
+        link_target,
+        email_candidate,
+    )?;
 
     if existing_account.is_none() {
         ensure_account(&mut transaction, account_id, identity).await?;
@@ -448,12 +453,13 @@ async fn ensure_client(
             ));
         }
     }
-    sqlx::query(
+    let changed = sqlx::query(
         r#"
         INSERT INTO runtimes (id, account_id, name, created_at, last_seen_at)
         VALUES ($1, $2, $3, $4, $4)
         ON CONFLICT (id) DO UPDATE
         SET name = EXCLUDED.name, last_seen_at = EXCLUDED.last_seen_at
+        WHERE runtimes.account_id=EXCLUDED.account_id
         "#,
     )
     .bind(runtime_id)
@@ -462,6 +468,12 @@ async fn ensure_client(
     .bind(Utc::now())
     .execute(&mut **transaction)
     .await?;
+    if changed.rows_affected() != 1 {
+        return Err(ApiError::conflict(
+            "runtime_owned_by_another_account",
+            "This runtime is already assigned to another Alera account.",
+        ));
+    }
     Ok(())
 }
 

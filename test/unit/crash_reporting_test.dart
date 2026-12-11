@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:alera/src/core/diagnostics/sentry_dsn.dart';
 import 'package:alera/src/features/diagnostics/infra/crash_reporting.dart';
+import 'package:alera/src/features/runtime_host/application/runtime_host_settings_config.dart';
+import 'package:alera/src/features/settings/domain/alera_settings.dart';
 import 'package:alera/src/platform/runtime_host/runtime_host_transport_errors.dart';
 import 'package:alera/src/shared/infra/logging/log_redaction.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +22,17 @@ void main() {
 
   test('reporting is disabled by default', () {
     expect(CrashReporting.isEnabled, isFalse);
+    expect(kAleraDesktopSentryDsn, isEmpty);
+  });
+
+  test('legacy desktop preference cannot enable reporting in Host configure', () {
+    final config = terminalHostConfigFor(
+      TerminalSettings.defaults,
+      crashReporting: true,
+    );
+    expect(config.crashReporting, isFalse);
+    expect(config.toJson()['crashReporting'], isFalse);
+    expect(config.scrollbackBytes, TerminalSettings.defaults.hostScrollbackBytes);
   });
 
   test('drops every event while reporting is off', () {
@@ -27,18 +41,18 @@ void main() {
     expect(CrashReporting.filterEvent(event), isNull);
   });
 
-  test('keeps events once reporting is enabled', () {
+  test('legacy opt-in cannot enable third-party reporting', () {
     CrashReporting.setEnabled(true);
     final event = SentryEvent(message: SentryMessage('boom'));
 
-    expect(CrashReporting.filterEvent(event), isNotNull);
+    expect(CrashReporting.isEnabled, isFalse);
+    expect(CrashReporting.filterEvent(event), isNull);
   });
 
   test('adds canonical app and unavailable runtime version context', () {
     CrashReporting.configureAppVersion(version: '0.64.0', build: '112');
-    CrashReporting.setEnabled(true);
 
-    final event = CrashReporting.filterEvent(SentryEvent());
+    final event = CrashReporting.previewEventForTesting(SentryEvent());
 
     expect(event!.tags, containsPair('surface', 'desktop'));
     expect(event.tags, containsPair('app_version', '0.64.0'));
@@ -59,9 +73,8 @@ void main() {
       'runtimeHostCommit': 'abc1234',
       'protocolVersion': 4,
     });
-    CrashReporting.setEnabled(true);
 
-    final event = CrashReporting.filterEvent(SentryEvent());
+    final event = CrashReporting.previewEventForTesting(SentryEvent());
 
     expect(event!.tags, containsPair('runtime_state', 'connected'));
     expect(event.tags, containsPair('runtime_version', '1.7.0'));
@@ -82,23 +95,21 @@ void main() {
   });
 
   test('drops expected terminal host connection closures', () {
-    CrashReporting.setEnabled(true);
     final event = SentryEvent(
       throwable: const TerminalHostConnectionClosedException(),
     );
 
-    expect(CrashReporting.filterEvent(event), isNull);
+    expect(CrashReporting.previewEventForTesting(event), isNull);
   });
 
   test('keeps terminal host request timeouts as actionable failures', () {
-    CrashReporting.setEnabled(true);
     const timeout = TerminalHostRequestTimeoutException(
       'tab.remove',
       Duration(seconds: 10),
     );
     final event = SentryEvent(throwable: timeout);
 
-    expect(CrashReporting.filterEvent(event), same(event));
+    expect(CrashReporting.previewEventForTesting(event), same(event));
     expect(
       timeout.toString(),
       'Terminal host request "tab.remove" timed out after 10000 ms.',
@@ -106,30 +117,27 @@ void main() {
   });
 
   test('keeps terminal host startup failures', () {
-    CrashReporting.setEnabled(true);
     final event = SentryEvent(
       throwable: TerminalHostStartupException(
         TimeoutException('authentication timed out'),
       ),
     );
 
-    expect(CrashReporting.filterEvent(event), isNotNull);
+    expect(CrashReporting.previewEventForTesting(event), isNotNull);
   });
 
   test('redacts the message before it leaves the machine', () {
-    CrashReporting.setEnabled(true);
     final event = SentryEvent(
       message: SentryMessage('attach failed with token=abcdef123456'),
     );
 
-    final filtered = CrashReporting.filterEvent(event);
+    final filtered = CrashReporting.previewEventForTesting(event);
 
     expect(filtered!.message!.formatted, isNot(contains('abcdef123456')));
     expect(filtered.message!.formatted, contains(kRedactedPlaceholder));
   });
 
   test('redacts a registered literal inside an exception value', () {
-    CrashReporting.setEnabled(true);
     registerLogSecret('sentry-runtime-token-xyz');
     final event = SentryEvent(
       exceptions: <SentryException>[
@@ -141,7 +149,7 @@ void main() {
       ],
     );
 
-    final filtered = CrashReporting.filterEvent(event);
+    final filtered = CrashReporting.previewEventForTesting(event);
 
     expect(
       filtered!.exceptions!.single.value,
@@ -150,14 +158,13 @@ void main() {
   });
 
   test('redacts breadcrumb messages', () {
-    CrashReporting.setEnabled(true);
     final event = SentryEvent(
       breadcrumbs: <Breadcrumb>[
         Breadcrumb(message: 'sent Bearer eyJhbGciOiJIUzI1NiJ9.payload'),
       ],
     );
 
-    final filtered = CrashReporting.filterEvent(event);
+    final filtered = CrashReporting.previewEventForTesting(event);
 
     expect(
       filtered!.breadcrumbs!.single.message,
@@ -165,11 +172,11 @@ void main() {
     );
   });
 
-  test('turning reporting back off stops events immediately', () {
+  test('legacy toggling never enables events', () {
     CrashReporting.setEnabled(true);
     expect(
       CrashReporting.filterEvent(SentryEvent(message: SentryMessage('a'))),
-      isNotNull,
+      isNull,
     );
 
     CrashReporting.setEnabled(false);
@@ -186,7 +193,7 @@ void main() {
 
     try {
       await CrashReporting.run(
-        enabled: false,
+        enabled: true,
         release: 'alera@test',
         appRunner: () => appZone = Zone.current,
       );
@@ -195,5 +202,6 @@ void main() {
     }
 
     expect(appZone, same(callerZone));
+    expect(CrashReporting.isEnabled, isFalse);
   });
 }

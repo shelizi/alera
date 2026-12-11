@@ -402,6 +402,18 @@ impl ServerActor {
             }
             RequestHandlerFamily::Core | RequestHandlerFamily::Orchestration => {}
         }
+        if request_type.starts_with("mobile.management.") {
+            return self.handle_mobile_management_request(client_id, request_type, payload).await;
+        }
+        if request_type == "managementAgent.actionDecision" {
+            return self.handle_management_action_decision(client_id, payload).await;
+        }
+        if request_type.starts_with("managementAgent.") {
+            return self.handle_management_agent_request(client_id, request_type, payload).await;
+        }
+        if request_type.starts_with("managementMcp.") {
+            return self.handle_management_mcp_request(client_id, request_type, payload).await;
+        }
         match request_type {
             "mobile.desktopNavigation.windows" | "mobile.desktopNavigation.request" | "mobile.desktopNavigation.status" => {
                 self.handle_mobile_desktop_navigation(client_id, request_type, payload).await
@@ -415,20 +427,16 @@ impl ServerActor {
                 self.handle_mcp_ui_request(client_id, request_type, payload)
                     .await
             }
-            "agentControl.scope" | "agentControl.send" | "agentControl.messageStatus" => {
+            "agentControl.scope" | "agentControl.send" | "agentControl.messageStatus" | "agentControl.searchTabTerminal" | "agentControl.searchTabAgentHistory" => {
                 self.handle_mcp_agent_request(client_id, request_type, payload)
                     .await
             }
             "mobile.workspaceQuickOpen.stop" => self.stop_mobile_workspace_quick_open(payload),
             "mobile.workspaceContent.cancel" => self.cancel_mobile_workspace_content(client_id, payload),
+            "mobile.workspaceFilename.cancel" => self.cancel_mobile_workspace_filename(client_id, payload),
             "configure" => {
                 self.require_auth(client_id)?;
-                // Crash reporting is a live switch rather than a start-up flag:
-                // the sidecar outlives the app, so requiring a restart would
-                // leave the setting lying about what is actually happening.
-                if let Some(enabled) = payload.get("crashReporting").and_then(Value::as_bool) {
-                    crate::terminal_host::diagnostics::sentry_reporting::set_enabled(enabled);
-                }
+                // Legacy configure flags cannot enable third-party reporting.
                 let config = TerminalHostConfig::from_json(payload)?;
                 self.apply_config(config).await;
                 Ok(json!({}))
@@ -458,7 +466,8 @@ impl ServerActor {
                     + usize::from(self.managed_workspace_jobs > 0)
                     + self.coordinators.len()
                     + self.mutation_queue.outstanding();
-                let active_agents = self.agent_presence_items().as_array().map_or(0, Vec::len);
+                let active_agents = self.agent_presence_items().as_array().map_or(0, Vec::len)
+                    + self.management_agent.active_count();
                 if !force {
                     if let Some(message) = host_shutdown_busy_message(
                         active_agents,
@@ -492,7 +501,8 @@ impl ServerActor {
                     + usize::from(self.managed_workspace_jobs > 0)
                     + self.coordinators.len()
                     + self.mutation_queue.outstanding();
-                let active_agents = self.agent_presence_items().as_array().map_or(0, Vec::len);
+                let active_agents = self.agent_presence_items().as_array().map_or(0, Vec::len)
+                    + self.management_agent.active_count();
                 if !force {
                     if let Some(message) = host_shutdown_busy_message(
                         active_agents,
@@ -907,6 +917,7 @@ impl ServerActor {
                 Ok(self.host_status_payload())
             }
             "account.status" => self.account_status().await,
+            "privateCloud.status" | "privateCloud.setOrigin" | "privateCloud.setEnabled" => self.handle_private_cloud_request(client_id, request_type, payload).await,
             "account.signIn.cancel" => {
                 self.require_auth(client_id)?;
                 Ok(self.cancel_account_sign_in())
@@ -961,6 +972,7 @@ impl ServerActor {
                     .desktop_shared_seed_local(&payload["values"])
                     .await
                     .map_err(|error| HostError::state(error.to_string()))?;
+                self.apply_shared_terminal_host_settings(&result).await;
                 // Idempotent migration runs on each Classic settings reload.
                 // Broadcasting here would cause an infinite reload/seed loop.
                 Ok(result)
@@ -1012,6 +1024,7 @@ impl ServerActor {
                     .desktop_shared_compare_and_set_batch(&changes)
                     .await
                     .map_err(shared_desktop_settings_error)?;
+                self.apply_shared_terminal_host_settings(&result).await;
                 result["builtinMcpDiagnostics"] = self.builtin_mcp_diagnostics();
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
                 Ok(result)
@@ -1032,6 +1045,7 @@ impl ServerActor {
                     .desktop_shared_compare_and_set(path, expected, next)
                     .await
                     .map_err(shared_desktop_settings_error)?;
+                self.apply_shared_terminal_host_settings(&result).await;
                 result["builtinMcpDiagnostics"] = self.builtin_mcp_diagnostics();
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
                 Ok(result)
@@ -1849,7 +1863,7 @@ fn terminal_read_window(
 /// cursor that lands inside a UTF-8 scalar. The trailing suffix may need more
 /// bytes (including malformed sequences); extend only as needed and never
 /// revalidate an already settled prefix.
-fn read_terminal_text_page(
+pub(super) fn read_terminal_text_page(
     buffer: &crate::terminal_host::buffer::ScrollbackBuffer,
     base_cursor: u64,
     start_cursor: u64,

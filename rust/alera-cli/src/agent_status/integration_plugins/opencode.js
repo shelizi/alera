@@ -83,13 +83,25 @@ export const AleraOpenCodeStatusPlugin = async (ctx) => {
   readTitleSession = ctx?.client?.session?.get
     ? (id) => ctx.client.session.get({ path: { id } }) : null;
   titleSessionContextById.clear();
+  messageRoles.clear();
+  lastStatus = 'idle'
+  lastSessionId = null
   return ({
   event: async ({ event }) => {
-    if (event?.type === 'permission.asked') return post('PermissionRequest', event.properties)
-    if (event?.type === 'question.asked') return post('AskUserQuestion', event.properties)
+    if (event?.type === 'permission.asked' || event?.type === 'question.asked') {
+      lastStatus = 'waiting'
+      lastSessionId = event.properties?.sessionID ?? lastSessionId
+      return post(event.type === 'permission.asked' ? 'PermissionRequest' : 'AskUserQuestion', event.properties)
+    }
+    if (['permission.replied', 'permission.rejected', 'question.replied', 'question.rejected'].includes(event?.type)) {
+      return setStatus('busy', event.properties?.sessionID ?? lastSessionId)
+    }
     if (event?.type === 'message.updated') {
       const info = event.properties?.info
-      if (info?.id && info?.role) messageRoles.set(info.id, info.role)
+      if (info?.id && info?.role) {
+        if (messageRoles.size >= 128) messageRoles.delete(messageRoles.keys().next().value)
+        messageRoles.set(info.id, info.role)
+      }
       return
     }
     if (event?.type === 'message.part.updated') {

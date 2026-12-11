@@ -148,10 +148,20 @@ fn signing_config() -> anyhow::Result<SigningConfig> {
     }
 }
 
-fn google_config() -> anyhow::Result<OAuthProviderConfig> {
+pub(crate) fn google_config() -> anyhow::Result<OAuthProviderConfig> {
+    google_config_with_credentials(
+        required("ALERA_GOOGLE_CLIENT_ID")?,
+        required("ALERA_GOOGLE_CLIENT_SECRET")?,
+    )
+}
+
+pub(crate) fn google_config_with_credentials(
+    client_id: String,
+    client_secret: String,
+) -> anyhow::Result<OAuthProviderConfig> {
     Ok(OAuthProviderConfig {
-        client_id: required("ALERA_GOOGLE_CLIENT_ID")?,
-        client_secret: required("ALERA_GOOGLE_CLIENT_SECRET")?,
+        client_id,
+        client_secret,
         authorization_url: env_url(
             "ALERA_GOOGLE_AUTHORIZATION_URL",
             "https://accounts.google.com/o/oauth2/v2/auth",
@@ -172,10 +182,20 @@ fn google_config() -> anyhow::Result<OAuthProviderConfig> {
     })
 }
 
-fn github_config() -> anyhow::Result<OAuthProviderConfig> {
+pub(crate) fn github_config() -> anyhow::Result<OAuthProviderConfig> {
+    github_config_with_credentials(
+        required("ALERA_GITHUB_CLIENT_ID")?,
+        required("ALERA_GITHUB_CLIENT_SECRET")?,
+    )
+}
+
+pub(crate) fn github_config_with_credentials(
+    client_id: String,
+    client_secret: String,
+) -> anyhow::Result<OAuthProviderConfig> {
     Ok(OAuthProviderConfig {
-        client_id: required("ALERA_GITHUB_CLIENT_ID")?,
-        client_secret: required("ALERA_GITHUB_CLIENT_SECRET")?,
+        client_id,
+        client_secret,
         authorization_url: env_url(
             "ALERA_GITHUB_AUTHORIZATION_URL",
             "https://github.com/login/oauth/authorize",

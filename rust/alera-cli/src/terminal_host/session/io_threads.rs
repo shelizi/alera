@@ -154,8 +154,16 @@ pub(super) fn spawn_writer(
                         ..
                     } if !active.load(std::sync::atomic::Ordering::Acquire)
                 );
+                let management_permit = match &request.completion {
+                    crate::terminal_host::session::PtyWriteCompletion::ManagementAgentMessage { permit, .. } => Some(permit),
+                    _ => None,
+                };
+                let mut revoked = false;
                 let error = if pulse_cancelled {
                     None
+                } else if management_permit.is_some_and(|permit| !permit.is_valid()) {
+                    revoked = true;
+                    Some("Management input revoked before paste; no automatic replay.".into())
                 } else {
                     match writer_failure.as_ref() {
                         Some(message) => Some(message.clone()),
@@ -166,16 +174,23 @@ pub(super) fn spawn_writer(
                             if result.is_ok() {
                                 if let Some(deferred) = request.deferred {
                                     std::thread::sleep(deferred.delay);
-                                    result = writer
-                                        .write_all(&deferred.bytes)
-                                        .and_then(|_| writer.flush());
+                                    if management_permit.is_some_and(|permit| !permit.is_valid()) {
+                                        revoked = true;
+                                        result = Err(std::io::Error::other("Management input revoked before submit; paste may remain in the target. Inspect before retrying."));
+                                    } else {
+                                        if let Some(permit)=management_permit {permit.mark_submit_started();}
+                                        result = writer
+                                            .write_all(&deferred.bytes)
+                                            .and_then(|_| writer.flush());
+                                    }
                                 }
                             }
                             result.err().map(|error| error.to_string())
                         }
                     }
                 };
-                if !pulse_cancelled && writer_failure.is_none() {
+                if let Some(permit) = management_permit { permit.revoke(); }
+                if !pulse_cancelled && !revoked && writer_failure.is_none() {
                     writer_failure.clone_from(&error);
                 }
                 on_event(PtyEvent::InputWritten {
@@ -277,6 +292,134 @@ mod tests {
         // A closed Host receiver also releases the blocked producer.
         drop(blocked_rx);
         blocked_reader.join().unwrap();
+    }
+
+    #[test]
+    fn management_input_revoked_before_paste_keeps_normal_input() {
+        use crate::terminal_host::orchestration::agent_presence::ManagementInputPermit;
+        let (input_tx, input_rx) = sync_channel(2);
+        let permit = ManagementInputPermit::new();
+        input_tx
+            .try_send(PtyWrite {
+                completion: PtyWriteCompletion::ManagementAgentMessage {
+                    generation: "gen".into(),
+                    action_id: "action".into(),
+                    session_instance_id: 7,
+                    permit: permit.clone(),
+                },
+                bytes: b"private-paste".to_vec(),
+                deferred: Some(super::super::input_queue::PtyDeferredWrite {
+                    delay: Duration::from_millis(10),
+                    bytes: b"\r".to_vec(),
+                }),
+            })
+            .unwrap();
+        permit.revoke();
+        input_tx
+            .try_send(PtyWrite {
+                completion: PtyWriteCompletion::ClientRequest {
+                    client_id: 1,
+                    request_id: 10,
+                },
+                bytes: b"normal".to_vec(),
+                deferred: None,
+            })
+            .unwrap();
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let (event_tx, event_rx) = std::sync::mpsc::channel();
+        spawn_writer(
+            Box::new(RecordingWriter {
+                bytes: recorded.clone(),
+            }),
+            input_rx,
+            Arc::new(move |event| {
+                event_tx.send(event).unwrap();
+            }),
+        )
+        .unwrap();
+        assert!(
+            matches!(event_rx.recv_timeout(Duration::from_secs(2)).unwrap(),PtyEvent::InputWritten{completion:PtyWriteCompletion::ManagementAgentMessage{..},error:Some(message)} if message.contains("before paste"))
+        );
+        assert!(matches!(
+            event_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            PtyEvent::InputWritten {
+                completion: PtyWriteCompletion::ClientRequest { .. },
+                error: None
+            }
+        ));
+        assert_eq!(*recorded.lock().unwrap(), b"normal");
+    }
+
+    #[test]
+    fn management_input_revoked_during_paste_never_submits_enter() {
+        use crate::terminal_host::orchestration::agent_presence::ManagementInputPermit;
+        // Deterministic cancellation inside the first actual writer call,
+        // rather than depending on thread scheduling or a sleep in the test.
+        struct RevokingWriter {
+            bytes: Arc<Mutex<Vec<u8>>>,
+            permit: ManagementInputPermit,
+        }
+        impl Write for RevokingWriter {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.bytes.lock().unwrap().extend_from_slice(bytes);
+                self.permit.revoke();
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (input_tx, input_rx) = sync_channel(2);
+        let permit = ManagementInputPermit::new();
+        input_tx
+            .try_send(PtyWrite {
+                completion: PtyWriteCompletion::ManagementAgentMessage {
+                    generation: "gen".into(),
+                    action_id: "action".into(),
+                    session_instance_id: 7,
+                    permit: permit.clone(),
+                },
+                bytes: b"paste".to_vec(),
+                deferred: Some(super::super::input_queue::PtyDeferredWrite {
+                    delay: Duration::from_millis(10),
+                    bytes: b"\r".to_vec(),
+                }),
+            })
+            .unwrap();
+        input_tx
+            .try_send(PtyWrite {
+                completion: PtyWriteCompletion::ClientRequest {
+                    client_id: 1,
+                    request_id: 10,
+                },
+                bytes: b"normal".to_vec(),
+                deferred: None,
+            })
+            .unwrap();
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let (event_tx, event_rx) = std::sync::mpsc::channel();
+        spawn_writer(
+            Box::new(RevokingWriter {
+                bytes: bytes.clone(),
+                permit,
+            }),
+            input_rx,
+            Arc::new(move |event| {
+                event_tx.send(event).unwrap();
+            }),
+        )
+        .unwrap();
+        assert!(
+            matches!(event_rx.recv_timeout(Duration::from_secs(2)).unwrap(),PtyEvent::InputWritten{completion:PtyWriteCompletion::ManagementAgentMessage{..},error:Some(message)} if message.contains("before submit"))
+        );
+        assert!(matches!(
+            event_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            PtyEvent::InputWritten {
+                completion: PtyWriteCompletion::ClientRequest { .. },
+                error: None
+            }
+        ));
+        assert_eq!(*bytes.lock().unwrap(), b"pastenormal");
     }
 
     #[test]

@@ -37,6 +37,10 @@ MobileWorkspaceDirectoryPage _page(
 
 class _Client implements MobileRuntimeClient {
   @override
+  bool get supportsWorkspaceDirectoryBrowse => true;
+  @override
+  bool get supportsWorkspaceFilenameCursor => false;
+  @override
   bool get supportsWorkspaceUpload => false;
   @override
   bool get supportsWorkspaceZip => false;
@@ -59,6 +63,8 @@ class _Client implements MobileRuntimeClient {
   Completer<MobileWorkspaceFileRange>? pendingFile;
   bool delayRoot = false;
   bool delayFile = false;
+  Completer<void>? directoryGate;
+  String? gatedDirectory;
   String body = 'original file contents';
   final entries = <MobileWorkspaceDirectoryEntry>[
     for (var i = 0; i < 100; i++)
@@ -137,6 +143,7 @@ class _Client implements MobileRuntimeClient {
     MobileWorkspaceDirectoryView? view,
   }) async {
     folderReads.add((relativePath, offset, showHidden));
+    if (relativePath == gatedDirectory) await directoryGate?.future;
     if (relativePath.isEmpty && offset == 100) {
       if (delayNext) {
         return (pendingNext = Completer<MobileWorkspaceDirectoryPage>()).future;
@@ -362,6 +369,48 @@ class _NestedGitClient extends _DetailsClient {
       'relativePath': path, 'area': area.name, 'fullContext': false, 'truncated': false,
       'patch': '@@ -1 +1 @@\n-old\n+inner\n',
     }, scope, path, area);
+  }
+}
+
+class _FilenameCursorClient extends _Client {
+  final filenameCalls = <String>[];
+  bool refreshSupported = true;
+  static const _session = '12345678-1234-1234-1234-123456789abc';
+  @override
+  bool get supportsWorkspaceFilenameCursor => true;
+  @override
+  bool get supportsWorkspaceFilenameRefresh => refreshSupported;
+
+  MobileWorkspaceFilenameCursorPage _filenamePage(int page, String query) =>
+      MobileWorkspaceFilenameCursorPage(
+        sessionId: _session, workspaceId: 'workspace', query: query,
+        showHidden: false, page: page, hasMore: page == 0,
+        scannedDirectories: page + 1, scannedEntries: (page + 1) * 10,
+        items: [_entry(page == 0 ? 'src/needle.txt' : 'other/needle2.txt')],
+      );
+
+  @override
+  Future<MobileWorkspaceFilenameCursorPage> startWorkspaceFilenameCursor({
+    required String workspaceId, required String query, required bool showHidden,
+    bool fresh = false,
+  }) async {
+    expect(workspaceId, 'workspace');
+    expect(showHidden, false);
+    filenameCalls.add(fresh ? 'fresh:$query' : 'start:$query');
+    return _filenamePage(0, query);
+  }
+
+  @override
+  Future<MobileWorkspaceFilenameCursorPage> nextWorkspaceFilenameCursor(
+    MobileWorkspaceFilenameCursorPage previous,
+  ) async {
+    filenameCalls.add('next:${previous.page + 1}');
+    return _filenamePage(previous.page + 1, previous.query);
+  }
+
+  @override
+  Future<void> cancelWorkspaceFilenameCursor(String sessionId) async {
+    filenameCalls.add('cancel:$sessionId');
   }
 }
 
@@ -838,6 +887,110 @@ void main() {
     },
   );
 
+  testWidgets('warm filename hints are immediate and read-only until the Host verifies them', (tester) async {
+    final client = _Client();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
+        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    final filter = find.byKey(const ValueKey('directory-inline-name-filter'));
+    final result = find.byKey(const ValueKey('src/readme.txt'));
+    await tester.enterText(filter, 'readme');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(result, findsOneWidget);
+    expect(tester.widget<ListTile>(result).onLongPress, isNotNull);
+
+    final before = client.folderReads.length;
+    final gate = Completer<void>();
+    client.gatedDirectory = 'src';
+    client.directoryGate = gate;
+    await tester.enterText(filter, 'readm');
+    await tester.pump();
+    expect(result, findsOneWidget);
+    expect(tester.widget<ListTile>(result).onLongPress, isNull);
+    expect(tester.widget<ListTile>(result).onTap, isNull);
+    expect(client.folderReads.length, before);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(client.folderReads.skip(before), [('src', 0, false)]);
+    expect(result, findsOneWidget);
+    expect(tester.widget<ListTile>(result).onLongPress, isNull);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(result).onLongPress, isNotNull);
+    await tester.longPress(result);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy relative path'), findsOneWidget);
+    expect(client.fileReads, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('capable Host uses filename cursor pages without directory scans', (tester) async {
+    final client = _FilenameCursorClient();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
+        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    final before = client.folderReads.length;
+    await tester.enterText(find.byKey(const ValueKey('directory-inline-name-filter')), 'needle');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(client.filenameCalls, ['start:needle', 'next:1']);
+    expect(client.folderReads.length, before);
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
+    await tester.pumpAndSettle();
+    expect(client.filenameCalls, ['start:needle', 'next:1', 'fresh:needle', 'next:1']);
+    expect(client.folderReads.length, before);
+    final first = find.byKey(const ValueKey('src/needle.txt'));
+    expect(first, findsOneWidget);
+    expect(find.byKey(const ValueKey('other/needle2.txt')), findsOneWidget);
+    expect(tester.widget<ListTile>(first).onLongPress, isNotNull);
+    await tester.longPress(first);
+    await tester.pumpAndSettle();
+    expect(find.text('Copy relative path'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('refresh falls back to uncached folder traversal on an older cursor Host', (tester) async {
+    final client = _FilenameCursorClient()..refreshSupported = false;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
+      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
+        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('directory-inline-name-filter')), 'needle');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(client.filenameCalls, ['start:needle', 'next:1']);
+    final before = client.folderReads.length;
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
+    await tester.pumpAndSettle();
+    expect(client.filenameCalls, ['start:needle', 'next:1']);
+    expect(client.folderReads.length, greaterThan(before));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('folder breadcrumbs jump directly to root on a narrow phone', (
     tester,
   ) async {
@@ -883,7 +1036,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.folderReads.map((r) => r.$1), ['', 'src', 'src/deep', '']);
     expect(scroll.offset, closeTo(650, 1));
-    expect(find.byTooltip('Quick Open File'), findsOneWidget);
+    expect(find.byKey(const ValueKey('directory-inline-name-filter')), findsOneWidget);
+    expect(find.byTooltip('Quick Open File'), findsNothing);
     expect(find.byTooltip('Folder actions'), findsOneWidget);
     await tester.tap(find.byTooltip('Folder actions'));
     await tester.pumpAndSettle();

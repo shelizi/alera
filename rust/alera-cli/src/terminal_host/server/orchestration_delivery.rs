@@ -36,6 +36,7 @@ impl ServerActor {
             _ => return,
         };
         let formatted = format_messages_for_injection(&messages);
+        self.agent_presence.invalidate_management_input(handle);
         let Some(session) = self.sessions.get_mut(handle) else {
             return;
         };
@@ -119,6 +120,7 @@ impl ServerActor {
         if skip_auto_enter {
             return;
         }
+        self.agent_presence.invalidate_management_input(&session_id);
         if let Err(error) = session.queue_write(
             PtyWriteCompletion::OrchestrationEnter {
                 session_instance_id,

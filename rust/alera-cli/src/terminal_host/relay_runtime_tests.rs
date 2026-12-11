@@ -53,3 +53,153 @@ async fn websocket_client_supports_wss() {
 
     assert!(!matches!(error, Error::Url(UrlError::TlsFeatureNotEnabled)));
 }
+
+#[tokio::test]
+async fn relay_mcp_websocket_routes_reserved_calls_and_disconnects_live_reads() {
+    use super::*;
+    use crate::terminal_host::remote_mcp_executor::tests::{
+        fixture_host, fixture_keys, signed_call,
+    };
+    use crate::terminal_host::remote_mcp_policy::McpAccess;
+    use ed25519_dalek::SigningKey;
+    use futures_util::SinkExt;
+    use serde_json::json;
+    use tokio::sync::watch;
+    use tokio_tungstenite::{
+        accept_hdr_async,
+        tungstenite::handshake::server::{Request, Response},
+    };
+    use uuid::Uuid;
+
+    struct Account(RelayGrant);
+    impl RelayAccount for Account {
+        fn relay_identity(
+            &self,
+        ) -> futures_util::future::BoxFuture<'_, anyhow::Result<IdentityKeyPair>> {
+            Box::pin(async { Ok(IdentityKeyPair::from_private([2; 32])) })
+        }
+        fn relay_grant(&self) -> futures_util::future::BoxFuture<'_, anyhow::Result<RelayGrant>> {
+            Box::pin(async { Ok(self.0.clone()) })
+        }
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let key = SigningKey::from_bytes(&[21; 32]);
+    let (verifier, jwks) = fixture_keys(&key).await;
+    let root = tempfile::tempdir().unwrap();
+    let (mut requests, _release, mut closed, host) = fixture_host(root.path()).await;
+    let (_set, access) = watch::channel(McpAccess::Read);
+    let config = McpRelayConfig {
+        runtime_dir: root.path().to_owned(),
+        access,
+    };
+    let grant = RelayGrant {
+        grant: format!(
+            "fixture.{}.fixture",
+            encode(serde_json::to_vec(&json!({"exp":chrono::Utc::now().timestamp()+120})).unwrap())
+        ),
+        relay_url: format!("ws://{address}/relay"),
+        expires_in: 120,
+        account_id: "fixture-account".into(),
+        runtime_id: "fixture-runtime".into(),
+        client_id: "fixture-runtime".into(),
+        client_kind: "runtime".into(),
+        client_key_version: 1,
+        client_public_key: encode(IdentityKeyPair::from_private([2; 32]).public_bytes()),
+        runtime_public_key: None,
+    };
+    let (inbox, mut commands) = mpsc::unbounded_channel();
+    let transport = tokio::spawn(async move {
+        let mut backoff = RelayRetryBackoff::default();
+        connect_and_serve(
+            &Account(grant),
+            "fixture-runtime",
+            &inbox,
+            &Arc::new(AtomicU64::new(1)),
+            &verifier,
+            &mut backoff,
+            1,
+            Some(config),
+        )
+        .await
+    });
+    let (stream, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    let mut socket = accept_hdr_async(stream, |request: &Request, mut response: Response| {
+        if request
+            .headers()
+            .get(header::SEC_WEBSOCKET_PROTOCOL)
+            .is_some()
+        {
+            response.headers_mut().insert(
+                header::SEC_WEBSOCKET_PROTOCOL,
+                header::HeaderValue::from_static(CONTROL_PROTOCOL),
+            );
+        }
+        Ok(response)
+    })
+    .await
+    .unwrap();
+
+    let send_call = |id: &str, tool: &str| {
+        let payload = serde_json::to_vec(&json!({
+            "type":"mcp.call","id":id,
+            "grant":signed_call(&key,id,"fixture-runtime",tool,"read"),
+            "tool":tool,"arguments":{},"timeoutMs":15000
+        }))
+        .unwrap();
+        Message::Binary(relay_wire::wrap(MCP_CLIENT_ID, &payload).unwrap().into())
+    };
+    let id = Uuid::new_v4().to_string();
+    socket
+        .send(send_call(&id, "list_agent_profiles"))
+        .await
+        .unwrap();
+    let frame = tokio::time::timeout(Duration::from_secs(5), socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let Message::Binary(bytes) = frame else {
+        panic!("expected binary MCP result");
+    };
+    let (client, payload) = relay_wire::unwrap(&bytes).unwrap();
+    let result: serde_json::Value = serde_json::from_slice(payload).unwrap();
+    assert_eq!(client, MCP_CLIENT_ID);
+    assert_eq!(result["id"], id);
+    assert_eq!(
+        result["result"]["structuredContent"]["items"][0]["id"],
+        "profile"
+    );
+    assert_eq!(requests.recv().await.unwrap()["type"], "agentProfile.list");
+
+    let id = Uuid::new_v4().to_string();
+    socket.send(send_call(&id, "list_projects")).await.unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), requests.recv())
+            .await
+            .unwrap()
+            .unwrap()["type"],
+        "project.list"
+    );
+    socket.close(None).await.unwrap();
+    assert!(tokio::time::timeout(Duration::from_secs(5), transport)
+        .await
+        .unwrap()
+        .unwrap()
+        .is_err());
+    assert!(tokio::time::timeout(Duration::from_secs(5), closed.recv())
+        .await
+        .unwrap()
+        .is_some());
+    while let Ok(command) = commands.try_recv() {
+        assert!(!matches!(
+            command,
+            ServerCommand::RelayClientConnected { .. }
+        ));
+    }
+    host.abort();
+    jwks.abort();
+}

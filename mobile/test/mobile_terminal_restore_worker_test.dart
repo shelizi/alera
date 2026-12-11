@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_restore_worker.dart';
 import 'package:alera_mobile/src/features/terminal/domain/mobile_lazy_terminal.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
+import 'package:flutter/foundation.dart' show debugPrintSynchronously;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xterm2/core.dart';
 
@@ -122,7 +123,7 @@ void main() {
     expect(terminal.buffer.height, ref.buffer.height);
     expect(terminal.buffer.getText(), ref.buffer.getText());
     // Synthetic benchmark, not a mobile-device performance assertion.
-    print(
+    debugPrintSynchronously(
       'bytes=${bytes.length} workerMs=$workerMs active=$initial deferred=$deferred '
       'tailAfterResize=$tailAfterResize fullResizeUs=$fullResizeUs '
       'lazyResizeUs=$lazyResizeUs firstPageRows=$firstPageRows firstPageUs=$firstPageUs',

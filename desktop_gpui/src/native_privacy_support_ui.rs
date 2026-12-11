@@ -34,8 +34,8 @@ impl Workbench{
     pub(super) fn render_configuration_policy(&self,title:&str,cx:&mut Context<Self>)->gpui::AnyElement{
         let state=&self.privacy_support_ui;
         let status=match state.policy.as_ref().and_then(|p|p.0){
-            Some(false)=>"Cloud sync disabled by Runtime Host.",
-            Some(true)=>"Host supports cloud sync; this privacy portable desktop does not submit cloud requests.",
+            Some(false)=>"Self-hosted Cloud is not configured on the Runtime Host.",
+            Some(true)=>"Self-hosted Cloud is configured. GPUI sync controls are not connected yet.",
             None if state.policy_busy=>"Checking local Runtime Host…",
             None if state.policy_failed=>"Host offline or unavailable. Cloud sync is not available in this desktop.",
             None=>"Cloud policy not reported by this Host. Cloud sync is not available in this desktop.",
@@ -44,9 +44,9 @@ impl Workbench{
             .child(div().text_sm().child(tr(self.settings_menu_locale,title)))
             .child(div().text_sm().child(status))
             .child(div().text_xs().text_color(rgb(MUTED)).child(if title=="Upload configuration"{
-                "Upload and retry are disabled. No configuration is sent to Alera Cloud."
+                "GPUI does not upload configuration. Use Classic configuration sync with an explicitly configured self-hosted Cloud and bound account."
             }else{
-                "Cloud download, merge and revision history are disabled. Classic and GPUI still share local Host settings; mobile access remains local."
+                "GPUI uses shared local settings; its cloud review interface is not wired yet. Self-hosted configuration review requires a compatible Host and bound account."
             }))
             .child(native_components::compact_action(format!("privacy-refresh-{title}"),"Refresh Host Status",!state.policy_busy)
                 .on_click(cx.listener(|view,_,_,cx|view.refresh_privacy_policy(cx))))
@@ -56,15 +56,15 @@ impl Workbench{
     pub(super) fn render_crash_report_policy(&self,cx:&mut Context<Self>)->gpui::AnyElement{
         let state=&self.privacy_support_ui;
         let preference=match state.policy.as_ref().and_then(|p|p.1){
-            Some(true)=>"Host crash-report preference: on (transport not initialized in this portable build).",
+            Some(true)=>"Warning: an older Host reports crash reporting on. Update the Host to enforce local-only diagnostics.",
             Some(false)=>"Host crash-report preference: off.",
             None=>"Host crash-report preference unavailable.",
         };
         div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
             .child(div().text_sm().child(tr(self.settings_menu_locale,"Send Crash Reports")))
-            .child(div().text_sm().child("Disabled in Privacy Portable"))
+            .child(div().text_sm().child("Disabled by local-only privacy policy"))
             .child(div().text_xs().text_color(rgb(MUTED)).child(preference))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("The Native app does not initialize a crash-reporting SDK. Local logs and manual Export Diagnostics remain available."))
+            .child(div().text_xs().text_color(rgb(MUTED)).child("GPUI does not initialize a crash-reporting SDK. Local logs and manual Export Diagnostics remain available."))
             .child(native_components::compact_action("refresh-crash-policy","Refresh Host Status",!state.policy_busy)
                 .on_click(cx.listener(|view,_,_,cx|view.refresh_privacy_policy(cx))))
             .into_any_element()

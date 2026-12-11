@@ -28,6 +28,9 @@ mod configuration_store;
 mod configuration_store_tests;
 mod configuration_validation;
 mod desktop_shared_settings;
+mod management_preferences;
+mod management_action_receipt_store;
+mod management_session_store;
 mod git_favorites_store;
 #[cfg(test)]
 mod git_favorites_store_tests;
@@ -94,6 +97,8 @@ pub use automation_run_store::*;
 pub use automation_schedule::*;
 pub use automation_templates::*;
 pub use desktop_shared_settings::DesktopSettingChange;
+pub use management_preferences::{ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot};
+pub use management_session_store::{ManagementSessionRecord, ManagementStoredEvent};
 pub use models::*;
 pub use orchestration_dispatch_store::ORCHESTRATION_CIRCUIT_BREAKER_THRESHOLD;
 pub use orchestration_message_store::{

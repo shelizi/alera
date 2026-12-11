@@ -23,13 +23,13 @@ mod checkpoint_restore;
 mod conpty_cursor_query;
 #[cfg(test)]
 mod driver_test_stub;
+mod history_page;
 mod input_queue;
 mod instance_state;
 mod io_threads;
+mod line_checkpoint;
 mod output_backpressure;
 mod output_batching;
-mod history_page;
-mod line_checkpoint;
 pub(super) mod portable_checkpoint;
 mod pty_spawn;
 #[cfg(any(windows, unix))]
@@ -78,6 +78,12 @@ pub enum PtyEvent {
 
 #[derive(Debug)]
 pub enum PtyWriteCompletion {
+    ManagementAgentMessage {
+        generation: String,
+        action_id: String,
+        session_instance_id: u64,
+        permit: crate::terminal_host::orchestration::agent_presence::ManagementInputPermit,
+    },
     ClientRequest {
         client_id: u64,
         request_id: i64,
@@ -266,7 +272,7 @@ impl Session {
         initial_scrollback: &[u8],
         initial_output_stream_bytes: u64,
         history: &TerminalHostHistoryRepository,
-        on_event: impl Fn(PtyEvent) + Send + Sync + 'static,
+        on_event: impl Fn(u64, PtyEvent) + Send + Sync + 'static,
     ) -> HostResult<Session> {
         let durable_output_batch_sequence = history
             .next_output_sequence(&id)
@@ -372,14 +378,16 @@ impl Session {
                 initial_scrollback
             };
         let (input_tx, input_rx) = sync_channel(INPUT_QUEUE_CAPACITY);
-        let on_event: Arc<dyn Fn(PtyEvent) + Send + Sync> = Arc::new(on_event);
+        let instance_id = next_session_instance_id();
+        let on_event: Arc<dyn Fn(PtyEvent) + Send + Sync> =
+            Arc::new(move |event| on_event(instance_id, event));
 
         let mut title_tracker = TerminalTitleTracker::default();
         title_tracker.seed(initial_scrollback);
         let mut session = Session {
             #[cfg(unix)]
             child_reaper: Arc::default(),
-            instance_id: next_session_instance_id(),
+            instance_id,
             initial_agent_prompt_delivered: false,
             id,
             workspace_id,
@@ -581,8 +589,8 @@ impl Session {
         }
         // Release access to the old immutable window, retaining only a
         // bounded local cache for an exact later reattach.
-        if let Some(window)=&mut self.portable_history {
-            window.release(client_id,Some(view_id),false);
+        if let Some(window) = &mut self.portable_history {
+            window.release(client_id, Some(view_id), false);
         }
         if views.is_empty() && !self.unscoped_clients.contains(&client_id) {
             self.detach(client_id);
@@ -620,7 +628,7 @@ impl Session {
 
     pub fn detach(&mut self, client_id: u64) {
         self.cancel_portable_prepare(client_id);
-        self.release_portable_history(client_id,None,true);
+        self.release_portable_history(client_id, None, true);
         self.clients.remove(&client_id);
         self.view_leases.remove(&client_id);
         self.unscoped_clients.remove(&client_id);

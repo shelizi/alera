@@ -1,0 +1,36 @@
+_version: 2
+"Connected Remote Devices":
+  en: "Connected Remote Devices"
+  zh-TW: "已連線的遠端裝置"
+  zh-CN: "已连接的远程设备"
+  ja: "接続中のリモートデバイス"
+"Refresh to check current relay connections. Remote access is managed separately.":
+  en: "Refresh to check current relay connections. Remote access is managed separately."
+  zh-TW: "重新整理以確認目前的 Relay 連線。遠端存取設定另行管理。"
+  zh-CN: "刷新以确认当前的 Relay 连接。远程访问设置另行管理。"
+  ja: "更新して現在のリレー接続を確認できます。リモートアクセスは別途管理されます。"
+"Remote device status unavailable.":
+  en: "Remote device status unavailable."
+  zh-TW: "無法取得遠端裝置狀態。"
+  zh-CN: "无法获取远程设备状态。"
+  ja: "リモートデバイスの状態を取得できません。"
+"No connected remote devices.":
+  en: "No connected remote devices."
+  zh-TW: "目前沒有已連線的遠端裝置。"
+  zh-CN: "当前没有已连接的远程设备。"
+  ja: "接続中のリモートデバイスはありません。"
+"Connected at":
+  en: "Connected at"
+  zh-TW: "連線時間"
+  zh-CN: "连接时间"
+  ja: "接続日時"
+"Last seen":
+  en: "Last seen"
+  zh-TW: "最後活動"
+  zh-CN: "最后活动"
+  ja: "最終アクティビティ"
+"Unknown":
+  en: "Unknown"
+  zh-TW: "未知"
+  zh-CN: "未知"
+  ja: "不明"
