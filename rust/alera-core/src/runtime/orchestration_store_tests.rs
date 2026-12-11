@@ -4,6 +4,7 @@ mod dependencies;
 mod inbox;
 mod lifecycle;
 mod message_limits;
+mod policy_snapshots;
 mod ready_queue;
 mod support;
 mod task_counts;

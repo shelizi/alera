@@ -281,6 +281,11 @@ impl RuntimeStore {
             "TEXT",
         )
         .await?;
+        // This index references columns added after the v2 rebuild. Install
+        // it only after the legacy column migrations have completed.
+        sqlx::query(super::orchestration_policy_store::POLICY_REVIEW_INDEX_SQL)
+            .execute(&self.pool)
+            .await?;
         self.ensure_column("orchestrationTasks", "stage_id", "TEXT")
             .await?;
         self.ensure_column("orchestrationDispatchContexts", "agent_profile", "TEXT")

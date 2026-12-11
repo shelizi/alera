@@ -6,7 +6,9 @@
 //! propose/approve verbs give the same property, a durable user decision before
 //! execution, without a destructive schema migration.
 
-use alera_core::runtime::OrchestrationCoordinatorRun;
+use alera_core::runtime::{
+    OrchestrationCoordinatorRun, OrchestrationPolicyStatus, OrchestrationRunPolicySnapshot,
+};
 use serde_json::{json, Map, Value};
 
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -44,13 +46,13 @@ impl ServerActor {
         payload: &Value,
     ) -> HostResult<Value> {
         let run_id = require_string(payload, "run")?;
-        let run = self
+        let policy = self
             .runtime_store
-            .orchestration_coordinator_run_by_id(&run_id)
+            .orchestration_run_policy_by_id(&run_id)
             .await
             .map_err(|error| HostError::state(error.to_string()))?
             .ok_or_else(|| HostError::state(format!("coordinator run not found: {run_id}")))?;
-        Ok(policy_response(&run))
+        Ok(policy_snapshot_response(&policy))
     }
 
     pub(super) async fn orchestration_run_policy_resolve(
@@ -257,16 +259,39 @@ fn require_known_profile(known: &[String], name: &str) -> HostResult<()> {
 }
 
 fn policy_response(run: &OrchestrationCoordinatorRun) -> Value {
-    let policy = run
-        .execution_policy
-        .as_deref()
-        .and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+    policy_response_fields(
+        &run.id,
+        &run.workspace_id,
+        run.execution_policy_status,
+        run.execution_policy.as_deref(),
+        run.execution_policy_updated_at.as_deref(),
+    )
+}
+
+pub(super) fn policy_snapshot_response(snapshot: &OrchestrationRunPolicySnapshot) -> Value {
+    policy_response_fields(
+        &snapshot.run_id,
+        &snapshot.workspace_id,
+        snapshot.status,
+        snapshot.policy_json.as_deref(),
+        snapshot.updated_at.as_deref(),
+    )
+}
+
+fn policy_response_fields(
+    run_id: &str,
+    workspace_id: &str,
+    status: OrchestrationPolicyStatus,
+    policy_json: Option<&str>,
+    updated_at: Option<&str>,
+) -> Value {
+    let policy = policy_json.and_then(|raw| serde_json::from_str::<Value>(raw).ok());
     json!({
-        "runId": run.id,
-        "workspaceId": run.workspace_id,
-        "status": run.execution_policy_status.as_str(),
+        "runId": run_id,
+        "workspaceId": workspace_id,
+        "status": status.as_str(),
         "policy": policy,
-        "updatedAt": run.execution_policy_updated_at,
-        "blocksDispatch": run.execution_policy_status.blocks_dispatch(),
+        "updatedAt": updated_at,
+        "blocksDispatch": status.blocks_dispatch(),
     })
 }

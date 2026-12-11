@@ -193,6 +193,11 @@ async fn policy_columns_are_backfilled_on_a_preexisting_database() {
         .await
         .unwrap();
     let pool = store.pool().clone();
+    // Simulate a database from before both policy columns and their index.
+    sqlx::query("DROP INDEX orchestrationRunsPolicyReviewIdx")
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query("DROP TRIGGER orchestrationPolicyProfileUpdateGuard")
         .execute(&pool)
         .await
@@ -223,6 +228,21 @@ async fn policy_columns_are_backfilled_on_a_preexisting_database() {
         OrchestrationPolicyStatus::None
     );
 
+    assert!(reopened
+        .list_orchestration_run_policies(None)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        reopened
+            .orchestration_run_policy_by_id(&run.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        OrchestrationPolicyStatus::None
+    );
+
     // The backfilled column must still accept a proposal.
     let proposed = reopened
         .propose_orchestration_execution_policy(&run.id, POLICY)
@@ -232,6 +252,13 @@ async fn policy_columns_are_backfilled_on_a_preexisting_database() {
         proposed.execution_policy_status,
         OrchestrationPolicyStatus::Draft
     );
+    let summaries = reopened
+        .list_orchestration_run_policies(None)
+        .await
+        .unwrap();
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].run_id, run.id);
+    assert_eq!(summaries[0].status, OrchestrationPolicyStatus::Draft);
     let count: i64 = sqlx::query("SELECT COUNT(*) AS total FROM orchestrationCoordinatorRuns")
         .fetch_one(reopened.pool())
         .await

@@ -11,10 +11,23 @@ class RuntimeRunPolicyRepository(
   /// plan are returned: a run without one needs no decision.
   Future<List<RunExecutionPolicy>> listPolicies() async {
     await beforeAccess?.call();
-    final payload = await _client.runtimeRequest('orchestration.runList');
+    final payload = await _client.runtimeRequest(
+      'orchestration.runList',
+      const <String, Object?>{'policySummaries': true},
+    );
     final runs = payload is Map ? payload['items'] : null;
     if (runs is! List) {
       return const <RunExecutionPolicy>[];
+    }
+    // A current Host returns complete policy snapshots in one response.
+    // Do not infer support from an empty list: the explicit kind also
+    // distinguishes an older Host's unchanged full-run response.
+    if (payload is Map && payload['kind'] == 'runPolicies') {
+      return <RunExecutionPolicy>[
+        for (final run in runs)
+          if (run is Map)
+            RunExecutionPolicy.fromJson(Map<String, Object?>.from(run)),
+      ].where((policy) => policy.hasPolicy).toList();
     }
     final policies = <RunExecutionPolicy>[];
     for (final run in runs) {

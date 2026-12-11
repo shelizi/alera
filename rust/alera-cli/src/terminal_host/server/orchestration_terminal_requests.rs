@@ -1,6 +1,6 @@
 use alera_core::runtime::OrchestrationDispatchStatus;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
@@ -81,24 +81,32 @@ impl ServerActor {
 
     pub(super) fn orchestration_terminals(&self, payload: &Value) -> Value {
         let workspace = optional_string(payload, "workspace");
-        let terminals: Vec<Value> = self
-            .sessions
-            .iter()
-            .filter(|(_, session)| {
-                workspace
-                    .as_ref()
-                    .is_none_or(|workspace| &session.workspace_id == workspace)
-            })
-            .map(|(session_id, session)| {
-                self.terminal_item(session_id, session, self.agent_presence.get(session_id))
-            })
-            .collect();
+        let terminals = self.orchestration_terminal_items(workspace.as_deref(), None);
         json!({
             "kind": "terminals",
             "items": terminals,
             "terminals": terminals,
             "filters": { "workspace": workspace },
         })
+    }
+
+    /// Filter typed sessions before materializing JSON, preserving the shared
+    /// terminal_item projection and its current presence/MCP/steering fields.
+    pub(super) fn orchestration_terminal_items(
+        &self,
+        workspace: Option<&str>,
+        handles: Option<&HashSet<&str>>,
+    ) -> Vec<Value> {
+        self.sessions
+            .iter()
+            .filter(|(handle, session)| {
+                workspace.is_none_or(|workspace| session.workspace_id == workspace)
+                    && handles.is_none_or(|handles| handles.contains(handle.as_str()))
+            })
+            .map(|(session_id, session)| {
+                self.terminal_item(session_id, session, self.agent_presence.get(session_id))
+            })
+            .collect()
     }
 
     fn terminal_item(

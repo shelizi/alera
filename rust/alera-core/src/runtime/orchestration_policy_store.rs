@@ -3,7 +3,83 @@ use sqlx::Row;
 
 use super::{OrchestrationCoordinatorRun, OrchestrationPolicyStatus, RuntimeStore};
 
+/// Read model for policy review. The run's potentially large spec, lifecycle
+/// history and tasks are not part of this projection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrchestrationRunPolicySnapshot {
+    pub run_id: String,
+    pub workspace_id: String,
+    pub status: OrchestrationPolicyStatus,
+    pub policy_json: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+const POLICY_COLUMNS: &str =
+    "id, workspace_id, execution_policy_status, execution_policy, execution_policy_updated_at";
+const REVIEWABLE_POLICY_PREDICATE: &str =
+    "execution_policy_status IN ('draft','approved','rejected')";
+
+pub(super) const POLICY_REVIEW_INDEX_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS orchestrationRunsPolicyReviewIdx
+     ON orchestrationCoordinatorRuns(created_at DESC, id DESC)
+     WHERE execution_policy_status IN ('draft','approved','rejected');";
+
+fn policy_snapshot_from_row(
+    row: sqlx::sqlite::SqliteRow,
+) -> Result<OrchestrationRunPolicySnapshot> {
+    Ok(OrchestrationRunPolicySnapshot {
+        run_id: row.try_get("id")?,
+        workspace_id: row.try_get("workspace_id")?,
+        status: row
+            .try_get::<Option<String>, _>("execution_policy_status")?
+            .and_then(|value| OrchestrationPolicyStatus::parse(&value))
+            .unwrap_or_default(),
+        policy_json: row.try_get("execution_policy")?,
+        updated_at: row.try_get("execution_policy_updated_at")?,
+    })
+}
+
 impl RuntimeStore {
+    pub async fn orchestration_run_policy_by_id(
+        &self,
+        run_id: &str,
+    ) -> Result<Option<OrchestrationRunPolicySnapshot>> {
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {POLICY_COLUMNS} FROM orchestrationCoordinatorRuns WHERE id = ?"
+        )))
+        .bind(run_id)
+        .fetch_optional(self.pool())
+        .await?;
+        row.map(policy_snapshot_from_row).transpose()
+    }
+
+    /// A single ordered read of the policy-bearing runs, including finished
+    /// runs and rejected policies just as the legacy review screen did.
+    pub async fn list_orchestration_run_policies(
+        &self,
+        workspace_id: Option<&str>,
+    ) -> Result<Vec<OrchestrationRunPolicySnapshot>> {
+        let mut sql = format!(
+            "SELECT {POLICY_COLUMNS} FROM orchestrationCoordinatorRuns
+             INDEXED BY orchestrationRunsPolicyReviewIdx
+             WHERE {REVIEWABLE_POLICY_PREDICATE}"
+        );
+        if workspace_id.is_some() {
+            sql.push_str(" AND workspace_id = ?");
+        }
+        sql.push_str(" ORDER BY created_at DESC, id DESC");
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+        if let Some(workspace_id) = workspace_id {
+            query = query.bind(workspace_id);
+        }
+        query
+            .fetch_all(self.pool())
+            .await?
+            .into_iter()
+            .map(policy_snapshot_from_row)
+            .collect()
+    }
+
     /// Stores a proposed execution policy and parks the run at `draft` until the
     /// user resolves it. The policy JSON is validated by the caller, which owns
     /// the agent profile catalog the stages reference.

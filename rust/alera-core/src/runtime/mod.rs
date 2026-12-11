@@ -109,6 +109,7 @@ pub use orchestration_message_store::{
     ORCHESTRATION_SUBJECT_MAX_BYTES, ORCHESTRATION_THREAD_ID_MAX_BYTES,
 };
 pub use orchestration_models::*;
+pub use orchestration_policy_store::OrchestrationRunPolicySnapshot;
 pub use orchestration_task_store::{NewOrchestrationTask, OrchestrationTaskCounts};
 pub use project_clone_models::*;
 pub use runtime_file_security::*;
