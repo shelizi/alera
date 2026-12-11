@@ -25,10 +25,10 @@ const PENDING_WORKER_TAB_GRACE_SECONDS: i64 = 120;
 /// git drift probe parks between planning and execution.
 enum CoordinatorDispatchPlan {
     /// No idle worker: pre-dispatch a task into a terminal the spawn creates.
-    SpawnWorker { ready: Vec<OrchestrationTask> },
+    SpawnWorker { ready_ids: Vec<String> },
     /// Paste preambles into idle worker terminals.
     Dispatch {
-        ready: Vec<OrchestrationTask>,
+        ready_ids: Vec<String>,
         idle_terminals: Vec<String>,
         slots: usize,
     },
@@ -112,37 +112,34 @@ impl ServerActor {
         {
             return Ok(None);
         }
-        let mut ready = self
+        let counts = self
             .runtime_store
-            .list_scoped_orchestration_tasks(
-                Some(OrchestrationTaskStatus::Ready),
-                Some(&config.run_id),
-                config.workspace_id.as_deref(),
-            )
+            .scoped_orchestration_task_counts(&config.run_id, config.workspace_id.as_deref())
+            .await?;
+        let slots = config.max_concurrent.saturating_sub(counts.occupied());
+        if counts.ready == 0 || slots == 0 {
+            return Ok(None);
+        }
+        // Keep only the ordered IDs in the plan. The task payload is loaded
+        // again at execution, and the plan itself is rebuilt after drift.
+        let mut ready_ids = self
+            .runtime_store
+            .scoped_ready_orchestration_task_ids(&config.run_id, config.workspace_id.as_deref())
             .await?;
         if self.mutation_queue.has_runtime_mutations() {
             // The global gate repair pass is deferred. Never dispatch a
             // task with a pending gate even if its status is stale.
-            let mut eligible = Vec::with_capacity(ready.len());
-            for task in ready {
+            let mut eligible = Vec::with_capacity(ready_ids.len());
+            for task_id in ready_ids {
                 if self.runtime_store.list_orchestration_gates(
-                    Some(&task.id), Some(OrchestrationGateStatus::Pending),
+                    Some(&task_id), Some(OrchestrationGateStatus::Pending),
                 ).await?.is_empty() {
-                    eligible.push(task);
+                    eligible.push(task_id);
                 }
             }
-            ready = eligible;
+            ready_ids = eligible;
         }
-        if ready.is_empty() {
-            return Ok(None);
-        }
-        let occupied = self
-            .runtime_store
-            .scoped_orchestration_task_counts(&config.run_id, config.workspace_id.as_deref())
-            .await?
-            .occupied();
-        let slots = config.max_concurrent.saturating_sub(occupied);
-        if slots == 0 {
+        if ready_ids.is_empty() {
             return Ok(None);
         }
 
@@ -154,10 +151,10 @@ impl ServerActor {
                 self.coordinator_log("waiting for a spawned worker terminal to report presence");
                 return Ok(None);
             }
-            return Ok(Some(CoordinatorDispatchPlan::SpawnWorker { ready }));
+            return Ok(Some(CoordinatorDispatchPlan::SpawnWorker { ready_ids }));
         }
         Ok(Some(CoordinatorDispatchPlan::Dispatch {
-            ready,
+            ready_ids,
             idle_terminals,
             slots,
         }))
@@ -241,35 +238,35 @@ impl ServerActor {
         drift: Option<GitBaseDrift>,
     ) -> anyhow::Result<()> {
         match plan {
-            CoordinatorDispatchPlan::SpawnWorker { ready } => {
-                self.coordinator_create_worker_terminal(config, &ready, drift.as_ref())
+            CoordinatorDispatchPlan::SpawnWorker { ready_ids } => {
+                self.coordinator_create_worker_terminal(config, &ready_ids, drift.as_ref())
                     .await
             }
             CoordinatorDispatchPlan::Dispatch {
-                ready,
-                mut idle_terminals,
+                ready_ids,
+                idle_terminals,
                 mut slots,
             } => {
-                for task in ready {
-                    if slots == 0 || idle_terminals.is_empty() {
+                let mut idle_terminals = std::collections::VecDeque::from(idle_terminals);
+                for task_id in ready_ids {
+                    if slots == 0 {
                         break;
                     }
-                    let handle = idle_terminals[0].clone();
+                    let Some(handle) = idle_terminals.front() else {
+                        break;
+                    };
                     match self
-                        .coordinator_dispatch_task(config, &task.id, &handle, drift.clone())
+                        .coordinator_dispatch_task(config, &task_id, handle, drift.clone())
                         .await
                     {
                         Ok(true) => {
-                            idle_terminals.remove(0);
+                            idle_terminals.pop_front();
                             slots -= 1;
                         }
                         Ok(false) => {}
                         Err(error) => {
-                            idle_terminals.remove(0);
-                            self.coordinator_log(&format!(
-                                "dispatch of {} failed: {error}",
-                                task.id
-                            ));
+                            idle_terminals.pop_front();
+                            self.coordinator_log(&format!("dispatch of {task_id} failed: {error}"));
                         }
                     }
                 }
@@ -391,7 +388,7 @@ impl ServerActor {
         handle: &str,
         drift: Option<GitBaseDrift>,
     ) -> anyhow::Result<bool> {
-        let Some(task) = self.runtime_store.orchestration_task_by_id(task_id).await? else {
+        let Some(task) = self.coordinator_ready_task(config, task_id).await? else {
             return Ok(false);
         };
         let Some(stripped_spec) = self.coordinator_preflight_with_drift(&task, drift.as_ref())
@@ -476,6 +473,32 @@ impl ServerActor {
             return Err(anyhow::anyhow!(error.to_string()));
         }
         Ok(true)
+    }
+
+    /// A FIFO ID is not dispatch authority. Reload the payload and recheck
+    /// scope, readiness and deferred gate repair before either launch path.
+    pub(super) async fn coordinator_ready_task(
+        &self,
+        config: &CoordinatorConfig,
+        task_id: &str,
+    ) -> anyhow::Result<Option<OrchestrationTask>> {
+        let Some(task) = self.runtime_store.orchestration_task_by_id(task_id).await? else {
+            return Ok(None);
+        };
+        if task.status != OrchestrationTaskStatus::Ready
+            || task.run_id.as_deref() != Some(config.run_id.as_str())
+            || config.workspace_id.as_deref().is_some_and(|workspace| task.workspace_id != workspace)
+        {
+            return Ok(None);
+        }
+        if self.mutation_queue.has_runtime_mutations()
+            && !self.runtime_store.list_orchestration_gates(
+                Some(task_id), Some(OrchestrationGateStatus::Pending),
+            ).await?.is_empty()
+        {
+            return Ok(None);
+        }
+        Ok(Some(task))
     }
 
     /// The stale-base check against an already-resolved drift. The probe
@@ -861,14 +884,14 @@ mod selection_tests {
             .unwrap();
         match actor.coordinator_dispatch_plan(&cfg).await.unwrap() {
             Some(CoordinatorDispatchPlan::Dispatch {
-                ready,
+                ready_ids,
                 idle_terminals,
                 slots,
             }) => {
                 assert_eq!(slots, 1);
                 assert_eq!(idle_terminals, vec!["idle"]);
                 assert_eq!(
-                    ready.into_iter().map(|task| task.id).collect::<Vec<_>>(),
+                    ready_ids,
                     vec!["ready-earlier", "ready-later"]
                 );
             }
@@ -880,6 +903,87 @@ mod selection_tests {
             .unwrap();
         assert!(actor
             .coordinator_dispatch_plan(&cfg)
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn ready_candidate_is_reloaded_and_revalidated_before_dispatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+        let cfg = config();
+        worker(
+            &mut actor,
+            "idle",
+            "w1",
+            Some(AgentPresenceState::Done),
+            true,
+        );
+        for id in [
+            "cancelled",
+            "transferred-run",
+            "transferred-workspace",
+            "deleted",
+            "valid",
+        ] {
+            sqlx::query("INSERT INTO orchestrationTasks (id,spec,status,run_id,workspace_id,coordinator_handle) VALUES (?,'original','ready','run','w1','coord')")
+                .bind(id).execute(actor.runtime_store.pool()).await.unwrap();
+        }
+        let ids = actor
+            .runtime_store
+            .scoped_ready_orchestration_task_ids(&cfg.run_id, cfg.workspace_id.as_deref())
+            .await
+            .unwrap();
+        assert_eq!(ids.len(), 5);
+
+        // The queue is a snapshot of IDs, not permission to dispatch.
+        sqlx::query("UPDATE orchestrationTasks SET status='cancelled' WHERE id='cancelled'")
+            .execute(actor.runtime_store.pool())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orchestrationTasks SET run_id='other-run' WHERE id='transferred-run'")
+            .execute(actor.runtime_store.pool())
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE orchestrationTasks SET workspace_id='w2' WHERE id='transferred-workspace'",
+        )
+        .execute(actor.runtime_store.pool())
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM orchestrationTasks WHERE id='deleted'")
+            .execute(actor.runtime_store.pool())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orchestrationTasks SET spec='updated prompt' WHERE id='valid'")
+            .execute(actor.runtime_store.pool())
+            .await
+            .unwrap();
+
+        for id in ids {
+            if id == "valid" {
+                let task = actor
+                    .coordinator_ready_task(&cfg, &id)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(task.spec, "updated prompt");
+            } else {
+                assert!(actor
+                    .coordinator_ready_task(&cfg, &id)
+                    .await
+                    .unwrap()
+                    .is_none());
+                assert!(!actor
+                    .coordinator_dispatch_task(&cfg, &id, "idle", None)
+                    .await
+                    .unwrap());
+            }
+        }
+        assert!(actor
+            .runtime_store
+            .active_orchestration_dispatch_for_handle("idle")
             .await
             .unwrap()
             .is_none());

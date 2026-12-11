@@ -451,6 +451,40 @@ impl RuntimeStore {
         Ok(counts)
     }
 
+    /// FIFO candidates only. Scheduling can inspect arbitrarily many ready
+    /// tasks (e.g. stale-base preflight rejects earlier candidates), but it
+    /// need not load their specs, results or dispatch metadata up front.
+    pub async fn scoped_ready_orchestration_task_ids(
+        &self,
+        run_id: &str,
+        workspace_id: Option<&str>,
+    ) -> Result<Vec<String>> {
+        let ids = match workspace_id {
+            Some(workspace_id) => {
+                sqlx::query_scalar(
+                    "SELECT id FROM orchestrationTasks \
+                 WHERE run_id = ? AND workspace_id = ? AND status = 'ready' \
+                 ORDER BY created_at ASC, id ASC",
+                )
+                .bind(run_id)
+                .bind(workspace_id)
+                .fetch_all(self.pool())
+                .await?
+            }
+            None => {
+                sqlx::query_scalar(
+                    "SELECT id FROM orchestrationTasks \
+                 WHERE run_id = ? AND status = 'ready' \
+                 ORDER BY created_at ASC, id ASC",
+                )
+                .bind(run_id)
+                .fetch_all(self.pool())
+                .await?
+            }
+        };
+        Ok(ids)
+    }
+
     pub async fn list_scoped_orchestration_tasks(
         &self,
         status: Option<OrchestrationTaskStatus>,

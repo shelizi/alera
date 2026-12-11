@@ -321,6 +321,7 @@ impl RuntimeStore {
             "orchestrationMessagesThreadIdx",
             "orchestrationTasksStatusIdx",
             "orchestrationTasksRunStatusWorkspaceIdx",
+            "orchestrationTasksReadyOrderIdx",
             "orchestrationTasksParentIdx",
             "orchestrationDispatchTaskIdx",
             "orchestrationDispatchStatusIdx",

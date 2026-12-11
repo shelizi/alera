@@ -91,7 +91,7 @@ impl ServerActor {
     pub(super) async fn coordinator_create_worker_terminal(
         &mut self,
         config: &CoordinatorConfig,
-        ready: &[alera_core::runtime::OrchestrationTask],
+        ready_ids: &[String],
         drift: Option<&GitBaseDrift>,
     ) -> anyhow::Result<()> {
         let Some(workspace_id) = &config.workspace_id else {
@@ -118,12 +118,15 @@ impl ServerActor {
         // itself first is not an option any more, and never was a working one:
         // a worker that has been asked nothing never reports that it is idle,
         // so a bare terminal would sit there holding the task forever.
-        for task in ready {
-            let Some(spec) = self.coordinator_preflight_with_drift(task, drift) else {
+        for task_id in ready_ids {
+            let Some(task) = self.coordinator_ready_task(config, task_id).await? else {
+                continue;
+            };
+            let Some(spec) = self.coordinator_preflight_with_drift(&task, drift) else {
                 continue;
             };
             let preflight = (spec, drift.cloned());
-            let profile = self.coordinator_profile_for_task(task).await;
+            let profile = self.coordinator_profile_for_task(&task).await;
             // The spawn resumes from the dispatch context install completion;
             // the "created worker terminal" log is emitted by that
             // continuation.

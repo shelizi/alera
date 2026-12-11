@@ -270,3 +270,82 @@ async fn coordinator_drift_probe_completion_yields_to_runtime_mutations() {
         .iter()
         .all(|task| task.status == OrchestrationTaskStatus::Ready));
 }
+
+#[tokio::test]
+async fn coordinator_ready_fifo_skips_pending_gate_during_unrelated_removal() {
+    let mut fixture = CoordinatorFixture::new().await;
+    fixture.register_removal_scopes().await;
+    fixture.tick().await;
+    assert!(fixture.actor.pending_drift_probes.contains(&fixture.run_id));
+    fixture.park_managed_removal("remove-workspace");
+
+    let store = &fixture.actor.runtime_store;
+    let ready_ids = store
+        .scoped_ready_orchestration_task_ids(&fixture.run_id, Some("workspace-1"))
+        .await
+        .unwrap();
+    assert_eq!(ready_ids.len(), 1);
+    // Simulate the deferred repair window: a pending gate exists while the
+    // associated task still has its previous ready status.
+    sqlx::query("INSERT INTO orchestrationDecisionGates (id,task_id,question,status) VALUES ('pending-gate',?,'approval required','pending')")
+        .bind(&ready_ids[0]).execute(store.pool()).await.unwrap();
+    sqlx::query("UPDATE orchestrationTasks SET created_at='2026-01-01 00:00:00' WHERE id=?")
+        .bind(&ready_ids[0]).execute(store.pool()).await.unwrap();
+    sqlx::query("INSERT INTO orchestrationTasks (id,spec,status,run_id,workspace_id,coordinator_handle,created_at) VALUES ('eligible','updated work','ready',?,'workspace-1','coord','2026-01-02 00:00:00')")
+        .bind(&fixture.run_id).execute(store.pool()).await.unwrap();
+
+    fixture.release_probe().await;
+    let store = &fixture.actor.runtime_store;
+    let dispatch = store
+        .active_orchestration_dispatch_for_handle("worker-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(dispatch.task_id, "eligible");
+    assert!(store
+        .active_orchestration_dispatch_for_task(&ready_ids[0])
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
+async fn coordinator_drift_probe_executes_fresh_fifo_instead_of_old_task_snapshot() {
+    let mut fixture = CoordinatorFixture::new().await;
+    fixture.tick().await;
+    assert_eq!(fixture.active_dispatch().await, None);
+    let store = &fixture.actor.runtime_store;
+    sqlx::query("UPDATE orchestrationTasks SET status='cancelled' WHERE run_id=?")
+        .bind(&fixture.run_id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    // Both tasks become ready after the initial plan, while the drift probe
+    // is parked. Only the first in the new FIFO should be assigned.
+    for (id, created_at) in [
+        ("new-later", "2026-01-02 00:00:00"),
+        ("new-first", "2026-01-01 00:00:00"),
+    ] {
+        sqlx::query("INSERT INTO orchestrationTasks (id,spec,status,run_id,workspace_id,coordinator_handle,created_at) VALUES (?,'updated work','ready',?,'workspace-1','coord',?)")
+            .bind(id).bind(&fixture.run_id).bind(created_at).execute(store.pool()).await.unwrap();
+    }
+    fixture.release_probe().await;
+    let store = &fixture.actor.runtime_store;
+    let dispatch = store
+        .active_orchestration_dispatch_for_handle("worker-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(dispatch.task_id, "new-first");
+    assert_eq!(
+        dispatch.status,
+        OrchestrationDispatchStatus::AwaitingAcceptance
+    );
+    assert_eq!(
+        store
+            .scoped_ready_orchestration_task_ids(&fixture.run_id, Some("workspace-1"))
+            .await
+            .unwrap(),
+        vec!["new-later"]
+    );
+}

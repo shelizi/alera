@@ -73,6 +73,10 @@ pub(super) const ORCHESTRATION_SCHEMA: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS orchestrationTasksStatusIdx ON orchestrationTasks(status);",
     // Cover scoped status aggregates without reading large task payloads.
     "CREATE INDEX IF NOT EXISTS orchestrationTasksRunStatusWorkspaceIdx ON orchestrationTasks(run_id, status, workspace_id);",
+    // The small ready queue is ordered by creation time and ID. Keep
+    // finished task payloads out of the scheduler's FIFO index.
+    "CREATE INDEX IF NOT EXISTS orchestrationTasksReadyOrderIdx ON orchestrationTasks(run_id, workspace_id, created_at, id)
+        WHERE status = 'ready';",
     "CREATE INDEX IF NOT EXISTS orchestrationTasksParentIdx ON orchestrationTasks(parent_id);",
     "CREATE TABLE IF NOT EXISTS orchestrationDispatchContexts (
         id TEXT PRIMARY KEY,
