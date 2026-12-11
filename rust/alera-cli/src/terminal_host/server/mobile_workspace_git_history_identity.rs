@@ -369,6 +369,29 @@ mod tests {
                 median(&mut native[i]), median(&mut encode[i]),
                 serde_json::to_vec(response).unwrap().len());
         }
+        // Measure cold OID-cache first pages separately from the warm
+        // profile. Reopen the repository for every request and evict only
+        // this fixture's exact roots fingerprint, never other test keys.
+        for i in [0, 3, 4] {
+            let (name, scope, request, limit, expected) = &cases[i];
+            let key: [u8; 32] = hex::decode(expected["snapshot"]["rootsFingerprint"].as_str().unwrap())
+                .unwrap().try_into().unwrap();
+            let mut cold = Vec::new();
+            let mut warm = Vec::new();
+            for _ in 0..ROUNDS {
+                super::super::mobile_workspace_git_history_cache::evict_test_prefix(key);
+                let start = Instant::now();
+                let response = run(*scope, request, *limit);
+                cold.push(start.elapsed());
+                assert_eq!(&response, expected);
+                let start = Instant::now();
+                let response = run(*scope, request, *limit);
+                warm.push(start.elapsed());
+                assert_eq!(&response, expected);
+            }
+            eprintln!("{name}: cold OID-cache first page {:?}; immediate warm page {:?}",
+                median(&mut cold), median(&mut warm));
+        }
         // Neither a symbolic alias nor a tag counts as a branch. One more
         // direct branch must still fail closed instead of truncating the list.
         let repo = Repository::open(&root).unwrap();

@@ -230,6 +230,23 @@ pub(super) fn revalidate_single_root_history_ids(
         || build_walk(repo, Some(tip), std::iter::empty(), None))
 }
 
+/// First pages can reuse a validated prefix. A cold single-root request
+/// needs only the requested rows and their lookahead, not the entire DAG.
+/// Extending pages keep the original amortized revwalk cache path.
+pub(super) fn single_root_first_page_ids(
+    key: Key, required: usize, repo: &Repository, tip: Oid,
+) -> HostResult<Arc<[Oid]>> {
+    if let Some(prefix) = cache().lock().ok().and_then(|mut cache| cache.get(key, required, Instant::now())) {
+        return Ok(prefix.ids);
+    }
+    revalidate_single_root_history_ids(key, required, repo, tip)
+}
+
+#[cfg(test)]
+pub(super) fn evict_test_prefix(key: Key) {
+    cache().lock().unwrap().entries.retain(|(candidate, _)| *candidate != key);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,7 +463,24 @@ mod tests {
                 .take(count).collect::<Result<Vec<_>, _>>().unwrap();
             let actual = revalidate_single_root_history_ids([101 + i as u8; 32], count, &repo, root).unwrap();
             assert_eq!(actual.as_ref(), expected.as_slice());
+            let key = [111 + i as u8; 32];
+            evict_test_prefix(key);
+            let first = single_root_first_page_ids(key, count, &repo, root).unwrap();
+            assert_eq!(first.as_ref(), expected.as_slice());
+            let warm = single_root_first_page_ids(key, count, &repo, root).unwrap();
+            assert!(Arc::ptr_eq(&first, &warm));
         }
+        // The first page is bounded; extending a page retains the normal
+        // prefetch behavior and the exact original prefix.
+        let key = [116; 32];
+        evict_test_prefix(key);
+        let first = single_root_first_page_ids(key, 61, &repo, tip).unwrap();
+        assert_eq!(first.len(), 61);
+        let extended = history_ids(Some(key), 101, true,
+            || build_walk(&repo, Some(tip), std::iter::empty(), None)).unwrap();
+        assert_eq!(extended.len(), MAX_IDS);
+        assert_eq!(&extended[..61], first.as_ref());
+        assert!(Arc::ptr_eq(&extended, &single_root_first_page_ids(key, 61, &repo, tip).unwrap()));
         let missing = oid(99999);
         assert!(linear_prefix(&repo, missing, 61).is_err());
         assert!(revalidate_single_root_history_ids([107; 32], 61, &repo, missing).is_err());

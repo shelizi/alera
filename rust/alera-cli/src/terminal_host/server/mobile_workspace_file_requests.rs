@@ -2163,26 +2163,24 @@ fn workspace_git_history_page_in_repository(
     let cache_key = snapshot_eligible.then(|| roots_digest.into());
     let make_walk = || mobile_workspace_git_history_cache::build_walk(
         repo, head_oid, selected.iter().map(|reference| reference.oid), tag_tip);
-    let ids = match cache_key {
+    // Only a single branch/HEAD root admits a linear proof. The cache
+    // eligibility check excludes shallow/grafted/replacement histories.
+    let single_root = if snapshot_eligible && tag_tip.is_none() {
+        match (head_oid, selected.as_slice()) {
+            (Some(id), []) => Some(id),
+            (None, [reference]) => Some(reference.oid),
+            _ => None,
+        }
+    } else { None };
+    let ids = match (cache_key, single_root) {
         // Prove current history from Git, then reuse the fresh traversal for
         // later pages. Never use an old cached prefix as a fresh receipt.
-        Some(key) if known.is_some() || previous.is_some() => {
-            // Bound the linear proof to one branch/HEAD root. Tags,
-            // multi-root histories and noneligible repositories keep the
-            // original traversal; merges fall back within the helper.
-            let single_root = if tag_tip.is_none() {
-                match (head_oid, selected.as_slice()) {
-                    (Some(id), []) => Some(id),
-                    (None, [reference]) => Some(reference.oid),
-                    _ => None,
-                }
-            } else { None };
-            if let Some(tip) = single_root {
-                mobile_workspace_git_history_cache::revalidate_single_root_history_ids(key, required, repo, tip)?
-            } else {
-                mobile_workspace_git_history_cache::revalidate_history_ids(key, required, make_walk)?
-            }
-        },
+        (Some(key), Some(tip)) if known.is_some() || previous.is_some() =>
+            mobile_workspace_git_history_cache::revalidate_single_root_history_ids(key, required, repo, tip)?,
+        (Some(key), None) if known.is_some() || previous.is_some() =>
+            mobile_workspace_git_history_cache::revalidate_history_ids(key, required, make_walk)?,
+        (Some(key), Some(tip)) if offset == 0 =>
+            mobile_workspace_git_history_cache::single_root_first_page_ids(key, required, repo, tip)?,
         _ => mobile_workspace_git_history_cache::history_ids(cache_key, required, offset > 0, make_walk)?,
     };
     if let Some(known) = known {
