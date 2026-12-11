@@ -96,9 +96,9 @@ mixin MobileRuntimeWorkspaceSidebarClient
       // submitted field is already reflected; otherwise preserve the original
       // unknown-outcome timeout for the caller.
       try {
-        final current = await loadWorkbenchViewPrefs();
-        if (_containsUpdatedWorkspacePrefs(current, shared)) {
-          return current;
+        final record = await requestMap('workbenchViewPrefs.get');
+        if (_containsUpdatedWorkspacePrefs(record, shared, prefs.revision)) {
+          return _prefsForRuntime(record);
         }
       } on Object {
         // A failed recovery read does not make the original write safe to
@@ -109,11 +109,20 @@ mixin MobileRuntimeWorkspaceSidebarClient
   }
 
   bool _containsUpdatedWorkspacePrefs(
-    MobileViewPrefs current,
+    Map<String, Object?> record,
     Map<String, Object?> submitted,
+    int expectedRevision,
   ) {
-    final actual = current.toJson();
+    // Normal display parsing deliberately supplies defaults for old Hosts.
+    // That is not evidence of a committed write. Require a newer revision
+    // and compare the actual wire values of every submitted field.
+    final revision = record['revision'];
+    final actual = record['prefs'];
+    if (revision is! int || revision <= expectedRevision || actual is! Map) {
+      return false;
+    }
     for (final entry in submitted.entries) {
+      if (!actual.containsKey(entry.key)) return false;
       final received = actual[entry.key];
       final expected = entry.value;
       if (expected is List) {
@@ -131,6 +140,7 @@ mixin MobileRuntimeWorkspaceSidebarClient
         // may serialize the same selection in a different insertion order.
         if (received is! List ||
             expected.length != received.length ||
+            expected.toSet().length != received.toSet().length ||
             !expected.toSet().containsAll(received)) {
           return false;
         }
