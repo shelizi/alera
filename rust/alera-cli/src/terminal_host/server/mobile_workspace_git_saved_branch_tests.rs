@@ -171,3 +171,64 @@ fn mobile_git_history_saved_branch_refresh_preserves_depth_and_reduces_payload()
     eprintln!("saved branch refresh (80 loaded commits, 8 paired rounds): full first 60 rows {full_bytes} bytes / {:?}; unchanged 80 rows {unchanged_bytes} bytes / {:?}; one new commit delta preserving 81 rows {delta_bytes} bytes",
         full_time / 8, confirm_time / 8);
 }
+
+#[test]
+fn mobile_git_history_saved_branch_delta_seeds_next_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let repo = Repository::init(&root).unwrap();
+    let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+    let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+    let mut ids = Vec::new();
+    for i in 0..200 {
+        let parent = ids.last().map(|id| repo.find_commit(*id).unwrap());
+        let parents = parent.iter().collect::<Vec<_>>();
+        ids.push(repo.commit(None, &sig, &sig, &format!("commit {i}"), &tree, &parents).unwrap());
+    }
+    repo.reference("refs/heads/main", ids[198], true, "fixture").unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    repo.reference("refs/heads/topic", ids[198], false, "fixture").unwrap();
+    let scope = MobileGitBranchScope::All;
+    let run = |payload: Value, limit: usize| {
+        let mut page = MobileGitHistoryPage::from_payload(&payload, scope)?;
+        page.workspace_identity = Some("delta-next-page-fixture".into());
+        // Reopen for each request, as the actual Host does.
+        let fresh_repo = Repository::open(&root).unwrap();
+        workspace_git_history_page_in_repository(&fresh_repo, &root, limit, scope, &[], &page)
+    };
+    let request = json!({"paged":true,"savedBranchRef":"topic","historyDeltaV1":true});
+    let first = run(request.clone(), 60).unwrap();
+    let second = run(json!({"paged":true,"selectedBranch":first["selectedBranch"],
+        "cursor":first["nextCursor"],"historyDeltaV1":true}), 20).unwrap();
+    assert_eq!(second["snapshot"]["count"], 80);
+    let mut refresh = request;
+    refresh["knownSnapshot"] = second["snapshot"].clone();
+    repo.reference("refs/heads/topic", ids[199], true, "advance").unwrap();
+    let delta = run(refresh, 60).unwrap();
+    assert_eq!(delta["snapshot"]["count"], 81);
+    assert_eq!(delta["historyDelta"]["rows"][0]["id"], ids[199].to_string());
+    assert_eq!(delta["historyDelta"]["rows"][1], json!([0,80]));
+    assert_eq!(delta["nextCursor"]["offset"], 81);
+    let key: [u8; 32] = hex::decode(delta["snapshot"]["rootsFingerprint"].as_str().unwrap())
+        .unwrap().try_into().unwrap();
+    // The delta traversal reads 80 + 60 + 1 OIDs. The next 40-row page
+    // needs only 81 + 40 + 1, so it must not construct another revwalk.
+    let prefix = mobile_workspace_git_history_cache::history_ids::<std::iter::Empty<Result<Oid, git2::Error>>>(
+        Some(key), 122, true, || panic!("delta must seed the next page")).unwrap();
+    assert_eq!(prefix.len(), 141);
+    assert!(prefix.iter().copied().eq(ids.iter().rev().copied().take(141)));
+    let next_request = json!({"paged":true,"selectedBranch":delta["selectedBranch"],
+        "cursor":delta["nextCursor"],"historyDeltaV1":true});
+    let next = run(next_request.clone(), 40).unwrap();
+    let rows = next["commits"].as_array().unwrap();
+    assert_eq!(rows.len(), 40);
+    for (row, expected) in rows.iter().zip(ids.iter().rev().skip(81).take(40)) {
+        assert_eq!(row["id"], expected.to_string());
+    }
+    assert_eq!(next["snapshot"]["count"], 121);
+    assert_eq!(next["nextCursor"]["offset"], 121);
+    // A new tip invalidates the cursor regardless of the warm cache.
+    repo.reference("refs/heads/topic", ids[90], true, "rewind").unwrap();
+    assert!(run(next_request, 40).is_err());
+    eprintln!("changed-root refresh: 141 verified OIDs reused for next 40 rows (122 required); no additional walk needed");
+}
