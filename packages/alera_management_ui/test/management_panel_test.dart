@@ -61,6 +61,8 @@ class Fixture {
   bool wrongLiveIdentity = false;
   bool includeSecondSession = false;
   bool loseNextCreateResponse = false;
+  String? titleOverride;
+  int? revisionOverride;
   final createdSessions = <String, ManagementJson>{};
   final toolEvents = <ManagementJson>[];
   Completer<ManagementJson>? delayedStatus;
@@ -81,6 +83,13 @@ class Fixture {
   };
   ManagementJson currentView() {
     final v = view();
+    if (titleOverride != null || revisionOverride != null) {
+      v['record'] = {
+        ...managementJson(v['record']),
+        if (titleOverride != null) 'title': titleOverride,
+        if (revisionOverride != null) 'revision': revisionOverride,
+      };
+    }
     final state = managementJson(v['live']);
     if (action != null) {
       state['actions'] = [action!];
@@ -301,6 +310,62 @@ Future<void> disposePanel(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'verified automatic title refreshes list and search even when list RPC fails',
+    (tester) async {
+      final f = Fixture()
+        ..titleOverride = 'New session'
+        ..revisionOverride = 0;
+      await tester.pumpWidget(
+        panel(f, policy: access, locale: const Locale('zh', 'TW')),
+      );
+      await settle(tester);
+      expect(find.text('新對話'), findsOneWidget);
+      final draft = find.byKey(
+        const ValueKey('management-agent-input-$session'),
+      );
+      await tester.enterText(draft, 'Preserved draft');
+      await settle(tester);
+      f
+        ..failList = true
+        ..titleOverride = 'Agent title from Host'
+        ..revisionOverride = 1;
+      await tester.tap(find.byTooltip('重新整理'));
+      await settle(tester);
+      expect(find.text('Agent title from Host'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(draft).controller!.text,
+        'Preserved draft',
+      );
+      expect(
+        managementJson(f.memory.sessionSummaries.single['record'])['title'],
+        'Agent title from Host',
+      );
+      await tester.tap(find.byKey(const Key('management-session-selector')));
+      await settle(tester);
+      final search = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == '搜尋對話',
+      );
+      await tester.enterText(search, 'Agent title from Host');
+      await settle(tester);
+      expect(
+        find.descendant(
+          of: find.byType(ListTile),
+          matching: find.textContaining('Agent title from Host'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('management-session-selector')));
+      await settle(tester);
+      expect(f.memory.selectedId, session);
+      expect(
+        tester.widget<TextField>(draft).controller!.text,
+        'Preserved draft',
+      );
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
   testWidgets(
     'localized optional title sends canonical default and retries the same creation after locale change',
     (tester) async {

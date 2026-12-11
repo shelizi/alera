@@ -597,6 +597,27 @@ pub struct ManagementPoll {
     pub history_failed: bool,
     pub list_failed: bool,
 }
+
+/// Update only the matching, older durable record from verified status.
+/// Do not copy live review payloads into the lightweight session list.
+pub fn merge_verified_session_record(sessions: &mut [Value], view: &Value) -> bool {
+    let record = &view["record"];
+    let Ok(session) = id(&record["id"]) else {
+        return false;
+    };
+    let Some(revision) = record["revision"].as_u64() else {
+        return false;
+    };
+    for row in sessions {
+        if row["record"]["id"].as_str() == Some(session)
+            && row["record"]["revision"].as_u64().is_some_and(|old| revision > old)
+        {
+            row["record"] = record.clone();
+            return true;
+        }
+    }
+    false
+}
 /// Batch bounded read-only requests using one persistent relay. The UI
 /// applies the result only to the same selection epoch and Host endpoint.
 pub fn poll(
@@ -807,6 +828,25 @@ mod tests {
     }
     fn stored(seq: u64, gen: &str, cursor: u64, event: Value) -> Value {
         json!({"sequence":seq,"generation":gen,"cursor":cursor,"event":event})
+    }
+    #[test]
+    fn management_verified_status_updates_only_newer_selected_record() {
+        let s = uuid();
+        let other = uuid();
+        let mut rows = vec![
+            json!({"record":{"id":s,"title":"New session","revision":0},"live":{"phase":"ready"}}),
+            json!({"record":{"id":other,"title":"Other session","revision":3}}),
+        ];
+        let unchanged = rows[1].clone();
+        let named = json!({"record":{"id":s,"title":"Agent generated title","revision":1},"live":{"permissions":["not a list field"]}});
+        assert!(merge_verified_session_record(&mut rows, &named));
+        assert_eq!(rows[0]["record"], named["record"]);
+        assert_eq!(rows[0]["live"], json!({"phase":"ready"}));
+        assert_eq!(rows[1], unchanged);
+        let stale = json!({"record":{"id":s,"title":"Stale title","revision":0}});
+        assert!(!merge_verified_session_record(&mut rows, &stale));
+        assert!(!merge_verified_session_record(&mut rows, &json!({"record":{"id":uuid(),"title":"Unknown","revision":99}})));
+        assert_eq!(rows[0]["record"], named["record"]);
     }
     #[test]
     fn management_tool_cards_merge_updates_and_isolate_reused_call_ids() {

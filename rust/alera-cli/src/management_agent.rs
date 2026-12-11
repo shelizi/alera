@@ -1160,19 +1160,8 @@ async fn run_process(
                 .await?;
             if let Some(p) = &persistence {
                 state(&shared).stage = "historyBind";
-                let native = process
-                    .session
-                    .session_id()
-                    .ok_or(AcpError::UnexpectedResponse)?;
-                p.store
-                    .bind_management_native_session(
-                        &p.id,
-                        &generation,
-                        native,
-                        process.session.capabilities.load_session,
-                    )
-                    .await
-                    .map_err(|_| AcpError::Storage)?;
+                bind_opened_management_session(p, &generation, &process.session, &replay)
+                    .await?;
             }
             {
                 let mut s = state(&shared);
@@ -1372,6 +1361,54 @@ async fn flush_history(shared: &Shared, p: &SessionPersistence) -> Result<(), Ac
     Err(AcpError::Storage)
 }
 
+/// The transport verifies every setup update belongs to the opened native
+/// session. Bind the durable generation before accepting its first valid title.
+async fn bind_opened_management_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    p: &SessionPersistence,
+    generation: &str,
+    session: &AcpSession<R, W>,
+    updates: &[Value],
+) -> Result<(), AcpError> {
+    let native = session.session_id().ok_or(AcpError::UnexpectedResponse)?;
+    p.store
+        .bind_management_native_session(
+            &p.id,
+            generation,
+            native,
+            session.capabilities.load_session,
+        )
+        .await
+        .map_err(|_| AcpError::Storage)?;
+    apply_reported_management_title(p, generation, updates).await;
+    Ok(())
+}
+
+/// Metadata can arrive before session/new or session/load responds, or later
+/// as a live notification. Both paths use the same bounded write, and only an
+/// untouched default title for the exact generation can be replaced in SQLite.
+async fn apply_reported_management_title(
+    p: &SessionPersistence,
+    generation: &str,
+    updates: &[Value],
+) {
+    let candidate = updates.iter().filter_map(|update| {
+        if update["sessionUpdate"] == "session_info_update" {
+            update["title"].as_str().map(str::trim)
+        } else {
+            None
+        }
+    }).find(|title| !title.is_empty() && *title != "New session" &&
+        title.len() <= 256 && !title.chars().any(char::is_control));
+    if let Some(title) = candidate {
+        // Never delay setup for multiple invalid or repeated metadata updates.
+        // Failure to save optional metadata must not fail a valid conversation.
+        let _ = timeout(
+            Duration::from_secs(2),
+            p.store.apply_management_agent_title(&p.id, generation, title),
+        ).await;
+    }
+}
+
 async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     shared: &Shared,
     session: &mut AcpSession<R, W>,
@@ -1428,16 +1465,10 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 let Some(event)=timeout(WRITE_TIMEOUT,session.handle_message(message)).await.map_err(|_|AcpError::Timeout)?? else{continue};
                 match event {
                     AcpEvent::Update(update)=>{
-                        // ACP metadata is emitted by the Agent, not inferred
-                        // from the user's first message. Only a bound session
-                        // with an untouched placeholder can accept it.
-                        if update["sessionUpdate"] == "session_info_update" {
-                            if let (Some(p), Some(title)) = (persistence, update["title"].as_str()) {
+                        if let Some(p) = persistence {
+                            if update["sessionUpdate"] == "session_info_update" {
                                 let generation = state(shared).generation.clone();
-                                let _ = timeout(
-                                    Duration::from_secs(2),
-                                    p.store.apply_management_agent_title(&p.id, &generation, title),
-                                ).await;
+                                apply_reported_management_title(p, &generation, std::slice::from_ref(&update)).await;
                             }
                         }
                         let mut s=state(shared);
@@ -2118,6 +2149,107 @@ mod tests {
         assert_eq!(s.shutdown_outcome, Some("pending"));
         assert!(s.mcp_token.is_none());
         assert!(!run.task.is_finished());
+    }
+
+    #[tokio::test]
+    async fn management_auto_title_roundtrips_setup_and_live_acp_metadata() {
+        use crate::management_acp_transport::AcpWire;
+        use tokio::io::{duplex, split, AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        async fn read_rpc<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Value {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).await.unwrap() > 0);
+            serde_json::from_str(&line).unwrap()
+        }
+        async fn write_rpc<W: AsyncWrite + Unpin>(writer: &mut W, message: Value) {
+            writer.write_all(format!("{}\n", message).as_bytes()).await.unwrap();
+        }
+        fn title_update(native: &str, title: &str) -> Value {
+            json!({"jsonrpc":"2.0","method":"session/update","params":{
+                "sessionId":native,"update":{"sessionUpdate":"session_info_update","title":title}
+            }})
+        }
+
+        timeout(Duration::from_secs(20), async {
+            for early in [true, false] {
+                let dir = tempfile::tempdir().unwrap();
+                let store = RuntimeStore::open(dir.path()).await.unwrap();
+                let id = uuid::Uuid::new_v4().to_string();
+                let mut initial = State::new(ManagementProvider::Claude);
+                let generation = initial.generation.clone();
+                store.create_management_session(&id, ManagementProvider::Claude, "New session", true).await.unwrap();
+                store.begin_management_native_open(&id, &generation, None).await.unwrap();
+                let persistence = SessionPersistence {
+                    store: store.clone(),
+                    id: id.clone(),
+                    gate: Arc::new(tokio::sync::Mutex::new(())),
+                };
+
+                let (client, adapter) = duplex(65536);
+                let (read, write) = split(client);
+                let (adapter_read, mut adapter_write) = split(adapter);
+                let expected_title = if early { "專案設定檢查" } else { "Live title" };
+                let mock = tokio::spawn(async move {
+                    let mut reader = BufReader::new(adapter_read);
+                    let init = read_rpc(&mut reader).await;
+                    assert_eq!(init["method"], "initialize");
+                    write_rpc(&mut adapter_write, json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}})).await;
+                    let new = read_rpc(&mut reader).await;
+                    assert_eq!(new["method"], "session/new");
+                    if early {
+                        // Setup can contain several metadata notifications.
+                        // Invalid and placeholder titles do not consume naming.
+                        for title in ["New session", " ", "invalid\u{7f}", expected_title, "Ignored second title"] {
+                            write_rpc(&mut adapter_write, title_update("native-title", title)).await;
+                        }
+                    }
+                    write_rpc(&mut adapter_write, json!({"jsonrpc":"2.0","id":new["id"],"result":{"sessionId":"native-title"}})).await;
+                    (reader, adapter_write)
+                });
+                let mut session = AcpSession::initialize(AcpWire::new(read, write), "test").await.unwrap();
+                let updates = session.open(dir.path(), &[], None).await.unwrap();
+                let (_adapter_read, mut adapter_write) = mock.await.unwrap();
+                // Exercise the same setup binding path used by run_process.
+                bind_opened_management_session(&persistence, &generation, &session, &updates).await.unwrap();
+                let record = store.management_session(&id).await.unwrap().unwrap();
+                assert_eq!(record.native_session_id.as_deref(), Some("native-title"));
+                assert_eq!(record.title, if early { expected_title } else { "New session" });
+                assert_eq!(record.revision, if early { 1 } else { 0 });
+
+                initial.management_session_id = Some(id.clone());
+                initial.native_session_id = Some("native-title".into());
+                initial.native_bound = true;
+                initial.phase = Phase::Ready;
+                let shared = Arc::new(Mutex::new(initial));
+                let driver_shared = shared.clone();
+                let driver_persistence = persistence.clone();
+                let (_commands, receiver) = mpsc::channel(4);
+                let driver = tokio::spawn(async move {
+                    drive(&driver_shared, &mut session, receiver, Some(&driver_persistence)).await
+                });
+                // When no title was emitted during setup, a live notification
+                // must still name the same durable conversation.
+                write_rpc(&mut adapter_write, title_update("native-title", expected_title)).await;
+                while state(&shared).cursor < 1 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let named = store.management_session(&id).await.unwrap().unwrap();
+                assert_eq!(named.title, expected_title);
+                assert_eq!(named.revision, 1);
+                let manual = store.update_management_session(&id, named.revision, "New session", false, false).await.unwrap();
+                write_rpc(&mut adapter_write, title_update("native-title", "Late title")).await;
+                while state(&shared).cursor < 2 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                assert_eq!(store.management_session(&id).await.unwrap().unwrap(), manual);
+                // The ACP transport must reject metadata from another native
+                // session before it reaches the durable naming path.
+                write_rpc(&mut adapter_write, title_update("other-native-session", "Foreign title")).await;
+                assert!(matches!(driver.await.unwrap(), Err(AcpError::UnexpectedResponse)));
+                let reopened = RuntimeStore::open(dir.path()).await.unwrap();
+                assert_eq!(reopened.management_session(&id).await.unwrap().unwrap(), manual);
+            }
+        }).await.expect("bounded ACP title metadata roundtrip");
     }
 
     #[tokio::test]

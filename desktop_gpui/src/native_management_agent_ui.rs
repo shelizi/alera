@@ -760,6 +760,10 @@ impl NativeManagementPanel {
                             panel.markdown.clear();
                         }
                         panel.view = poll.view.unwrap_or(Value::Null);
+                        management_center::merge_verified_session_record(
+                            &mut panel.sessions,
+                            &panel.view,
+                        );
                         panel.history_due = poll.more;
                         panel.list_due |= poll.list_failed;
                         if history && !poll.history_failed {

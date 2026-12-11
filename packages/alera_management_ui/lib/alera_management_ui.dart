@@ -1065,6 +1065,24 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       setState(() {
         _status = live;
         _view = view;
+        // A verified status may carry a newer durable title while the
+        // lightweight session list is throttled or temporarily unavailable.
+        final revision = record['revision'];
+        if (revision is int && revision >= 0) {
+          final index = _sessions.indexWhere((row) {
+            final previous = managementJson(row['record']);
+            final oldRevision = previous['revision'];
+            return previous['id'] == id &&
+                oldRevision is int &&
+                oldRevision >= 0 &&
+                revision > oldRevision;
+          });
+          if (index >= 0) {
+            _sessions = List.of(_sessions);
+            _sessions[index] = {..._sessions[index], 'record': record};
+            _memory.sessionSummaries = List.of(_sessions);
+          }
+        }
         _fresh = true;
         if (_error?.startsWith('Could not refresh Management Agent') == true)
           _error = null;
