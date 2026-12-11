@@ -100,7 +100,9 @@ pub use desktop_shared_settings::DesktopSettingChange;
 pub use management_preferences::{ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot};
 pub use management_session_store::{ManagementSessionRecord, ManagementStoredEvent};
 pub use models::*;
-pub use orchestration_dispatch_store::ORCHESTRATION_CIRCUIT_BREAKER_THRESHOLD;
+pub use orchestration_dispatch_store::{
+    WorkerDoneOutcome, WorkerDoneResult, ORCHESTRATION_CIRCUIT_BREAKER_THRESHOLD,
+};
 pub use orchestration_message_store::{
     NewOrchestrationMessage, ORCHESTRATION_BODY_MAX_BYTES, ORCHESTRATION_HANDLE_MAX_BYTES,
     ORCHESTRATION_LIFECYCLE_BODY_MAX_BYTES, ORCHESTRATION_PAYLOAD_MAX_BYTES,

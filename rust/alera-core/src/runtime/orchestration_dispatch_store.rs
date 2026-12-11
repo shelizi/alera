@@ -1,6 +1,6 @@
 use anyhow::{anyhow, bail, Result};
 use sqlx::sqlite::SqliteRow;
-use sqlx::{QueryBuilder, Row, Sqlite};
+use sqlx::{Executor, QueryBuilder, Row, Sqlite, Transaction};
 use std::collections::HashSet;
 
 use super::orchestration_message_store::orchestration_id;
@@ -78,7 +78,230 @@ pub(super) fn gate_from_row(row: SqliteRow) -> Result<OrchestrationDecisionGate>
     })
 }
 
+/// An authenticated worker_done message can be replayed on delivery/read.
+/// Return the outcome, not the task payload (which can be very large).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkerDoneOutcome {
+    Ignored,
+    AlreadyCompleted,
+    Completed,
+    Failed { failure_count: i64 },
+}
+
+#[derive(Debug, Clone)]
+pub enum WorkerDoneResult {
+    Completed(String),
+    Failed(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WorkerDoneAuthority {
+    Rejected,
+    Completed,
+    Active { failure_count: i64 },
+}
+
+async fn worker_done_authority<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    task_id: &str,
+    dispatch_id: &str,
+    handle: &str,
+) -> Result<WorkerDoneAuthority> {
+    let row: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT CASE \
+           WHEN d.status = 'completed' AND t.status = 'completed' THEN 1 \
+           WHEN d.status = 'dispatched' AND t.status = 'dispatched' AND d.id = ( \
+             SELECT id FROM orchestrationDispatchContexts \
+             WHERE task_id = t.id AND status IN ('pending','dispatched','awaiting_acceptance','stalled') \
+             ORDER BY rowid DESC LIMIT 1) THEN 2 \
+           ELSE 0 END, d.failure_count \
+         FROM orchestrationDispatchContexts d JOIN orchestrationTasks t ON t.id = d.task_id \
+         WHERE d.id = ? AND t.id = ? AND d.assignee_handle = ?",
+    )
+    .bind(dispatch_id)
+    .bind(task_id)
+    .bind(handle)
+    .fetch_optional(executor)
+    .await?;
+    Ok(match row {
+        Some((1, _)) => WorkerDoneAuthority::Completed,
+        Some((2, failure_count)) => WorkerDoneAuthority::Active { failure_count },
+        _ => WorkerDoneAuthority::Rejected,
+    })
+}
+
+async fn fail_dispatch_in_transaction(
+    tx: &mut Transaction<'_, Sqlite>,
+    dispatch_id: &str,
+    task_id: &str,
+    previous_failure_count: i64,
+    error: &str,
+    result: Option<&str>,
+) -> Result<i64> {
+    let new_failure_count = previous_failure_count + 1;
+    let circuit_broken = new_failure_count >= ORCHESTRATION_CIRCUIT_BREAKER_THRESHOLD;
+    let dispatch_status = if circuit_broken {
+        OrchestrationDispatchStatus::CircuitBroken
+    } else {
+        OrchestrationDispatchStatus::Failed
+    };
+    let task_status = if circuit_broken {
+        OrchestrationTaskStatus::Failed
+    } else {
+        OrchestrationTaskStatus::Ready
+    };
+    sqlx::query(
+        "UPDATE orchestrationDispatchContexts \
+         SET status = ?, failure_count = ?, last_failure = ?, completed_at = datetime('now') \
+         WHERE id = ?",
+    )
+    .bind(dispatch_status.as_str())
+    .bind(new_failure_count)
+    .bind(error)
+    .bind(dispatch_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE orchestrationTasks \
+         SET status = ?, result = COALESCE(?, result), \
+             completed_at = CASE WHEN ? = 'failed' THEN datetime('now') ELSE NULL END \
+         WHERE id = ?",
+    )
+    .bind(task_status.as_str())
+    .bind(result)
+    .bind(task_status.as_str())
+    .bind(task_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE orchestrationMessages SET state = 'obsolete', obsolete_at = datetime('now') \
+         WHERE dispatch_id = ? AND state = 'queued'",
+    )
+    .bind(dispatch_id)
+    .execute(&mut **tx)
+    .await?;
+    if task_status == OrchestrationTaskStatus::Failed {
+        refresh_pending_dependents_after_task_status(tx, task_id).await?;
+    }
+    Ok(new_failure_count)
+}
+
 impl RuntimeStore {
+    /// Worker messages must match the task, dispatch and sender. Same-second
+    /// replays are read-only because stored heartbeat timestamps have second
+    /// precision. Recheck all authority predicates on a fresh write.
+    pub async fn record_authorized_orchestration_heartbeat(
+        &self,
+        task_id: &str,
+        dispatch_id: &str,
+        handle: &str,
+    ) -> Result<bool> {
+        let current: Option<i64> = sqlx::query_scalar(
+            "SELECT last_heartbeat_at IS datetime('now') FROM orchestrationDispatchContexts \
+             WHERE id = ? AND task_id = ? AND assignee_handle = ? \
+             AND status IN ('dispatched','awaiting_acceptance')",
+        )
+        .bind(dispatch_id)
+        .bind(task_id)
+        .bind(handle)
+        .fetch_optional(self.pool())
+        .await?;
+        match current {
+            None => return Ok(false),
+            Some(1) => return Ok(true),
+            _ => {}
+        }
+        let changed = sqlx::query(
+            "UPDATE orchestrationDispatchContexts SET last_heartbeat_at = datetime('now') \
+             WHERE id = ? AND task_id = ? AND assignee_handle = ? \
+             AND status IN ('dispatched','awaiting_acceptance') \
+             AND last_heartbeat_at IS NOT datetime('now')",
+        )
+        .bind(dispatch_id)
+        .bind(task_id)
+        .bind(handle)
+        .execute(self.pool())
+        .await?;
+        if changed.rows_affected() != 0 {
+            return Ok(true);
+        }
+        // Another writer may have recorded the same heartbeat before us,
+        // or the dispatch may no longer be active.
+        Ok(sqlx::query_scalar::<_, i64>(
+            "SELECT EXISTS(SELECT 1 FROM orchestrationDispatchContexts \
+             WHERE id = ? AND task_id = ? AND assignee_handle = ? \
+             AND status IN ('dispatched','awaiting_acceptance'))",
+        )
+        .bind(dispatch_id)
+        .bind(task_id)
+        .bind(handle)
+        .fetch_one(self.pool())
+        .await?
+            != 0)
+    }
+
+    /// Apply worker_done without materializing task specs/results or full
+    /// dispatch contexts. Replays and rejected senders never reserve a
+    /// writer. For new transitions revalidate inside the write transaction.
+    pub async fn apply_orchestration_worker_done(
+        &self,
+        task_id: &str,
+        dispatch_id: &str,
+        handle: &str,
+        result: impl FnOnce() -> WorkerDoneResult,
+    ) -> Result<WorkerDoneOutcome> {
+        match worker_done_authority(self.pool(), task_id, dispatch_id, handle).await? {
+            WorkerDoneAuthority::Rejected => return Ok(WorkerDoneOutcome::Ignored),
+            WorkerDoneAuthority::Completed => return Ok(WorkerDoneOutcome::AlreadyCompleted),
+            WorkerDoneAuthority::Active { .. } => {}
+        }
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let failure_count =
+            match worker_done_authority(&mut *tx, task_id, dispatch_id, handle).await? {
+                WorkerDoneAuthority::Rejected => return Ok(WorkerDoneOutcome::Ignored),
+                WorkerDoneAuthority::Completed => return Ok(WorkerDoneOutcome::AlreadyCompleted),
+                WorkerDoneAuthority::Active { failure_count } => failure_count,
+            };
+        let outcome = match result() {
+            WorkerDoneResult::Failed(error) => {
+                let failure_count = fail_dispatch_in_transaction(
+                    &mut tx,
+                    dispatch_id,
+                    task_id,
+                    failure_count,
+                    &error,
+                    None,
+                )
+                .await?;
+                WorkerDoneOutcome::Failed { failure_count }
+            }
+            WorkerDoneResult::Completed(result) => {
+                // Preserve worker_done's existing completion semantics,
+                // including dependent promotion and closure of active contexts.
+                // The dedicated dispatch-completion API has other side effects.
+                sqlx::query(
+                    "UPDATE orchestrationTasks SET status = 'completed', result = ?, \
+                     completed_at = datetime('now') WHERE id = ?",
+                )
+                .bind(result)
+                .bind(task_id)
+                .execute(&mut *tx)
+                .await?;
+                refresh_pending_dependents_after_task_status(&mut tx, task_id).await?;
+                sqlx::query(
+                    "UPDATE orchestrationDispatchContexts \
+                     SET status = 'completed', completed_at = datetime('now') \
+                     WHERE task_id = ? AND status IN ('pending','dispatched','awaiting_acceptance','stalled')",
+                )
+                .bind(task_id)
+                .execute(&mut *tx)
+                .await?;
+                WorkerDoneOutcome::Completed
+            }
+        };
+        tx.commit().await?;
+        Ok(outcome)
+    }
     // --- Dispatch contexts ---
 
     /// Assigns a ready task to a terminal. Enforces the single-active-dispatch
@@ -335,61 +558,15 @@ impl RuntimeStore {
         result: Option<&str>,
     ) -> Result<OrchestrationDispatchContext> {
         let mut tx = self.pool().begin().await?;
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {DISPATCH_COLUMNS} FROM orchestrationDispatchContexts WHERE id = ?"
-        )))
+        let (task_id, failure_count): (String, i64) = sqlx::query_as(
+            "SELECT task_id, failure_count FROM orchestrationDispatchContexts WHERE id = ?",
+        )
         .bind(dispatch_id)
         .fetch_optional(&mut *tx)
-        .await?;
-        let ctx = row
-            .map(dispatch_from_row)
-            .transpose()?
-            .ok_or_else(|| anyhow!("dispatch context not found: {dispatch_id}"))?;
-        let new_failure_count = ctx.failure_count + 1;
-        let circuit_broken = new_failure_count >= ORCHESTRATION_CIRCUIT_BREAKER_THRESHOLD;
-        let dispatch_status = if circuit_broken {
-            OrchestrationDispatchStatus::CircuitBroken
-        } else {
-            OrchestrationDispatchStatus::Failed
-        };
-        let task_status = if circuit_broken {
-            OrchestrationTaskStatus::Failed
-        } else {
-            OrchestrationTaskStatus::Ready
-        };
-        sqlx::query(
-            "UPDATE orchestrationDispatchContexts \
-             SET status = ?, failure_count = ?, last_failure = ?, completed_at = datetime('now') \
-             WHERE id = ?",
-        )
-        .bind(dispatch_status.as_str())
-        .bind(new_failure_count)
-        .bind(error)
-        .bind(dispatch_id)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "UPDATE orchestrationTasks \
-             SET status = ?, result = COALESCE(?, result), \
-                 completed_at = CASE WHEN ? = 'failed' THEN datetime('now') ELSE NULL END \
-             WHERE id = ?",
-        )
-        .bind(task_status.as_str())
-        .bind(result)
-        .bind(task_status.as_str())
-        .bind(&ctx.task_id)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "UPDATE orchestrationMessages SET state = 'obsolete', obsolete_at = datetime('now') \
-             WHERE dispatch_id = ? AND state = 'queued'",
-        )
-        .bind(dispatch_id)
-        .execute(&mut *tx)
-        .await?;
-        if task_status == OrchestrationTaskStatus::Failed {
-            refresh_pending_dependents_after_task_status(&mut tx, &ctx.task_id).await?;
-        }
+        .await?
+        .ok_or_else(|| anyhow!("dispatch context not found: {dispatch_id}"))?;
+        fail_dispatch_in_transaction(&mut tx, dispatch_id, &task_id, failure_count, error, result)
+            .await?;
         tx.commit().await?;
         self.orchestration_dispatch_by_id(dispatch_id)
             .await?

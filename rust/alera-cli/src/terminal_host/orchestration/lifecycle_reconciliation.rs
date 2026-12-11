@@ -1,6 +1,6 @@
 use alera_core::runtime::{
-    OrchestrationDispatchStatus, OrchestrationMessage, OrchestrationMessageType,
-    OrchestrationTaskStatus, RuntimeStore,
+    OrchestrationMessage, OrchestrationMessageType, RuntimeStore, WorkerDoneOutcome,
+    WorkerDoneResult,
 };
 use anyhow::Result;
 use serde_json::Value;
@@ -92,34 +92,15 @@ async fn reconcile_heartbeat(
         ));
         return Ok(LifecycleReconciliation::Ignored);
     };
-    let Some(dispatch) = store.orchestration_dispatch_by_id(&dispatch_id).await? else {
-        log(format!(
-            "Warning: heartbeat for unknown dispatch {dispatch_id}"
-        ));
-        return Ok(LifecycleReconciliation::Ignored);
-    };
-    if dispatch.task_id != task_id {
-        log(format!(
-            "Warning: heartbeat dispatch {dispatch_id} belongs to {}, not {task_id}",
-            dispatch.task_id
-        ));
-        return Ok(LifecycleReconciliation::Ignored);
-    }
-    if dispatch.assignee_handle.as_deref() != Some(message.from_handle.as_str()) {
-        log(format!(
-            "Warning: heartbeat for dispatch {dispatch_id} came from {}, expected {}",
-            message.from_handle,
-            dispatch.assignee_handle.as_deref().unwrap_or("<unknown>")
-        ));
-        return Ok(LifecycleReconciliation::Ignored);
-    }
-    // dispatchId-specific writes let the store ignore late heartbeats for
-    // completed/failed retries without masking a newer hung dispatch.
-    if store.record_orchestration_heartbeat(&dispatch_id).await? {
+    if store
+        .record_authorized_orchestration_heartbeat(&task_id, &dispatch_id, &message.from_handle)
+        .await?
+    {
         Ok(LifecycleReconciliation::HeartbeatRecorded { dispatch_id })
     } else {
         log(format!(
-            "Warning: heartbeat for inactive dispatch {dispatch_id} ignored"
+            "Warning: heartbeat for task {task_id}, dispatch {dispatch_id} from {} ignored: unknown, inactive or mismatched authority",
+            message.from_handle
         ));
         Ok(LifecycleReconciliation::Ignored)
     }
@@ -152,109 +133,62 @@ async fn reconcile_worker_done(
         ));
         return Ok(LifecycleReconciliation::Ignored);
     };
-    let Some(task) = store.orchestration_task_by_id(&task_id).await? else {
-        log(format!("Warning: worker_done for unknown task {task_id}"));
-        return Ok(LifecycleReconciliation::Ignored);
+    let result = || {
+        if worker_done_indicates_failure(&message.subject) {
+            WorkerDoneResult::Failed(failure_summary(message))
+        } else {
+            let files_modified: Vec<&str> = payload
+                .get("filesModified")
+                .and_then(Value::as_array)
+                .map(|values| values.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            let result_data = serde_json::json!({
+                "completedBy": message.from_handle,
+                "filesModified": files_modified,
+                "completedAt": message.created_at,
+            })
+            .to_string();
+            WorkerDoneResult::Completed(result_data)
+        }
     };
-    let Some(dispatch) = store.orchestration_dispatch_by_id(&dispatch_id).await? else {
-        log(format!(
-            "Warning: worker_done for unknown dispatch {dispatch_id}"
-        ));
-        return Ok(LifecycleReconciliation::Ignored);
-    };
-    if dispatch.task_id != task_id {
-        log(format!(
-            "Warning: worker_done dispatch {dispatch_id} belongs to {}, not {task_id}",
-            dispatch.task_id
-        ));
-        return Ok(LifecycleReconciliation::Ignored);
-    }
-    if dispatch.assignee_handle.as_deref() != Some(message.from_handle.as_str()) {
-        log(format!(
-            "Warning: worker_done for dispatch {dispatch_id} came from {}, expected {}",
-            message.from_handle,
-            dispatch.assignee_handle.as_deref().unwrap_or("<unknown>")
-        ));
-        return Ok(LifecycleReconciliation::Ignored);
-    }
-    // send-time reconciliation can complete the pair before the coordinator
-    // reads the message; the later read still needs to observe completion.
-    if dispatch.status == OrchestrationDispatchStatus::Completed
-        && task.status == OrchestrationTaskStatus::Completed
+    match store
+        .apply_orchestration_worker_done(&task_id, &dispatch_id, &message.from_handle, result)
+        .await?
     {
-        return Ok(LifecycleReconciliation::Completed {
+        WorkerDoneOutcome::Ignored => {
+            log(format!(
+                "Warning: worker_done for task {task_id}, dispatch {dispatch_id} from {} ignored: unknown, stale or mismatched authority",
+                message.from_handle
+            ));
+            Ok(LifecycleReconciliation::Ignored)
+        }
+        WorkerDoneOutcome::AlreadyCompleted => Ok(LifecycleReconciliation::Completed {
             task_id,
             dispatch_id,
-        });
+        }),
+        WorkerDoneOutcome::Completed => {
+            log(format!("Task {task_id} completed"));
+            Ok(LifecycleReconciliation::Completed {
+                task_id,
+                dispatch_id,
+            })
+        }
+        WorkerDoneOutcome::Failed { failure_count } => {
+            log(format!("Task {task_id} worker_done failed dispatch {dispatch_id} ({failure_count} failures)"));
+            Ok(LifecycleReconciliation::Failed {
+                task_id,
+                dispatch_id,
+            })
+        }
     }
-    if dispatch.status != OrchestrationDispatchStatus::Dispatched {
-        log(format!(
-            "Warning: worker_done for inactive dispatch {dispatch_id} ignored"
-        ));
-        return Ok(LifecycleReconciliation::Ignored);
-    }
-    let active = store
-        .active_orchestration_dispatch_for_task(&task_id)
-        .await?;
-    if active.map(|active| active.id) != Some(dispatch_id.clone())
-        || task.status != OrchestrationTaskStatus::Dispatched
-    {
-        log(format!(
-            "Warning: worker_done for stale dispatch {dispatch_id} ignored"
-        ));
-        return Ok(LifecycleReconciliation::Ignored);
-    }
-
-    if worker_done_indicates_failure(&message.subject) {
-        let failed = store
-            .fail_orchestration_dispatch(&dispatch_id, &failure_summary(message))
-            .await?;
-        log(format!(
-            "Task {task_id} worker_done failed dispatch {dispatch_id} ({} failures)",
-            failed.failure_count
-        ));
-        return Ok(LifecycleReconciliation::Failed {
-            task_id,
-            dispatch_id,
-        });
-    }
-
-    let files_modified: Vec<String> = payload
-        .get("filesModified")
-        .and_then(Value::as_array)
-        .map(|values| {
-            values
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    let result = serde_json::json!({
-        "completedBy": message.from_handle,
-        "filesModified": files_modified,
-        "completedAt": message.created_at,
-    })
-    .to_string();
-    store
-        .update_orchestration_task_status(
-            &task_id,
-            OrchestrationTaskStatus::Completed,
-            Some(&result),
-        )
-        .await?;
-    log(format!("Task {task_id} completed"));
-    Ok(LifecycleReconciliation::Completed {
-        task_id,
-        dispatch_id,
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use alera_core::runtime::{
-        NewOrchestrationMessage, NewOrchestrationTask, OrchestrationMessagePriority,
+        NewOrchestrationMessage, NewOrchestrationTask, OrchestrationDispatchStatus,
+        OrchestrationMessagePriority, OrchestrationTaskStatus,
     };
 
     async fn store() -> (tempfile::TempDir, RuntimeStore) {

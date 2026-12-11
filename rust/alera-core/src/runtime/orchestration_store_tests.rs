@@ -1,6 +1,7 @@
 use super::*;
 
 mod inbox;
+mod lifecycle;
 mod message_limits;
 mod ready_queue;
 mod support;
