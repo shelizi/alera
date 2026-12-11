@@ -151,6 +151,11 @@ void _registerAleraShellWorkbenchTests() {
       },
     );
     await tester.pump(const Duration(milliseconds: 300));
+    // The right context rail reduces the strip viewport at this test's
+    // default window size. Drain the deferred overflow/reveal layout passes
+    // before measuring Agent-driven rebuilds (the spinner never settles).
+    await tester.pump();
+    await tester.pump();
     final workbench = find.byType(WorkspaceWorkbenchView);
     final foreground = find.byKey(
       const ValueKey<String>('fake-terminal-tab-2'),
@@ -172,6 +177,10 @@ void _registerAleraShellWorkbenchTests() {
     final originalFirst = tester.widget(first);
     final originalSecond = tester.widget(second);
     final originalDot = tester.widget(dot(first, 'Codex working'));
+
+    await tester.pump();
+    expect(tester.widget(first), same(originalFirst));
+    expect(tester.widget(second), same(originalSecond));
 
     harness.agentStatus.setEntries({
       'tab-1': entry('tab-1', .working, tool: 'Write'),

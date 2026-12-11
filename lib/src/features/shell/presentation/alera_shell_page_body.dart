@@ -248,12 +248,9 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                 collapsed: shell.collapsed,
                 prefs: shell.viewPrefs,
               );
-              final minContextSidebarWidth = shell.viewPrefs.rightSidebarVisible
-                  ? AleraTokens.sidebarMinWidth
-                  : AleraTokens.sidebarCollapsedWidth;
               final showContextSidebar =
                   workspace != null &&
-                  maxContextSidebarWidth >= minContextSidebarWidth;
+                  maxContextSidebarWidth >= AleraTokens.sidebarCollapsedWidth;
               return Column(
                 children: <Widget>[
                   Expanded(

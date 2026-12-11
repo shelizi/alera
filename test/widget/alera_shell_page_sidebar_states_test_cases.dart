@@ -20,6 +20,66 @@ class _RecordingT2ShellController extends _ShellTestWorkbenchController {
 
 void _registerAleraShellSidebarStateTests() {
   testWidgets(
+    'narrow context rail survives expansion and restores saved width',
+    (tester) async {
+      final seeded = _linkedWorkbenchState();
+      final prefs = seeded.viewPrefs.copyWith(
+        sidebarWidth: 300,
+        rightSidebarVisible: false,
+        rightSidebarWidth: 480,
+      );
+      // 300 left + 360 center + 6 resize + 114 available right.
+      await tester.binding.setSurfaceSize(const Size(780, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final harness = await _pumpShell(
+        tester,
+        state: seeded.copyWith(viewPrefs: prefs),
+      );
+      final sidebar = find.byType(WorkspaceContextSidebar);
+      final content = find.byKey(
+        const ValueKey<String>('workspace-context-sidebar-content'),
+      );
+      Finder railButton(String label) =>
+          find.descendant(of: sidebar, matching: find.byTooltip(label));
+      expect(sidebar, findsOneWidget);
+      expect(content, findsNothing);
+      await tester.tap(railButton('Expand panel'));
+      await tester.pumpAndSettle();
+      expect(sidebar, findsOneWidget);
+      expect(content, findsNothing);
+      expect(harness.controller.state.viewPrefs.rightSidebarVisible, isTrue);
+      await tester.tap(railButton('Search'));
+      await tester.pumpAndSettle();
+      expect(
+        harness.controller.state.viewPrefs.activeContextPanelTab,
+        WorkbenchContextPanelTab.search,
+      );
+      expect(harness.controller.state.viewPrefs.rightSidebarVisible, isTrue);
+      expect(harness.controller.state.viewPrefs.rightSidebarWidth, 480);
+
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      await tester.pumpAndSettle();
+      expect(content, findsOneWidget);
+      expect(tester.getSize(content).width, 480);
+      await tester.binding.setSurfaceSize(const Size(780, 900));
+      await tester.pumpAndSettle();
+      expect(sidebar, findsOneWidget);
+      expect(content, findsNothing);
+      expect(harness.controller.state.viewPrefs.rightSidebarWidth, 480);
+      // Cancel the requested expansion while still constrained.
+      await tester.tap(railButton('Collapse panel'));
+      await tester.pumpAndSettle();
+      expect(harness.controller.state.viewPrefs.rightSidebarVisible, isFalse);
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      await tester.pumpAndSettle();
+      expect(sidebar, findsOneWidget);
+      expect(content, findsNothing);
+      expect(railButton('Expand panel'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'T2 sidebar drop passes the existing Tab to its chosen workspace',
     (tester) async {
       final state = _linkedWorkbenchState(linkedExpanded: true);
@@ -329,8 +389,27 @@ void _registerAleraShellSidebarStateTests() {
       ),
       findsOneWidget,
     );
-    expect(find.byIcon(AleraIcons.gitBranch), findsOneWidget);
-    expect(find.byTooltip('Source Control'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(ProjectWorkbenchSidebar),
+        matching: find.byIcon(AleraIcons.gitBranch),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ProjectWorkbenchSidebar),
+        matching: find.byTooltip('Source Control'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(WorkspaceContextSidebar),
+        matching: find.byTooltip('Source Control'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

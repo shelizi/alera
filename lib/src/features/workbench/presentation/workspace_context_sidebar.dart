@@ -56,6 +56,10 @@ class const WorkspaceContextSidebar({
   Widget build(BuildContext context, WidgetRef ref) {
     final sourceControlScope = this.sourceControlScope;
     final activeTab = prefs.activeContextPanelTab;
+    // Narrow windows can fit the rail without fitting the expanded panel.
+    // Keep the persisted intent and width so resizing restores the panel.
+    final expanded =
+        prefs.rightSidebarVisible && maxWidth >= AleraTokens.sidebarMinWidth;
     final repositoryScan = activeTab == WorkbenchContextPanelTab.gitDiff
         ? ref.watch(workspaceGitRepositoriesProvider(workspace.path))
         : null;
@@ -91,7 +95,7 @@ class const WorkspaceContextSidebar({
       child: Stack(
         children: <Widget>[
           Offstage(
-            offstage: !prefs.rightSidebarVisible,
+            offstage: !expanded,
             child: _ResizableRightSidebar(
               persistedWidth: prefs.rightSidebarWidth,
               maxWidth: maxWidth,
@@ -109,7 +113,7 @@ class const WorkspaceContextSidebar({
                       children: <Widget>[
                         _PersistentWorkspaceExplorerHost(
                           active:
-                              prefs.rightSidebarVisible &&
+                              expanded &&
                               activeTab == WorkbenchContextPanelTab.explorer,
                           workspaceIdentity:
                               '${workspace.id}:${workspace.path}',
@@ -138,7 +142,7 @@ class const WorkspaceContextSidebar({
                           WorkbenchContextPanelTab.search =>
                             WorkspaceSearchPanel(
                               workspace: workspace,
-                              visible: prefs.rightSidebarVisible,
+                              visible: expanded,
                               onOpenMatch: onOpenSearchMatch,
                             ),
                           WorkbenchContextPanelTab.references =>
@@ -247,12 +251,13 @@ class const WorkspaceContextSidebar({
               ),
             ),
           ),
-          if (!prefs.rightSidebarVisible)
+          if (!expanded)
             _CollapsedContextRail(
               activeTab: activeTab,
+              expansionRequested: prefs.rightSidebarVisible,
               onOpenTab: (tab) {
                 onSetContextPanelTab(tab);
-                onToggleVisible();
+                if (!prefs.rightSidebarVisible) onToggleVisible();
               },
               onToggleVisible: onToggleVisible,
             ),
@@ -352,6 +357,7 @@ class _ResizableRightSidebarState extends State<_ResizableRightSidebar> {
 
 class const _CollapsedContextRail({
   required final WorkbenchContextPanelTab activeTab,
+  required final bool expansionRequested,
   required final ValueChanged<WorkbenchContextPanelTab> onOpenTab,
   required final VoidCallback onToggleVisible,
 }) extends StatelessWidget {
@@ -413,8 +419,10 @@ class const _CollapsedContextRail({
           Padding(
             padding: const EdgeInsets.only(bottom: AleraTokens.space8),
             child: AleraIconButton(
-              tooltip: 'Expand panel',
-              icon: AleraIcons.chevronsLeft,
+              tooltip: expansionRequested ? 'Collapse panel' : 'Expand panel',
+              icon: expansionRequested
+                  ? AleraIcons.chevronsRight
+                  : AleraIcons.chevronsLeft,
               onPressed: onToggleVisible,
             ),
           ),
