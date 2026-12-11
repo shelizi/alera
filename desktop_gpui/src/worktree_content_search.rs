@@ -483,6 +483,58 @@ mod tests {
     }
 
     #[test]
+    fn search_modes_isolate_registered_checkouts_outside_managed_directory() {
+        use crate::project_search::SearchPathFilters;
+        use std::sync::atomic::AtomicBool;
+
+        let (_fixture, main, linked) = two_worktrees_with_same_relative_file();
+        // Do not depend on the conventional .worktrees directory exclusion.
+        let repo = Repository::open(&main).unwrap();
+        let custom = main.join("custom-checkout");
+        repo.worktree("custom-checkout", &custom, None).unwrap();
+        let custom = dunce::canonicalize(custom).unwrap();
+        fs::create_dir_all(custom.join("src")).unwrap();
+        fs::write(custom.join("src/same.txt"), "needle custom text").unwrap();
+        // A different repository is not a registered checkout of this repo.
+        let unrelated = main.join("unrelated");
+        Repository::init(&unrelated).unwrap();
+        fs::write(unrelated.join("source.txt"), "needle unrelated text").unwrap();
+
+        let cancel = AtomicBool::new(false);
+        for filters in [None, Some(false), Some(true)] {
+            let scan = |root: &Path, scope| match filters {
+                None => search_worktree_contents(root, "needle", scope),
+                Some(include_ignored) => search_worktree_contents_with_filters(
+                    root, "needle", scope, ContentSearchOptions::default(),
+                    &SearchPathFilters { include_ignored, ..Default::default() }, &cancel),
+            };
+            let current = scan(&main, WorktreeContentScope::Current).unwrap();
+            assert_eq!(current.searched_worktrees, 1);
+            assert_eq!(current.matches.len(), 2);
+            assert!(current.matches.iter().all(|hit| hit.root == main));
+            assert_eq!(current.matches.iter().map(|hit| hit.hit.path.clone()).collect::<Vec<_>>(),
+                [PathBuf::from("src/same.txt"), PathBuf::from("unrelated/source.txt")]);
+            let custom_only = scan(&custom, WorktreeContentScope::Current).unwrap();
+            assert_eq!(custom_only.matches.len(), 1);
+            assert_eq!(custom_only.matches[0].checked_path().unwrap(), custom.join("src/same.txt"));
+
+            for starting_root in [&main, &custom] {
+                let all = scan(starting_root, WorktreeContentScope::AllWorktrees).unwrap();
+                assert_eq!(all.searched_worktrees, 3);
+                assert_eq!(all.skipped_worktrees, 0);
+                assert!(!all.truncated);
+                assert_eq!(all.matches.len(), 4, "no duplicate linked checkout hits");
+                for owner in [&main, &linked, &custom] {
+                    let matching = all.matches.iter().filter(|hit| &hit.root == owner && hit.hit.path == Path::new("src/same.txt")).collect::<Vec<_>>();
+                    assert_eq!(matching.len(), 1);
+                    assert_eq!(matching[0].checked_path().unwrap(), owner.join("src/same.txt"));
+                }
+                assert!(all.matches.iter().any(|hit| hit.root == main && hit.hit.path == Path::new("unrelated/source.txt")));
+            }
+        }
+    }
+
+    #[test]
     fn e05_same_relative_file_opens_owner_after_explicit_worktree_selection() {
         let (_fixture, main, linked) = two_worktrees_with_same_relative_file();
         let found =

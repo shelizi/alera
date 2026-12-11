@@ -3,7 +3,7 @@
 //! Paths are checked before traversal/read; this is not an atomic filesystem
 //! snapshot or a sandbox against concurrent hostile directory replacement.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read};
 use std::ops::Range;
@@ -227,7 +227,8 @@ impl ProjectSearch {
 
     /// Single-line literal matching; whitespace is significant, empty is a no-op.
     /// Occurrences do not overlap. Files must be UTF-8 without binary controls.
-    /// No ignore-file parsing: only the explicit generated-directory list applies.
+    /// No ignore-file parsing. Repository metadata, registered nested worktrees,
+    /// and the explicit generated-directory list are always excluded.
     /// Results are sorted, but a truncated subset depends on filesystem order.
     pub fn search_with_limits(
         &self,
@@ -307,10 +308,14 @@ impl ProjectSearch {
                 "Not a workspace",
             ));
         }
+        // Discover checkout boundaries once per scan, even for callers that
+        // do not supply glob filters. A linked checkout belongs to its own
+        // workspace, regardless of its physical location.
+        let nested_worktrees = alera_core::workspace_files::nested_git_worktree_paths(&self.root);
         if let Some((filters, cancellation)) = filters {
-            run.visit_filtered(filters, cancellation)?;
+            run.visit_filtered(filters, cancellation, nested_worktrees)?;
         } else {
-            run.visit_directory(&self.root, 0)?;
+            run.visit_directory(&self.root, 0, &nested_worktrees)?;
         }
         run.result.matches.sort_by(|a, b| {
             a.path
@@ -361,7 +366,7 @@ impl SearchRun<'_> {
         stop
     }
 
-    fn visit_directory(&mut self, directory: &Path, depth: usize) -> io::Result<()> {
+    fn visit_directory(&mut self, directory: &Path, depth: usize, nested_worktrees: &HashSet<PathBuf>) -> io::Result<()> {
         if self.exhausted() {
             return Ok(());
         }
@@ -401,17 +406,14 @@ impl SearchRun<'_> {
                     continue;
                 }
             };
-            if is_link(&metadata) {
+            if is_link(&metadata) || excluded_search_entry(&path, metadata.is_dir(), nested_worktrees) {
                 continue;
             }
             if metadata.is_dir() {
-                if generated_directory(&path) {
-                    continue;
-                }
                 if depth >= self.limits.max_depth {
                     self.result.truncated = true;
                 } else {
-                    self.visit_directory(&path, depth + 1)?;
+                    self.visit_directory(&path, depth + 1, nested_worktrees)?;
                 }
             } else if metadata.is_file() {
                 self.result.files_visited += 1;
@@ -423,19 +425,17 @@ impl SearchRun<'_> {
         Ok(())
     }
 
-    fn visit_filtered(&mut self, filters: &CompiledPathFilters, cancellation: &std::sync::atomic::AtomicBool) -> io::Result<()> {
+    fn visit_filtered(&mut self, filters: &CompiledPathFilters, cancellation: &std::sync::atomic::AtomicBool, nested_worktrees: HashSet<PathBuf>) -> io::Result<()> {
         use std::sync::atomic::Ordering;
         let root = self.search.root.clone();
-        let nested_worktrees = alera_core::workspace_files::nested_git_worktree_paths(&root);
         let filter_root = root.clone();
         let mut walker = ignore::WalkBuilder::new(&root);
         walker.hidden(false).follow_links(false).git_ignore(true).git_exclude(true)
             .parents(true).max_depth(Some(self.limits.max_depth + 1))
             .filter_entry(move |entry| {
                 let path = entry.path();
-                path == filter_root || (!nested_worktrees.contains(path)
-                    && !matches!(path.file_name().and_then(|name| name.to_str()), Some(".git" | ".hg" | ".svn" | ".worktrees"))
-                    && !entry.file_type().is_some_and(|kind| kind.is_dir() && generated_directory(path)))
+                path == filter_root || !excluded_search_entry(
+                    path, entry.file_type().is_some_and(|kind| kind.is_dir()), &nested_worktrees)
             });
         if filters.include_ignored {
             walker.ignore(false).git_global(false).git_ignore(false).git_exclude(false);
@@ -622,6 +622,18 @@ fn is_link(metadata: &Metadata) -> bool {
     metadata.file_type().is_symlink()
 }
 
+/// Apply the same hard boundaries before reading files or traversing
+/// directories, regardless of ignore settings. In particular, .git may be
+/// a regular file in a linked checkout or submodule. Ordinary nested
+/// repositories remain readable; their administrative entries do not.
+fn excluded_search_entry(path: &Path, is_dir: bool, nested_worktrees: &HashSet<PathBuf>) -> bool {
+    nested_worktrees.contains(path)
+        || path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+            [".git", ".hg", ".svn", ".worktrees"].iter().any(|metadata| name.eq_ignore_ascii_case(metadata))
+        })
+        || (is_dir && generated_directory(path))
+}
+
 fn generated_directory(path: &Path) -> bool {
     matches!(
         path.file_name().and_then(|name| name.to_str()),
@@ -701,6 +713,50 @@ mod tests {
         filters.include.clear();
         cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(query(&filters).unwrap_err().kind(), io::ErrorKind::Interrupted);
+    }
+
+    #[test]
+    fn search_modes_exclude_metadata_files_and_directories_but_keep_nested_sources() {
+        let root = tempfile::tempdir().unwrap();
+        for name in [
+            ".git",
+            ".HG/store.txt",
+            ".svn",
+            ".WORKTREES/hidden.txt",
+            "node_modules/hidden.txt",
+            "nested/.git",
+            "nested/source.txt",
+            "another/.git/config",
+            "another/source.txt",
+            "main.txt",
+        ] {
+            let path = root.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "needle").unwrap();
+        }
+        fs::write(root.path().join(".gitignore"), "# needle").unwrap();
+        let search = ProjectSearch::new(root.path()).unwrap();
+        let paths = |result: SearchResults| result.matches.into_iter()
+            .map(|hit| hit.path.to_string_lossy().replace('\\', "/"))
+            .collect::<Vec<_>>();
+        let expected = [".gitignore", "another/source.txt", "main.txt", "nested/source.txt"];
+        assert_eq!(paths(search.search("needle").unwrap()), expected);
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        for include_ignored in [false, true] {
+            let filters = SearchPathFilters { include_ignored, ..Default::default() };
+            assert_eq!(paths(search.search_with_filters("needle", SearchLimits::default(),
+                ContentSearchOptions::default(), &filters, &cancel).unwrap()), expected);
+            let (result, sources) = search.filtered_replacement_sources(
+                "needle", SearchLimits::default(), ContentSearchOptions::default(), &filters, &cancel).unwrap();
+            assert_eq!(paths(result), [".gitignore", "main.txt"]);
+            assert_eq!(sources.len(), 2);
+        }
+        // The read-only scope is intentionally broader than replace scope.
+        // Replacement keeps its existing nested-repository protection.
+        let (result, sources) = search.replacement_sources("needle", SearchLimits::default()).unwrap();
+        assert_eq!(paths(result), [".gitignore", "main.txt"]);
+        assert_eq!(sources.len(), 2);
+        assert_eq!(fs::read_to_string(root.path().join("nested/.git")).unwrap(), "needle");
     }
 
     #[test]
