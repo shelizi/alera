@@ -67,6 +67,7 @@ class Fixture {
   final toolEvents = <ManagementJson>[];
   Completer<ManagementJson>? delayedStatus;
   Completer<void>? delayedEvents;
+  ManagementJson Function(ManagementJson)? historyOverride;
   ManagementJson secondView() => {
     'record': {
       ...record(),
@@ -165,6 +166,10 @@ class Fixture {
         failHistory && method == 'mobile.management.sessionHistory' ||
         failStatus && method == 'mobile.management.sessionStatus') {
       throw StateError('Synthetic temporary RPC failure');
+    }
+    if (method == 'mobile.management.sessionHistory' &&
+        historyOverride != null) {
+      return historyOverride!(payload);
     }
     return switch (method) {
       'mobile.management.sessions' => {
@@ -317,6 +322,88 @@ Future<void> disposePanel(WidgetTester tester) async {
 
 void main() {
   testWidgets(
+    'loading variable-height earlier history retains the visible message anchor',
+    (tester) async {
+      final f = Fixture();
+      List<ManagementJson> rows(int first, int last, {bool older = false}) => [
+        for (var i = first; i <= last; i++)
+          {
+            'sequence': i,
+            'generation': generation,
+            'cursor': i,
+            'event': {
+              'kind': 'userPrompt',
+              'text': older
+                  ? 'Older $i\n${List.filled(i % 9 + 3, 'Long historical line').join('\n')}'
+                  : 'Retained $i',
+            },
+          },
+      ];
+      f.historyOverride = (payload) {
+        final before = payload['beforeSequence'];
+        final after = payload['afterSequence'];
+        final items = before != null
+            ? rows(1, 64, older: true)
+            : after != null
+            ? <ManagementJson>[]
+            : rows(65, 128);
+        return {
+          'managementSessionId': session,
+          'items': items,
+          'nextBeforeSequence': items.isEmpty ? null : items.first['sequence'],
+          'latestSequence': items.isEmpty ? null : items.last['sequence'],
+          'hasOlder': before == null && after == null,
+          'historyPruned': false,
+          'nextSequence': items.isEmpty ? after ?? 0 : items.last['sequence'],
+          'hasMore': false,
+        };
+      };
+      // Seed the initial page and a saved reading position, avoiding the
+      // intentionally automatic first-open jump to the latest message.
+      f.memory.selectedId = session;
+      f.memory.cache(session).appendTail(f.historyOverride!({}));
+      f.memory.saveScroll(session, -10000);
+      await tester.pumpWidget(panel(f, policy: access));
+      await settle(tester);
+      final list = find.byKey(const ValueKey('management-history-$session'));
+      final retained = find.byKey(
+        const ValueKey('history-$session-$generation:65'),
+      );
+      expect(retained, findsOneWidget);
+      expect(tester.getRect(list).overlaps(tester.getRect(retained)), isTrue);
+      final y = tester.getTopLeft(retained).dy;
+      final controller = tester.widget<CustomScrollView>(list).controller!;
+      final offset = controller.position.pixels;
+      await tester.tap(find.text('Load earlier messages'));
+      await settle(tester);
+      expect(f.memory.cache(session).messages.length, 128);
+      expect(
+        retained,
+        findsOneWidget,
+        reason: 'Retained message must still be built after variable-height prepend',
+      );
+      expect(tester.getRect(list).overlaps(tester.getRect(retained)), isTrue);
+      expect(tester.getTopLeft(retained).dy, closeTo(y, 1));
+      expect(controller.position.pixels, closeTo(offset, 1));
+      controller.jumpTo(-180);
+      await settle(tester);
+      final negativeOffset = controller.position.pixels;
+      expect(negativeOffset, lessThan(-100));
+      await disposePanel(tester);
+      expect(f.memory.scroll(session), closeTo(negativeOffset, 1));
+      expect(f.memory.historyOrigin(session), '$generation:65');
+      await tester.pumpWidget(panel(f, policy: access));
+      await settle(tester);
+      expect(
+        tester.widget<CustomScrollView>(list).controller!.position.pixels,
+        closeTo(negativeOffset, 1),
+      );
+      expect(f.memory.historyOrigin(session), '$generation:65');
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
     'scrolling to earlier messages during a live RPC never jumps back to the latest',
     (tester) async {
       final f = Fixture();
@@ -326,7 +413,7 @@ void main() {
       await tester.pumpWidget(panel(f, policy: access));
       await settle(tester);
       final list = find.byKey(const ValueKey('management-history-$session'));
-      final scroll = tester.widget<ListView>(list).controller!;
+      final scroll = tester.widget<CustomScrollView>(list).controller!;
       scroll.jumpTo(scroll.position.maxScrollExtent);
       await settle(tester);
       expect(scroll.position.maxScrollExtent, greaterThan(1000));
@@ -753,7 +840,7 @@ void main() {
     await tester.tap(find.byTooltip('Copy code'));
     await settle(tester);
     expect(copied.single.trimRight(), 'printf test');
-    final history = tester.widget<ListView>(
+    final history = tester.widget<CustomScrollView>(
       find.byKey(const ValueKey('management-history-$session')),
     );
     history.controller!.jumpTo(0);
@@ -806,7 +893,7 @@ void main() {
     await tester.pumpWidget(panel(f, policy: access));
     await settle(tester);
     final list = find.byKey(const ValueKey('management-history-$session'));
-    final controller = tester.widget<ListView>(list).controller!;
+    final controller = tester.widget<CustomScrollView>(list).controller!;
     expect(controller.position.maxScrollExtent, greaterThan(0));
     controller.jumpTo(0);
     await settle(tester);

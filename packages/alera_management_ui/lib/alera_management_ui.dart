@@ -611,6 +611,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   bool _historyCaughtUp = false;
   int _selectionEpoch = 0;
   int _scrollInteractionEpoch = 0;
+  bool _userScrolling = false;
   DateTime? _lastList;
   DateTime? _lastHistory;
   int? _lastSavedCursor;
@@ -657,6 +658,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       _restoreOffset = true;
     }
     _draft.addListener(_rememberDraft);
+    _scroll.addListener(_rememberScroll);
     unawaited(_refresh());
   }
 
@@ -704,6 +706,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   }
 
   void _rememberScroll() {
+    // A session transition can still expose the departing viewport. Do not
+    // replace the destination's saved offset until its own restore completes.
+    if (_restoreOffset || _showSessions || _settings) return;
     final id = _sessionId;
     final pos = _scrollPosition;
     if (id != null && pos != null) _memory.saveScroll(id, pos.pixels);
@@ -728,6 +733,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     _draft.removeListener(_rememberDraft);
     _draft.dispose();
     _draftFocus.dispose();
+    _scroll.removeListener(_rememberScroll);
     _scroll.dispose();
     _adapter.dispose();
     _search.dispose();
@@ -756,6 +762,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       _historyCaughtUp = false;
       _restoreOffset = true;
       _forceFollow = false;
+      _userScrolling = false;
       final draft = id == null ? '' : _memory.draft(id);
       _draft.value = TextEditingValue(
         text: draft,
@@ -797,6 +804,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             .toDouble(),
       );
       _restoreOffset = false;
+      _rememberScroll();
     });
   }
 
@@ -1223,24 +1231,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     try {
       final page = await widget.client.history(id, before: before);
       if (!_isCurrent(id, epoch)) return;
-      final pos = _scrollPosition;
-      final offset = pos?.pixels ?? 0.0;
-      final extent = pos?.maxScrollExtent ?? 0.0;
-      final interaction = _scrollInteractionEpoch;
       cache.appendTail(page, before: before);
+      // Older rows grow before the center sliver. The viewport keeps its
+      // offset without measuring or estimating the entire preceding page.
       setState(() {});
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final pos = _scrollPosition;
-        if (_isCurrent(id, epoch) &&
-            pos != null &&
-            interaction == _scrollInteractionEpoch) {
-          pos.jumpTo(
-            (offset + pos.maxScrollExtent - extent)
-                .clamp(pos.minScrollExtent, pos.maxScrollExtent)
-                .toDouble(),
-          );
-        }
-      });
     } catch (_) {
       if (_isCurrent(id, epoch))
         setState(() => _error = 'Earlier history could not be loaded.');
@@ -2469,7 +2463,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         ),
     ];
     final earlier = cache.hasOlder;
-    final topCount = earlier ? 1 : 0;
     // Keep row state associated with event identity when earlier pages shift
     // the list. Group headers use their first member's identity.
     String historyKey(int row) {
@@ -2479,7 +2472,116 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     }
 
     final historyIndices = <String, int>{
-      for (var i = 0; i < historyRows.length; i++) historyKey(i): topCount + i,
+      for (var i = 0; i < historyRows.length; i++) historyKey(i): i,
+    };
+    // Keep the first retained row of the initial page at logical offset zero.
+    // Older pages extend before it; Flutter retains the current pixel offset
+    // without estimating the heights of unseen preceding messages.
+    final origin = _memory.historyOrigin(id);
+    var split = origin == null
+        ? -1
+        : historyRows.indexWhere((range) {
+            for (var i = range.start; i < range.end; i++) {
+              if (messages[i].key == origin) return true;
+            }
+            return false;
+          });
+    if (split < 0) {
+      split = 0;
+      if (messages.isNotEmpty && messages.first.key != null) {
+        _memory.saveHistoryOrigin(id, messages.first.key!);
+      }
+    }
+    final olderCount = split + (earlier ? 1 : 0);
+    final centerKey = ValueKey('management-history-center-$id');
+
+    Widget historyRow(BuildContext context, int index) {
+      if (index < historyRows.length) {
+        final range = historyRows[index];
+        if (range.end - range.start > 1) {
+          return KeyedSubtree(
+            key: ValueKey(historyKey(index)),
+            child: _completedToolGroup(
+              id,
+              messages.sublist(range.start, range.end),
+            ),
+          );
+        }
+        final message = messages[range.start];
+        if (message.tool != null) {
+          return KeyedSubtree(
+            key: ValueKey(historyKey(index)),
+            child: _toolCard(id, message),
+          );
+        }
+        final colors = Theme.of(context).colorScheme;
+        final user = message.kind == 'user';
+        return Container(
+          key: ValueKey(historyKey(index)),
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: user ? colors.secondaryContainer : colors.surface,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: ManagementText(
+                      message.kind == 'user'
+                          ? 'You'
+                          : message.kind == 'assistant'
+                          ? 'Agent'
+                          : message.kind,
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: managementText(context, 'Copy message'),
+                    icon: const Icon(Icons.copy_outlined, size: 16),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 28,
+                    ),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => unawaited(
+                      Clipboard.setData(ClipboardData(text: message.text)),
+                    ),
+                  ),
+                ],
+              ),
+              if (message.kind == 'assistant')
+                ManagementMarkdown(source: message.text)
+              else if (message.kind == 'status')
+                SelectableText(_managementStatusText(context, message.text))
+              else
+                SelectableText(message.text),
+            ],
+          ),
+        );
+      }
+      index -= historyRows.length;
+      if (messages.isEmpty) {
+        if (index == 0)
+          return const Padding(
+            padding: EdgeInsets.all(8),
+            child: ManagementText(
+              'Ask about projects, Agents, settings, or opening a Terminal.',
+            ),
+          );
+        index--;
+      }
+      return reviewWidgets[index];
+    }
+
+    final reviewIndices = <Key, int>{
+      for (var i = 0; i < reviewWidgets.length; i++)
+        if (reviewWidgets[i].key case final key?)
+          key: historyRows.length - split + (messages.isEmpty ? 1 : 0) + i,
     };
     return Column(
       children: [
@@ -2664,6 +2766,17 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         Expanded(
           child: NotificationListener<ScrollNotification>(
             onNotification: (notification) {
+              // Code blocks and review cards may contain their own scrollable
+              // surfaces. Only the transcript controls its reading position.
+              if (notification.depth != 0 ||
+                  notification.metrics.axis != Axis.vertical)
+                return false;
+              if (notification is UserScrollNotification) {
+                _userScrolling = notification.direction != ScrollDirection.idle;
+              } else if (notification is ScrollEndNotification) {
+                _userScrolling = false;
+                _rememberScroll();
+              }
               if (notification is ScrollStartNotification &&
                       notification.dragDetails != null ||
                   notification is UserScrollNotification &&
@@ -2671,9 +2784,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                 _scrollInteractionEpoch++;
                 _restoreOffset = false;
                 _forceFollow = false;
+                _userScrolling = true;
               }
               if (notification is ScrollUpdateNotification &&
-                  notification.metrics.pixels < 64 &&
+                  (_userScrolling || notification.dragDetails != null) &&
+                  notification.metrics.extentBefore < 64 &&
                   (notification.scrollDelta ?? 0) < 0 &&
                   earlier &&
                   !_loadingOlder &&
@@ -2685,115 +2800,72 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
               }
               return false;
             },
-            child: ListView.builder(
+            child: CustomScrollView(
               key: ValueKey('management-history-$id'),
               controller: _scroll,
-              findChildIndexCallback: (key) =>
-                  key is ValueKey<String> ? historyIndices[key.value] : null,
-              padding: const EdgeInsets.all(10),
-              itemCount:
-                  topCount +
-                  historyRows.length +
-                  reviewWidgets.length +
-                  (messages.isEmpty ? 1 : 0),
-              itemBuilder: (context, index) {
-                if (earlier && index == 0)
-                  return TextButton(
-                    onPressed: _loadingOlder || _busy
-                        ? null
-                        : () => unawaited(_loadOlder()),
-                    child: ManagementText(
-                      _loadingOlder
-                          ? 'Loading earlier messages…'
-                          : 'Load earlier messages',
+              center: centerKey,
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    10,
+                    olderCount > 0 ? 10 : 0,
+                    10,
+                    0,
+                  ),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        if (index < split)
+                          return historyRow(context, split - 1 - index);
+                        return TextButton(
+                          key: ValueKey('management-history-older-$id'),
+                          onPressed: _loadingOlder || _busy
+                              ? null
+                              : () => unawaited(_loadOlder()),
+                          child: ManagementText(
+                            _loadingOlder
+                                ? 'Loading earlier messages…'
+                                : 'Load earlier messages',
+                          ),
+                        );
+                      },
+                      childCount: olderCount,
+                      findChildIndexCallback: (key) {
+                        if (key == ValueKey('management-history-older-$id'))
+                          return earlier ? split : null;
+                        final index = key is ValueKey<String>
+                            ? historyIndices[key.value]
+                            : null;
+                        return index != null && index < split
+                            ? split - 1 - index
+                            : null;
+                      },
                     ),
-                  );
-                index -= topCount;
-                if (index < historyRows.length) {
-                  final range = historyRows[index];
-                  if (range.end - range.start > 1) {
-                    return KeyedSubtree(
-                      key: ValueKey(historyKey(index)),
-                      child: _completedToolGroup(
-                        id,
-                        messages.sublist(range.start, range.end),
-                      ),
-                    );
-                  }
-                  final message = messages[range.start];
-                  if (message.tool != null) {
-                    return KeyedSubtree(
-                      key: ValueKey(historyKey(index)),
-                      child: _toolCard(id, message),
-                    );
-                  }
-                  final colors = Theme.of(context).colorScheme;
-                  final user = message.kind == 'user';
-                  return Container(
-                    key: ValueKey(historyKey(index)),
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: user ? colors.secondaryContainer : colors.surface,
-                      borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                SliverPadding(
+                  key: centerKey,
+                  padding: const EdgeInsets.all(10),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) => historyRow(context, split + index),
+                      childCount:
+                          historyRows.length -
+                          split +
+                          reviewWidgets.length +
+                          (messages.isEmpty ? 1 : 0),
+                      findChildIndexCallback: (key) {
+                        final index = key is ValueKey<String>
+                            ? historyIndices[key.value]
+                            : null;
+                        return index != null && index >= split
+                            ? index - split
+                            : reviewIndices[key];
+                      },
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ManagementText(
-                                message.kind == 'user'
-                                    ? 'You'
-                                    : message.kind == 'assistant'
-                                    ? 'Agent'
-                                    : message.kind,
-                                style: Theme.of(context).textTheme.labelSmall,
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: managementText(context, 'Copy message'),
-                              icon: const Icon(Icons.copy_outlined, size: 16),
-                              constraints: const BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 28,
-                              ),
-                              padding: EdgeInsets.zero,
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => unawaited(
-                                Clipboard.setData(
-                                  ClipboardData(text: message.text),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (message.kind == 'assistant')
-                          ManagementMarkdown(source: message.text)
-                        else if (message.kind == 'status')
-                          SelectableText(
-                            _managementStatusText(context, message.text),
-                          )
-                        else
-                          SelectableText(message.text),
-                      ],
-                    ),
-                  );
-                }
-                index -= historyRows.length;
-                if (messages.isEmpty) {
-                  if (index == 0)
-                    return const Padding(
-                      padding: EdgeInsets.all(8),
-                      child: ManagementText(
-                        'Ask about projects, Agents, settings, or opening a Terminal.',
-                      ),
-                    );
-                  index--;
-                }
-                return reviewWidgets[index];
-              },
+                  ),
+                ),
+              ],
             ),
           ),
         ),
