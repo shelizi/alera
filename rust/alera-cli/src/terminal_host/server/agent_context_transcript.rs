@@ -62,14 +62,11 @@ fn verified_latest_report(
     }) {
         return None;
     }
-    let page =
-        super::agent_history_transcript::read_visible_page(&canonical, provider, native, None, 60)
-            .ok()?;
     // A newer user message without an assistant reply is not a report.
-    page.messages
-        .last()
+    super::agent_history_transcript::read_latest_visible_message(&canonical, provider, native)
+        .ok()?
         .filter(|message| message.role == "assistant")
-        .map(|message| message.text.clone())
+        .map(|message| message.text)
 }
 
 /// Only called when a native completed-turn Hook did not provide fresh text.
@@ -187,6 +184,24 @@ mod tests {
             path: dir.path().join("unknown/sessions"),
         }];
         assert!(verified_latest_report("codex", id, &file, &foreign_roots, &registered).is_none());
+
+        // A newer unresolved prompt must not resurrect an older report.
+        use std::io::Write;
+        let mut append = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        writeln!(
+            append,
+            "{}",
+            json!({
+                "type":"event_msg",
+                "payload":{"type":"user_message","message":"下一個問題"}
+            })
+        )
+        .unwrap();
+        drop(append);
+        assert!(verified_latest_report("codex", id, &file, &roots, &registered).is_none());
     }
 
     #[test]
