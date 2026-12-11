@@ -16,7 +16,15 @@ import 'package:alera/src/shared/infra/git/git_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// A read-only, snapshot-pinned branch comparison with lazy per-file diffs.
+/// All committed comparisons share the same file navigator. File history and
+/// single-file revision comparisons retain their existing dedicated surface.
+bool usesCommittedFileNavigator(WorkspaceTabRecord tab) =>
+    tab.gitDiffSource == WorkspaceGitDiffSource.branchCompare ||
+    (tab.gitDiffSource == WorkspaceGitDiffSource.commit &&
+        tab.gitDiffScope == WorkspaceGitDiffScope.all &&
+        tab.gitDiffCommitOid != null);
+
+/// A read-only, snapshot-pinned comparison with lazy per-file diffs.
 class const WorkspaceGitBranchCompareSurface({
   super.key,
   required this.workspace,
@@ -35,6 +43,7 @@ class _WorkspaceGitBranchCompareSurfaceState
   GitCommitCompareResult? _snapshot;
   _BranchCompareNode? _root;
   String? _selectedPath;
+  bool _showAllChanges = false;
   String _query = '';
   GitChangeStatus? _statusFilter;
   final Set<String> _collapsed = <String>{};
@@ -42,6 +51,8 @@ class _WorkspaceGitBranchCompareSurfaceState
   bool _loading = true;
   bool _updating = false;
   String? _error;
+  bool get _isBranchComparison =>
+      widget.tab.gitDiffSource == WorkspaceGitDiffSource.branchCompare;
   late final McpGitDiffRegistry _mcpDiffRegistry;
 
   WorkspaceGitBranchCompareCache get _cache => ref.read(
@@ -68,11 +79,19 @@ class _WorkspaceGitBranchCompareSurfaceState
   @override
   void didUpdateWidget(covariant WorkspaceGitBranchCompareSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.workspace.id != widget.workspace.id || oldWidget.tab.id != widget.tab.id) {
-      _mcpDiffRegistry.unmarkSurface(oldWidget.workspace.id, oldWidget.tab.id, this);
+    if (oldWidget.workspace.id != widget.workspace.id ||
+        oldWidget.tab.id != widget.tab.id) {
+      _mcpDiffRegistry.unmarkSurface(
+        oldWidget.workspace.id,
+        oldWidget.tab.id,
+        this,
+      );
       _mcpDiffRegistry.markSurface(widget.workspace.id, widget.tab.id, this);
     }
-    if (oldWidget.workspace.path != widget.workspace.path ||
+    if (oldWidget.workspace.id != widget.workspace.id ||
+        oldWidget.tab.id != widget.tab.id ||
+        oldWidget.workspace.path != widget.workspace.path ||
+        oldWidget.tab.gitDiffSource != widget.tab.gitDiffSource ||
         oldWidget.tab.gitDiffRoot != widget.tab.gitDiffRoot ||
         oldWidget.tab.gitDiffCommitOid != widget.tab.gitDiffCommitOid ||
         oldWidget.tab.gitDiffParentOid != widget.tab.gitDiffParentOid) {
@@ -98,8 +117,8 @@ class _WorkspaceGitBranchCompareSurfaceState
     try {
       final head = widget.tab.gitDiffCommitOid;
       final base = widget.tab.gitDiffParentOid;
-      if (head == null || base == null) {
-        throw StateError('This branch comparison has no saved Git snapshot.');
+      if (head == null || (_isBranchComparison && base == null)) {
+        throw StateError('This comparison has no saved Git snapshot.');
       }
       final cache = _cache;
       final path = _repositoryPath;
@@ -107,9 +126,24 @@ class _WorkspaceGitBranchCompareSurfaceState
         path: path,
         baseOid: base,
         headOid: head,
-        load: () => ref
-            .read(gitBackendProvider)
-            .compareRange(path: path, baseRef: base, headRef: head),
+        load: () async {
+          final backend = ref.read(gitBackendProvider);
+          final result = base == null
+              ? await backend.commitCompare(path: path, commitId: head)
+              : await backend.compareRange(
+                  path: path,
+                  baseRef: base,
+                  headRef: head,
+                );
+          if (result.summary.status == GitCommitCompareStatus.ready &&
+              (result.summary.commitOid != head ||
+                  result.summary.parentOid != base)) {
+            throw StateError(
+              'The comparison no longer matches its pinned revisions.',
+            );
+          }
+          return result;
+        },
       );
       if (snapshot.summary.status != GitCommitCompareStatus.ready) {
         throw StateError(
@@ -137,6 +171,7 @@ class _WorkspaceGitBranchCompareSurfaceState
           ? selectedPath
           : snapshot.entries.firstOrNull?.path;
       _cache.selectedPath = _selectedPath;
+      _showAllChanges = _cache.showAllChanges;
       _loading = false;
       _updating = false;
       _error = null;
@@ -146,7 +181,12 @@ class _WorkspaceGitBranchCompareSurfaceState
   Future<void> _updateSnapshot() async {
     final baseRef = widget.tab.gitBranchCompareBaseRef;
     final headRef = widget.tab.gitBranchCompareHeadRef;
-    if (_updating || baseRef == null || headRef == null) return;
+    if (!_isBranchComparison ||
+        _updating ||
+        baseRef == null ||
+        headRef == null) {
+      return;
+    }
     setState(() => _updating = true);
     try {
       final compare = await ref
@@ -222,7 +262,7 @@ class _WorkspaceGitBranchCompareSurfaceState
     return result;
   }
 
-  WorkspaceTabRecord _fileTab(GitCommitChangeEntry entry) {
+  WorkspaceTabRecord _fileTab(GitCommitChangeEntry? entry) {
     final snapshot = _snapshot!;
     final root = normalizeSourceControlRootRelativePath(widget.tab.gitDiffRoot);
     final scope = WorkspaceSourceControlScope(
@@ -232,20 +272,23 @@ class _WorkspaceGitBranchCompareSurfaceState
       relativeRoot: root,
     );
     return widget.tab.copyWith(
-      title: entry.path,
+      title: entry?.path ?? 'All changes',
       payload: <String, Object?>{
         ...widget.tab.payload,
         workspaceTabGitDiffSourcePayloadKey: WorkspaceGitDiffSource.commit.key,
-        workspaceTabGitDiffScopePayloadKey: WorkspaceGitDiffScope.file.key,
+        workspaceTabGitDiffScopePayloadKey: entry == null
+            ? WorkspaceGitDiffScope.all.key
+            : WorkspaceGitDiffScope.file.key,
         workspaceTabGitDiffCommitOidPayloadKey: snapshot.summary.commitOid,
         workspaceTabGitDiffParentOidPayloadKey: snapshot.summary.parentOid,
-        workspaceTabGitDiffCompareRefPayloadKey:
-            '${widget.tab.gitBranchCompareBaseRef}...${widget.tab.gitBranchCompareHeadRef}',
+        workspaceTabGitDiffCompareRefPayloadKey: _isBranchComparison
+            ? '${widget.tab.gitBranchCompareBaseRef}...${widget.tab.gitBranchCompareHeadRef}'
+            : snapshot.summary.compareRef,
         workspaceTabFilePathPayloadKey: scope.toWorkspaceRelativePath(
-          entry.path,
+          entry?.path,
         ),
         workspaceTabGitDiffOldPathPayloadKey: scope.toWorkspaceRelativePath(
-          entry.oldPath,
+          entry?.oldPath,
         ),
       },
     );
@@ -270,7 +313,9 @@ class _WorkspaceGitBranchCompareSurfaceState
               const SizedBox(width: AleraTokens.space8),
               Expanded(
                 child: Text(
-                  '${widget.tab.gitBranchCompareBaseRef ?? '?'} ... ${widget.tab.gitBranchCompareHeadRef ?? '?'}',
+                  _isBranchComparison
+                      ? '${widget.tab.gitBranchCompareBaseRef ?? '?'} ... ${widget.tab.gitBranchCompareHeadRef ?? '?'}'
+                      : widget.tab.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -280,16 +325,17 @@ class _WorkspaceGitBranchCompareSurfaceState
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(width: AleraTokens.space8),
-              OutlinedButton.icon(
-                onPressed: _updating ? null : _updateSnapshot,
-                icon: _updating
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh, size: 16),
-                label: const Text('Update Comparison'),
-              ),
+              if (_isBranchComparison)
+                OutlinedButton.icon(
+                  onPressed: _updating ? null : _updateSnapshot,
+                  icon: _updating
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh, size: 16),
+                  label: const Text('Update Comparison'),
+                ),
             ],
           ),
         ),
@@ -308,25 +354,21 @@ class _WorkspaceGitBranchCompareSurfaceState
           const Expanded(child: Center(child: Text('Comparison unavailable.')))
         else if (entries.isEmpty)
           const Expanded(
-            child: Center(
-              child: Text(
-                'No changes from the merge base to the compare branch.',
-              ),
-            ),
+            child: Center(child: Text('No changes in this comparison.')),
           )
         else
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final tree = _buildNavigator(visible);
-                final details = selected == null
+                final details = selected == null && !_showAllChanges
                     ? const Center(child: Text('Select a changed file.'))
                     : WorkspaceGitDiffSurface(
                         key: ValueKey<String>(
-                          '${snapshot.summary.commitOid}:${snapshot.summary.parentOid}:${selected.path}',
+                          '${snapshot.summary.commitOid}:${snapshot.summary.parentOid}:${_showAllChanges ? 'all' : 'file:${selected?.path}'}',
                         ),
                         workspace: widget.workspace,
-                        tab: _fileTab(selected),
+                        tab: _fileTab(_showAllChanges ? null : selected),
                         branchCompareCache: _cache,
                         branchComparison: snapshot,
                       );
@@ -367,6 +409,18 @@ class _WorkspaceGitBranchCompareSurfaceState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        ListTile(
+          key: const ValueKey<String>('committed-compare-all-changes'),
+          dense: true,
+          visualDensity: VisualDensity.compact,
+          selected: _showAllChanges,
+          leading: const Icon(Icons.compare_arrows, size: 18),
+          title: const Text('All changes'),
+          onTap: () => setState(() {
+            _showAllChanges = true;
+            _cache.showAllChanges = true;
+          }),
+        ),
         Padding(
           padding: const EdgeInsets.all(AleraTokens.space8),
           child: TextField(
@@ -390,7 +444,10 @@ class _WorkspaceGitBranchCompareSurfaceState
             itemCount: visible.length,
             itemBuilder: (context, index) {
               final node = visible[index];
-              final isSelected = !node.isFolder && node.path == _selectedPath;
+              final isSelected =
+                  !_showAllChanges &&
+                  !node.isFolder &&
+                  node.path == _selectedPath;
               return InkWell(
                 key: ValueKey<String>('branch-compare-row-${node.path}'),
                 onTap: () => setState(() {
@@ -399,6 +456,8 @@ class _WorkspaceGitBranchCompareSurfaceState
                       _collapsed.remove(node.path);
                     }
                   } else {
+                    _showAllChanges = false;
+                    _cache.showAllChanges = false;
                     _selectedPath = node.path;
                     _cache.selectedPath = node.path;
                   }

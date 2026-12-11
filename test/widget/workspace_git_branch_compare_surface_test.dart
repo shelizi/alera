@@ -21,6 +21,134 @@ import 'package:path/path.dart' as p;
 import '../unit/fake_git_backend.dart';
 
 void main() {
+  for (final rootCommit in [false, true]) {
+    testWidgets(
+      'committed comparison restores navigator and exact scopes (root=$rootCommit)',
+      (tester) async {
+        final parent = rootCommit ? null : 'base-oid';
+        final now = DateTime.utc(2026, 12, 11);
+        final workspace = Workspace(
+          id: 'commit-workspace',
+          projectId: 'commit-project',
+          name: 'Main',
+          path: '/tmp/project',
+          createdAt: now,
+          updatedAt: now,
+          kind: .main,
+          status: .active,
+        );
+        final tab = WorkspaceTabRecord(
+          id: 'commit-compare',
+          workspaceId: workspace.id,
+          kind: .gitDiff,
+          title: 'Compare commits',
+          createdAt: now,
+          updatedAt: now,
+          payload: <String, Object?>{
+            workspaceTabGitDiffSourcePayloadKey: 'commit',
+            workspaceTabGitDiffScopePayloadKey: 'all',
+            workspaceTabGitDiffCommitOidPayloadKey: 'head-oid',
+            workspaceTabGitDiffParentOidPayloadKey: parent,
+          },
+        );
+        expect(usesCommittedFileNavigator(tab), isTrue);
+        expect(
+          usesCommittedFileNavigator(
+            tab.copyWith(
+              payload: {
+                ...tab.payload,
+                workspaceTabGitDiffScopePayloadKey: 'file',
+              },
+            ),
+          ),
+          isFalse,
+        );
+        final snapshot = GitCommitCompareResult(
+          summary: GitCommitCompareSummary(
+            commitOid: 'head-oid',
+            parentOid: parent,
+            compareRef: 'head-oid',
+            baseRef: parent ?? 'empty-tree',
+            changedFiles: 2,
+            status: .ready,
+          ),
+          entries: const [
+            GitCommitChangeEntry(path: 'one.dart', status: .added),
+            GitCommitChangeEntry(path: 'two.dart', status: .added),
+          ],
+        );
+        final backend = FakeGitBackend()
+          ..compareRangeResult = snapshot
+          ..gitCommitCompareResult = snapshot
+          ..gitCommitDiffResult = const GitDiffResult(
+            files: [
+              GitDiffFile(
+                path: 'one.dart',
+                area: .staged,
+                status: .added,
+                lines: [GitDiffLine.addition('+value')],
+              ),
+            ],
+          );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              gitBackendProvider.overrideWithValue(backend),
+              workspaceFileServiceProvider.overrideWithValue(
+                _BranchCompareFileService(),
+              ),
+              workbenchControllerProvider.overrideWith(
+                _BranchCompareOpenController.new,
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: WorkspaceGitBranchCompareSurface(
+                  workspace: workspace,
+                  tab: tab,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Update Comparison'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('branch-compare-row-two.dart')),
+          findsOneWidget,
+        );
+        expect(
+          backend.calls.where(
+            (call) =>
+                call.method == (rootCommit ? 'commitCompare' : 'compareRange'),
+          ),
+          hasLength(1),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('branch-compare-row-two.dart')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          backend.calls
+              .where((call) => call.method == 'commitDiff')
+              .last
+              .args['filePath'],
+          'two.dart',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('committed-compare-all-changes')),
+        );
+        await tester.pumpAndSettle();
+        final all = backend.calls
+            .where((call) => call.method == 'commitDiff')
+            .last;
+        expect(all.args['filePath'], isNull);
+        expect(all.args['commitOid'], 'head-oid');
+        expect(all.args['parentOid'], parent);
+      },
+    );
+  }
+
   testWidgets(
     'branch comparison opens an existing nested-repo file but not an absent file',
     (tester) async {

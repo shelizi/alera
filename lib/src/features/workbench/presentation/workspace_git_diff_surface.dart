@@ -259,13 +259,15 @@ class _WorkspaceGitDiffSurfaceState
     if (comparison != null && cache != null) {
       final parent = comparison.summary.parentOid;
       final head = comparison.summary.commitOid;
-      if (parent == null ||
-          head != widget.tab.gitDiffCommitOid ||
+      if (head != widget.tab.gitDiffCommitOid ||
           parent != widget.tab.gitDiffParentOid ||
           comparison.summary.status != GitCommitCompareStatus.ready) {
         return null;
       }
       final scope = _sourceControlScope;
+      if (widget.tab.gitDiffScope == WorkspaceGitDiffScope.all) {
+        return loaded == null ? null : projectMcpGitDiff(loaded);
+      }
       final resident = cache.residentDiffs(
         path: scope.path,
         commitOid: head,
