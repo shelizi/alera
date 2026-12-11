@@ -14,7 +14,7 @@ typedef BranchCompareFileKey = (
 
 /// Retains immutable Git queries for one open branch comparison tab.
 final class WorkspaceGitBranchCompareCache {
-  (String, String, String)? _snapshotKey;
+  (String, String?, String)? _snapshotKey;
   Future<GitCommitCompareResult>? _snapshot;
   int _generation = 0;
   final _diffs =
@@ -29,10 +29,11 @@ final class WorkspaceGitBranchCompareCache {
       );
 
   String? selectedPath;
+  bool showAllChanges = false;
 
   Future<GitCommitCompareResult> snapshot({
     required String path,
-    required String baseOid,
+    required String? baseOid,
     required String headOid,
     required Future<GitCommitCompareResult> Function() load,
   }) {
@@ -59,12 +60,12 @@ final class WorkspaceGitBranchCompareCache {
   }
 
   void acceptSnapshot(String path, GitCommitCompareResult result) {
-    _bind(path, result.summary.parentOid!, result.summary.commitOid);
+    _bind(path, result.summary.parentOid, result.summary.commitOid);
     ++_generation;
     _snapshot = Future.value(result);
   }
 
-  void _bind(String path, String baseOid, String headOid) {
+  void _bind(String path, String? baseOid, String headOid) {
     final key = (comparablePath(path), baseOid, headOid);
     if (_snapshotKey == key) return;
     clear();
@@ -91,7 +92,7 @@ final class WorkspaceGitBranchCompareCache {
   Map<(String?, String?), GitDiffResult>? residentDiffs({
     required String path,
     required String commitOid,
-    required String parentOid,
+    required String? parentOid,
     required GitDiffWhitespaceMode whitespaceMode,
   }) {
     final normalized = comparablePath(path);

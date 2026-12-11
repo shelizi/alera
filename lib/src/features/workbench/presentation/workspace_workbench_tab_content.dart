@@ -73,7 +73,7 @@ class const _WorkspaceTabContent({
         autofocus: autofocus,
       ),
       WorkspaceTabKind.gitDiff =>
-        tab.gitDiffSource == WorkspaceGitDiffSource.branchCompare
+        usesCommittedFileNavigator(tab)
             ? WorkspaceGitBranchCompareSurface(workspace: workspace, tab: tab)
             : WorkspaceGitDiffSurface(workspace: workspace, tab: tab),
       WorkspaceTabKind.gitHistory => WorkspaceGitHistorySurface(
