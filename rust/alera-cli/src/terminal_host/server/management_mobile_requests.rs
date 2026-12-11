@@ -60,6 +60,11 @@ fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bool, bool)> 
             true,
         ),
         "prompt" => (&["managementSessionId", "generation", "text"], true, true),
+        "setConfigOption" => (
+            &["managementSessionId", "generation", "configId", "value"],
+            true,
+            true,
+        ),
         "cancel" => (&["managementSessionId", "generation", "turnId"], true, true),
         "stop" => (&["managementSessionId", "generation"], true, true),
         "permission" => (
@@ -114,7 +119,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
-        | "flushHistory" => matches!(mode, Control | Review),
+        | "flushHistory" | "setConfigOption" => matches!(mode, Control | Review),
         _ => false,
     }
 }

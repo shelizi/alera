@@ -123,6 +123,15 @@ class ManagementAgentClient {
       request('events', {...scope.fields, 'afterCursor': after, 'limit': 64});
   Future<ManagementJson> prompt(ManagementScope scope, String text) =>
       request('prompt', {...scope.fields, 'text': text});
+  Future<ManagementJson> setConfigOption(
+    ManagementScope scope,
+    String configId,
+    String value,
+  ) => request('setConfigOption', {
+    ...scope.fields,
+    'configId': configId,
+    'value': value,
+  });
   Future<ManagementJson> cancel(ManagementScope scope, String turn) =>
       request('cancel', {...scope.fields, 'turnId': turn});
   Future<ManagementJson> permission(

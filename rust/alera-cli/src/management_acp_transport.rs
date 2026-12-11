@@ -1,6 +1,7 @@
 //! Local ACP stdio connection. Deliberately independent of PTY and UI lifecycle.
 use alera_core::management_acp::{
-    self as acp, Incoming, ManagementProvider, NegotiatedCapabilities, StdioMcpServer,
+    self as acp, Incoming, ManagementConfigOption, ManagementProvider, NegotiatedCapabilities,
+    StdioMcpServer,
 };
 use serde_json::{json, Value};
 use std::{io, path::Path, process::Stdio, time::Duration};
@@ -135,6 +136,7 @@ pub struct AcpSession<R, W> {
     pub capabilities: NegotiatedCapabilities,
     pub initialization: Value,
     session_id: Option<String>,
+    config_options: Vec<ManagementConfigOption>,
     prompt_id: Option<u64>,
     cancelling: bool,
     pending_permissions: Vec<(Value, Value)>,
@@ -156,6 +158,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             capabilities,
             initialization,
             session_id: None,
+            config_options: Vec::new(),
             prompt_id: None,
             cancelling: false,
             pending_permissions: Vec::new(),
@@ -174,6 +177,16 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
 
     pub fn session_id(&self) -> Option<&str> {
         self.session_id.as_deref()
+    }
+
+    pub fn config_options(&self) -> &[ManagementConfigOption] {
+        &self.config_options
+    }
+
+    fn observe_config_update(&mut self, update: &Value) {
+        if update["sessionUpdate"] == "config_option_update" {
+            self.config_options = acp::management_config_options(&update["configOptions"]);
+        }
     }
 
     /// Return early setup updates, including replay when loading. Never silently
@@ -214,9 +227,61 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         if updates.iter().any(|(sid, _)| sid != &session_id) {
             return Err(AcpError::UnexpectedResponse);
         }
+        for (_, update) in &updates {
+            self.observe_config_update(update);
+        }
+        if result.get("configOptions").is_some() {
+            self.config_options = acp::management_config_options(&result["configOptions"]);
+        }
         self.session_id = Some(session_id);
         self.failed = false;
         Ok(updates.into_iter().map(|(_, update)| update).collect())
+    }
+
+    /// Set a provider-advertised option on the current native conversation.
+    /// A successful write is not confirmation: inspect the response snapshot.
+    pub async fn set_config_option(
+        &mut self,
+        config_id: &str,
+        value: &str,
+    ) -> Result<(bool, Vec<Value>), AcpError> {
+        if self.failed
+            || self.prompt_id.is_some()
+            || !self.pending_permissions.is_empty()
+            || !acp::management_config_allows(&self.config_options, config_id, value)
+        {
+            return Err(AcpError::InvalidState);
+        }
+        let session = self.session_id.clone().ok_or(AcpError::InvalidState)?;
+        let id = self.request_id()?;
+        let request = acp::set_management_config_option(id, &session, config_id, value)?;
+        self.failed = true;
+        let (result, updates) = timeout(SETUP_TIMEOUT, async {
+            self.wire.send(&request).await?;
+            await_bounded_response(&mut self.wire, id, true).await
+        })
+        .await
+        .map_err(|_| AcpError::Timeout)??;
+        if updates.iter().any(|(sid, _)| sid != &session) {
+            return Err(AcpError::UnexpectedResponse);
+        }
+        for (_, update) in &updates {
+            self.observe_config_update(update);
+        }
+        let confirmed = match result {
+            Ok(result) => {
+                self.config_options = acp::management_config_options(&result["configOptions"]);
+                self.config_options
+                    .iter()
+                    .any(|option| option.id == config_id && option.current_value == value)
+            }
+            Err(_) => false,
+        };
+        self.failed = false;
+        Ok((
+            confirmed,
+            updates.into_iter().map(|(_, update)| update).collect(),
+        ))
     }
 
     pub async fn start_prompt(&mut self, text: &str) -> Result<(), AcpError> {
@@ -315,6 +380,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                     self.failed = true;
                     return Err(AcpError::UnexpectedResponse);
                 }
+                self.observe_config_update(&update);
                 return Ok(Some(AcpEvent::Update(update)));
             }
             Incoming::PermissionRequest {
@@ -394,14 +460,23 @@ async fn await_setup_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     id: u64,
     accept_updates: bool,
 ) -> Result<(Value, Vec<(String, Value)>), AcpError> {
+    let (result, updates) = await_bounded_response(wire, id, accept_updates).await?;
+    let value =
+        result.map_err(|error| AcpError::Remote(error["code"].as_i64().unwrap_or(-32603)))?;
+    Ok((value, updates))
+}
+
+async fn await_bounded_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    wire: &mut AcpWire<R, W>,
+    id: u64,
+    accept_updates: bool,
+) -> Result<(Result<Value, Value>, Vec<(String, Value)>), AcpError> {
     let mut updates = Vec::new();
     let mut update_bytes = 0usize;
     loop {
         match wire.receive().await? {
             Incoming::Response { id: actual, result } if actual == json!(id) => {
-                let value = result
-                    .map_err(|error| AcpError::Remote(error["code"].as_i64().unwrap_or(-32603)))?;
-                return Ok((value, updates));
+                return Ok((result, updates));
             }
             Incoming::SessionUpdate { session_id, update } if accept_updates => {
                 update_bytes += serde_json::to_vec(&update)
@@ -552,9 +627,8 @@ pub(crate) async fn probe_initialized_adapter(
     match AcpProcess::spawn(provider, executable, cwd, env!("CARGO_PKG_VERSION")).await {
         Ok(process) => {
             let caps = process.session.capabilities.clone();
-            let (status, cleanup, outcome) = probe_cleanup(
-                process.shutdown_gracefully(Duration::from_secs(10)).await,
-            );
+            let (status, cleanup, outcome) =
+                probe_cleanup(process.shutdown_gracefully(Duration::from_secs(10)).await);
             json!({"status":status,
                 "handshakeVerified":true,"protocolVersion":acp::ACP_VERSION,
                 "loadSession":caps.load_session,"mcpHttp":caps.mcp_http,"mcpSse":caps.mcp_sse,
@@ -585,10 +659,22 @@ mod tests {
 
     #[test]
     fn management_probe_distinguishes_cleanup_from_graceful_exit() {
-        assert_eq!(probe_cleanup(Ok(ShutdownOutcome::Graceful)), ("initialized", true, "graceful"));
-        assert_eq!(probe_cleanup(Ok(ShutdownOutcome::ExitedWithError)), ("initializedWithExitWarning", true, "exitedWithError"));
-        assert_eq!(probe_cleanup(Ok(ShutdownOutcome::Forced)), ("initializedWithExitWarning", true, "forced"));
-        assert_eq!(probe_cleanup(Err(AcpError::Timeout)), ("cleanupUnconfirmed", false, "unconfirmed"));
+        assert_eq!(
+            probe_cleanup(Ok(ShutdownOutcome::Graceful)),
+            ("initialized", true, "graceful")
+        );
+        assert_eq!(
+            probe_cleanup(Ok(ShutdownOutcome::ExitedWithError)),
+            ("initializedWithExitWarning", true, "exitedWithError")
+        );
+        assert_eq!(
+            probe_cleanup(Ok(ShutdownOutcome::Forced)),
+            ("initializedWithExitWarning", true, "forced")
+        );
+        assert_eq!(
+            probe_cleanup(Err(AcpError::Timeout)),
+            ("cleanupUnconfirmed", false, "unconfirmed")
+        );
     }
 
     async fn read_request<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Value {
@@ -602,6 +688,87 @@ mod tests {
             .write_all(format!("{}\n", message).as_bytes())
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn management_config_switch_preserves_native_session_and_requires_confirmation() {
+        fn configs(current: &str) -> Value {
+            json!([{"id":"model","name":"Model","category":"model","type":"select",
+                "currentValue":current,"options":[{"value":"a","name":"A"},{"value":"b","name":"B"}]}])
+        }
+        let (client, agent) = duplex(65536);
+        let (read, write) = split(client);
+        let (agent_read, mut agent_write) = split(agent);
+        let mut agent_read = BufReader::new(agent_read);
+        let mock = tokio::spawn(async move {
+            let init = read_request(&mut agent_read).await;
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}}),
+            )
+            .await;
+            let new = read_request(&mut agent_read).await;
+            assert_eq!(new["method"], "session/new");
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":new["id"],"result":{"sessionId":"same-native","configOptions":configs("a")}})).await;
+            let change = read_request(&mut agent_read).await;
+            assert_eq!(change["method"], "session/set_config_option");
+            assert_eq!(
+                change["params"],
+                json!({"sessionId":"same-native","configId":"model","value":"b"})
+            );
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":change["id"],"result":{"configOptions":configs("b")}}),
+            )
+            .await;
+            let prompt = read_request(&mut agent_read).await;
+            assert_eq!(prompt["method"], "session/prompt");
+            assert_eq!(prompt["params"]["sessionId"], "same-native");
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":"end_turn"}}),
+            )
+            .await;
+            let rejected = read_request(&mut agent_read).await;
+            assert_eq!(rejected["params"]["value"], "a");
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":rejected["id"],"error":{"code":-32602,"message":"Rejected"}})).await;
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"same-native","update":{"sessionUpdate":"config_option_update","configOptions":configs("a")}}})).await;
+        });
+        let mut client = AcpSession::initialize(AcpWire::new(read, write), "test")
+            .await
+            .unwrap();
+        client
+            .open(&std::env::current_dir().unwrap(), &[], None)
+            .await
+            .unwrap();
+        assert_eq!(client.config_options()[0].current_value, "a");
+        assert!(matches!(
+            client.set_config_option("model", "invalid").await,
+            Err(AcpError::InvalidState)
+        ));
+        assert!(client.set_config_option("model", "b").await.unwrap().0);
+        assert_eq!(client.config_options()[0].current_value, "b");
+        assert_eq!(client.session_id(), Some("same-native"));
+        client.start_prompt("continue conversation").await.unwrap();
+        assert!(matches!(
+            client.set_config_option("model", "a").await,
+            Err(AcpError::InvalidState)
+        ));
+        assert_eq!(
+            client.next_event().await.unwrap(),
+            AcpEvent::PromptFinished {
+                stop_reason: "end_turn".into()
+            }
+        );
+        assert!(!client.set_config_option("model", "a").await.unwrap().0);
+        assert_eq!(client.config_options()[0].current_value, "b");
+        assert!(matches!(
+            client.next_event().await.unwrap(),
+            AcpEvent::Update(_)
+        ));
+        assert_eq!(client.config_options()[0].current_value, "a");
+        assert_eq!(client.session_id(), Some("same-native"));
+        mock.await.unwrap();
     }
 
     #[tokio::test]

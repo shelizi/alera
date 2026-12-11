@@ -1,5 +1,7 @@
 //! Desktop-owned management conversation RPC, separate from Terminal MCP.
-use crate::management_agent::{adapter_discovery_details, resolve_preset, AdapterFileStamp, ManagerError};
+use crate::management_agent::{
+    adapter_discovery_details, resolve_preset, AdapterFileStamp, ManagerError,
+};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::ManagementPreferences;
@@ -73,11 +75,15 @@ impl ServerActor {
             request_type,
             "managementAgent.events"
                 | "managementAgent.prompt"
+                | "managementAgent.setConfigOption"
                 | "managementAgent.cancel"
                 | "managementAgent.permission"
                 | "managementAgent.stop"
         ) {
             let id = optional(payload, "managementSessionId")?;
+            if request_type == "managementAgent.setConfigOption" && id.is_none() {
+                return Err(HostError::format("Named management session is required."));
+            }
             if !self
                 .management_agent
                 .matches_scope(id.as_deref(), required(payload, "generation")?)
@@ -284,6 +290,26 @@ impl ServerActor {
                 self.management_agent
                     .events(required(payload, "generation")?, after, limit)
             }
+            "managementAgent.setConfigOption" => {
+                if payload.as_object().is_none_or(|fields| {
+                    fields.len() != 4
+                        || fields.keys().any(|key| {
+                            !matches!(
+                                key.as_str(),
+                                "managementSessionId" | "generation" | "configId" | "value"
+                            )
+                        })
+                }) {
+                    return Err(HostError::format(
+                        "Invalid management configuration request.",
+                    ));
+                }
+                self.management_agent.set_config_option(
+                    required(payload, "generation")?,
+                    required(payload, "configId")?,
+                    required(payload, "value")?,
+                )
+            }
             "managementAgent.prompt" => self.management_agent.prompt(
                 required(payload, "generation")?,
                 required(payload, "text")?.to_owned(),
@@ -387,9 +413,18 @@ mod tests {
             .all(|p| p["handshakeVerified"] == false));
         assert_eq!(providers["probeVersion"], 1);
         let rows = providers["items"].as_array().unwrap();
-        assert_eq!(rows.iter().find(|p| p["provider"] == "claude").unwrap()["discovery"]["adapterPackage"], "@agentclientprotocol/claude-agent-acp");
-        assert_eq!(rows.iter().find(|p| p["provider"] == "codex").unwrap()["discovery"]["adapterPackage"], "@agentclientprotocol/codex-acp");
-        assert!(rows.iter().find(|p| p["provider"] == "devin").unwrap()["discovery"]["adapterPackage"].is_null());
+        assert_eq!(
+            rows.iter().find(|p| p["provider"] == "claude").unwrap()["discovery"]["adapterPackage"],
+            "@agentclientprotocol/claude-agent-acp"
+        );
+        assert_eq!(
+            rows.iter().find(|p| p["provider"] == "codex").unwrap()["discovery"]["adapterPackage"],
+            "@agentclientprotocol/codex-acp"
+        );
+        assert!(
+            rows.iter().find(|p| p["provider"] == "devin").unwrap()["discovery"]["adapterPackage"]
+                .is_null()
+        );
         assert!(providers["items"]
             .as_array()
             .unwrap()

@@ -1,4 +1,29 @@
 {
+  "Model selection unavailable": [
+    "此代理目前不支援模型切換",
+    "此代理目前不支持模型切换",
+    "このエージェントはモデル切替に対応していません"
+  ],
+  "Changing model settings…": [
+    "正在切換模型設定…",
+    "正在切换模型设置…",
+    "モデル設定を変更中…"
+  ],
+  "Agent did not confirm the configuration change.": [
+    "代理未確認設定變更。",
+    "代理未确认设置变更。",
+    "エージェントが設定変更を確認しませんでした。"
+  ],
+  "Configuration change outcome is unknown.": [
+    "設定變更結果未確認。",
+    "设置变更结果未确认。",
+    "設定変更の結果を確認できません。"
+  ],
+  "No available management Agent.": [
+    "沒有可用的管理代理。",
+    "没有可用的管理代理。",
+    "利用可能な管理エージェントがありません。"
+  ],
   "{count} completed tool calls": [
     "{count} 個已完成的工具呼叫",
     "{count} 个已完成的工具调用",

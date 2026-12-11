@@ -46,6 +46,9 @@ ManagementJson view() => {
 };
 
 class Fixture {
+  List<ManagementJson> configOptions = [];
+  bool configChangePending = false;
+  String? configChangeError;
   ManagementJson? action;
   ManagementJson? permission;
   bool receiptArchive = false;
@@ -93,6 +96,9 @@ class Fixture {
       };
     }
     final state = managementJson(v['live']);
+    state['configOptions'] = configOptions;
+    state['configChangePending'] = configChangePending;
+    state['configChangeError'] = configChangeError;
     if (action != null) {
       state['actions'] = [action!];
     }
@@ -237,6 +243,9 @@ class Fixture {
         'hasMore': false,
       },
       'mobile.management.prompt' => {'accepted': true, 'turnId': turn},
+      'mobile.management.setConfigOption' => {
+        'accepted': configChangePending = true,
+      },
       'mobile.management.stop' => {
         'phase': phaseOverride = 'stopping',
         'shutdownOutcome': shutdownOutcome = 'pending',
@@ -321,6 +330,86 @@ Future<void> disposePanel(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('model selection retains session and draft until host confirms', (
+    tester,
+  ) async {
+    final f = Fixture()
+      ..configOptions = [
+        {
+          'id': 'model',
+          'name': 'Model',
+          'category': 'model',
+          'currentValue': 'a',
+          'options': [
+            {'value': 'a', 'name': 'Model A'},
+            {'value': 'b', 'name': 'Model B'},
+          ],
+        },
+      ];
+    await tester.pumpWidget(panel(f, policy: access));
+    await settle(tester);
+    final input = find.byKey(const ValueKey('management-agent-input-$session'));
+    final selector = find.byKey(const ValueKey('management-config-model'));
+    await tester.enterText(input, 'Continue our discussion');
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Model B'));
+    await tester.pumpAndSettle();
+    final call = f.requests
+        .where((r) => r.$1 == 'mobile.management.setConfigOption')
+        .single
+        .$2;
+    expect(call, {
+      'managementSessionId': session,
+      'generation': generation,
+      'configId': 'model',
+      'value': 'b',
+    });
+    expect(find.text('Model: Model A'), findsOneWidget);
+    final send = find.byWidgetPredicate(
+      (w) => w is IconButton && w.tooltip == 'Send',
+    );
+    expect(tester.widget<IconButton>(send).onPressed, isNull);
+    expect(tester.widget<PopupMenuButton<String>>(selector).enabled, isFalse);
+    f.configOptions[0]['currentValue'] = 'b';
+    f.configChangePending = false;
+    await tester.tap(find.byTooltip('Refresh'));
+    await settle(tester);
+    expect(find.text('Model: Model B'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(input).controller!.text,
+      'Continue our discussion',
+    );
+    expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+    expect(f.memory.selectedId, session);
+    expect(f.requests.where((r) => r.$1.endsWith('.createSession')), isEmpty);
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+
+  testWidgets(
+    'new session without saved default uses available provider without dialog',
+    (tester) async {
+      final f = Fixture();
+      await tester.pumpWidget(
+        panel(f, policy: {...access, 'defaultProvider': null}),
+      );
+      await settle(tester);
+      await tester.tap(find.byTooltip('New session (default Agent)'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      final call = f.requests
+          .where((r) => r.$1 == 'mobile.management.createSession')
+          .single
+          .$2;
+      expect(call['provider'], 'claude');
+      expect(call['title'], 'New session');
+      expect(f.memory.selectedId, call['managementSessionId']);
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+
   testWidgets(
     'loading variable-height earlier history retains the visible message anchor',
     (tester) async {

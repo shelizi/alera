@@ -137,6 +137,7 @@ pub(super) struct NativeManagementPanel {
     history_search_enabled: bool,
     creation: Option<Creation>,
     pending_send: Option<PendingSend>,
+    config_menu: bool,
     rename: Option<Value>,
     error: Option<String>,
     sync_warning: Option<&'static str>,
@@ -500,6 +501,7 @@ impl NativeManagementPanel {
             history_search_enabled: false,
             creation: None,
             pending_send: None,
+            config_menu: false,
             rename: None,
             error: None,
             sync_warning: None,
@@ -628,6 +630,7 @@ impl NativeManagementPanel {
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if self.selected != id {
             self.pending_send = None;
+            self.config_menu = false;
             self.focus_new_draft = None;
             self.sync_warning = None;
             self.last_sync_failure = None;
@@ -1148,22 +1151,47 @@ impl NativeManagementPanel {
             self.create(cx);
             return;
         }
-        self.request(
-            "preferences",
-            json!({}),
+        let current = self.view["record"]["provider"].as_str().map(str::to_owned);
+        self.request_work(
+            move |relay| {
+                let prefs = relay.request("preferences", json!({}))?;
+                let mcp = prefs["preferences"]["mcpEnabled"] == true;
+                let mut provider = prefs["preferences"]["defaultProvider"]
+                    .as_str()
+                    .map(str::to_owned);
+                if provider.is_none() {
+                    let snapshot = relay.request("providers", json!({}))?;
+                    if !snapshot["preferencesRevision"].is_null()
+                        && snapshot["preferencesRevision"] != prefs["revision"]
+                    {
+                        return Err(std::io::Error::other("Management preferences changed"));
+                    }
+                    let available = snapshot["items"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|row| row["available"] == true)
+                        .filter_map(|row| row["provider"].as_str())
+                        .collect::<Vec<_>>();
+                    provider = current
+                        .filter(|p| available.contains(&p.as_str()))
+                        .or_else(|| available.first().map(|p| (*p).to_owned()));
+                }
+                Ok((provider, mcp))
+            },
             |panel, result, cx| {
-                let Ok(prefs) = result else {
+                let Ok((provider, mcp)) = result else {
                     return;
                 };
-                let Some(provider) = prefs["preferences"]["defaultProvider"].as_str() else {
-                    panel.open_form(Mode::Create, cx);
+                let Some(provider) = provider else {
+                    panel.error = Some("No available management Agent.".into());
                     return;
                 };
                 panel.creation = Some(Creation {
                     id: uuid::Uuid::new_v4().to_string(),
                     title: "New session".into(),
-                    provider: provider.to_owned(),
-                    mcp: prefs["preferences"]["mcpEnabled"] == true,
+                    provider,
+                    mcp,
                 });
                 panel.create(cx);
             },
@@ -1283,6 +1311,7 @@ impl NativeManagementPanel {
             && (self.mode == Mode::Chat || self.expanded)
             && self.fresh
             && !self.busy
+            && self.view["live"]["configChangePending"] != true
             && self.pending_send.is_none()
             && record["id"].as_str() == Some(id.as_str())
             && record["archived"] != true
@@ -1396,6 +1425,7 @@ impl NativeManagementPanel {
         if self.busy
             || self.scope().as_ref() != Some(&scope)
             || self.view["live"]["phase"] != "ready"
+            || self.view["live"]["configChangePending"] == true
         {
             return;
         }
@@ -2926,6 +2956,166 @@ impl NativeManagementPanel {
         messages.into_any_element()
     }
 
+    fn change_config_option(
+        &mut self,
+        scope: ManagementScope,
+        config_id: String,
+        value: String,
+        cx: &mut Context<Self>,
+    ) {
+        let live = &self.view["live"];
+        if self.busy
+            || !self.fresh
+            || self.scope().as_ref() != Some(&scope)
+            || live["phase"] != "ready"
+            || live["configChangePending"] == true
+            || self.view["record"]["archived"] == true
+        {
+            return;
+        }
+        let allowed = live["configOptions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|option| {
+                option["id"].as_str() == Some(config_id.as_str())
+                    && option["currentValue"].as_str() != Some(value.as_str())
+                    && option["options"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|choice| choice["value"].as_str() == Some(value.as_str()))
+            });
+        if !allowed {
+            return;
+        }
+        self.config_menu = false;
+        self.request(
+            "setConfigOption",
+            scope.payload(json!({"configId":config_id,"value":value})),
+            |panel, result, _| {
+                if result.as_ref().is_ok_and(|r| r["accepted"] != true) {
+                    panel.error = Some("Agent did not confirm the configuration change.".into());
+                }
+            },
+            cx,
+        );
+    }
+
+    fn config_selector(
+        &self,
+        scope: Option<ManagementScope>,
+        archived: bool,
+        cx: &Context<Self>,
+    ) -> gpui::AnyElement {
+        let live = &self.view["live"];
+        let pending = live["configChangePending"] == true;
+        let enabled = self.fresh
+            && !self.busy
+            && !pending
+            && !archived
+            && live["phase"] == "ready"
+            && scope.is_some();
+        let mut rows = div().flex().flex_col().gap_1();
+        let options = live["configOptions"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        if let Some(primary) = options
+            .iter()
+            .find(|o| o["category"] == "model")
+            .or_else(|| options.first())
+        {
+            let current = primary["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|choice| choice["value"] == primary["currentValue"])
+                .map(|choice| field(choice, "name"))
+                .unwrap_or_else(|| field(primary, "currentValue"));
+            let label = format!("{}: {}  ▾", field(primary, "name"), current);
+            rows = rows.child(
+                action("management-model-selector", label, enabled).on_click(cx.listener(
+                    |panel, _, _, cx| {
+                        panel.config_menu = !panel.config_menu;
+                        cx.notify();
+                    },
+                )),
+            );
+            if self.config_menu && enabled {
+                let mut menu = div()
+                    .id("management-model-options")
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .max_h(px(180.))
+                    .overflow_y_scroll();
+                for (option_index, option) in options.iter().enumerate() {
+                    let config_id = field(option, "id");
+                    if config_id.is_empty() {
+                        continue;
+                    }
+                    menu = menu.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(field(option, "name")),
+                    );
+                    for (choice_index, choice) in option["options"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .enumerate()
+                    {
+                        let value = field(choice, "value");
+                        let selected = choice["value"] == option["currentValue"];
+                        let label = format!(
+                            "{}{}",
+                            if selected { "✓ " } else { "" },
+                            field(choice, "name")
+                        );
+                        let target = scope.clone().unwrap();
+                        let config_id = config_id.clone();
+                        menu = menu.child(
+                            action(
+                                gpui::SharedString::from(format!(
+                                    "management-config-{option_index}-{choice_index}"
+                                )),
+                                label,
+                                !selected && !value.is_empty(),
+                            )
+                            .on_click(cx.listener(
+                                move |panel, _, _, cx| {
+                                    panel.change_config_option(
+                                        target.clone(),
+                                        config_id.clone(),
+                                        value.clone(),
+                                        cx,
+                                    )
+                                },
+                            )),
+                        );
+                    }
+                }
+                rows = rows.child(menu);
+            }
+        } else if self.fresh && live["phase"] == "ready" && !pending {
+            rows = rows.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(self.t("Model selection unavailable")),
+            );
+        }
+        if pending {
+            rows = rows.child(div().text_xs().child(self.t("Changing model settings…")));
+        }
+        if let Some(error) = live["configChangeError"].as_str() {
+            rows = rows.child(div().text_xs().child(self.t(error)));
+        }
+        rows.into_any_element()
+    }
+
     fn chat(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(id) = self.selected.as_ref() else {
             return div()
@@ -3233,7 +3423,8 @@ impl NativeManagementPanel {
             .gap_1()
             .p_2()
             .child(header)
-            .child(toolbar);
+            .child(toolbar)
+            .child(self.config_selector(self.scope(), archived, cx));
         if self.view["recoveryRequired"] == true {
             chat =
                 chat.child(div().text_xs().child(

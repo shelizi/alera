@@ -389,6 +389,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.updateSession"
         | "mobile.management.startSession"
         | "mobile.management.prompt"
+        | "mobile.management.setConfigOption"
         | "mobile.management.actionDecision" => MOBILE_CONFLICT,
         "mobile.management.cancel"
         | "mobile.management.stop"

@@ -3,7 +3,7 @@
 use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession};
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
 use crate::management_permission_review::{self, ToolReviewCache};
-use alera_core::management_acp::{self as acp, ManagementProvider};
+use alera_core::management_acp::{self as acp, ManagementConfigOption, ManagementProvider};
 use alera_core::runtime::{ManagementSessionRecord, ManagementStoredEvent, RuntimeStore};
 use serde_json::{json, Value};
 use std::{
@@ -100,6 +100,9 @@ struct State {
     provider: ManagementProvider,
     phase: Phase,
     native_session_id: Option<String>,
+    config_options: Vec<ManagementConfigOption>,
+    config_change_pending: bool,
+    config_change_error: Option<&'static str>,
     load_session: bool,
     mcp_token: Option<zeroize::Zeroizing<String>>,
     mcp_discovered: bool,
@@ -127,6 +130,9 @@ impl State {
             provider,
             phase: Phase::Starting,
             native_session_id: None,
+            config_options: Vec::new(),
+            config_change_pending: false,
+            config_change_error: None,
             load_session: false,
             mcp_token: None,
             mcp_discovered: false,
@@ -171,6 +177,9 @@ impl State {
             "historySavedThroughCursor": self.saved_cursor,
             "historyError": self.history_error,
             "phase": self.phase.wire(), "sessionId": self.native_session_id,
+            "configOptions": self.config_options,
+            "configChangePending": self.config_change_pending,
+            "configChangeError": self.config_change_error,
             "loadSession": self.load_session, "turnId": self.turn,
             "error": self.error, "failureStage": if self.phase == Phase::Failed { Some(self.stage) } else { None },
             "remoteErrorCode": self.remote_error_code, "shutdownOutcome": self.shutdown_outcome, "latestCursor": self.cursor,
@@ -290,6 +299,10 @@ impl ManagementSearchLease {
 
 enum Command {
     Stop,
+    SetConfigOption {
+        config_id: String,
+        value: String,
+    },
     Prompt {
         turn: String,
         text: String,
@@ -872,13 +885,38 @@ impl ManagementAgent {
         state(&self.exact(generation)?.shared).page(after, limit)
     }
 
+    pub fn set_config_option(
+        &self,
+        generation: &str,
+        config_id: &str,
+        value: &str,
+    ) -> Result<Value, ManagerError> {
+        let run = self.exact(generation)?;
+        let mut s = state(&run.shared);
+        if s.phase != Phase::Ready || s.config_change_pending || !s.pending.is_empty() {
+            return Err(ManagerError::State);
+        }
+        if !acp::management_config_allows(&s.config_options, config_id, value) {
+            return Err(ManagerError::Input);
+        }
+        run.commands
+            .try_send(Command::SetConfigOption {
+                config_id: config_id.to_owned(),
+                value: value.to_owned(),
+            })
+            .map_err(|_| ManagerError::Queue)?;
+        s.config_change_pending = true;
+        s.config_change_error = None;
+        Ok(json!({"accepted":true}))
+    }
+
     pub fn prompt(&self, generation: &str, text: String) -> Result<Value, ManagerError> {
         if text.trim().is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);
         }
         let run = self.exact(generation)?;
         let mut s = state(&run.shared);
-        if s.phase != Phase::Ready {
+        if s.phase != Phase::Ready || s.config_change_pending {
             return Err(ManagerError::State);
         }
         let turn = uuid::Uuid::new_v4().to_string();
@@ -1067,7 +1105,12 @@ pub(crate) fn adapter_discovery_details(
         path.as_deref()
             .is_some_and(|path| find_installed_program(name, path).is_some())
     });
-    discovery_details(configured, available, cli_available, cli.map(|(_, package)| package))
+    discovery_details(
+        configured,
+        available,
+        cli_available,
+        cli.map(|(_, package)| package),
+    )
 }
 
 fn discovery_details(
@@ -1142,7 +1185,11 @@ async fn run_process(
         let result = async {
             let generation = state(&shared).generation.clone();
             let servers = management_mcp_servers(&shared, &cwd)?;
-            state(&shared).stage = if resume.is_some() { "sessionLoad" } else { "sessionNew" };
+            state(&shared).stage = if resume.is_some() {
+                "sessionLoad"
+            } else {
+                "sessionNew"
+            };
             if let Some(p) = &persistence {
                 if resume.is_some() && !process.session.capabilities.load_session {
                     return Err(acp::ProtocolError::LoadUnsupported.into());
@@ -1153,15 +1200,18 @@ async fn run_process(
                     .await
                     .map_err(|_| AcpError::Storage)?;
             }
-            state(&shared).stage = if resume.is_some() { "sessionLoad" } else { "sessionNew" };
+            state(&shared).stage = if resume.is_some() {
+                "sessionLoad"
+            } else {
+                "sessionNew"
+            };
             let replay = process
                 .session
                 .open(&cwd, &servers, resume.as_deref())
                 .await?;
             if let Some(p) = &persistence {
                 state(&shared).stage = "historyBind";
-                bind_opened_management_session(p, &generation, &process.session, &replay)
-                    .await?;
+                bind_opened_management_session(p, &generation, &process.session, &replay).await?;
             }
             {
                 let mut s = state(&shared);
@@ -1169,9 +1219,13 @@ async fn run_process(
                     return Err(AcpError::Failed);
                 }
                 s.native_session_id = process.session.session_id().map(str::to_owned);
+                s.config_options = process.session.config_options().to_vec();
                 s.native_bound = persistence.is_some();
                 s.load_session = process.session.capabilities.load_session;
                 for update in replay {
+                    if update["sessionUpdate"] == "config_option_update" {
+                        continue;
+                    }
                     s.push(json!({"kind":"update","replay":true,"update":update}));
                 }
                 s.stage = "conversation";
@@ -1207,6 +1261,11 @@ async fn run_process(
 }
 
 fn revoke_run_admission(s: &mut State) {
+    if s.config_change_pending {
+        s.config_change_error = Some("Configuration change outcome is unknown.");
+    }
+    s.config_change_pending = false;
+    s.config_options.clear();
     if let Some(turn) = s.turn.take() {
         s.push(json!({"kind":"turnInterrupted","turnId":turn,"outcome":"unknown"}));
     }
@@ -1391,21 +1450,30 @@ async fn apply_reported_management_title(
     generation: &str,
     updates: &[Value],
 ) {
-    let candidate = updates.iter().filter_map(|update| {
-        if update["sessionUpdate"] == "session_info_update" {
-            update["title"].as_str().map(str::trim)
-        } else {
-            None
-        }
-    }).find(|title| !title.is_empty() && *title != "New session" &&
-        title.len() <= 256 && !title.chars().any(char::is_control));
+    let candidate = updates
+        .iter()
+        .filter_map(|update| {
+            if update["sessionUpdate"] == "session_info_update" {
+                update["title"].as_str().map(str::trim)
+            } else {
+                None
+            }
+        })
+        .find(|title| {
+            !title.is_empty()
+                && *title != "New session"
+                && title.len() <= 256
+                && !title.chars().any(char::is_control)
+        });
     if let Some(title) = candidate {
         // Never delay setup for multiple invalid or repeated metadata updates.
         // Failure to save optional metadata must not fail a valid conversation.
         let _ = timeout(
             Duration::from_secs(2),
-            p.store.apply_management_agent_title(&p.id, generation, title),
-        ).await;
+            p.store
+                .apply_management_agent_title(&p.id, generation, title),
+        )
+        .await;
     }
 }
 
@@ -1430,6 +1498,27 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 let Some(action)=action else{return Ok(())};
                 match action {
                     Command::Stop=>return Ok(()),
+                    Command::SetConfigOption{config_id,value}=>{
+                        {
+                            let s=state(shared);
+                            if s.phase != Phase::Ready || !s.config_change_pending {continue}
+                        }
+                        let (confirmed,updates)=match session.set_config_option(&config_id,&value).await {
+                            Ok(result)=>result,
+                            Err(AcpError::InvalidState)=>(false,Vec::new()),
+                            Err(error)=>return Err(error),
+                        };
+                        let mut s=state(shared);
+                        if s.phase==Phase::Stopping {continue}
+                        s.config_options=session.config_options().to_vec();
+                        s.config_change_pending=false;
+                        s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.")};
+                        for update in updates {
+                            if update["sessionUpdate"]!="config_option_update" {
+                                s.push(json!({"kind":"update","update":update}));
+                            }
+                        }
+                    }
                     Command::Prompt{turn,text}=>{
                         if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
                         timeout(WRITE_TIMEOUT,session.start_prompt(&text)).await.map_err(|_|AcpError::Timeout)??;
@@ -1472,6 +1561,10 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             }
                         }
                         let mut s=state(shared);
+                        if update["sessionUpdate"] == "config_option_update" {
+                            s.config_options=session.config_options().to_vec();
+                            continue;
+                        }
                         s.observe_tool_review(&update);
                         s.push(json!({"kind":"update","update":update}));
                     }
@@ -1531,19 +1624,37 @@ mod tests {
     #[test]
     fn management_adapter_discovery_distinguishes_cli_from_adapter() {
         let dir = tempfile::tempdir().unwrap();
-        let cli = dir.path().join(if cfg!(windows) { "codex.cmd" } else { "codex" });
-        let adapter = dir.path().join(if cfg!(windows) { "codex-acp.cmd" } else { "codex-acp" });
+        let cli = dir
+            .path()
+            .join(if cfg!(windows) { "codex.cmd" } else { "codex" });
+        let adapter = dir.path().join(if cfg!(windows) {
+            "codex-acp.cmd"
+        } else {
+            "codex-acp"
+        });
         std::fs::write(&cli, b"not executed").unwrap();
         let path = std::env::join_paths([dir.path()]).unwrap();
         assert_eq!(find_installed_program("codex", &path), Some(cli));
         assert!(find_installed_program("codex-acp", &path).is_none());
         let package = Some("@agentclientprotocol/codex-acp");
-        assert_eq!(discovery_details(false, false, Some(true), package)["status"], "cliOnly");
-        assert_eq!(discovery_details(true, false, Some(true), package)["status"], "configuredPathUnavailable");
-        assert_eq!(discovery_details(false, false, Some(false), package)["status"], "adapterMissing");
+        assert_eq!(
+            discovery_details(false, false, Some(true), package)["status"],
+            "cliOnly"
+        );
+        assert_eq!(
+            discovery_details(true, false, Some(true), package)["status"],
+            "configuredPathUnavailable"
+        );
+        assert_eq!(
+            discovery_details(false, false, Some(false), package)["status"],
+            "adapterMissing"
+        );
         std::fs::write(&adapter, b"not executed").unwrap();
         assert_eq!(find_installed_program("codex-acp", &path), Some(adapter));
-        assert_eq!(discovery_details(false, true, Some(true), package)["status"], "available");
+        assert_eq!(
+            discovery_details(false, true, Some(true), package)["status"],
+            "available"
+        );
         assert!(discovery_details(false, false, None, None)["adapterPackage"].is_null());
     }
 
@@ -1767,19 +1878,34 @@ mod tests {
                 loop {
                     let status = owner.named_status(id).expect("missing management run");
                     let phase = status["phase"].as_str().unwrap_or_default();
-                    assert!(!matches!(phase, "failed" | "stopped"), "adapter did not become ready");
+                    assert!(
+                        !matches!(phase, "failed" | "stopped"),
+                        "adapter did not become ready"
+                    );
                     if phase == "ready" {
                         return status;
                     }
-                    assert_eq!(status["permissions"].as_array().map(Vec::len), Some(0),
-                        "diagnostic requested unexpected permission");
+                    assert_eq!(
+                        status["permissions"].as_array().map(Vec::len),
+                        Some(0),
+                        "diagnostic requested unexpected permission"
+                    );
                     tokio::time::sleep(Duration::from_millis(25)).await;
                 }
-            }).await.expect("management run readiness deadline")
+            })
+            .await
+            .expect("management run readiness deadline")
         }
 
-        fn text_chunks(owner: &ManagementAgent, generation: &str, replay: bool, kind: &str) -> String {
-            let run = owner.exact(generation).expect("missing management generation");
+        fn text_chunks(
+            owner: &ManagementAgent,
+            generation: &str,
+            replay: bool,
+            kind: &str,
+        ) -> String {
+            let run = owner
+                .exact(generation)
+                .expect("missing management generation");
             let s = state(&run.shared);
             let mut text = String::new();
             for item in &s.events {
@@ -1799,7 +1925,9 @@ mod tests {
         }
 
         fn completed(owner: &ManagementAgent, generation: &str, turn: &str) -> bool {
-            let run = owner.exact(generation).expect("missing management generation");
+            let run = owner
+                .exact(generation)
+                .expect("missing management generation");
             state(&run.shared).events.iter().any(|item| {
                 item.value["kind"] == "promptFinished"
                     && item.value["turnId"] == turn
@@ -1827,10 +1955,19 @@ mod tests {
         let nonce = format!("ALERA-DIAGNOSTIC-{}", uuid::Uuid::new_v4().simple());
 
         let store = RuntimeStore::open(&db).await.unwrap();
-        let record = store.create_management_session(&id, provider, "Restart diagnostic", false)
-            .await.unwrap();
+        let record = store
+            .create_management_session(&id, provider, "Restart diagnostic", false)
+            .await
+            .unwrap();
         let mut first = ManagementAgent::default();
-        first.start_named(&record, store.clone(), Some(executable.clone()), cwd.clone(), || {})
+        first
+            .start_named(
+                &record,
+                store.clone(),
+                Some(executable.clone()),
+                cwd.clone(),
+                || {},
+            )
             .unwrap();
         let status = ready(&first, &id).await;
         let first_generation = status["generation"].as_str().unwrap().to_owned();
@@ -1840,49 +1977,82 @@ mod tests {
             "This is an isolated memory diagnostic. Remember the exact token {nonce}. Use no tools. Reply only with the token, without explanation."
         )).unwrap()["turnId"].as_str().unwrap().to_owned();
         ready(&first, &id).await;
-        assert!(completed(&first, &first_generation, &turn), "first prompt did not complete");
-        assert!(text_chunks(&first, &first_generation, false, "agent_message_chunk").trim() == nonce,
-            "initial reply did not match diagnostic token");
+        assert!(
+            completed(&first, &first_generation, &turn),
+            "first prompt did not complete"
+        );
+        assert!(
+            text_chunks(&first, &first_generation, false, "agent_message_chunk").trim() == nonce,
+            "initial reply did not match diagnostic token"
+        );
         shutdown(&mut first, &first_generation).await;
         drop(first);
         drop(store);
 
         let reopened = RuntimeStore::open(&db).await.unwrap();
-        let saved = reopened.management_session(&id).await.unwrap().expect("missing saved session");
+        let saved = reopened
+            .management_session(&id)
+            .await
+            .unwrap()
+            .expect("missing saved session");
         assert!(saved.native_session_id.as_deref() == Some(native_id.as_str()));
         assert!(saved.last_generation.as_deref() == Some(first_generation.as_str()));
         let history = reopened.management_history_page(&id, 0, 128).await.unwrap();
-        assert!(history["items"].as_array().unwrap().iter().any(|item| {
-            item["event"]["kind"] == "userPrompt"
-                && item["event"]["text"].as_str().is_some_and(|text| text.contains(&nonce))
-        }), "missing persisted first prompt");
-        println!("MANAGEMENT_ACP_RESTART firstPrompt=true firstGraceful=true historyPersisted=true");
+        assert!(
+            history["items"].as_array().unwrap().iter().any(|item| {
+                item["event"]["kind"] == "userPrompt"
+                    && item["event"]["text"]
+                        .as_str()
+                        .is_some_and(|text| text.contains(&nonce))
+            }),
+            "missing persisted first prompt"
+        );
+        println!(
+            "MANAGEMENT_ACP_RESTART firstPrompt=true firstGraceful=true historyPersisted=true"
+        );
 
         let mut second = ManagementAgent::default();
-        second.start_named(&saved, reopened.clone(), Some(executable), cwd, || {}).unwrap();
+        second
+            .start_named(&saved, reopened.clone(), Some(executable), cwd, || {})
+            .unwrap();
         let status = ready(&second, &id).await;
         let generation = status["generation"].as_str().unwrap().to_owned();
         assert!(generation != first_generation);
         assert!(status["sessionId"].as_str() == Some(native_id.as_str()));
         assert!(second.prompt(&first_generation, "stale".into()).is_err());
-        assert!(text_chunks(&second, &generation, true, "user_message_chunk").contains(&nonce),
-            "original prompt not replayed");
-        assert!(text_chunks(&second, &generation, true, "agent_message_chunk").contains(&nonce),
-            "original reply not replayed");
+        assert!(
+            text_chunks(&second, &generation, true, "user_message_chunk").contains(&nonce),
+            "original prompt not replayed"
+        );
+        assert!(
+            text_chunks(&second, &generation, true, "agent_message_chunk").contains(&nonce),
+            "original reply not replayed"
+        );
         let turn = second.prompt(&generation,
             "Return only the exact token from my previous diagnostic message. Use no tools and no explanation.".into()
         ).unwrap()["turnId"].as_str().unwrap().to_owned();
         ready(&second, &id).await;
-        assert!(completed(&second, &generation, &turn), "recall prompt did not complete");
-        assert!(text_chunks(&second, &generation, false, "agent_message_chunk").trim() == nonce,
-            "resumed reply did not recall the token");
+        assert!(
+            completed(&second, &generation, &turn),
+            "recall prompt did not complete"
+        );
+        assert!(
+            text_chunks(&second, &generation, false, "agent_message_chunk").trim() == nonce,
+            "resumed reply did not recall the token"
+        );
         shutdown(&mut second, &generation).await;
         let records = reopened.list_management_sessions(true).await.unwrap();
         assert_eq!(records.len(), 1);
         assert!(records[0].native_session_id.as_deref() == Some(native_id.as_str()));
         let page = reopened.management_history_page(&id, 0, 128).await.unwrap();
         let items = page["items"].as_array().unwrap();
-        assert_eq!(items.iter().filter(|item| item["event"]["kind"] == "userPrompt").count(), 2);
+        assert_eq!(
+            items
+                .iter()
+                .filter(|item| item["event"]["kind"] == "userPrompt")
+                .count(),
+            2
+        );
         assert!(!items.iter().any(|item| item["event"]["replay"] == true));
         println!("MANAGEMENT_ACP_RESTART sameNativeId=true newGeneration=true replayVerified=true recallExact=true secondGraceful=true replayNotDuplicated=true");
     }
@@ -2009,7 +2179,10 @@ mod tests {
         assert!(!page.to_string().contains("rawInput"));
         assert!(!page.to_string().contains("private "));
         assert_eq!(items[1]["event"]["update"]["toolKind"], "read");
-        assert_eq!(items[1]["event"]["update"]["resultSummary"], json!({"text":1,"diff":1,"terminal":0,"other":0}));
+        assert_eq!(
+            items[1]["event"]["update"]["resultSummary"],
+            json!({"text":1,"diff":1,"terminal":0,"other":0})
+        );
         assert_eq!(items[1]["event"]["update"]["rawOutputReported"], true);
         assert_eq!(items[2]["event"]["update"]["content"]["text"], "reply");
     }
@@ -2162,7 +2335,10 @@ mod tests {
             serde_json::from_str(&line).unwrap()
         }
         async fn write_rpc<W: AsyncWrite + Unpin>(writer: &mut W, message: Value) {
-            writer.write_all(format!("{}\n", message).as_bytes()).await.unwrap();
+            writer
+                .write_all(format!("{}\n", message).as_bytes())
+                .await
+                .unwrap();
         }
         fn title_update(native: &str, title: &str) -> Value {
             json!({"jsonrpc":"2.0","method":"session/update","params":{

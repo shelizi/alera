@@ -641,6 +641,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   }
 
   String get _phase => _status['phase'] as String? ?? 'loading';
+  bool get _configPending => _status['configChangePending'] == true;
   bool get _active => !['stopped', 'failed', 'loading'].contains(_phase);
   bool _isCurrent(String id, int epoch) =>
       mounted && !_disposed && _sessionId == id && _selectionEpoch == epoch;
@@ -1255,9 +1256,29 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           ? widget.mobileAccess!
           : managementJson((await widget.client.preferences())['preferences']);
       if (!mounted || !_canControl) return;
-      final defaultProvider = values['defaultProvider'] as String?;
+      var defaultProvider = values['defaultProvider'] as String?;
       ManagementJson? proposal;
-      if (!chooseAgent && defaultProvider != null) {
+      if (!chooseAgent) {
+        if (defaultProvider == null) {
+          await _loadPreferences();
+          if (!mounted || !_canControl) return;
+          defaultProvider = _prefProvider;
+          if (defaultProvider == null) {
+            final available = _providers
+                .where((p) => _mobile || p['available'] == true)
+                .map((p) => p['provider'])
+                .whereType<String>()
+                .toList();
+            final current = _record?['provider'];
+            defaultProvider = available.contains(current)
+                ? current as String
+                : available.firstOrNull;
+          }
+        }
+        if (defaultProvider == null) {
+          setState(() => _error = 'No available management Agent.');
+          return;
+        }
         proposal = {
           'provider': defaultProvider,
           'title': 'New session',
@@ -1352,6 +1373,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   Future<void> _send(ManagementScope scope) async {
     if (!_canControl ||
         !_fresh ||
+        _configPending ||
         _sessionId != scope.sessionId ||
         _generation != scope.generation)
       return;
@@ -1383,6 +1405,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     return !_busy &&
         _canControl &&
         _fresh &&
+        !_configPending &&
         _sessionId != null &&
         record != null &&
         record['archived'] != true &&
@@ -2338,6 +2361,102 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     );
   }
 
+  Widget _modelSelectors(ManagementScope? scope, bool archived) {
+    final options = managementItems(_status['configOptions']);
+    final enabled =
+        _fresh &&
+        _canControl &&
+        !_busy &&
+        !_configPending &&
+        !archived &&
+        _phase == 'ready' &&
+        scope != null;
+    final error = _status['configChangeError'];
+    if (options.isEmpty && !_configPending && error == null) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final option in options)
+            if (option['id'] is String &&
+                option['name'] is String &&
+                option['currentValue'] is String)
+              PopupMenuButton<String>(
+                key: ValueKey('management-config-${option['id']}'),
+                enabled: enabled,
+                tooltip: option['name'] as String,
+                initialValue: option['currentValue'] as String,
+                itemBuilder: (context) => [
+                  for (final choice in managementItems(option['options']))
+                    if (choice['value'] is String && choice['name'] is String)
+                      PopupMenuItem(
+                        value: choice['value'] as String,
+                        child: Text(choice['name'] as String),
+                      ),
+                ],
+                onSelected: (value) {
+                  if (scope == null ||
+                      !_fresh ||
+                      !_canControl ||
+                      _configPending ||
+                      _busy ||
+                      _phase != 'ready' ||
+                      _sessionId != scope.sessionId ||
+                      _generation != scope.generation ||
+                      value == option['currentValue'])
+                    return;
+                  unawaited(
+                    _run(() async {
+                      final reply = await widget.client.setConfigOption(
+                        scope,
+                        option['id'] as String,
+                        value,
+                      );
+                      if (reply['accepted'] != true) {
+                        throw const FormatException(
+                          'Configuration change not admitted',
+                        );
+                      }
+                    }),
+                  );
+                },
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 220),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Theme.of(context).dividerColor),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          "${option['name']}: ${managementItems(option['options']).where((c) => c['value'] == option['currentValue']).firstOrNull?['name'] ?? option['currentValue']}",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const Icon(Icons.arrow_drop_down, size: 16),
+                    ],
+                  ),
+                ),
+              ),
+          if (_configPending) const ManagementText('Changing model settings…'),
+          if (error is String) ManagementText(error),
+        ],
+      ),
+    );
+  }
+
   Widget _conversation() {
     final id = _sessionId;
     final record = _record;
@@ -2601,6 +2720,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                   message: managementText(context, 'MCP connected'),
                   child: const Icon(Icons.link, size: 16),
                 ),
+              if (_fresh &&
+                  _phase == 'ready' &&
+                  _status.containsKey('configOptions') &&
+                  managementItems(_status['configOptions']).isEmpty &&
+                  !_configPending)
+                Tooltip(
+                  message: managementText(
+                    context,
+                    'Model selection unavailable',
+                  ),
+                  child: const Icon(Icons.info_outline, size: 16),
+                ),
               if (messages.isNotEmpty)
                 IconButton(
                   tooltip: managementText(context, 'Jump to latest message'),
@@ -2649,6 +2780,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             ],
           ),
         ),
+        _modelSelectors(scope, archived),
         if (recoveryRequired)
           const Padding(
             padding: EdgeInsets.all(8),

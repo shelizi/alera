@@ -247,6 +247,168 @@ pub fn cancel(session: &str) -> Result<Value, ProtocolError> {
         "params":{"sessionId":session_id(&json!(session))?}}))
 }
 
+/// Bounded, display-safe projection of provider-advertised model settings.
+/// Never treat arbitrary session modes (including permission modes) as models.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagementConfigOption {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub current_value: String,
+    pub options: Vec<ManagementConfigChoice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ManagementConfigChoice {
+    pub value: String,
+    pub name: String,
+}
+
+fn config_text(value: &Value, max: usize) -> Option<String> {
+    value
+        .as_str()
+        .filter(|s| !s.trim().is_empty() && s.len() <= max && !s.chars().any(char::is_control))
+        .map(str::to_owned)
+}
+
+/// The whole list is a snapshot, not a delta. Drop ambiguous selectors and
+/// bound the number/size of values before exposing them to any client.
+pub fn management_config_options(value: &Value) -> Vec<ManagementConfigOption> {
+    let Some(rows) = value.as_array().filter(|a| a.len() <= 64) else {
+        return Vec::new();
+    };
+    let mut result = Vec::new();
+    for row in rows {
+        let Some(category) = row["category"]
+            .as_str()
+            .filter(|s| matches!(*s, "model" | "thought_level" | "model_config" | "speed"))
+        else {
+            continue;
+        };
+        if row["type"] != "select" {
+            continue;
+        }
+        let (Some(id), Some(name), Some(current_value)) = (
+            config_text(&row["id"], 256),
+            config_text(&row["name"], 256),
+            config_text(&row["currentValue"], 1024),
+        ) else {
+            continue;
+        };
+        if rows.iter().filter(|r| r["id"] == row["id"]).count() != 1 {
+            continue;
+        }
+        let Some(raw) = row["options"]
+            .as_array()
+            .filter(|a| !a.is_empty() && a.len() <= 128)
+        else {
+            continue;
+        };
+        let grouped = raw[0].get("group").is_some();
+        let mut choices = Vec::new();
+        let mut valid = true;
+        let mut seen = std::collections::BTreeSet::new();
+        for entry in raw {
+            let entries = if grouped {
+                if config_text(&entry["group"], 256).is_none()
+                    || config_text(&entry["name"], 256).is_none()
+                {
+                    valid = false;
+                    break;
+                }
+                let Some(children) = entry["options"].as_array() else {
+                    valid = false;
+                    break;
+                };
+                children.as_slice()
+            } else {
+                if entry.get("group").is_some() {
+                    valid = false;
+                    break;
+                }
+                std::slice::from_ref(entry)
+            };
+            for item in entries {
+                let (Some(value), Some(name)) = (
+                    config_text(&item["value"], 1024),
+                    config_text(&item["name"], 256),
+                ) else {
+                    valid = false;
+                    break;
+                };
+                if choices.len() >= 128 || !seen.insert(value.clone()) {
+                    valid = false;
+                    break;
+                }
+                choices.push(ManagementConfigChoice { value, name });
+            }
+            if !valid {
+                break;
+            }
+        }
+        if valid && seen.contains(&current_value) {
+            result.push(ManagementConfigOption {
+                id,
+                name,
+                category: category.to_owned(),
+                current_value,
+                options: choices,
+            });
+        }
+    }
+    // Cap the total projected payload (including Unicode labels) rather than
+    // forwarding arbitrary metadata or oversize provider configurations.
+    if serde_json::to_vec(&result).map_or(true, |v| v.len() > 128 * 1024) {
+        return Vec::new();
+    }
+    result
+}
+
+pub fn management_config_allows(options: &[ManagementConfigOption], id: &str, value: &str) -> bool {
+    options
+        .iter()
+        .any(|option| option.id == id && option.options.iter().any(|choice| choice.value == value))
+}
+
+pub fn set_management_config_option(
+    id: u64,
+    session: &str,
+    config_id: &str,
+    value: &str,
+) -> Result<Value, ProtocolError> {
+    let session = session_id(&json!(session))?;
+    if config_text(&json!(config_id), 256).is_none() || config_text(&json!(value), 1024).is_none() {
+        return Err(ProtocolError::InvalidEnvelope);
+    }
+    Ok(request(
+        id,
+        "session/set_config_option",
+        json!({
+            "sessionId":session,"configId":config_id,"value":value
+        }),
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn management_config_selection_is_bounded_and_session_scoped() {
+    let model = json!({"id":"model","name":"Model","category":"model","type":"select",
+        "currentValue":"a","options":[{"value":"a","name":"A"},{"value":"b","name":"B"}]});
+    let options = management_config_options(&json!([model.clone()]));
+    assert_eq!(options.len(), 1);
+    assert!(management_config_allows(&options, "model", "b"));
+    assert!(!management_config_allows(&options, "model", "unknown"));
+    assert!(management_config_options(&json!([model.clone(), model.clone()])).is_empty());
+    let mut invalid = model.clone();
+    invalid["category"] = json!("mode");
+    assert!(management_config_options(&json!([invalid])).is_empty());
+    assert_eq!(
+        set_management_config_option(5, "native", "model", "b").unwrap()["params"],
+        json!({"sessionId":"native","configId":"model","value":"b"})
+    );
+}
+
 /// Decode only a bounded, complete newline-delimited JSON-RPC message.
 /// Stderr/log output must use a different stream; no ANSI interpretation.
 pub fn decode(frame: &[u8]) -> Result<Incoming, ProtocolError> {
