@@ -1,6 +1,7 @@
 use anyhow::{anyhow, bail, Result};
 use sqlx::Row;
 
+use super::orchestration_dispatch_store::{gate_from_row, GATE_COLUMNS};
 use super::orchestration_message_store::orchestration_id;
 use super::{OrchestrationDecisionGate, OrchestrationDispatchContext, RuntimeStore};
 
@@ -67,22 +68,17 @@ impl RuntimeStore {
     /// Resolved gates on tasks that are still stalled, i.e. decisions the
     /// coordinator has not acted on yet.
     pub async fn resolved_stall_gates(&self) -> Result<Vec<OrchestrationDecisionGate>> {
-        let rows = sqlx::query(
-            "SELECT g.id FROM orchestrationDecisionGates g \
-             JOIN orchestrationTasks t ON t.id = g.task_id \
-             WHERE g.status = 'resolved' AND t.status = 'stalled' \
-             ORDER BY g.resolved_at ASC",
-        )
+        // Start from the indexed stalled-task set and load each matching
+        // gate exactly once, including its resolution.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {GATE_COLUMNS} FROM orchestrationDecisionGates \
+             WHERE status = 'resolved' AND task_id IN ( \
+                 SELECT id FROM orchestrationTasks WHERE status = 'stalled') \
+             ORDER BY resolved_at ASC"
+        )))
         .fetch_all(self.pool())
         .await?;
-        let mut gates = Vec::new();
-        for row in rows {
-            let id: String = row.try_get("id")?;
-            if let Some(gate) = self.orchestration_gate_by_id(&id).await? {
-                gates.push(gate);
-            }
-        }
-        Ok(gates)
+        rows.into_iter().map(gate_from_row).collect()
     }
 
     /// Returns a stalled dispatch to `dispatched` and refreshes its lease, so

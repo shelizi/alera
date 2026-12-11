@@ -108,6 +108,12 @@ pub(super) const ORCHESTRATION_SCHEMA: &[&str] = &[
     // Completed history can grow indefinitely without expanding this index.
     "CREATE INDEX IF NOT EXISTS orchestrationDispatchActiveHandleIdx ON orchestrationDispatchContexts(assignee_handle)
         WHERE status IN ('pending','dispatched','awaiting_acceptance','stalled');",
+    // Deadline ranges exclude inactive history and avoid scanning each
+    // active context on every coordinator tick.
+    "CREATE INDEX IF NOT EXISTS orchestrationDispatchAcceptanceDeadlineIdx ON orchestrationDispatchContexts(dispatched_at, id)
+        WHERE status = 'awaiting_acceptance';",
+    "CREATE INDEX IF NOT EXISTS orchestrationDispatchActivityDeadlineIdx ON orchestrationDispatchContexts(COALESCE(last_activity_at, accepted_at, dispatched_at))
+        WHERE status = 'dispatched';",
     "CREATE TABLE IF NOT EXISTS orchestrationDecisionGates (
         id TEXT PRIMARY KEY,
         task_id TEXT NOT NULL,
@@ -120,6 +126,8 @@ pub(super) const ORCHESTRATION_SCHEMA: &[&str] = &[
         resolved_at TEXT
     );",
     "CREATE INDEX IF NOT EXISTS orchestrationGatesTaskIdx ON orchestrationDecisionGates(task_id);",
+    "CREATE INDEX IF NOT EXISTS orchestrationGatesPendingTaskIdx ON orchestrationDecisionGates(task_id)
+        WHERE status = 'pending';",
     "CREATE TABLE IF NOT EXISTS orchestrationCoordinatorRuns (
         id TEXT PRIMARY KEY,
         spec TEXT NOT NULL,

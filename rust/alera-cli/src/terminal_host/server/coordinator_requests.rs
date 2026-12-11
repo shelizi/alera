@@ -1,7 +1,6 @@
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
-    OrchestrationCoordinatorStatus, OrchestrationGateStatus, OrchestrationMessageType,
-    OrchestrationTaskStatus,
+    OrchestrationCoordinatorStatus, OrchestrationMessageType, OrchestrationTaskStatus,
 };
 use serde_json::{json, Value};
 
@@ -439,37 +438,9 @@ impl ServerActor {
 
     /// Invariant: a task with a pending gate stays blocked.
     async fn coordinator_assert_gate_blocks(&mut self) -> anyhow::Result<()> {
-        let pending_gates = self
-            .runtime_store
-            .list_orchestration_gates(None, Some(OrchestrationGateStatus::Pending))
+        self.runtime_store
+            .repair_pending_orchestration_gate_blocks()
             .await?;
-        for gate in pending_gates {
-            if let Some(task) = self
-                .runtime_store
-                .orchestration_task_by_id(&gate.task_id)
-                .await?
-            {
-                // A stalled task keeps its status while its stall gate is
-                // pending. Flipping it to blocked would close the dispatch and
-                // claim the worker stopped, which is exactly what a stall
-                // cannot assert.
-                if task.status != OrchestrationTaskStatus::Blocked
-                    && task.status != OrchestrationTaskStatus::Completed
-                    && task.status != OrchestrationTaskStatus::Failed
-                    && task.status != OrchestrationTaskStatus::Cancelled
-                    && task.status != OrchestrationTaskStatus::Stalled
-                {
-                    let _ = self
-                        .runtime_store
-                        .update_orchestration_task_status(
-                            &task.id,
-                            OrchestrationTaskStatus::Blocked,
-                            None,
-                        )
-                        .await;
-                }
-            }
-        }
         Ok(())
     }
 

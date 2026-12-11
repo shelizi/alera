@@ -20,7 +20,18 @@ const DISPATCH_COLUMNS: &str = "id, task_id, assignee_handle, status, failure_co
      coordinator_handle, accepted_at, last_activity_at, context_token_hash, completion_policy, \
      terminal_policy, startup_error, agent_profile, agent_quota_group";
 
-const GATE_COLUMNS: &str =
+// Both indexes are installed by RuntimeStore::open, including old databases.
+// SQLite can otherwise favor the generic status index over the more selective
+// partial deadline index when no ANALYZE statistics are available.
+pub(super) const EXPIRED_ACTIVITY_EXISTS_SQL: &str =
+    "SELECT EXISTS(SELECT 1 FROM orchestrationDispatchContexts \
+     INDEXED BY orchestrationDispatchActivityDeadlineIdx \
+     WHERE status = 'dispatched' AND COALESCE(last_activity_at, accepted_at, dispatched_at) < ?)";
+pub(super) const EXPIRED_ACCEPTANCE_IDS_SQL: &str = "SELECT id FROM orchestrationDispatchContexts \
+     INDEXED BY orchestrationDispatchAcceptanceDeadlineIdx \
+     WHERE status = 'awaiting_acceptance' AND dispatched_at < ?";
+
+pub(super) const GATE_COLUMNS: &str =
     "id, task_id, question, options, status, resolution, created_at, resolved_at";
 
 fn dispatch_from_row(row: SqliteRow) -> Result<OrchestrationDispatchContext> {
@@ -51,7 +62,7 @@ fn dispatch_from_row(row: SqliteRow) -> Result<OrchestrationDispatchContext> {
     })
 }
 
-fn gate_from_row(row: SqliteRow) -> Result<OrchestrationDecisionGate> {
+pub(super) fn gate_from_row(row: SqliteRow) -> Result<OrchestrationDecisionGate> {
     let status_raw: String = row.try_get("status")?;
     let options_raw: String = row.try_get("options")?;
     Ok(OrchestrationDecisionGate {
@@ -453,19 +464,45 @@ impl RuntimeStore {
         dispatch_id: &str,
         error: &str,
     ) -> Result<OrchestrationDispatchContext> {
-        let mut tx = self.pool().begin().await?;
+        self.fail_orchestration_startup_checked(dispatch_id, error, None)
+            .await?
+            .ok_or_else(|| anyhow!("dispatch context not found: {dispatch_id}"))
+    }
+
+    // The deadline scan is only a hint: acceptance can win the race before
+    // we acquire the write reservation. Explicit failures retain their
+    // original idempotency/error contract; expired candidates can be skipped.
+    async fn fail_orchestration_startup_checked(
+        &self,
+        dispatch_id: &str,
+        error: &str,
+        threshold_iso: Option<&str>,
+    ) -> Result<Option<OrchestrationDispatchContext>> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DISPATCH_COLUMNS} FROM orchestrationDispatchContexts WHERE id = ?"
         )))
         .bind(dispatch_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let ctx = row
-            .map(dispatch_from_row)
-            .transpose()?
-            .ok_or_else(|| anyhow!("dispatch context not found: {dispatch_id}"))?;
+        let Some(ctx) = row.map(dispatch_from_row).transpose()? else {
+            if threshold_iso.is_some() {
+                tx.rollback().await?;
+                return Ok(None);
+            }
+            bail!("dispatch context not found: {dispatch_id}");
+        };
+        if let Some(threshold) = threshold_iso {
+            if ctx.status != OrchestrationDispatchStatus::AwaitingAcceptance
+                || !ctx.dispatched_at.as_deref().is_some_and(|at| at < threshold)
+            {
+                tx.rollback().await?;
+                return Ok(None);
+            }
+        }
         if ctx.status == OrchestrationDispatchStatus::StartupFailed {
-            return Ok(ctx);
+            tx.rollback().await?;
+            return Ok(Some(ctx));
         }
         if ctx.status != OrchestrationDispatchStatus::AwaitingAcceptance {
             bail!("dispatch {dispatch_id} is not awaiting acceptance");
@@ -487,10 +524,15 @@ impl RuntimeStore {
         .bind(&ctx.task_id)
         .execute(&mut *tx)
         .await?;
+        let updated = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {DISPATCH_COLUMNS} FROM orchestrationDispatchContexts WHERE id = ?"
+        )))
+        .bind(dispatch_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let updated = dispatch_from_row(updated)?;
         tx.commit().await?;
-        self.orchestration_dispatch_by_id(dispatch_id)
-            .await?
-            .ok_or_else(|| anyhow!("dispatch context not found after startup failure"))
+        Ok(Some(updated))
     }
 
     pub async fn complete_orchestration_dispatch(
@@ -564,19 +606,32 @@ impl RuntimeStore {
         &self,
         threshold_iso: &str,
     ) -> Result<Vec<OrchestrationDispatchContext>> {
+        // Most ticks have no expired lease. Probe the deadline index without
+        // competing with activity writers for SQLite's write reservation.
+        let due: i64 = sqlx::query_scalar(EXPIRED_ACTIVITY_EXISTS_SQL)
+            .bind(threshold_iso)
+            .fetch_one(self.pool())
+            .await?;
+        if due == 0 {
+            return Ok(Vec::new());
+        }
+        // Activity persistence can run off the actor. Recheck the lease
+        // under a write reservation, so a refreshed/finished dispatch
+        // cannot be marked stalled from an obsolete read snapshot.
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DISPATCH_COLUMNS} FROM orchestrationDispatchContexts \
+             INDEXED BY orchestrationDispatchActivityDeadlineIdx \
              WHERE status = 'dispatched' AND COALESCE(last_activity_at, accepted_at, dispatched_at) < ?"
         )))
         .bind(threshold_iso)
-        .fetch_all(self.pool())
+        .fetch_all(&mut *tx)
         .await?;
         let contexts: Vec<_> = rows
             .into_iter()
             .map(dispatch_from_row)
             .collect::<Result<_>>()?;
         for ctx in &contexts {
-            let mut tx = self.pool().begin().await?;
             sqlx::query(
                 "UPDATE orchestrationDispatchContexts SET status = 'stalled' WHERE id = ? AND status = 'dispatched'",
             )
@@ -589,8 +644,8 @@ impl RuntimeStore {
             .bind(&ctx.task_id)
             .execute(&mut *tx)
             .await?;
-            tx.commit().await?;
         }
+        tx.commit().await?;
         Ok(contexts)
     }
 
@@ -598,23 +653,22 @@ impl RuntimeStore {
         &self,
         threshold_iso: &str,
     ) -> Result<Vec<OrchestrationDispatchContext>> {
-        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {DISPATCH_COLUMNS} FROM orchestrationDispatchContexts \
-             WHERE status = 'awaiting_acceptance' AND dispatched_at < ?"
-        )))
-        .bind(threshold_iso)
-        .fetch_all(self.pool())
-        .await?;
-        let contexts: Vec<_> = rows
-            .into_iter()
-            .map(dispatch_from_row)
-            .collect::<Result<_>>()?;
-        let mut expired = Vec::with_capacity(contexts.len());
-        for ctx in contexts {
-            expired.push(
-                self.fail_orchestration_startup(&ctx.id, "dispatch acceptance timed out")
-                    .await?,
-            );
+        let ids: Vec<String> = sqlx::query_scalar(EXPIRED_ACCEPTANCE_IDS_SQL)
+            .bind(threshold_iso)
+            .fetch_all(self.pool())
+            .await?;
+        let mut expired = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(ctx) = self
+                .fail_orchestration_startup_checked(
+                    &id,
+                    "dispatch acceptance timed out",
+                    Some(threshold_iso),
+                )
+                .await?
+            {
+                expired.push(ctx);
+            }
         }
         Ok(expired)
     }
@@ -664,6 +718,57 @@ impl RuntimeStore {
     }
 
     // --- Decision gates ---
+
+    /// Restore the pending-gate invariant without fetching gate questions,
+    /// task specs, results, or already-blocked/stalled tasks. The usual
+    /// no-op tick is read-only; repairs and dispatch closure are atomic.
+    pub async fn repair_pending_orchestration_gate_blocks(&self) -> Result<usize> {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT g.task_id FROM orchestrationDecisionGates g \
+             JOIN orchestrationTasks t ON t.id = g.task_id \
+             WHERE g.status = 'pending' AND t.status NOT IN ('blocked','completed','failed','cancelled','stalled')",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        if ids.is_empty() {
+            return Ok(0);
+        }
+
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut repaired = 0;
+        for id in ids {
+            // A gate can resolve or a worker can finish before the write
+            // transaction begins. Never overwrite a newer terminal state.
+            let changed = sqlx::query(
+                "UPDATE orchestrationTasks SET status = 'blocked' WHERE id = ? \
+                 AND status NOT IN ('blocked','completed','failed','cancelled','stalled') \
+                 AND EXISTS (SELECT 1 FROM orchestrationDecisionGates \
+                     WHERE task_id = ? AND status = 'pending')",
+            )
+            .bind(&id)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            if changed.rows_affected() == 0 {
+                continue;
+            }
+            // Match update_orchestration_task_status(Blocked, None): keep
+            // the existing result and failure reason, but close active
+            // contexts. A stalled task was excluded above.
+            sqlx::query(
+                "UPDATE orchestrationDispatchContexts \
+                 SET status = 'failed', last_failure = COALESCE(last_failure, 'task status changed to blocked'), \
+                     completed_at = datetime('now') \
+                 WHERE task_id = ? AND status IN ('pending','dispatched','awaiting_acceptance','stalled')",
+            )
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            repaired += 1;
+        }
+        tx.commit().await?;
+        Ok(repaired)
+    }
 
     /// Creates a gate: blocks the task and completes its active dispatch so
     /// the worker terminal is released while the question is pending.

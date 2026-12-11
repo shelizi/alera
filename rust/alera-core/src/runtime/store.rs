@@ -326,7 +326,10 @@ impl RuntimeStore {
             "orchestrationDispatchTaskIdx",
             "orchestrationDispatchStatusIdx",
             "orchestrationDispatchActiveHandleIdx",
+            "orchestrationDispatchAcceptanceDeadlineIdx",
+            "orchestrationDispatchActivityDeadlineIdx",
             "orchestrationGatesTaskIdx",
+            "orchestrationGatesPendingTaskIdx",
         ] {
             sqlx::query(sqlx::AssertSqlSafe(format!("DROP INDEX IF EXISTS {index}")))
                 .execute(&mut *tx)
