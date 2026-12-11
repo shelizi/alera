@@ -50,6 +50,38 @@ fn gateway_projection(settings: &Value) -> Option<Value> {
         "remoteAccessEnabled":settings["remoteAccessEnabled"].as_bool()?}))
 }
 
+// Relay presence is a read-only snapshot, not part of the local pairing
+// inventory. Never forward credentials or derive local device permissions.
+// Missing or invalid snapshots are unknown, not an empty device list.
+fn relay_presence_projection(data: &Value) -> Option<Vec<Value>> {
+    let rows = data.get("connectedRelayDevices")?.as_array()?;
+    if rows.len() > 512 {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut devices = Vec::with_capacity(rows.len());
+    for row in rows {
+        let id = safe_text(&row["id"], 128)?;
+        if row["transport"] != "relay" || !seen.insert(id) {
+            return None;
+        }
+        let timestamp = |value: &Value| -> Option<Value> {
+            if value.is_null() {
+                return Some(Value::Null);
+            }
+            let text = safe_text(value, 64)?;
+            chrono::DateTime::parse_from_rfc3339(text).ok()?;
+            Some(json!(text))
+        };
+        devices.push(json!({
+            "displayName": safe_text(&row["displayName"], 256)?,
+            "connectedAt": timestamp(&row["connectedAt"])?,
+            "lastSeenAt": timestamp(&row["lastSeenAt"])?
+        }));
+    }
+    Some(devices)
+}
+
 fn mobile_projection(data: &Value, status: &Value) -> Option<Value> {
     let gateway = gateway_projection(&data["settings"])?;
     let mut devices = Vec::new();
@@ -76,7 +108,8 @@ fn mobile_projection(data: &Value, status: &Value) -> Option<Value> {
             "expiresAt":safe_text(&o["expiresAt"],64)?}));
     }
     Some(json!({"gateway":gateway,"gatewayRunning":status["mobileGatewayEnabled"].as_bool()?,
-        "devices":devices,"activePairings":offers}))
+        "devices":devices,"activePairings":offers,
+        "connectedRelayDevices":relay_presence_projection(data)}))
 }
 
 async fn mobile_status(client:&mut RuntimeHostRpcClient) -> Result<Value,String> {
@@ -233,12 +266,46 @@ mod tests{
         assert!(result["identity"].get("cloudBaseUrl").is_none());
     }
     #[test]
+    fn relay_presence_is_read_only_bounded_and_never_exports_credentials() {
+        let row = json!({
+            "id": "relay-peer-1",
+            "displayName": "Remote phone",
+            "transport": "relay",
+            "permission": "fullControl",
+            "connectedAt": "2026-12-11T00:00:00Z",
+            "lastSeenAt": "2026-12-11T00:01:00Z",
+            "deviceToken": "fixture-private"
+        });
+        assert_eq!(relay_presence_projection(&json!({"connectedRelayDevices":[row.clone()]})),
+            Some(vec![json!({
+                "displayName":"Remote phone",
+                "connectedAt":"2026-12-11T00:00:00Z",
+                "lastSeenAt":"2026-12-11T00:01:00Z"
+            })]));
+        assert_eq!(relay_presence_projection(&json!({"connectedRelayDevices":[]})), Some(vec![]));
+        assert_eq!(relay_presence_projection(&json!({})), None);
+        assert_eq!(relay_presence_projection(&json!({"connectedRelayDevices":[row.clone(),row.clone()]})), None);
+        assert_eq!(relay_presence_projection(&json!({"connectedRelayDevices":vec![row.clone();513]})), None);
+        let mut bad = row.clone();
+        bad["transport"] = json!("local");
+        assert_eq!(relay_presence_projection(&json!({"connectedRelayDevices":[bad]})), None);
+        let mut bad = row.clone();
+        bad["lastSeenAt"] = json!("not a timestamp");
+        assert_eq!(relay_presence_projection(&json!({"connectedRelayDevices":[bad]})), None);
+        let mut no_time = row;
+        no_time["connectedAt"] = Value::Null;
+        no_time["lastSeenAt"] = Value::Null;
+        assert_eq!(relay_presence_projection(&json!({"connectedRelayDevices":[no_time]})),
+            Some(vec![json!({"displayName":"Remote phone","connectedAt":null,"lastSeenAt":null})]));
+    }
+    #[test]
     fn local_mobile_projection_omits_all_credential_material(){
         let data=json!({"settings":{"enabled":true,"remoteAccessEnabled":false,"bindHost":"127.0.0.1","port":6768,"endpointMode":"loopback","netbirdEndpoint":"ip","serverPublicKeyB64":"KEY"},
         "devices":[{"id":"fixture","displayName":"Test phone","permission":"fullControl","pairedAt":"2026-01-01T00:00:00Z","revokedAt":null,"lastSeenAt":null,"deviceToken":"SECRET"}],
         "activePairings":[{"id":"offer","endpoint":"ws://127.0.0.1:6768","expectedDeviceName":null,"expiresAt":"2026-01-01T00:00:00Z","pairingSecret":"SECRET"}]});
         let result=mobile_projection(&data,&json!({"mobileGatewayEnabled":true})).unwrap();
         assert_eq!(result["devices"][0]["id"],"fixture");
+        assert!(result["connectedRelayDevices"].is_null());
         assert!(result["gatewayRunning"].as_bool().unwrap());
         assert!(!result.to_string().contains("SECRET"));
         assert!(!result.to_string().contains("KEY"));

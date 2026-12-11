@@ -101,6 +101,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mobile_relay_presence_controls_translate() {
+        for source in [
+            "Connected Remote Devices",
+            "Refresh to check current relay connections. Remote access is managed separately.",
+            "Remote device status unavailable.",
+            "No connected remote devices.",
+            "Connected at",
+            "Last seen",
+            "Unknown",
+        ] {
+            assert_eq!(tr(UiLocale::English, source), source);
+            for locale in [UiLocale::TraditionalChinese, UiLocale::SimplifiedChinese, UiLocale::Japanese] {
+                assert_ne!(tr(locale, source), source, "{source} {}", locale.tag());
+            }
+        }
+    }
+
+    #[test]
     fn workspace_replace_controls_translate() {
         for source in [
             "Replace with (empty deletes)", "Preview Replace", "Replace All", "Replace in file",
