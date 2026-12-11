@@ -39,7 +39,22 @@ class CodexTranscriptStatusWatcher(
       return;
     }
 
-    final previous = _watches.remove(event.terminalSessionId);
+    final turnId = _readString(event.payload, const <String>[
+      'turn_id',
+      'turnId',
+    ]);
+    final previous = _watches[event.terminalSessionId];
+    if (previous != null &&
+        previous.matchesActiveTurn(
+          transcriptPath: transcriptPath,
+          turnId: turnId,
+          workspaceId: event.workspaceId,
+          tabId: event.tabId,
+        )) {
+      // Repeated hooks for the same active explicit turn must retain the
+      // byte cursor, partial JSONL data, pending calls and subscription.
+      return;
+    }
     previous?.dispose();
     final watch = _CodexTranscriptWatch(
       statusSink: _statusSink,
@@ -47,7 +62,7 @@ class CodexTranscriptStatusWatcher(
       workspaceId: event.workspaceId,
       tabId: event.tabId,
       transcriptPath: transcriptPath,
-      turnId: _readString(event.payload, const <String>['turn_id', 'turnId']),
+      turnId: turnId,
       watchdogInterval: _watchdogInterval,
       appForeground: _appForeground,
     );

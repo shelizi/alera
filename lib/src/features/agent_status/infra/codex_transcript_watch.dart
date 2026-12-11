@@ -30,6 +30,19 @@ class _CodexTranscriptWatch({
   var _scanAgain = false;
   Completer<void>? _activeScan;
 
+  bool matchesActiveTurn({
+    required String transcriptPath,
+    required String? turnId,
+    required String workspaceId,
+    required String tabId,
+  }) =>
+      !_disposed &&
+      turnId != null &&
+      this.turnId == turnId &&
+      this.transcriptPath == transcriptPath &&
+      this.workspaceId == workspaceId &&
+      this.tabId == tabId;
+
   void start() {
     _foregroundSubscription = appForeground.changes.listen(_applyForeground);
     final file = File(transcriptPath);

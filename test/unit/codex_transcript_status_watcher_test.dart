@@ -206,6 +206,149 @@ void main() {
       expect(sink.events.single.payload['tool_input'], 'raw approval');
     });
 
+    test(
+      'duplicate explicit turn retains partial lines and pending tools',
+      () async {
+        String record(String type, Map<String, Object?> payload) =>
+            '${jsonEncode({'type': type, 'payload': payload})}\n';
+        final prompt = _event(
+          hookEventName: 'UserPromptSubmit',
+          payload: {'turn_id': 'turn-1', 'transcript_path': transcript.path},
+        );
+        transcript.writeAsStringSync(
+          record('event_msg', {'type': 'task_started', 'turn_id': 'turn-1'}),
+        );
+        watcher.observeHookEvent(prompt);
+        await watcher.scanNowForTesting('session-1');
+        final call = record('response_item', {
+          'type': 'function_call',
+          'name': 'request_permissions',
+          'call_id': 'call-1',
+          'arguments': jsonEncode({'reason': 'Need access'}),
+        });
+        final output = record('response_item', {
+          'type': 'function_call_output',
+          'call_id': 'call-1',
+          'output': 'done',
+        });
+        final split = output.length ~/ 2;
+        transcript.writeAsStringSync(
+          call + output.substring(0, split),
+          mode: .append,
+        );
+        await watcher.scanNowForTesting('session-1');
+        expect(sink.events.map((e) => e.hookEventName), ['PreToolUse']);
+
+        for (var i = 0; i < 20; i++) {
+          watcher.observeHookEvent(prompt);
+        }
+        await watcher.scanNowForTesting('session-1');
+        expect(sink.events.map((e) => e.hookEventName), ['PreToolUse']);
+
+        transcript.writeAsStringSync(
+          output.substring(split) +
+              call +
+              output +
+              record('event_msg', {
+                'type': 'task_complete',
+                'turn_id': 'turn-1',
+                'last_agent_message': 'done',
+              }),
+          mode: .append,
+        );
+        await watcher.scanNowForTesting('session-1');
+        expect(sink.events.map((e) => e.hookEventName), [
+          'PreToolUse',
+          'PostToolUse',
+          'Stop',
+        ]);
+        expect(sink.events[1].payload['tool_use_id'], 'call-1');
+        expect(sink.events.last.payload['last_assistant_message'], 'done');
+      },
+    );
+
+    for (final changed in ['turn', 'workspace', 'tab', 'path', 'unknown']) {
+      test('new watch when $changed identity differs or is unknown', () async {
+        String record(String type, Map<String, Object?> payload) =>
+            '${jsonEncode({'type': type, 'payload': payload})}\n';
+        final nextTranscript = changed == 'path'
+            ? File('${tempDir.path}/next-rollout.jsonl')
+            : transcript;
+        AgentHookEvent prompt({required bool next}) => AgentHookEvent(
+          terminalSessionId: 'session-1',
+          workspaceId: next && changed == 'workspace'
+              ? 'workspace-2'
+              : 'workspace-1',
+          tabId: next && changed == 'tab' ? 'tab-2' : 'tab-1',
+          agentType: .codex,
+          hookEventName: 'UserPromptSubmit',
+          payload: {
+            'transcript_path': next ? nextTranscript.path : transcript.path,
+            if (changed != 'unknown')
+              'turn_id': next && changed == 'turn' ? 'turn-2' : 'turn-1',
+          },
+        );
+        final call = record('response_item', {
+          'type': 'function_call',
+          'name': 'request_permissions',
+          'call_id': 'same-call',
+          'arguments': '{}',
+        });
+        transcript.writeAsStringSync('');
+        watcher.observeHookEvent(prompt(next: false));
+        await watcher.scanNowForTesting('session-1');
+        transcript.writeAsStringSync(call, mode: .append);
+        await watcher.scanNowForTesting('session-1');
+        expect(sink.events, hasLength(1));
+
+        nextTranscript.writeAsStringSync('');
+        watcher.observeHookEvent(prompt(next: true));
+        await watcher.scanNowForTesting('session-1');
+        nextTranscript.writeAsStringSync(call, mode: .append);
+        await watcher.scanNowForTesting('session-1');
+        expect(sink.events, hasLength(2));
+        expect(sink.events.last.hookEventName, 'PreToolUse');
+        expect(sink.events.last.workspaceId, prompt(next: true).workspaceId);
+        expect(sink.events.last.tabId, prompt(next: true).tabId);
+        expect(
+          sink.events.last.payload['transcript_path'],
+          nextTranscript.path,
+        );
+      });
+    }
+
+    test('a disposed watch is never reused for an explicit turn', () async {
+      String record(String type, Map<String, Object?> payload) =>
+          '${jsonEncode({'type': type, 'payload': payload})}\n';
+      final prompt = _event(
+        hookEventName: 'UserPromptSubmit',
+        payload: {'turn_id': 'turn-1', 'transcript_path': transcript.path},
+      );
+      transcript.writeAsStringSync('');
+      watcher.observeHookEvent(prompt);
+      await watcher.scanNowForTesting('session-1');
+      transcript.writeAsStringSync(
+        record('event_msg', {'type': 'task_complete', 'turn_id': 'turn-1'}),
+        mode: .append,
+      );
+      await watcher.scanNowForTesting('session-1');
+      expect(sink.events.map((e) => e.hookEventName), ['Stop']);
+
+      transcript.writeAsStringSync('');
+      watcher.observeHookEvent(prompt);
+      await watcher.scanNowForTesting('session-1');
+      transcript.writeAsStringSync(
+        record('event_msg', {
+          'type': 'request_user_input',
+          'call_id': 'new-call',
+          'questions': ['Continue?'],
+        }),
+        mode: .append,
+      );
+      await watcher.scanNowForTesting('session-1');
+      expect(sink.events.map((e) => e.hookEventName), ['Stop', 'PreToolUse']);
+    });
+
     test('replaces an existing watch for the same terminal session', () async {
       final nextTranscript = File('${tempDir.path}/next-rollout.jsonl')
         ..writeAsStringSync('');
