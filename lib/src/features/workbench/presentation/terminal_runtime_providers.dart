@@ -69,28 +69,13 @@ TerminalRuntime terminalRuntime(Ref ref) {
               .expand((entries) => entries)
               .where((entry) => entry.id == workspaceId)
               .firstOrNull;
+          final settings = ref.read(settingsControllerProvider);
           final environment = agentAccountLaunchEnvironment(
-            ref
-                .read(settingsControllerProvider)
-                .agents
-                .quotas
-                .forHost(workspace?.hostId ?? 'local'),
+            settings.agents.quotas.forHost(workspace?.hostId ?? 'local'),
           );
-          Future<void> addAleraCliShim() async {
-            try {
-              mergeTerminalLaunchEnvironment(
-                environment,
-                await aleraCliShim.prepareForTerminalLaunch(),
-              );
-            } catch (_) {}
-          }
 
-          Future<void> addClaudeSourceHooks() async {
-            if (!ref
-                .read(settingsControllerProvider)
-                .terminal
-                .showCodeBlockCopyButton)
-              return;
+          Future<Map<String, String>> loadClaudeSourceHooks() async {
+            final claudeEnvironment = <String, String>{};
             try {
               final hookEnv = await ref
                   .read(agentHookReceiverProvider)
@@ -99,24 +84,32 @@ TerminalRuntime terminalRuntime(Ref ref) {
                     workspaceId: workspaceId,
                     tabId: tabId,
                   );
-              mergeTerminalLaunchEnvironment(environment, hookEnv);
+              mergeTerminalLaunchEnvironment(claudeEnvironment, hookEnv);
               final prepared = await ref
                   .read(claudeRuntimeHomeServiceProvider)
                   .prepareForTerminalLaunch();
-              mergeTerminalLaunchEnvironment(environment, prepared.environment);
+              mergeTerminalLaunchEnvironment(
+                claudeEnvironment,
+                prepared.environment,
+              );
               // Claude --settings adds the managed hooks without redirecting
               // CLAUDE_CONFIG_DIR or hiding the user's resume history.
               if (prepared.codeCopySettingsPath case final path?) {
-                environment['ALERA_CLAUDE_COPY_SETTINGS'] = path;
+                claudeEnvironment['ALERA_CLAUDE_COPY_SETTINGS'] = path;
               }
             } catch (_) {
               // The terminal remains usable when hooks are unavailable.
             }
+            return claudeEnvironment;
           }
 
-          return addAleraCliShim()
-              .then((_) => addClaudeSourceHooks())
-              .then((_) => environment.isEmpty ? null : environment);
+          return prepareTerminalLaunchEnvironment(
+            base: environment,
+            prepareShim: aleraCliShim.prepareForTerminalLaunch,
+            prepareClaudeHooks: settings.terminal.showCodeBlockCopyButton
+                ? loadClaudeSourceHooks
+                : null,
+          );
         },
   );
   ref.listen<TerminalSettings>(
