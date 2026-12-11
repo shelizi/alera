@@ -71,7 +71,7 @@ fn frame_bytes(frame: &ClientFrame) -> usize {
                 .saturating_add(string_bytes(frame.session_id()))
         }
         ClientFrame::Json(value) => json_bytes(value),
-        ClientFrame::SharedJson(frame) => json_bytes(frame.value()),
+        ClientFrame::SharedJson(frame) => frame.budget_bytes(),
         ClientFrame::OrderedControl { frame, .. }
         | ClientFrame::SequencedTerminal { frame, .. }
         | ClientFrame::Budgeted { frame, .. } => frame_bytes(frame),
@@ -79,7 +79,7 @@ fn frame_bytes(frame: &ClientFrame) -> usize {
     }
 }
 
-fn json_bytes(value: &serde_json::Value) -> usize {
+pub(super) fn json_bytes(value: &serde_json::Value) -> usize {
     // Conservative retained-memory estimate, including JSON escaping and map overhead.
     match value {
         serde_json::Value::String(value) => string_bytes(value) + 32,
@@ -153,10 +153,12 @@ mod tests {
         let runtime = Arc::new(Semaphore::new(RELAY_RUNTIME_BYTES));
         let a = ClientBudget::new(runtime.clone());
         let b = ClientBudget::new(runtime.clone());
-        let frame = ClientFrame::shared_json(serde_json::json!({"payload": "x".repeat(1024)}));
+        let value = serde_json::json!({"payload": "x\n\t\u{0000}\\\"".repeat(1024), "nested": [{"report":"中文"}]});
+        let expected = json_bytes(&value).saturating_mul(2).saturating_add(256);
+        let frame = ClientFrame::shared_json(value);
         let first = a.reserve(frame.clone()).unwrap();
         let cost = RELAY_RUNTIME_BYTES - runtime.available_permits();
-        assert!(cost >= 1024);
+        assert_eq!(cost, expected);
         let second = b.reserve(frame).unwrap();
         assert_eq!(runtime.available_permits(), RELAY_RUNTIME_BYTES - 2 * cost);
         drop(first);

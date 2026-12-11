@@ -54,6 +54,7 @@ fn encode_json_with_header(value: &Value, newline: bool) -> io::Result<Vec<u8>> 
 pub struct SharedJsonFrame {
     value: Value,
     encoded: OnceLock<io::Result<Bytes>>,
+    budget_bytes: OnceLock<usize>,
 }
 
 impl SharedJsonFrame {
@@ -61,11 +62,20 @@ impl SharedJsonFrame {
         Self {
             value,
             encoded: OnceLock::new(),
+            budget_bytes: OnceLock::new(),
         }
     }
 
     pub(crate) fn value(&self) -> &Value {
         &self.value
+    }
+
+    /// Retain the same conservative estimate for every relay reservation,
+    /// without re-walking every string and object for each recipient.
+    pub(crate) fn budget_bytes(&self) -> usize {
+        *self
+            .budget_bytes
+            .get_or_init(|| super::client_budget::json_bytes(&self.value))
     }
 
     fn encoded(&self) -> io::Result<&Bytes> {
@@ -251,6 +261,40 @@ mod tests {
         assert_eq!(frame.line().unwrap().last(), Some(&b'\n'));
         assert_eq!(&frame.line().unwrap()[..payload.len()], payload.as_ref());
         assert_eq!(frame.line().unwrap().as_ptr(), payload.as_ptr());
+    }
+
+    #[test]
+    fn shared_json_budget_is_lazy_and_cached_independently_of_wire_encoding() {
+        let value = json!({
+            "event": "agentPresenceChanged",
+            "payload": {
+                "changes": (0..32).map(|n| json!({
+                    "id": n,
+                    "prompt": "\u{0000}\n\\\"".repeat(512),
+                    "report": "\u{4e2d}\u{6587}".repeat(1024),
+                })).collect::<Vec<_>>()
+            }
+        });
+        let expected = super::super::client_budget::json_bytes(&value);
+        let frame = std::sync::Arc::new(SharedJsonFrame::new(value));
+        assert!(frame.budget_bytes.get().is_none());
+        assert!(frame.encoded.get().is_none());
+        let peers = (0..16)
+            .map(|_| {
+                let frame = frame.clone();
+                std::thread::spawn(move || frame.budget_bytes())
+            })
+            .collect::<Vec<_>>();
+        for peer in peers {
+            assert_eq!(peer.join().unwrap(), expected);
+        }
+        assert_eq!(frame.budget_bytes.get(), Some(&expected));
+        assert!(frame.encoded.get().is_none());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&frame.json_payload().unwrap()).unwrap(),
+            *frame.value()
+        );
+        assert_eq!(frame.budget_bytes(), expected);
     }
 
     #[test]

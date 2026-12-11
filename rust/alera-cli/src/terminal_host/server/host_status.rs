@@ -2,10 +2,10 @@ use serde_json::{json, Value};
 
 use crate::terminal_host::agent_profile_capabilities::{
     RUNTIME_HOST_AGENT_PROFILE_LAUNCH_IDEMPOTENCY_CAPABILITY,
+    RUNTIME_HOST_AGENT_PROFILE_REMOVAL_CAPABILITY, RUNTIME_HOST_AGENT_PROFILE_REVISIONS_CAPABILITY,
+    RUNTIME_HOST_DESKTOP_AGENT_EXECUTABLES_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_TERMINAL_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_TERMINAL_RECEIPT_CAPABILITY,
-    RUNTIME_HOST_DESKTOP_AGENT_EXECUTABLES_CAPABILITY,
-    RUNTIME_HOST_AGENT_PROFILE_REMOVAL_CAPABILITY, RUNTIME_HOST_AGENT_PROFILE_REVISIONS_CAPABILITY,
 };
 use crate::terminal_host::ai_assist_capabilities::{
     RUNTIME_HOST_AI_ASSIST_AGENT_TITLE_CAPABILITY,
@@ -134,7 +134,7 @@ impl ServerActor {
             "persistent": self.config.persistent,
             "appQuitInstance": app_quit_instance(),
             "activeSessions": self.sessions.values().filter(|session| session.running()).count(),
-            "activeAgents": self.agent_presence_items().as_array().map_or(0, Vec::len),
+            "activeAgents": self.active_agent_count(),
             "activePushSubscriptions": self.account_push.active_subscriptions,
             "mobileGatewayEnabled": self.mobile_gateway.is_some(),
             "deferredAdmission": self.deferred_admission.snapshot(),

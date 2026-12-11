@@ -187,3 +187,160 @@ async fn workspace_sidebar_snapshot_completion_is_dropped_after_client_disconnec
 
     assert!(responses.try_recv().is_err());
 }
+
+#[tokio::test]
+async fn presence_projection_and_status_count_match_legacy_terminal_filter() {
+    use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
+    use crate::terminal_host::session::Session;
+    let dir = tempfile::tempdir().unwrap();
+    let mut actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+    for index in 0..128 {
+        let id = format!("ordinary-{index}");
+        let mut session = Session::driver_test_stub(&id, 80, 24);
+        session.workspace_id = "other-workspace".into();
+        actor.sessions.insert(id, session);
+    }
+    let mut history_only = Session::driver_test_stub("history-only", 80, 24);
+    history_only.workspace_id = "other-workspace".into();
+    history_only.verified_history_provider = Some("codex".into());
+    actor.sessions.insert("history-only".into(), history_only);
+    for (id, state) in [
+        ("working", AgentPresenceState::Working),
+        ("waiting", AgentPresenceState::Waiting),
+        ("blocked", AgentPresenceState::Blocked),
+        ("done", AgentPresenceState::Done),
+        ("exited", AgentPresenceState::Done),
+    ] {
+        let mut session = Session::driver_test_stub(id, 80, 24);
+        session.workspace_id = "workspace".into();
+        if id == "exited" {
+            session.handle_exit(0);
+        }
+        actor.sessions.insert(id.into(), session);
+        actor.agent_presence.update(id, "claude".into(), state);
+        let mut presence = actor.agent_presence.get(id).unwrap().clone();
+        presence.prompt = "large prompt ".repeat(8192);
+        presence.last_assistant_message = Some("large report ".repeat(8192));
+        presence.conversation_id = Some(format!("activation-{id}"));
+        actor.agent_presence.update_full(id, presence);
+    }
+    actor
+        .agent_presence
+        .update("orphan", "codex".into(), AgentPresenceState::Working);
+
+    let all = actor.orchestration_terminals(&json!({}));
+    let rows = all["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 134);
+    let legacy = rows
+        .iter()
+        .filter(|item| item["agentType"].is_string() && item["agentState"].is_string())
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(legacy.len(), 5);
+    assert_eq!(actor.agent_presence_items(), json!(legacy));
+    assert_eq!(all["items"], all["terminals"]);
+    let working = rows.iter().find(|row| row["handle"] == "working").unwrap();
+    assert_eq!(
+        working["contextOverview"]["conversationId"],
+        "activation-working"
+    );
+    assert!(working["builtinMcpStatus"].is_string());
+    assert_eq!(working["canSteer"], false);
+    let exited = rows.iter().find(|row| row["handle"] == "exited").unwrap();
+    assert_eq!(exited["running"], false);
+    assert_eq!(exited["canSteer"], false);
+    let history = rows
+        .iter()
+        .find(|row| row["handle"] == "history-only")
+        .unwrap();
+    assert_eq!(history["agentType"], "codex");
+    assert!(history["agentState"].is_null());
+    assert_eq!(
+        actor.orchestration_terminals(&json!({"workspace":"workspace"}))["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+    for _ in 0..32 {
+        assert_eq!(actor.active_agent_count(), 5);
+        assert_eq!(actor.host_status_payload()["activeAgents"], 5);
+    }
+    actor.agent_presence.remove("waiting");
+    actor.sessions.remove("working");
+    assert_eq!(actor.active_agent_count(), 3);
+    assert_eq!(actor.agent_presence_items().as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn sidebar_snapshot_moves_payload_to_last_authorized_waiter() {
+    use super::actor_test_harness::mobile_client;
+    use super::ServerCommand;
+    use crate::terminal_host::client::ClientFrame;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (first, mut first_rx) = ClientHandle::test_channels();
+    let (last, mut last_rx) = ClientHandle::test_channels();
+    let (disconnected, mut disconnected_rx) = ClientHandle::test_channels();
+    let (anonymous, mut anonymous_rx) = ClientHandle::test_channels();
+    let mut actor = test_actor(
+        &dir,
+        HashMap::from([
+            (1, local_client(first)),
+            (2, mobile_client(last, "phone")),
+            (3, local_client(disconnected)),
+            (4, local_client(anonymous)),
+        ]),
+        HashMap::new(),
+    )
+    .await;
+    let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+
+    // Register all while authorized, then drop/revoke the trailing waiters.
+    for (client_id, request_id) in [(1, 41), (2, 42), (3, 43), (4, 44)] {
+        actor.start_workspace_sidebar_snapshot(client_id, request_id, "workspaceSidebar.snapshot");
+    }
+    let completion = tokio::time::timeout(Duration::from_secs(3), commands.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let ServerCommand::WorkspaceSidebarSnapshotFinished { result } = completion else {
+        panic!("expected snapshot completion");
+    };
+    let mut payload = result.unwrap();
+    let text = "sidebar snapshot ".repeat(16 * 1024);
+    let original_ptr = text.as_ptr() as usize;
+    payload["testLargeField"] = serde_json::Value::String(text);
+    actor.clients.remove(&3);
+    actor.clients.get_mut(&4).unwrap().authenticated = false;
+    actor.finish_workspace_sidebar_snapshot(Ok(payload));
+
+    fn take_response(frame: ClientFrame) -> serde_json::Value {
+        match frame {
+            ClientFrame::OrderedControl { frame, .. } => match *frame {
+                ClientFrame::Json(value) => value,
+                other => panic!("unexpected response: {other:?}"),
+            },
+            other => panic!("unexpected envelope: {other:?}"),
+        }
+    }
+    let first = take_response(first_rx.try_recv().unwrap());
+    let last = take_response(last_rx.try_recv().unwrap());
+    assert_eq!(first["id"], 41);
+    assert_eq!(last["id"], 42);
+    assert_eq!(first["payload"], last["payload"]);
+    assert_ne!(
+        first["payload"]["testLargeField"]
+            .as_str()
+            .unwrap()
+            .as_ptr() as usize,
+        original_ptr
+    );
+    assert_eq!(
+        last["payload"]["testLargeField"].as_str().unwrap().as_ptr() as usize,
+        original_ptr
+    );
+    assert!(disconnected_rx.try_recv().is_err());
+    assert!(anonymous_rx.try_recv().is_err());
+}

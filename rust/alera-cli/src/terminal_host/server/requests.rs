@@ -466,7 +466,7 @@ impl ServerActor {
                     + usize::from(self.managed_workspace_jobs > 0)
                     + self.coordinators.len()
                     + self.mutation_queue.outstanding();
-                let active_agents = self.agent_presence_items().as_array().map_or(0, Vec::len)
+                let active_agents = self.active_agent_count()
                     + self.management_agent.active_count();
                 if !force {
                     if let Some(message) = host_shutdown_busy_message(
@@ -501,7 +501,7 @@ impl ServerActor {
                     + usize::from(self.managed_workspace_jobs > 0)
                     + self.coordinators.len()
                     + self.mutation_queue.outstanding();
-                let active_agents = self.agent_presence_items().as_array().map_or(0, Vec::len)
+                let active_agents = self.active_agent_count()
                     + self.management_agent.active_count();
                 if !force {
                     if let Some(message) = host_shutdown_busy_message(

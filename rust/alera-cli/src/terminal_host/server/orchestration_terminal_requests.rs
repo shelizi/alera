@@ -3,7 +3,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 use crate::terminal_host::host_error::{HostError, HostResult};
-use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
+use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
+use crate::terminal_host::session::Session;
 
 use super::orchestration_validation::{optional_string, require_string, state_error};
 use super::ServerActor;
@@ -89,31 +90,7 @@ impl ServerActor {
                     .is_none_or(|workspace| &session.workspace_id == workspace)
             })
             .map(|(session_id, session)| {
-                let presence = self.agent_presence.get(session_id);
-                let agent_type = reported_agent_type(
-                    presence.map(|entry| entry.agent_type.as_str()),
-                    session.verified_history_provider.as_deref(),
-                );
-                json!({
-                    "handle": session_id,
-                    "workspaceId": session.workspace_id,
-                    "tabId": session.tab_id,
-                    "running": session.running(),
-                    "builtinMcpStatus": self.mcp_ui.connection_status(session_id, session.running()),
-                    "agentType": agent_type,
-                    "agentState": presence.map(|entry| entry.state.as_str()),
-                    "stateStartedAt": presence.map(|entry| entry.state_started_at),
-                    "updatedAt": presence.map(|entry| entry.updated_at),
-                    "prompt": presence.map(|entry| entry.prompt.clone()),
-                    "toolName": presence.and_then(|entry| entry.tool_name.clone()),
-                    "toolInput": presence.and_then(|entry| entry.tool_input.clone()),
-                    "lastAssistantMessage": presence.and_then(|entry| entry.last_assistant_message.clone()),
-                    "contextOverview": presence.map(|entry| entry.context_payload()),
-                    "interrupted": presence.and_then(|entry| entry.interrupted),
-                    "canSteer": session.running() && session.moved_workspace_fence.is_empty()
-                        && self.agent_presence.mobile_steer_available(session_id)
-                        && presence.is_some_and(|entry| alera_core::agent_descriptor::agent_descriptor(&entry.agent_type).is_some()),
-                })
+                self.terminal_item(session_id, session, self.agent_presence.get(session_id))
             })
             .collect();
         json!({
@@ -122,6 +99,65 @@ impl ServerActor {
             "terminals": terminals,
             "filters": { "workspace": workspace },
         })
+    }
+
+    fn terminal_item(
+        &self,
+        session_id: &str,
+        session: &Session,
+        presence: Option<&AgentPresence>,
+    ) -> Value {
+        let agent_type = reported_agent_type(
+            presence.map(|entry| entry.agent_type.as_str()),
+            session.verified_history_provider.as_deref(),
+        );
+        json!({
+            "handle": session_id,
+            "workspaceId": session.workspace_id,
+            "tabId": session.tab_id,
+            "running": session.running(),
+            "builtinMcpStatus": self.mcp_ui.connection_status(session_id, session.running()),
+            "agentType": agent_type,
+            "agentState": presence.map(|entry| entry.state.as_str()),
+            "stateStartedAt": presence.map(|entry| entry.state_started_at),
+            "updatedAt": presence.map(|entry| entry.updated_at),
+            "prompt": presence.map(|entry| entry.prompt.as_str()),
+            "toolName": presence.and_then(|entry| entry.tool_name.as_deref()),
+            "toolInput": presence.and_then(|entry| entry.tool_input.as_deref()),
+            "lastAssistantMessage": presence.and_then(|entry| entry.last_assistant_message.as_deref()),
+            "contextOverview": presence.map(|entry| entry.context_payload()),
+            "interrupted": presence.and_then(|entry| entry.interrupted),
+            "canSteer": session.running() && session.moved_workspace_fence.is_empty()
+                && self.agent_presence.mobile_steer_available(session_id)
+                && presence.is_some_and(|entry| alera_core::agent_descriptor::agent_descriptor(&entry.agent_type).is_some()),
+        })
+    }
+
+    fn present_agents(&self) -> impl Iterator<Item = (&String, &Session, &AgentPresence)> {
+        // Preserve the legacy string-valued agentType and agentState filter.
+        // Verified history alone is not presence; retained exited sessions
+        // still count until their presence entry is removed.
+        self.sessions.iter().filter_map(|(handle, session)| {
+            self.agent_presence
+                .get(handle)
+                .map(|presence| (handle, session, presence))
+        })
+    }
+
+    pub(super) fn agent_presence_items(&self) -> Value {
+        Value::Array(
+            self.present_agents()
+                .map(|(handle, session, presence)| {
+                    self.terminal_item(handle, session, Some(presence))
+                })
+                .collect(),
+        )
+    }
+
+    pub(super) fn active_agent_count(&self) -> usize {
+        // Status and lifecycle guards need only the count, not JSON copies
+        // of prompts, reports, Context or the duplicate terminal-list alias.
+        self.present_agents().count()
     }
 
     pub(super) async fn orchestration_terminal_show(

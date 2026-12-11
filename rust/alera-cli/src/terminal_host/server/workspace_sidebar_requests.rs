@@ -168,20 +168,6 @@ impl WorkspaceSidebarSnapshotState {
 }
 
 impl ServerActor {
-    pub(super) fn agent_presence_items(&self) -> Value {
-        let items = self.orchestration_terminals(&json!({}))["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|item| {
-                item.get("agentType").is_some_and(Value::is_string)
-                    && item.get("agentState").is_some_and(Value::is_string)
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        Value::Array(items)
-    }
-
     pub(super) fn agent_presence_timestamp(&self, entry: &Value) -> chrono::DateTime<Utc> {
         entry
             .get("stateStartedAt")
@@ -231,20 +217,30 @@ impl ServerActor {
 
     pub(super) fn finish_workspace_sidebar_snapshot(&mut self, result: HostResult<Value>) {
         let waiters = self.workspace_sidebar_snapshots.take_waiters();
+        let mut waiters = waiters
+            .into_iter()
+            .filter(|(client_id, _)| self.require_auth(*client_id).is_ok())
+            .peekable();
+        if waiters.peek().is_none() {
+            // No authenticated recipient remains when the worker completes.
+            return;
+        }
         match result {
             Ok(mut payload) => {
                 payload["agentPresence"] = self.agent_presence_items();
-                for (client_id, request_id) in waiters {
-                    if self.require_auth(client_id).is_ok() {
-                        self.client_write(client_id, ok_response(request_id, payload.clone()));
+                while let Some((client_id, request_id)) = waiters.next() {
+                    if waiters.peek().is_none() {
+                        // Move the payload to the final authorized recipient;
+                        // a single recipient needs no deep clone.
+                        self.client_write(client_id, ok_response(request_id, payload));
+                        break;
                     }
+                    self.client_write(client_id, ok_response(request_id, payload.clone()));
                 }
             }
             Err(error) => {
                 for (client_id, request_id) in waiters {
-                    if self.require_auth(client_id).is_ok() {
-                        self.client_write(client_id, error_response(request_id, &error));
-                    }
+                    self.client_write(client_id, error_response(request_id, &error));
                 }
             }
         }
@@ -391,10 +387,17 @@ async fn load_workspace_sidebar_snapshot(runtime_store: &RuntimeStore) -> HostRe
         .terminal_tab_counts_by_workspace()
         .await
         .map_err(state_error)?;
-    let pinned_terminal_tabs: Vec<Value> = runtime_store.pinned_terminal_tab_identities().await
-        .map_err(state_error)?.into_iter().map(|(workspace, tab, session)| json!({
-            "workspaceId": workspace, "tabId": tab, "sessionId": session,
-        })).collect();
+    let pinned_terminal_tabs: Vec<Value> = runtime_store
+        .pinned_terminal_tab_identities()
+        .await
+        .map_err(state_error)?
+        .into_iter()
+        .map(|(workspace, tab, session)| {
+            json!({
+                "workspaceId": workspace, "tabId": tab, "sessionId": session,
+            })
+        })
+        .collect();
     Ok(json!({
         "projects": projects,
         "workspaces": workspaces,
