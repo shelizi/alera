@@ -311,13 +311,13 @@ impl ServerActor {
             return Ok(());
         }
         let mut logs = Vec::new();
-        let mut read_ids = Vec::new();
-        for message in &messages {
+        let mut read_ids = Vec::with_capacity(messages.len());
+        for message in messages {
             let mark_read = match message.message_type {
                 OrchestrationMessageType::WorkerDone | OrchestrationMessageType::Heartbeat => {
                     let mut sink = |line: String| logs.push(line);
                     let outcome =
-                        reconcile_lifecycle_message(&self.runtime_store, message, &mut sink)
+                        reconcile_lifecycle_message(&self.runtime_store, &message, &mut sink)
                             .await?;
                     match outcome {
                         LifecycleReconciliation::Completed { task_id, .. } => {
@@ -335,7 +335,11 @@ impl ServerActor {
                         "escalation from {}: {}",
                         message.from_handle, message.subject
                     ));
-                    let payload = payload_value(message);
+                    let payload = if message.task_id.is_none() || message.dispatch_id.is_none() {
+                        payload_value(&message)
+                    } else {
+                        None
+                    };
                     let task_id = message
                         .task_id
                         .clone()
@@ -371,7 +375,7 @@ impl ServerActor {
                     true
                 }
                 OrchestrationMessageType::DecisionGate => {
-                    let payload = payload_value(message);
+                    let payload = payload_value(&message);
                     let task_id = message
                         .task_id
                         .clone()
@@ -422,7 +426,7 @@ impl ServerActor {
                 _ => false,
             };
             if mark_read {
-                read_ids.push(message.id.clone());
+                read_ids.push(message.id);
             }
         }
         if !read_ids.is_empty() {

@@ -319,6 +319,8 @@ impl RuntimeStore {
             "orchestrationMessagesInboxIdx",
             "orchestrationMessagesUndeliveredIdx",
             "orchestrationMessagesThreadIdx",
+            "orchestrationMessagesCoordinatorInboxIdx",
+            "orchestrationMessagesExpiryIdx",
             "orchestrationTasksStatusIdx",
             "orchestrationTasksRunStatusWorkspaceIdx",
             "orchestrationTasksReadyOrderIdx",

@@ -14,6 +14,31 @@ pub const ORCHESTRATION_BODY_MAX_BYTES: usize = 64 * 1024;
 pub const ORCHESTRATION_THREAD_ID_MAX_BYTES: usize = 512;
 pub const ORCHESTRATION_PAYLOAD_MAX_BYTES: usize = 64 * 1024;
 
+// Keep the partial-index predicate and its query identical. CASE guards
+// json_extract against malformed legacy payloads, and excludes free-form
+// human questions from the coordinator's automatically consumed inbox.
+macro_rules! coordinator_inbox_predicate {
+    () => {
+        "read = 0 AND state NOT IN ('expired','obsolete') AND ( \
+         type IN ('worker_done', 'heartbeat', 'escalation') OR ( \
+         type = 'decision_gate' AND CASE \
+         WHEN payload IS NOT NULL AND json_valid(payload) \
+         THEN COALESCE(json_extract(payload, '$.taskId'), '') != '' ELSE 0 END))"
+    };
+}
+
+pub(super) const COORDINATOR_INBOX_QUERY_SUFFIX: &str = concat!(
+    "FROM orchestrationMessages INDEXED BY orchestrationMessagesCoordinatorInboxIdx \
+     WHERE to_handle = ? AND ",
+    coordinator_inbox_predicate!(),
+    " ORDER BY sequence ASC"
+);
+pub(super) const MESSAGE_EXPIRY_EXISTS_SQL: &str =
+    "SELECT EXISTS(SELECT 1 FROM orchestrationMessages \
+     INDEXED BY orchestrationMessagesExpiryIdx \
+     WHERE state IN ('queued','delivered') AND expires_at IS NOT NULL \
+     AND expires_at <= datetime('now'))";
+
 // Timestamps in orchestration tables use SQLite's datetime('now') TEXT shape
 // (UTC, second precision) so threshold comparisons can rely on lexicographic
 // ordering, mirroring the Orca reference implementation.
@@ -48,6 +73,13 @@ pub(super) const ORCHESTRATION_SCHEMA: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS orchestrationMessagesInboxIdx ON orchestrationMessages(to_handle, read);",
     "CREATE INDEX IF NOT EXISTS orchestrationMessagesUndeliveredIdx ON orchestrationMessages(to_handle, read, delivered_at, sequence);",
     "CREATE INDEX IF NOT EXISTS orchestrationMessagesThreadIdx ON orchestrationMessages(thread_id);",
+    // Only actionable unread messages enter this FIFO. Old ordinary unread
+    // messages and task-less questions do not grow the poll's working set.
+    concat!("CREATE INDEX IF NOT EXISTS orchestrationMessagesCoordinatorInboxIdx \
+        ON orchestrationMessages(to_handle, sequence) WHERE ",
+        coordinator_inbox_predicate!(), ";"),
+    "CREATE INDEX IF NOT EXISTS orchestrationMessagesExpiryIdx ON orchestrationMessages(expires_at)
+        WHERE state IN ('queued','delivered') AND expires_at IS NOT NULL;",
     "CREATE TABLE IF NOT EXISTS orchestrationTasks (
         id TEXT PRIMARY KEY,
         parent_id TEXT,
@@ -257,8 +289,18 @@ fn id_placeholders(count: usize) -> String {
 
 impl RuntimeStore {
     async fn expire_orchestration_messages(&self) -> Result<()> {
+        // Inbox/outbox polling is normally read-only. Only acquire a write
+        // reservation when an indexed deadline is actually due; the UPDATE
+        // rechecks the state and time so concurrent readers stay safe.
+        let due: i64 = sqlx::query_scalar(MESSAGE_EXPIRY_EXISTS_SQL)
+            .fetch_one(self.pool())
+            .await?;
+        if due == 0 {
+            return Ok(());
+        }
         sqlx::query(
-            "UPDATE orchestrationMessages SET state = 'expired' \
+            "UPDATE orchestrationMessages INDEXED BY orchestrationMessagesExpiryIdx \
+             SET state = 'expired' \
              WHERE state IN ('queued','delivered') AND expires_at IS NOT NULL \
              AND expires_at <= datetime('now')",
         )
@@ -345,19 +387,7 @@ impl RuntimeStore {
     ) -> Result<Vec<OrchestrationMessage>> {
         self.expire_orchestration_messages().await?;
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {MESSAGE_COLUMNS} FROM orchestrationMessages \
-             WHERE to_handle = ? AND read = 0 AND state NOT IN ('expired','obsolete') AND ( \
-               type IN ('worker_done', 'heartbeat', 'escalation') \
-               OR ( \
-                 type = 'decision_gate' \
-                 AND CASE \
-                   WHEN payload IS NOT NULL AND json_valid(payload) \
-                   THEN COALESCE(json_extract(payload, '$.taskId'), '') != '' \
-                   ELSE 0 \
-                 END \
-               ) \
-             ) \
-             ORDER BY sequence ASC"
+            "SELECT {MESSAGE_COLUMNS} {COORDINATOR_INBOX_QUERY_SUFFIX}"
         )))
         .bind(to_handle)
         .fetch_all(self.pool())
@@ -441,15 +471,30 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(());
         }
-        let sql = format!(
-            "UPDATE orchestrationMessages SET read = 1, state = CASE WHEN state = 'obsolete' THEN state ELSE 'read' END WHERE id IN ({})",
-            id_placeholders(ids.len())
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for id in ids {
-            query = query.bind(id);
+        // Preserve the single-message fast path. A larger acknowledgement
+        // uses one JSON bind and one atomic statement, independent of the
+        // SQLite parameter limit and without caching one SQL shape per size.
+        // Retried acknowledgements do not rewrite an unchanged read state.
+        if let [id] = ids {
+            sqlx::query(
+                "UPDATE orchestrationMessages SET read = 1, \
+                 state = CASE WHEN state = 'obsolete' THEN state ELSE 'read' END \
+                 WHERE id = ? AND (read != 1 OR state NOT IN ('read','obsolete'))",
+            )
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        } else {
+            sqlx::query(
+                "UPDATE orchestrationMessages SET read = 1, \
+                 state = CASE WHEN state = 'obsolete' THEN state ELSE 'read' END \
+                 WHERE id IN (SELECT value FROM json_each(?)) \
+                 AND (read != 1 OR state NOT IN ('read','obsolete'))",
+            )
+            .bind(serde_json::to_string(ids)?)
+            .execute(self.pool())
+            .await?;
         }
-        query.execute(self.pool()).await?;
         Ok(())
     }
 
@@ -457,16 +502,24 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(());
         }
-        let sql = format!(
-            "UPDATE orchestrationMessages SET delivered_at = datetime('now'), \
-             state = CASE WHEN state = 'queued' THEN 'delivered' ELSE state END WHERE id IN ({})",
-            id_placeholders(ids.len())
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for id in ids {
-            query = query.bind(id);
+        if let [id] = ids {
+            sqlx::query(
+                "UPDATE orchestrationMessages SET delivered_at = datetime('now'), \
+                 state = CASE WHEN state = 'queued' THEN 'delivered' ELSE state END WHERE id = ?",
+            )
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        } else {
+            sqlx::query(
+                "UPDATE orchestrationMessages SET delivered_at = datetime('now'), \
+                 state = CASE WHEN state = 'queued' THEN 'delivered' ELSE state END \
+                 WHERE id IN (SELECT value FROM json_each(?))",
+            )
+            .bind(serde_json::to_string(ids)?)
+            .execute(self.pool())
+            .await?;
         }
-        query.execute(self.pool()).await?;
         Ok(())
     }
 
