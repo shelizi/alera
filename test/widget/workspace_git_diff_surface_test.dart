@@ -763,6 +763,71 @@ void main() {
     );
   });
 
+  testWidgets('long replacement highlights only actual changed spans', (
+    tester,
+  ) async {
+    final prefix = List<String>.filled(24, 'prefix😀:').join();
+    final middle = List<String>.filled(28, ' shared 中間不變文字 😀 / ').join();
+    final suffix = List<String>.filled(24, ':suffix').join();
+    final oldLine = '${prefix}QQ${middle}XX$suffix';
+    final newLine = '${prefix}VV${middle}YY$suffix';
+    final backend = FakeGitBackend()
+      ..gitDiffResult = GitDiffResult(
+        files: [
+          GitDiffFile(
+            path: 'lib/main.dart',
+            area: .staged,
+            status: .modified,
+            lines: [
+              const GitDiffLine.hunk('@@ -1,1 +1,1 @@'),
+              GitDiffLine.deletion('-$oldLine'),
+              GitDiffLine.addition('+$newLine'),
+            ],
+          ),
+        ],
+      );
+    final controller = _GitDiffSurfaceTestController(
+      initialViewPrefs: WorkbenchViewPrefs.defaults.copyWith(
+        gitDiffContentMode: .diffOnly,
+      ),
+    );
+    await _pumpDiffSurface(
+      tester,
+      backend: backend,
+      controller: controller,
+      tab: _diffTab(
+        filePath: 'lib/main.dart',
+        title: 'main.dart staged',
+        area: .staged,
+      ),
+    );
+    await tester.pumpAndSettle();
+    Text changedText(String text) => tester.widget<Text>(
+      find.byWidgetPredicate(
+        (widget) => widget is Text && widget.textSpan?.toPlainText() == text,
+      ),
+    );
+    expect(_textSpanBackgroundTexts(changedText('-$oldLine').textSpan!), [
+      'QQ',
+      'XX',
+    ]);
+    expect(_textSpanBackgroundTexts(changedText('+$newLine').textSpan!), [
+      'VV',
+      'YY',
+    ]);
+    await tester.tap(find.byTooltip('Switch to Side-by-Side View'));
+    await tester.pumpAndSettle();
+    expect(_textSpanBackgroundTexts(changedText(oldLine).textSpan!), [
+      'QQ',
+      'XX',
+    ]);
+    expect(_textSpanBackgroundTexts(changedText(newLine).textSpan!), [
+      'VV',
+      'YY',
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('encoding switch re-decodes cached blobs for diff-only view', (
     tester,
   ) async {

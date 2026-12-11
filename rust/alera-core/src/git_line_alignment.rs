@@ -5,6 +5,7 @@
 // One inserted line must not shift every subsequent character highlight.
 const MAX_LINE_ALIGNMENT_CELLS: usize = 4096;
 const MAX_LINE_SIMILARITY_CELLS: usize = 4096;
+const MAX_LONG_LINE_WORK: usize = 4_194_304;
 
 // Pre-decode UTF-8 exactly once per line, not once for every candidate pairing.
 struct PreparedDiffLine<'a> {
@@ -22,10 +23,20 @@ impl<'a> PreparedDiffLine<'a> {
 }
 
 // Reuse the dynamic-programming storage for all comparisons in one hunk.
-#[derive(Default)]
 struct SimilarityScratch {
     previous: Vec<usize>,
     current: Vec<usize>,
+    long_line_work: usize,
+}
+
+impl Default for SimilarityScratch {
+    fn default() -> Self {
+        Self {
+            previous: Vec::new(),
+            current: Vec::new(),
+            long_line_work: MAX_LONG_LINE_WORK,
+        }
+    }
 }
 
 impl SimilarityScratch {
@@ -87,8 +98,20 @@ fn line_similarity_score(
                 &left[prefix..left.len() - suffix],
                 &right[prefix..right.len() - suffix],
             )
+    } else if anchored >= 32
+        && left.len().saturating_add(right.len()) <= crate::git_intraline::MAX_MYERS_CHARS
+        && scratch.long_line_work > 0
+    {
+        anchored
+            + crate::git_intraline::bounded_equal_runs(
+                left.len() - prefix - suffix,
+                right.len() - prefix - suffix,
+                |i, j| left[prefix + i] == right[prefix + j],
+                &mut scratch.long_line_work,
+            )
+            .map_or(0, |runs| runs.into_iter().map(|(_, _, len)| len).sum())
     } else {
-        // Preserve the existing bounded fallback for long lines.
+        // Oversized or distant lines retain the previous cheap fallback.
         anchored
     };
 
@@ -520,6 +543,37 @@ mod tests {
         assert_eq!(
             rows.iter().filter_map(|row| row.1).collect::<Vec<_>>(),
             (0..new).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn long_replacement_lines_with_large_shared_interior_are_paired() {
+        let prefix = "prefix😀:".repeat(24);
+        let middle = " shared 中間不變文字 😀 / ".repeat(28);
+        let suffix = ":suffix".repeat(24);
+        let old = format!("{prefix}QQ{middle}XX{suffix}");
+        let new = format!("{prefix}VV{middle}YY{suffix}");
+        assert_eq!(original_similarity_score(&old, &new), 0);
+        let mut scratch = SimilarityScratch::default();
+        assert!(
+            line_similarity_score(
+                &PreparedDiffLine::new(&old),
+                &PreparedDiffLine::new(&new),
+                &mut scratch
+            ) >= 480
+        );
+        assert_eq!(
+            align_changed_lines(&[&old], &[&new]),
+            vec![(Some(0), Some(0))]
+        );
+        scratch.long_line_work = 0;
+        assert_eq!(
+            line_similarity_score(
+                &PreparedDiffLine::new(&old),
+                &PreparedDiffLine::new(&new),
+                &mut scratch
+            ),
+            0
         );
     }
 

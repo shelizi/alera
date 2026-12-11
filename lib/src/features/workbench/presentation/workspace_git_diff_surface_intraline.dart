@@ -27,6 +27,80 @@ final class _IntralineRune {
 }
 
 const int _maxIntralineLcsCells = 65536;
+const int _maxDiffMyersChars = 8192;
+const int _maxDiffMyersEdits = 64;
+const int _maxDiffMyersWork = 32768;
+const int _maxLongLineAlignmentWork = 4194304;
+
+class _DiffMyersBudget {
+  _DiffMyersBudget(this.remaining);
+  int remaining;
+}
+
+// Mirror the shared Rust bounded shortest-edit-script path for callers
+// without native projection data. Never allocate a full long-line matrix.
+List<(int, int, int)>? _boundedDiffEqualRuns(
+  int leftLength,
+  int rightLength,
+  bool Function(int, int) equal,
+  _DiffMyersBudget budget,
+) {
+  if (leftLength + rightLength > _maxDiffMyersChars ||
+      (leftLength - rightLength).abs() > _maxDiffMyersEdits) {
+    return null;
+  }
+  var local = _maxDiffMyersWork;
+  bool spend() {
+    if (local == 0 || budget.remaining == 0) return false;
+    local--;
+    budget.remaining--;
+    return true;
+  }
+
+  final cap = math.min(leftLength + rightLength, _maxDiffMyersEdits);
+  final offset = cap + 1;
+  final frontier = List<int>.filled(2 * cap + 3, 0);
+  final trace = <List<int>>[];
+  for (var edits = 0; edits <= cap; edits++) {
+    trace.add(List<int>.of(frontier));
+    for (var diagonal = -edits; diagonal <= edits; diagonal += 2) {
+      if (!spend()) return null;
+      final index = offset + diagonal;
+      final down =
+          diagonal == -edits ||
+          (diagonal != edits && frontier[index - 1] < frontier[index + 1]);
+      var x = down ? frontier[index + 1] : frontier[index - 1] + 1;
+      var y = x - diagonal;
+      while (x >= 0 && y >= 0 && x < leftLength && y < rightLength) {
+        if (!spend()) return null;
+        if (!equal(x, y)) break;
+        x++;
+        y++;
+      }
+      frontier[index] = x;
+      if (x != leftLength || y != rightLength) continue;
+      final runs = <(int, int, int)>[];
+      for (var step = edits; step > 0; step--) {
+        final old = trace[step];
+        final k = x - y;
+        final index = offset + k;
+        final previousK =
+            k == -step || (k != step && old[index - 1] < old[index + 1])
+            ? k + 1
+            : k - 1;
+        final previousX = old[offset + previousK];
+        final previousY = previousX - previousK;
+        final len = math.min(x - previousX, y - previousY);
+        if (len > 0) runs.add((x - len, y - len, len));
+        x = previousX;
+        y = previousY;
+      }
+      if (x > 0) runs.add((0, 0, x));
+      return runs.reversed.toList(growable: false);
+    }
+  }
+  return null;
+}
 
 // Keep the whole-line tint subtle while making the characters that actually
 // changed easy to distinguish against Alera's dark surface.
@@ -93,6 +167,26 @@ _IntralinePair _fallbackIntralineDiff(
       left[leftEnd - 1].value == right[rightEnd - 1].value) {
     leftEnd -= 1;
     rightEnd -= 1;
+  }
+  final runs = _boundedDiffEqualRuns(
+    leftEnd - prefix,
+    rightEnd - prefix,
+    (i, j) => left[prefix + i].value == right[prefix + j].value,
+    _DiffMyersBudget(_maxDiffMyersWork),
+  );
+  if (runs != null) {
+    final leftChanged = List<bool>.filled(left.length, false);
+    final rightChanged = List<bool>.filled(right.length, false);
+    leftChanged.fillRange(prefix, leftEnd, true);
+    rightChanged.fillRange(prefix, rightEnd, true);
+    for (final (i, j, len) in runs) {
+      leftChanged.fillRange(prefix + i, prefix + i + len, false);
+      rightChanged.fillRange(prefix + j, prefix + j + len, false);
+    }
+    return _IntralinePair(
+      left: _rangesFromChangedRunes(left, leftChanged),
+      right: _rangesFromChangedRunes(right, rightChanged),
+    );
   }
   return _IntralinePair(
     left: leftEnd > prefix
@@ -204,7 +298,7 @@ _IntralinePair _intralinePairForSides(
 
 const int _maxDiffLineAlignmentCells = 4096;
 
-int _diffLineMatchScore(String left, String right) {
+int _diffLineMatchScore(String left, String right, _DiffMyersBudget budget) {
   if (left == right) return 2000;
   final a = left.trim().runes.toList(growable: false);
   final b = right.trim().runes.toList(growable: false);
@@ -236,6 +330,20 @@ int _diffLineMatchScore(String left, String right) {
       }
     }
     common = below[0];
+  } else if (anchored >= 32 &&
+      a.length + b.length <= _maxDiffMyersChars &&
+      budget.remaining > 0) {
+    final runs = _boundedDiffEqualRuns(
+      a.length - prefix - suffix,
+      b.length - prefix - suffix,
+      (i, j) => a[prefix + i] == b[prefix + j],
+      budget,
+    );
+    if (runs != null) {
+      for (final (_, _, len) in runs) {
+        common += len;
+      }
+    }
   }
   final score = 200 * (7 * common + 3 * anchored) ~/ (a.length + b.length);
   return score >= 480 ? score : 0;
@@ -260,9 +368,10 @@ List<(int?, int?)> _alignDiffChangedLines(
   final stride = width + 1;
   final matches = List<int>.filled(height * width, 0);
   final best = List<int>.filled((height + 1) * stride, 0);
+  final myersBudget = _DiffMyersBudget(_maxLongLineAlignmentWork);
   for (var i = height - 1; i >= 0; i--) {
     for (var j = width - 1; j >= 0; j--) {
-      final score = _diffLineMatchScore(oldLines[i], newLines[j]);
+      final score = _diffLineMatchScore(oldLines[i], newLines[j], myersBudget);
       matches[i * width + j] = score;
       best[i * stride + j] = math.max(
         math.max(best[(i + 1) * stride + j], best[i * stride + j + 1]),
@@ -327,6 +436,7 @@ List<(int?, int?)> _alignLargeDiffChangedLines(
       ? math.min(4, math.max(0, (32768 ~/ height - 3) ~/ 6))
       : 0;
   var budget = 32768;
+  final myersBudget = _DiffMyersBudget(_maxLongLineAlignmentWork);
   for (var i = 0; i < height; i++) {
     final candidates = <int>{};
     final exact = positions[oldLines[i]];
@@ -348,7 +458,7 @@ List<(int?, int?)> _alignLargeDiffChangedLines(
       if (!equal) budget--;
       final score = equal
           ? 2000
-          : _diffLineMatchScore(oldLines[i], newLines[j]);
+          : _diffLineMatchScore(oldLines[i], newLines[j], myersBudget);
       if (score == 0) continue;
       final previous = query(j);
       nodes.add((
