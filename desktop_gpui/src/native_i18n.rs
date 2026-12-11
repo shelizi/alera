@@ -60,10 +60,20 @@ impl UiLocale {
             .unwrap_or("")
             .replace('_', "-");
         let tag = tag.to_ascii_lowercase();
-        match tag.as_str() {
-            "zh-tw" | "zh-hant" | "zh-hant-tw" | "zh-hk" | "zh-mo" => Self::TraditionalChinese,
-            "zh-cn" | "zh-hans" | "zh-hans-cn" | "zh-sg" | "zh" => Self::SimplifiedChinese,
-            "ja" | "ja-jp" => Self::Japanese,
+        let mut subtags = tag.split('-');
+        match subtags.next().unwrap_or_default() {
+            "zh" => {
+                // Same script-first and region-second policy as Classic.
+                // Only inspect the language/script/region, not extensions.
+                let first = subtags.next().unwrap_or_default();
+                match first {
+                    "hans" => Self::SimplifiedChinese,
+                    "hant" => Self::TraditionalChinese,
+                    "cn" | "sg" | "my" => Self::SimplifiedChinese,
+                    _ => Self::TraditionalChinese,
+                }
+            }
+            "ja" => Self::Japanese,
             _ => Self::English,
         }
     }
@@ -96,9 +106,90 @@ pub fn tr(locale: UiLocale, source: &str) -> String {
     rust_i18n::t!(source, locale = locale.tag()).into_owned()
 }
 
+/// Management Agent has a shared catalog with the Classic/mobile package.
+/// Keep the established window locale as the source of truth.
+pub fn management_tr(locale: UiLocale, source: &str) -> String {
+    static CATALOG: std::sync::OnceLock<std::collections::HashMap<String, [String; 3]>> =
+        std::sync::OnceLock::new();
+    let index = match locale {
+        UiLocale::English => return source.to_owned(),
+        UiLocale::TraditionalChinese => 0,
+        UiLocale::SimplifiedChinese => 1,
+        UiLocale::Japanese => 2,
+    };
+    CATALOG
+        .get_or_init(|| {
+            serde_json::from_str(include_str!(
+                "../../packages/alera_management_ui/l10n/management_strings.json"
+            ))
+            .expect("valid shared management translations")
+        })
+        .get(source)
+        .map(|row| row[index].clone())
+        .unwrap_or_else(|| source.to_owned())
+}
+
+/// Substitute named placeholders exactly once; never re-interpret user data.
+pub fn management_template(locale: UiLocale, source: &str, values: &[(&str, &str)]) -> String {
+    let translated = management_tr(locale, source);
+    let mut remaining = translated.as_str();
+    let mut out = String::with_capacity(translated.len());
+    while let Some(start) = remaining.find('{') {
+        out.push_str(&remaining[..start]);
+        remaining = &remaining[start..];
+        let Some(end) = remaining.find('}') else {
+            break;
+        };
+        let key = &remaining[1..end];
+        if let Some((_, value)) = values.iter().find(|(name, _)| *name == key) {
+            out.push_str(value);
+        } else {
+            out.push_str(&remaining[..=end]);
+        }
+        remaining = &remaining[end + 1..];
+    }
+    out.push_str(remaining);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn management_catalog_all_locales_and_exact_templates() {
+        let catalog: std::collections::HashMap<String, [String; 3]> = serde_json::from_str(
+            include_str!("../../packages/alera_management_ui/l10n/management_strings.json"),
+        )
+        .unwrap();
+        for (key, row) in catalog {
+            assert_eq!(management_tr(UiLocale::English, &key), key);
+            for (index, locale) in UiLocale::ALL[1..].iter().enumerate() {
+                assert!(!row[index].trim().is_empty(), "{key}");
+                assert_eq!(management_tr(*locale, &key), row[index]);
+            }
+        }
+        assert_eq!(
+            management_template(
+                UiLocale::TraditionalChinese,
+                "Tool type: {kind}",
+                &[("kind", "{count}")]
+            ),
+            "工具類型：{count}"
+        );
+        assert_eq!(
+            management_template(
+                UiLocale::Japanese,
+                "{count} of {total} sessions",
+                &[("count", "3"), ("total", "8")]
+            ),
+            "8 件中 3 件"
+        );
+        assert_eq!(
+            management_tr(UiLocale::Japanese, "user-defined title"),
+            "user-defined title"
+        );
+    }
 
     #[test]
     fn mobile_relay_presence_controls_translate() {
@@ -112,7 +203,11 @@ mod tests {
             "Unknown",
         ] {
             assert_eq!(tr(UiLocale::English, source), source);
-            for locale in [UiLocale::TraditionalChinese, UiLocale::SimplifiedChinese, UiLocale::Japanese] {
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
                 assert_ne!(tr(locale, source), source, "{source} {}", locale.tag());
             }
         }
@@ -773,7 +868,10 @@ mod tests {
         // the drag label with that captured locale, including the item count.
         assert!(main.contains("let explorer_locale = self.settings_menu_locale;"));
         assert_eq!(
-            main.matches("tr(explorer_locale, \"Move {count} Explorer items\").replace(\"{count}\"").count(),
+            main.matches(
+                "tr(explorer_locale, \"Move {count} Explorer items\").replace(\"{count}\""
+            )
+            .count(),
             3,
         );
     }
@@ -857,6 +955,28 @@ mod tests {
             UiLocale::SimplifiedChinese
         );
         assert_eq!(UiLocale::from_tag("ja_JP"), UiLocale::Japanese);
+        assert_eq!(UiLocale::from_tag("zh"), UiLocale::TraditionalChinese);
+        assert_eq!(
+            UiLocale::from_tag("zh-Hant-CN"),
+            UiLocale::TraditionalChinese
+        );
+        assert_eq!(
+            UiLocale::from_tag("zh-Hans-TW"),
+            UiLocale::SimplifiedChinese
+        );
+        assert_eq!(
+            UiLocale::from_tag("zh-Hant-HK"),
+            UiLocale::TraditionalChinese
+        );
+        assert_eq!(UiLocale::from_tag("zh-MY"), UiLocale::SimplifiedChinese);
+        assert_eq!(
+            UiLocale::from_tag("zh-TW-u-ca-chinese"),
+            UiLocale::TraditionalChinese
+        );
+        assert_eq!(
+            UiLocale::from_tag("ja-JP-u-ca-japanese"),
+            UiLocale::Japanese
+        );
         assert_eq!(UiLocale::from_tag("de-DE"), UiLocale::English);
         assert_eq!(
             tr(UiLocale::TraditionalChinese, "Alera-unknown-key-927"),

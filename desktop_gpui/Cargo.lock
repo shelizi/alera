@@ -195,6 +195,7 @@ dependencies = [
  "ignore",
  "keepawake",
  "libc",
+ "markdown",
  "notify",
  "qrcode",
  "raw-window-handle",

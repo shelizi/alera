@@ -34,9 +34,78 @@ class ManagementScope {
 }
 
 class ManagementMessage {
-  const ManagementMessage(this.kind, this.text);
+  const ManagementMessage(this.kind, this.text, {this.tool});
   final String kind;
   final String text;
+  final ManagementToolCall? tool;
+}
+
+/// A display-only tool summary. Never includes ACP raw input/output.
+class ManagementToolCall {
+  const ManagementToolCall({
+    required this.key,
+    required this.id,
+    required this.statuses,
+    required this.updates,
+    this.toolKind,
+    this.resultSummary,
+    this.rawOutputReported = false,
+  });
+  final String key;
+  final String? id;
+  final List<String> statuses;
+  final int updates;
+  final String? toolKind;
+  final Map<String, int>? resultSummary;
+  final bool rawOutputReported;
+  String? get status => statuses.lastOrNull;
+}
+
+const _toolKinds = {
+  'read',
+  'edit',
+  'delete',
+  'move',
+  'search',
+  'execute',
+  'think',
+  'fetch',
+  'switch_mode',
+  'other',
+};
+const _resultKeys = ['text', 'diff', 'terminal', 'other'];
+String? _toolKind(ManagementJson update) {
+  final value = update['kind'] ?? update['toolKind'];
+  return value is String && _toolKinds.contains(value) ? value : null;
+}
+
+Map<String, int>? _resultSummary(ManagementJson update) {
+  final content = update['content'];
+  if (content is List) {
+    final counts = {for (final key in _resultKeys) key: 0};
+    for (final item in content) {
+      final type = item is Map ? item['type'] : null;
+      final nested = item is Map ? item['content'] : null;
+      final key = type == 'content' && nested is Map && nested['type'] == 'text'
+          ? 'text'
+          : type == 'diff'
+          ? 'diff'
+          : type == 'terminal'
+          ? 'terminal'
+          : 'other';
+      if (counts[key]! < 65535) counts[key] = counts[key]! + 1;
+    }
+    return counts;
+  }
+  final summary = update['resultSummary'];
+  if (summary is! Map) return null;
+  final counts = <String, int>{};
+  for (final key in _resultKeys) {
+    final count = summary[key];
+    if (count is! int || count < 0 || count > 65535) return null;
+    counts[key] = count;
+  }
+  return counts;
 }
 
 typedef _EventKey = (String, int);
@@ -326,6 +395,8 @@ class ManagementSessionCache {
             };
           case 'tool_call':
           case 'tool_call_update':
+            final kind = _toolKind(update);
+            final summary = _resultSummary(update);
             return {
               'kind': 'update',
               'update': {
@@ -333,6 +404,11 @@ class ManagementSessionCache {
                 'toolCallId': update['toolCallId'],
                 'title': update['title'],
                 'status': update['status'],
+                if (kind != null) 'toolKind': kind,
+                if (summary != null) 'resultSummary': summary,
+                if (update['rawOutput'] != null ||
+                    update['rawOutputReported'] == true)
+                  'rawOutputReported': true,
               },
             };
         }
@@ -346,12 +422,59 @@ class ManagementSessionCache {
     String? lastGeneration;
     String? lastKind;
     StringBuffer? chunk;
+    final tools = <String, int>{};
+    String? toolGeneration;
     void flush() {
       if (chunk != null && chunk!.isNotEmpty) {
         messages.add(ManagementMessage(lastKind!, chunk.toString()));
       }
       chunk = null;
       lastKind = null;
+    }
+
+    void addTool(_Event e, ManagementJson update) {
+      flush();
+      final rawId = update['toolCallId'];
+      final id = rawId is String && rawId.isNotEmpty && rawId.length <= 512
+          ? rawId
+          : null;
+      final index = id == null ? null : tools[id];
+      final prior = index == null ? null : messages[index];
+      final old = prior?.tool;
+      final statuses = [...?old?.statuses];
+      final status = update['status'];
+      if (status is String &&
+          status.isNotEmpty &&
+          status.length <= 80 &&
+          statuses.lastOrNull != status) {
+        statuses.add(status);
+        if (statuses.length > 12) statuses.removeAt(0);
+      }
+      final rawTitle = update['title'];
+      final title = rawTitle is String && rawTitle.trim().isNotEmpty
+          ? rawTitle
+          : prior?.text ?? 'Tool call';
+      final message = ManagementMessage(
+        'tool',
+        title,
+        tool: ManagementToolCall(
+          key: old?.key ?? '${e.generation}:${e.cursor}',
+          id: id,
+          statuses: List.unmodifiable(statuses),
+          updates: (old?.updates ?? 0) + 1,
+          toolKind: _toolKind(update) ?? old?.toolKind,
+          resultSummary: _resultSummary(update) ?? old?.resultSummary,
+          rawOutputReported:
+              update['rawOutputReported'] == true ||
+              (old?.rawOutputReported ?? false),
+        ),
+      );
+      if (index == null) {
+        if (id != null) tools[id] = messages.length;
+        messages.add(message);
+      } else {
+        messages[index] = message;
+      }
     }
 
     void add(
@@ -377,6 +500,10 @@ class ManagementSessionCache {
 
     for (final e in [..._saved.values, ..._live.values]) {
       final event = e.event;
+      if (toolGeneration != e.generation || event['kind'] == 'userPrompt') {
+        tools.clear();
+        toolGeneration = e.generation;
+      }
       switch (event['kind']) {
         case 'userPrompt':
           add(e.generation, 'user', event['text']);
@@ -394,11 +521,8 @@ class ManagementSessionCache {
                 );
               }
             case 'tool_call':
-              add(e.generation, 'tool', update['title'] ?? 'Tool call');
             case 'tool_call_update':
-              if (update['status'] != null) {
-                add(e.generation, 'tool', 'Tool: ${update['status']}');
-              }
+              addTool(e, update);
           }
         case 'promptFinished':
           add(e.generation, 'status', 'Turn: ${event['stopReason']}');

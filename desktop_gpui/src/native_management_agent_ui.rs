@@ -4,7 +4,11 @@ use alera_gpui_desktop::management_center::{
     self, ManagementAttention, ManagementCache, ManagementCaches, ManagementMessage,
     ManagementScope,
 };
+use alera_gpui_desktop::management_markdown::{
+    self, Block as MarkdownBlock, Inline as MarkdownInline,
+};
 use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
+use alera_gpui_desktop::native_i18n::{management_template, management_tr};
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,6 +24,7 @@ struct LocalSession {
     draft: Entity<QuickOpenInput>,
     scroll: gpui::ScrollHandle,
     unknown_prompt: bool,
+    expanded_tools: std::collections::HashSet<String>,
 }
 #[derive(Clone)]
 struct Creation {
@@ -28,7 +33,14 @@ struct Creation {
     provider: String,
     mcp: bool,
 }
+struct PendingSend {
+    session: String,
+    generation: String,
+    text: String,
+    started: Instant,
+}
 pub(super) struct NativeManagementPanel {
+    locale: UiLocale,
     relay: ManagementRelay,
     attention: ManagementAttention,
     attention_polling: bool,
@@ -50,6 +62,8 @@ pub(super) struct NativeManagementPanel {
     view: Value,
     caches: ManagementCaches,
     messages: Vec<ManagementMessage>,
+    markdown: HashMap<String, Vec<MarkdownBlock>>,
+    focus_new_draft: Option<String>,
     local: HashMap<String, LocalSession>,
     title: Entity<QuickOpenInput>,
     search: Entity<QuickOpenInput>,
@@ -68,8 +82,11 @@ pub(super) struct NativeManagementPanel {
     mobile_access: String,
     history_search_enabled: bool,
     creation: Option<Creation>,
+    pending_send: Option<PendingSend>,
     rename: Option<Value>,
     error: Option<String>,
+    sync_warning: Option<&'static str>,
+    last_sync_failure: Option<Instant>,
     follow: bool,
     prepend: Option<(String, gpui::Pixels, gpui::Pixels)>,
 }
@@ -93,6 +110,30 @@ fn phase_active(phase: &str) -> bool {
         "starting" | "ready" | "queued" | "running" | "cancelling" | "stopping"
     )
 }
+fn tool_status(status: Option<&str>) -> &str {
+    match status {
+        Some("pending") => "Queued",
+        Some("in_progress") => "Running",
+        Some("completed") => "Completed",
+        Some("failed") => "Failed",
+        Some("cancelled") => "Cancelled",
+        Some(other) => other,
+        None => "Status not reported",
+    }
+}
+fn phase_label(phase: &str) -> &str {
+    match phase {
+        "starting" => "Starting",
+        "ready" => "Ready",
+        "queued" => "Queued",
+        "running" => "Working",
+        "cancelling" => "Cancelling",
+        "stopping" => "Stopping",
+        "stopped" => "Stopped",
+        "failed" => "Failed",
+        _ => "Loading",
+    }
+}
 fn provider_label(provider: &str) -> &str {
     match provider {
         "claude" => "Claude Code",
@@ -110,18 +151,201 @@ fn action(
 ) -> gpui_kit::component::button::Button {
     native_components::compact_action(id, label, enabled)
 }
+fn localized_action(
+    locale: UiLocale,
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    enabled: bool,
+) -> gpui_kit::component::button::Button {
+    let label: gpui::SharedString = label.into();
+    action(id, management_tr(locale, label.as_ref()), enabled)
+}
 fn review_text(value: &Value) -> Option<String> {
     let text = serde_json::to_string_pretty(value).ok()?;
     (text.len() <= 64 * 1024 && !value.is_null()).then_some(text)
 }
 
+fn markdown_inline(value: &MarkdownInline) -> gpui::StyledText {
+    gpui::StyledText::new(value.text.clone()).with_highlights(value.spans.iter().map(
+        |(range, style)| {
+            (
+                range.clone(),
+                gpui::HighlightStyle {
+                    font_weight: style.bold.then_some(gpui::FontWeight::SEMIBOLD),
+                    font_style: style.italic.then_some(gpui::FontStyle::Italic),
+                    background_color: style.code.then_some(rgb(ELEVATED).into()),
+                    color: style.link.then_some(rgb(0x8bb5ed).into()),
+                    underline: style.link.then_some(gpui::UnderlineStyle {
+                        thickness: px(1.0),
+                        color: Some(rgb(0x8bb5ed).into()),
+                        wavy: false,
+                    }),
+                    strikethrough: style.strike.then_some(gpui::StrikethroughStyle {
+                        thickness: px(1.0),
+                        color: None,
+                    }),
+                    ..Default::default()
+                },
+            )
+        },
+    ))
+}
+
+fn markdown_blocks(
+    locale: UiLocale,
+    blocks: &[MarkdownBlock],
+    prefix: &str,
+    cx: &mut Context<NativeManagementPanel>,
+) -> gpui::AnyElement {
+    let mut body = div().flex().flex_col().min_w_0().gap_2();
+    for (i, block) in blocks.iter().enumerate() {
+        let key = format!("{prefix}-{i}");
+        let element = match block {
+            MarkdownBlock::Text { inline, heading } => div()
+                .min_w_0()
+                .text_sm()
+                .when(*heading, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                .child(markdown_inline(inline))
+                .into_any_element(),
+            MarkdownBlock::Code { language, text } => {
+                let copy = text.clone();
+                div()
+                    .min_w_0()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .bg(rgb(ELEVATED))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .p_1()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(if language.is_empty() {
+                                        management_tr(locale, "Code")
+                                    } else {
+                                        language.clone()
+                                    }),
+                            )
+                            .child(
+                                localized_action(
+                                    locale,
+                                    gpui::SharedString::from(format!("{key}-copy-code")),
+                                    "Copy code",
+                                    true,
+                                )
+                                .on_click(cx.listener(
+                                    move |_, _, _, cx| {
+                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                            copy.clone(),
+                                        ));
+                                    },
+                                )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id(gpui::SharedString::from(format!("{key}-code-scroll")))
+                            .min_w_0()
+                            .overflow_x_scroll()
+                            .p_2()
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .font_family("JetBrains Mono")
+                                    .text_xs()
+                                    .child(text.clone()),
+                            ),
+                    )
+                    .into_any_element()
+            }
+            MarkdownBlock::Quote(children) => div()
+                .border_l_2()
+                .border_color(rgb(BORDER_ACTIVE))
+                .pl_2()
+                .child(markdown_blocks(locale, children, &key, cx))
+                .into_any_element(),
+            MarkdownBlock::List { start, items } => {
+                let mut list = div().flex().flex_col().gap_1();
+                for (j, (checked, children)) in items.iter().enumerate() {
+                    let marker = match checked {
+                        Some(true) => "☑".to_owned(),
+                        Some(false) => "☐".to_owned(),
+                        None => start
+                            .map(|n| format!("{}.", n.saturating_add(j as u32)))
+                            .unwrap_or_else(|| "•".to_owned()),
+                    };
+                    list = list.child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .items_start()
+                            .child(div().flex_shrink_0().child(marker))
+                            .child(div().flex_1().min_w_0().child(markdown_blocks(
+                                locale,
+                                children,
+                                &format!("{key}-{j}"),
+                                cx,
+                            ))),
+                    );
+                }
+                list.into_any_element()
+            }
+            MarkdownBlock::Table(rows) => {
+                let mut table = div().flex().flex_col().flex_shrink_0();
+                for (j, row) in rows.iter().enumerate() {
+                    let mut line = div().flex().flex_shrink_0();
+                    for cell in row {
+                        line = line.child(
+                            div()
+                                .w(px(160.))
+                                .flex_shrink_0()
+                                .p_1()
+                                .border_1()
+                                .border_color(rgb(BORDER))
+                                .text_xs()
+                                .when(j == 0, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                                .child(markdown_inline(cell)),
+                        );
+                    }
+                    table = table.child(line);
+                }
+                div()
+                    .id(gpui::SharedString::from(format!("{key}-table-scroll")))
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .child(table)
+                    .into_any_element()
+            }
+            MarkdownBlock::Rule => div().h(px(1.)).bg(rgb(BORDER)).into_any_element(),
+        };
+        body = body.child(element);
+    }
+    body.into_any_element()
+}
 impl NativeManagementPanel {
-    fn new(relay: ManagementRelay, cx: &mut Context<Self>) -> Self {
-        let title = cx.new(|cx| QuickOpenInput::automation_input("Session title", false, cx));
-        let search = cx.new(|cx| QuickOpenInput::automation_input("Search sessions", false, cx));
-        let adapter = cx.new(|cx| QuickOpenInput::automation_input("ACP adapter path", false, cx));
-        let receipt_query =
-            cx.new(|cx| QuickOpenInput::automation_input("Exact Action ID", false, cx));
+    fn new(relay: ManagementRelay, locale: UiLocale, cx: &mut Context<Self>) -> Self {
+        let title = cx.new(|cx| {
+            QuickOpenInput::automation_input(management_tr(locale, "Session title"), false, cx)
+        });
+        let search = cx.new(|cx| {
+            QuickOpenInput::automation_input(management_tr(locale, "Search sessions"), false, cx)
+        });
+        let adapter = cx.new(|cx| {
+            QuickOpenInput::automation_input(management_tr(locale, "ACP adapter path"), false, cx)
+        });
+        let receipt_query = cx.new(|cx| {
+            QuickOpenInput::automation_input(management_tr(locale, "Exact Action ID"), false, cx)
+        });
         for input in [&title, &search, &adapter, &receipt_query] {
             cx.observe(input, |_, _, cx| cx.notify()).detach();
         }
@@ -141,6 +365,7 @@ impl NativeManagementPanel {
         })
         .detach();
         Self {
+            locale,
             relay,
             attention: ManagementAttention::default(),
             attention_polling: false,
@@ -162,6 +387,8 @@ impl NativeManagementPanel {
             view: Value::Null,
             caches: ManagementCaches::default(),
             messages: vec![],
+            markdown: HashMap::new(),
+            focus_new_draft: None,
             local: HashMap::new(),
             title,
             search,
@@ -180,8 +407,11 @@ impl NativeManagementPanel {
             mobile_access: "disabled".into(),
             history_search_enabled: false,
             creation: None,
+            pending_send: None,
             rename: None,
             error: None,
+            sync_warning: None,
+            last_sync_failure: None,
             follow: false,
             prepend: None,
         }
@@ -191,6 +421,11 @@ impl NativeManagementPanel {
     }
     fn toggle(&mut self, cx: &mut Context<Self>) {
         self.open = !self.open;
+        if !self.open {
+            self.pending_send = None;
+            self.focus_new_draft = None;
+        }
+        self.last_sync_failure = None;
         self.epoch = self.epoch.wrapping_add(1);
         self.fresh = false;
         if !self.open && self.mode == Mode::Receipts {
@@ -210,12 +445,69 @@ impl NativeManagementPanel {
         }
         cx.notify();
     }
+    fn set_locale(&mut self, locale: UiLocale, cx: &mut Context<Self>) {
+        if self.locale == locale {
+            return;
+        }
+        self.locale = locale;
+        for (input, hint) in [
+            (
+                &self.title,
+                if self.mode == Mode::Create {
+                    "New session"
+                } else {
+                    "Session title"
+                },
+            ),
+            (&self.search, "Search sessions"),
+            (&self.adapter, "ACP adapter path"),
+            (&self.receipt_query, "Exact Action ID"),
+        ] {
+            input.update(cx, |input, cx| {
+                input.set_placeholder(management_tr(locale, hint), cx)
+            });
+        }
+        for local in self.local.values() {
+            local.draft.update(cx, |input, cx| {
+                input.set_placeholder(management_tr(locale, "Ask Management Agent..."), cx)
+            });
+        }
+        cx.notify();
+    }
+    fn t(&self, source: &str) -> String {
+        management_tr(self.locale, source)
+    }
+    fn tf(&self, source: &str, values: &[(&str, &str)]) -> String {
+        management_template(self.locale, source, values)
+    }
+    fn status_text(&self, source: &str) -> String {
+        if let Some(reason) = source.strip_prefix("Turn: ") {
+            return self.tf("Turn: {reason}", &[("reason", &self.t(reason))]);
+        }
+        if let Some(status) = source.strip_prefix("Management action: ") {
+            return self.tf(
+                "Management action: {status}",
+                &[("status", &self.t(status))],
+            );
+        }
+        self.t(source)
+    }
+    fn display_title(&self, record: &Value) -> String {
+        let title = field(record, "title");
+        if title == "New session" && record["revision"] == 0 {
+            self.t("New session")
+        } else {
+            title
+        }
+    }
     fn ensure_local(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.local.contains_key(id) {
             return;
         }
-        let draft =
-            cx.new(|cx| QuickOpenInput::automation_input("Ask Management Agent...", true, cx));
+        let draft = cx.new(QuickOpenInput::management_composer);
+        draft.update(cx, |input, cx| {
+            input.set_placeholder(management_tr(self.locale, "Ask Management Agent..."), cx)
+        });
         cx.observe(&draft, |_, _, cx| cx.notify()).detach();
         self.local.insert(
             id.into(),
@@ -223,11 +515,17 @@ impl NativeManagementPanel {
                 draft,
                 scroll: gpui::ScrollHandle::new(),
                 unknown_prompt: false,
+                expanded_tools: Default::default(),
             },
         );
     }
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if self.selected != id {
+            self.pending_send = None;
+            self.focus_new_draft = None;
+            self.sync_warning = None;
+            self.last_sync_failure = None;
+            self.search.update(cx, |input, cx| input.set_query("", cx));
             if let Some(id) = &id {
                 self.ensure_local(id, cx);
             }
@@ -246,6 +544,7 @@ impl NativeManagementPanel {
                 .and_then(|id| self.caches.get(id))
                 .map(ManagementCache::messages)
                 .unwrap_or_default();
+            self.sync_markdown();
             self.follow = self
                 .selected
                 .as_deref()
@@ -254,6 +553,22 @@ impl NativeManagementPanel {
         self.mode = Mode::Chat;
         cx.notify();
         self.refresh(cx);
+    }
+    fn sync_markdown(&mut self) {
+        let texts: std::collections::HashSet<&str> = self
+            .messages
+            .iter()
+            .filter(|m| m.kind == "Agent")
+            .map(|m| m.text.as_str())
+            .collect();
+        self.markdown
+            .retain(|text, _| texts.contains(text.as_str()));
+        for text in texts {
+            if !self.markdown.contains_key(text) {
+                self.markdown
+                    .insert(text.to_owned(), management_markdown::parse(text));
+            }
+        }
     }
     fn refresh_attention(&mut self, cx: &mut Context<Self>) {
         if self.busy
@@ -353,6 +668,21 @@ impl NativeManagementPanel {
         if !self.open || self.busy || self.polling || self.attention_polling {
             return;
         }
+        if self
+            .pending_send
+            .as_ref()
+            .is_some_and(|p| p.started.elapsed() >= Duration::from_secs(60))
+        {
+            self.pending_send = None;
+            self.error = Some("Automatic send timed out; draft retained.".into());
+            cx.notify();
+        }
+        if self
+            .last_sync_failure
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(1800))
+        {
+            return;
+        }
         if self.refresh_probe(cx) {
             return;
         }
@@ -401,6 +731,8 @@ impl NativeManagementPanel {
                                 panel.receipt_page = Value::Null;
                                 panel.receipt_back.clear();
                             }
+                            panel.pending_send = None;
+                            panel.focus_new_draft = None;
                             panel.selected = poll.session_id.clone();
                             if let Some(id) = panel.selected.clone() {
                                 panel.ensure_local(&id, cx);
@@ -418,25 +750,43 @@ impl NativeManagementPanel {
                             if messages != panel.messages && bottom {
                                 panel.follow = true;
                             }
-                            panel.messages = messages;
+                            if messages != panel.messages {
+                                panel.messages = messages;
+                                panel.sync_markdown();
+                            }
                             panel.caches.put(id, cache);
                         } else {
                             panel.messages.clear();
+                            panel.markdown.clear();
                         }
                         panel.view = poll.view.unwrap_or(Value::Null);
                         panel.history_due = poll.more;
-                        if history {
+                        panel.list_due |= poll.list_failed;
+                        if history && !poll.history_failed {
                             panel.last_history = Some(Instant::now());
                         }
                         panel.fresh = true;
+                        panel.sync_warning = if poll.history_failed {
+                            Some("History sync interrupted. Cached messages retained; retrying automatically.")
+                        } else if poll.list_failed {
+                            Some("Session list sync interrupted. Retrying automatically.")
+                        } else {
+                            None
+                        };
+                        panel.last_sync_failure = panel.sync_warning.map(|_| Instant::now());
                         if panel.error.as_deref()
                             == Some("Host unavailable; cached history is read-only.")
                         {
                             panel.error = None;
                         }
+                        if !poll.history_failed {
+                            panel.maybe_send_pending(cx);
+                        }
                     }
                     Err(_) => {
                         panel.fresh = false;
+                        panel.sync_warning = None;
+                        panel.last_sync_failure = Some(Instant::now());
                         panel.list_due = true;
                         panel.history_due = true;
                         panel.error = Some("Host unavailable; cached history is read-only.".into());
@@ -516,8 +866,10 @@ impl NativeManagementPanel {
             return;
         }
         if mode == Mode::Create {
+            let placeholder = self.t("New session");
             self.title.update(cx, |input, cx| {
-                input.set_query("New session", cx);
+                input.set_query("", cx);
+                input.set_placeholder(placeholder, cx);
             });
         }
         self.busy = true;
@@ -589,6 +941,36 @@ impl NativeManagementPanel {
             input.set_query(&value, cx);
         });
     }
+    fn create_quick(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        if self.creation.is_some() {
+            self.create(cx);
+            return;
+        }
+        self.request(
+            "preferences",
+            json!({}),
+            |panel, result, cx| {
+                let Ok(prefs) = result else {
+                    return;
+                };
+                let Some(provider) = prefs["preferences"]["defaultProvider"].as_str() else {
+                    panel.open_form(Mode::Create, cx);
+                    return;
+                };
+                panel.creation = Some(Creation {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    title: "New session".into(),
+                    provider: provider.to_owned(),
+                    mcp: prefs["preferences"]["mcpEnabled"] == true,
+                });
+                panel.create(cx);
+            },
+            cx,
+        );
+    }
     fn create(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -598,7 +980,17 @@ impl NativeManagementPanel {
                 return;
             };
             let title = self.title.read(cx).query().trim().to_owned();
-            if title.is_empty() || title.len() > 256 {
+            let title = if title.is_empty() {
+                "New session".to_owned()
+            } else {
+                title
+            };
+            if title.len() > 256 || title.chars().any(char::is_control) {
+                self.error = Some(
+                    "Title must be at most 256 UTF-8 bytes and contain no control characters."
+                        .into(),
+                );
+                cx.notify();
                 return;
             }
             self.creation = Some(Creation {
@@ -611,7 +1003,16 @@ impl NativeManagementPanel {
         let entry = self.creation.clone().unwrap();
         let id = entry.id.clone();
         self.request("createSession",json!({"managementSessionId":id,"provider":entry.provider,"title":entry.title,"mcpEnabled":entry.mcp}),move|panel,result,cx|{
-            if result.as_ref().is_ok_and(|r|r["record"]["id"]==id){panel.creation=None;panel.select(Some(id),cx);}
+            if let Ok(view) = result {
+                if view["record"]["id"] == id {
+                    panel.creation = None;
+                    panel.select(Some(id.clone()), cx);
+                    panel.sessions.retain(|r| r["record"]["id"] != id);
+                    panel.sessions.insert(0, view.clone());
+                    panel.view = view;
+                    if panel.open { panel.focus_new_draft = Some(id.clone()); }
+                }
+            }
         },cx);
     }
     fn update_record(
@@ -669,6 +1070,128 @@ impl NativeManagementPanel {
             },
             cx,
         );
+    }
+    fn can_submit(&self, cx: &Context<Self>) -> bool {
+        let Some(id) = self.selected.as_ref() else {
+            return false;
+        };
+        let Some(local) = self.local.get(id) else {
+            return false;
+        };
+        let record = &self.view["record"];
+        let phase = self.view["live"]["phase"].as_str().unwrap_or("loading");
+        self.open
+            && (self.mode == Mode::Chat || self.expanded)
+            && self.fresh
+            && !self.busy
+            && self.pending_send.is_none()
+            && record["id"].as_str() == Some(id.as_str())
+            && record["archived"] != true
+            && !local.unknown_prompt
+            && !local.draft.read(cx).composing()
+            && !local.draft.read(cx).query().trim().is_empty()
+            && local.draft.read(cx).query().len() <= 65536
+            && (phase == "ready"
+                || (phase == "starting" && self.scope().is_some())
+                || (matches!(phase, "stopped" | "failed")
+                    && self.view["recoveryRequired"] != true
+                    && (record["launchAttempted"] != true || self.view["canResume"] == true)))
+    }
+    fn submit_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_submit(cx) {
+            return;
+        }
+        let id = self.selected.clone().unwrap();
+        let draft = self.local[&id].draft.clone();
+        if !draft.update(cx, |input, cx| input.form_action_ready(window, cx)) {
+            return;
+        }
+        let prompt = draft.read(cx).query().to_owned();
+        if self.view["live"]["phase"] == "ready" {
+            if let Some(scope) = self.scope() {
+                self.send_prompt(scope, cx);
+            }
+            return;
+        }
+        if self.view["live"]["phase"] == "starting" {
+            if let Some(scope) = self.scope() {
+                self.pending_send = Some(PendingSend {
+                    session: id,
+                    generation: scope.generation,
+                    text: prompt,
+                    started: Instant::now(),
+                });
+                cx.notify();
+            }
+            return;
+        }
+        let epoch = self.epoch.wrapping_add(1);
+        self.request(
+            "startSession",
+            json!({"managementSessionId":id}),
+            move |panel, result, cx| {
+                if !panel.open
+                    || panel.epoch != epoch
+                    || panel.selected.as_deref() != Some(id.as_str())
+                {
+                    return;
+                }
+                if let Ok(status) = result {
+                    if status["managementSessionId"].as_str() == Some(id.as_str()) {
+                        if let Some(generation) = status["generation"].as_str() {
+                            if uuid::Uuid::parse_str(generation)
+                                .is_ok_and(|u| u.to_string() == generation)
+                            {
+                                panel.pending_send = Some(PendingSend {
+                                    session: id.clone(),
+                                    generation: generation.to_owned(),
+                                    text: prompt,
+                                    started: Instant::now(),
+                                });
+                                panel.history_due = true;
+                                cx.notify();
+                                return;
+                            }
+                        }
+                    }
+                    panel.error = Some("Agent startup identity changed; draft retained.".into());
+                }
+            },
+            cx,
+        );
+    }
+    fn maybe_send_pending(&mut self, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending_send.take() else {
+            return;
+        };
+        let valid = self.open
+            && self.selected.as_deref() == Some(pending.session.as_str())
+            && self
+                .scope()
+                .is_some_and(|s| s.generation == pending.generation)
+            && self.view["record"]["archived"] != true
+            && self.local.get(&pending.session).is_some_and(|l| {
+                !l.unknown_prompt
+                    && l.draft.read(cx).query() == pending.text
+                    && !l.draft.read(cx).composing()
+            });
+        if !valid || pending.started.elapsed() >= Duration::from_secs(60) {
+            self.error = Some("Automatic send cancelled; draft retained.".into());
+            return;
+        }
+        match self.view["live"]["phase"].as_str() {
+            Some("ready") => {
+                self.send_prompt(
+                    ManagementScope {
+                        session_id: pending.session,
+                        generation: pending.generation,
+                    },
+                    cx,
+                );
+            }
+            Some("starting") => self.pending_send = Some(pending),
+            _ => self.error = Some("Agent did not become ready; draft retained.".into()),
+        }
     }
     fn send_prompt(&mut self, scope: ManagementScope, cx: &mut Context<Self>) {
         if self.busy
@@ -736,6 +1259,7 @@ impl NativeManagementPanel {
                     if cache.append_tail(&id, &page, Some(before)).is_ok() {
                         if panel.selected.as_deref() == Some(id.as_str()) {
                             panel.messages = cache.messages();
+                            panel.sync_markdown();
                             panel.prepend = anchor;
                             panel.follow = false;
                         }
@@ -750,7 +1274,8 @@ impl NativeManagementPanel {
     }
 
     fn session_list(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let query = self.search.read(cx).query().to_lowercase();
+        let query = self.search.read(cx).query().trim().to_lowercase();
+        let mut matches = 0;
         let mut rows = div()
             .id("management-sessions")
             .flex_1()
@@ -763,14 +1288,19 @@ impl NativeManagementPanel {
             let r = &item["record"];
             let l = &item["live"];
             let id = field(r, "id");
-            let title = field(r, "title");
+            let title = self.display_title(r);
             let provider = field(r, "provider");
-            if !format!("{title} {provider}")
-                .to_lowercase()
-                .contains(&query)
+            if !format!(
+                "{title} {} {provider} {id} {}",
+                field(r, "title"),
+                provider_label(&provider)
+            )
+            .to_lowercase()
+            .contains(&query)
             {
                 continue;
             }
+            matches += 1;
             let pending = l["pendingApprovals"].as_u64().unwrap_or(0);
             rows = rows.child(
                 div()
@@ -791,7 +1321,10 @@ impl NativeManagementPanel {
                         if r["pinned"] == true { "* " } else { "" },
                         title,
                         if pending > 0 {
-                            format!(" ({pending} pending)")
+                            format!(
+                                " ({})",
+                                self.tf("{count} pending", &[("count", &pending.to_string())])
+                            )
                         } else {
                             String::new()
                         }
@@ -799,17 +1332,26 @@ impl NativeManagementPanel {
                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
                         "{} - {}{}",
                         provider_label(&provider),
-                        field(l, "phase"),
+                        self.t(phase_label(l["phase"].as_str().unwrap_or_default())),
                         if r["archived"] == true {
-                            " - archived"
+                            format!(" - {}", self.t("archived"))
                         } else {
-                            ""
+                            String::new()
                         }
                     )))
                     .on_click(
                         cx.listener(move |panel, _, _, cx| panel.select(Some(id.clone()), cx)),
                     ),
             );
+        }
+        if matches == 0 {
+            rows = rows.child(div().p_2().text_color(rgb(MUTED)).child(self.t(
+                if query.is_empty() {
+                    "No sessions yet"
+                } else {
+                    "No matching sessions"
+                },
+            )));
         }
         div()
             .flex()
@@ -823,9 +1365,16 @@ impl NativeManagementPanel {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child("Sessions")
+                    .child(self.tf(
+                        "Sessions ({count}/{total})",
+                        &[
+                            ("count", &matches.to_string()),
+                            ("total", &self.sessions.len().to_string()),
+                        ],
+                    ))
                     .child(
-                        action(
+                        localized_action(
+                            self.locale,
                             "management-archived",
                             if self.include_archived {
                                 "Hide archived"
@@ -843,7 +1392,31 @@ impl NativeManagementPanel {
                         })),
                     ),
             )
-            .child(self.search.clone())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(div().flex_1().min_w_0().child(self.search.clone()))
+                    .when(!query.is_empty(), |row| {
+                        row.child(
+                            localized_action(self.locale, "management-clear-search", "Clear", true)
+                                .on_click(cx.listener(|panel, _, _, cx| {
+                                    panel.search.update(cx, |input, cx| input.set_query("", cx));
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            )
+            .child(
+                localized_action(
+                    self.locale,
+                    "management-new-options",
+                    "New with options",
+                    !self.busy,
+                )
+                .on_click(cx.listener(|panel, _, _, cx| panel.open_form(Mode::Create, cx))),
+            )
             .child(rows)
             .into_any_element()
     }
@@ -957,16 +1530,16 @@ impl NativeManagementPanel {
             .flex_col()
             .gap_2();
         if self.receipt_page["cursorExpired"] == true {
-            rows = rows.child("Older records were pruned. Select Newest to reload.");
+            rows = rows.child(self.t("Older records were pruned. Select Newest to reload."));
         } else if let Some(items) = self.receipt_page["items"].as_array() {
             if items.is_empty() {
-                rows = rows.child("No saved receipt found in this session.");
+                rows = rows.child(self.t("No saved receipt found in this session."));
             }
             for receipt in items {
                 let task = if receipt["taskStatus"].is_string() {
-                    format!(
-                        "Native turn: {} (success not verified)",
-                        field(receipt, "taskStatus")
+                    self.tf(
+                        "Native turn: {status} (success not verified)",
+                        &[("status", &self.t(&field(receipt, "taskStatus")))],
                     )
                 } else {
                     String::new()
@@ -981,8 +1554,8 @@ impl NativeManagementPanel {
                         .gap_1()
                         .child(format!(
                             "{} - {}",
-                            field(receipt, "actionKind"),
-                            field(receipt, "status")
+                            self.t(&field(receipt, "actionKind")),
+                            self.t(&field(receipt, "status"))
                         ))
                         .child(div().text_xs().child(format!(
                             "{}\n{}\n{}\n{}",
@@ -1001,25 +1574,29 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .gap_2()
-            .child("Saved receipt history (read-only)")
+            .child(self.t("Saved receipt history (read-only)"))
             .child(self.receipt_query.clone())
             .child(
                 div()
                     .flex()
                     .gap_1()
                     .child(
-                        action("receipt-find", "Find", !self.busy).on_click(cx.listener(
-                            |p, _, _, cx| {
+                        localized_action(self.locale, "receipt-find", "Find", !self.busy).on_click(
+                            cx.listener(|p, _, _, cx| {
                                 let query = p.receipt_query.read(cx).query().trim().to_owned();
                                 p.load_receipts(None, Some(query), true, false, cx);
-                            },
-                        )),
+                            }),
+                        ),
                     )
-                    .child(action("receipt-newest", "Newest", !self.busy).on_click(
-                        cx.listener(|p, _, _, cx| p.load_receipts(None, None, true, false, cx)),
-                    ))
                     .child(
-                        action(
+                        localized_action(self.locale, "receipt-newest", "Newest", !self.busy)
+                            .on_click(cx.listener(|p, _, _, cx| {
+                                p.load_receipts(None, None, true, false, cx)
+                            })),
+                    )
+                    .child(
+                        localized_action(
+                            self.locale,
                             "receipt-newer",
                             "Newer",
                             !self.busy && !self.receipt_searching && previous.is_some(),
@@ -1031,7 +1608,8 @@ impl NativeManagementPanel {
                         })),
                     )
                     .child(
-                        action(
+                        localized_action(
+                            self.locale,
                             "receipt-older",
                             "Older",
                             !self.busy
@@ -1062,10 +1640,11 @@ impl NativeManagementPanel {
         if self.mode == Mode::Rename {
             let record = self.rename.clone();
             return form
-                .child("Rename session")
+                .child(self.t("Rename session"))
                 .child(self.title.clone())
                 .child(
-                    action(
+                    localized_action(
+                        self.locale,
                         "management-save-name",
                         "Save",
                         !self.busy && record.is_some(),
@@ -1087,19 +1666,25 @@ impl NativeManagementPanel {
         }
         let create = self.mode == Mode::Create;
         if create {
-            form = form.child("New session");
+            form = form.child(self.t("New session"));
             if let Some(entry) = &self.creation {
                 return form
-                    .child(format!(
-                        "Creation pending: {} / {}. Retry uses the same ID.",
-                        entry.title, entry.provider
+                    .child(self.tf(
+                        "Creation pending: {id} / {provider}. Retry uses the same ID.",
+                        &[("id", &entry.id), ("provider", &entry.provider)],
                     ))
                     .child(
-                        action("management-retry-create", "Retry", !self.busy)
-                            .on_click(cx.listener(|panel, _, _, cx| panel.create(cx))),
+                        localized_action(
+                            self.locale,
+                            "management-retry-create",
+                            "Retry",
+                            !self.busy,
+                        )
+                        .on_click(cx.listener(|panel, _, _, cx| panel.create(cx))),
                     )
                     .child(
-                        action(
+                        localized_action(
+                            self.locale,
                             "management-discard-create",
                             "Discard pending creation",
                             !self.busy,
@@ -1112,9 +1697,17 @@ impl NativeManagementPanel {
                     )
                     .into_any_element();
             }
-            form = form.child(self.title.clone());
+            form = form
+                .child(self.t("Session title"))
+                .child(self.title.clone())
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(self.t("Leave blank for Agent-generated title.")),
+                );
         } else {
-            form = form.child("Default Agent and ACP adapter");
+            form = form.child(self.t("Default Agent and ACP adapter"));
         }
         for provider in &self.providers {
             let id = field(provider, "provider");
@@ -1123,9 +1716,9 @@ impl NativeManagementPanel {
                 "{}{}",
                 provider_label(&id),
                 if provider["available"] == true {
-                    ""
+                    String::new()
                 } else {
-                    " (adapter not found)"
+                    format!(" ({})", self.t("adapter not found"))
                 }
             );
             form = form.child(
@@ -1150,15 +1743,13 @@ impl NativeManagementPanel {
             {
                 if provider["available"] == false {
                     let discovery = &provider["discovery"];
-                    form = form.child(div().text_xs().child(match discovery["status"].as_str() {
+                    form = form.child(div().text_xs().child(self.t(match discovery["status"].as_str() {
                         Some("cliOnly") => "CLI found, but its separate ACP adapter is missing.",
                         Some("configuredPathUnavailable") => "The saved ACP adapter path is unavailable. Correct it or clear it to use PATH.",
                         _ => "ACP adapter not found. Install it separately or enter an existing adapter path.",
-                    }));
+                    })));
                     if let Some(package) = discovery["adapterPackage"].as_str() {
-                        form = form.child(div().text_xs().child(format!(
-                            "ACP package: {package}. Install separately, then refresh or save its absolute adapter path."
-                        )));
+                        form = form.child(div().text_xs().child(self.tf("ACP package: {package}. Install separately, then refresh or save its absolute adapter path.", &[("package", package)])));
                     }
                 }
                 let probe = &provider["probe"];
@@ -1174,55 +1765,76 @@ impl NativeManagementPanel {
                         })
                         .unwrap_or("");
                     let same = self.adapter.read(cx).query().trim() == stored_path;
-                    form = form.child(format!("ACP initialize: {status}"));
+                    form = form.child(
+                        self.tf("ACP initialize: {status}", &[("status", &self.t(&status))]),
+                    );
                     if probe["shutdownOutcome"].is_string() {
-                        form = form.child(format!(
-                            "Adapter exit: {}",
-                            adapter_exit_label(&probe["shutdownOutcome"])
+                        form = form.child(self.tf(
+                            "Adapter exit: {outcome}",
+                            &[(
+                                "outcome",
+                                &self.t(adapter_exit_label(&probe["shutdownOutcome"])),
+                            )],
                         ));
                     }
                     if probe["handshakeVerified"] == true {
-                        form = form.child(format!(
-                            "Protocol {} - Resume: {}",
-                            probe["protocolVersion"],
-                            if probe["loadSession"] == true {
-                                "supported"
-                            } else {
-                                "not advertised"
-                            }
+                        form = form.child(self.tf(
+                            "Protocol {version} · Resume: {resume}",
+                            &[
+                                ("version", &probe["protocolVersion"].to_string()),
+                                (
+                                    "resume",
+                                    &self.t(if probe["loadSession"] == true {
+                                        "supported"
+                                    } else {
+                                        "not advertised"
+                                    }),
+                                ),
+                            ],
                         ));
                     }
                     if probe["handshakeVerified"] == true {
-                        form = form.child(format!(
-                            "MCP HTTP: {} - SSE: {}",
-                            if probe["mcpHttp"] == true {
-                                "supported"
-                            } else {
-                                "not advertised"
-                            },
-                            if probe["mcpSse"] == true {
-                                "supported"
-                            } else {
-                                "not advertised"
-                            }
+                        form = form.child(self.tf(
+                            "MCP HTTP: {http} · SSE: {sse}",
+                            &[
+                                (
+                                    "http",
+                                    &self.t(if probe["mcpHttp"] == true {
+                                        "supported"
+                                    } else {
+                                        "not advertised"
+                                    }),
+                                ),
+                                (
+                                    "sse",
+                                    &self.t(if probe["mcpSse"] == true {
+                                        "supported"
+                                    } else {
+                                        "not advertised"
+                                    }),
+                                ),
+                            ],
                         ));
                     }
                     if let Some(at) = probe["checkedAt"].as_str() {
-                        form = form.child(format!("Last checked: {at}"));
+                        form = form.child(self.tf("Last checked: {time}", &[("time", at)]));
                     }
                     if let Some(code) = probe["remoteCode"].as_i64() {
-                        form = form.child(format!("Adapter error code: {code}"));
+                        form = form.child(
+                            self.tf("Adapter error code: {code}", &[("code", &code.to_string())]),
+                        );
                     }
-                    form=form.child(div().text_xs().child("Tests saved adapter only; login, conversation creation and prompt are not verified."));
+                    form=form.child(div().text_xs().child(self.t("Tests saved adapter only; login, conversation creation and prompt are not verified.")));
                     if !same {
-                        form = form.child("Save adapter path before testing.");
+                        form = form.child(self.t("Save adapter path before testing."));
                     }
                     form = form.child(
                         div()
                             .flex()
                             .gap_1()
                             .child(
-                                action(
+                                localized_action(
+                                    self.locale,
                                     "management-probe-provider",
                                     "Test ACP connection",
                                     !self.busy
@@ -1266,7 +1878,8 @@ impl NativeManagementPanel {
                                 )),
                             )
                             .child(
-                                action(
+                                localized_action(
+                                    self.locale,
                                     "management-probe-refresh",
                                     "Refresh test result",
                                     !self.busy,
@@ -1291,18 +1904,16 @@ impl NativeManagementPanel {
                     );
                 }
             }
-            form =
-                form.child("Local ACP adapter path (optional)")
-                    .child(self.adapter.clone())
-                    .child("Paired mobile management access")
-                    .child(
-                        div().text_xs().text_color(rgb(MUTED)).child(
-                            "Applies to authenticated paired or relay devices on this Host.",
-                        ),
-                    );
-            form = form.child(action("management-history-search", if self.history_search_enabled {"Agent history search: On"} else {"Agent history search: Off"}, !self.busy)
+            form = form
+                .child(self.t("Local ACP adapter path (optional)"))
+                .child(self.adapter.clone())
+                .child(self.t("Paired mobile management access"))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(
+                    self.t("Applies to authenticated paired or relay devices on this Host."),
+                ));
+            form = form.child(localized_action(self.locale, "management-history-search", if self.history_search_enabled {"Agent history search: On"} else {"Agent history search: Off"}, !self.busy)
                 .on_click(cx.listener(|panel,_,_,cx|{panel.history_search_enabled=!panel.history_search_enabled;cx.notify();})))
-                .child(div().text_xs().text_color(rgb(MUTED)).child("When enabled, matching historical user-message titles and session IDs may be sent to the management Agent."));
+                .child(div().text_xs().text_color(rgb(MUTED)).child(self.t("When enabled, matching historical user-message titles and session IDs may be sent to the management Agent.")));
             for (mode, label) in [
                 ("disabled", "Disabled"),
                 ("readOnly", "Read only"),
@@ -1312,7 +1923,7 @@ impl NativeManagementPanel {
                 form = form.child(
                     native_components::choice_button(
                         gpui::SharedString::from(format!("management-mobile-{mode}")),
-                        label,
+                        self.t(label),
                         self.mobile_access == mode,
                         !self.busy,
                     )
@@ -1324,7 +1935,8 @@ impl NativeManagementPanel {
             }
         }
         form.child(
-            action(
+            localized_action(
+                self.locale,
                 "management-toggle-mcp",
                 if self.mcp {
                     "Management MCP: On"
@@ -1339,7 +1951,8 @@ impl NativeManagementPanel {
             })),
         )
         .child(
-            action(
+            localized_action(
+                self.locale,
                 "management-submit-form",
                 if create { "Create" } else { "Save" },
                 !self.busy && self.preferences.is_some() && (!create || self.provider.is_some()),
@@ -1375,15 +1988,18 @@ impl NativeManagementPanel {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(format!("Management action: {status}"))
+                    .child(self.tf(
+                        "Management action: {status}",
+                        &[("status", &self.t(&status))],
+                    ))
                     .child(div().text_xs().child(
-                        details.unwrap_or_else(|| "Incomplete review; do not approve.".into()),
+                        details.unwrap_or_else(|| self.t("Incomplete review; do not approve.")),
                     ));
                 if !item["result"].is_null() {
                     card = card.child(
                         div().text_xs().child(
                             review_text(&item["result"])
-                                .unwrap_or_else(|| "Receipt exceeds display limit.".into()),
+                                .unwrap_or_else(|| self.t("Receipt exceeds display limit.")),
                         ),
                     );
                 }
@@ -1394,7 +2010,8 @@ impl NativeManagementPanel {
                         let id = id.clone();
                         let turn = turn.clone();
                         buttons = buttons.child(
-                            action(
+                            localized_action(
+                                self.locale,
                                 gpui::SharedString::from(format!(
                                     "management-decision-{id}-{approve}"
                                 )),
@@ -1436,22 +2053,26 @@ impl NativeManagementPanel {
                         .flex()
                         .flex_col()
                         .gap_1()
-                        .child("Agent permission")
+                        .child(self.t("Agent permission"))
                         .child(div().text_xs().child(details.unwrap_or_else(|| {
-                            "Incomplete request; cancel this permission.".into()
+                            self.t("Incomplete request; cancel this permission.")
                         })));
                 if review["source"] == "sameTurnToolUpdate" {
-                    card = card.child("Details matched to this turn's tool call.");
+                    card = card.child(self.t("Details matched to this turn's tool call."));
                 }
                 if !complete {
-                    card = card.child("Incomplete or changed review. Cancel this permission.");
+                    card =
+                        card.child(self.t("Incomplete or changed review. Cancel this permission."));
                 }
-                card = card.child("Only one-time decisions are available.");
+                card = card.child(self.t("Only one-time decisions are available."));
                 if let Some(options) = params["options"].as_array() {
                     for option in options {
                         let option_id = field(option, "optionId");
-                        let label =
-                            format!("{} ({})", field(option, "name"), field(option, "kind"));
+                        let label = format!(
+                            "{} ({})",
+                            field(option, "name"),
+                            self.t(&field(option, "kind"))
+                        );
                         let scope = scope.clone();
                         let turn = turn.to_owned();
                         let key = key.clone();
@@ -1490,7 +2111,8 @@ impl NativeManagementPanel {
                 let scope = scope.clone();
                 let turn = turn.to_owned();
                 card = card.child(
-                    action(
+                    localized_action(
+                        self.locale,
                         gpui::SharedString::from(format!("management-permission-cancel-{key}")),
                         "Cancel permission",
                         enabled,
@@ -1516,7 +2138,7 @@ impl NativeManagementPanel {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child("Create a management session to get started.")
+                .child(self.t("Create a management session to get started."))
                 .into_any_element();
         };
         let record = self
@@ -1535,20 +2157,56 @@ impl NativeManagementPanel {
         let enabled = self.fresh && !self.busy;
         let archived = record["archived"] == true;
         let scope = self.scope();
-        let mut header =
+        // Keep live status visible even when the localized session title is long.
+        let mut header = div().flex().items_center().gap_1().child(
             div()
+                .flex_1()
+                .min_w_0()
                 .flex()
-                .items_center()
-                .gap_1()
-                .child(div().flex_1().min_w_0().truncate().child(format!(
-                    "{} - {} - {phase}",
-                    field(&record, "title"),
-                    provider_label(&field(&record, "provider"))
-                )));
+                .flex_col()
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(self.display_title(&record)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(format!(
+                            "{} · {}",
+                            provider_label(&field(&record, "provider")),
+                            self.t(if self.fresh {
+                                phase_label(phase)
+                            } else {
+                                "Reconnecting"
+                            })
+                        )),
+                ),
+        );
+        if !self.messages.is_empty() {
+            let target = id.clone();
+            header = header.child(
+                localized_action(self.locale, "management-latest", "Latest", true).on_click(
+                    cx.listener(move |panel, _, _, cx| {
+                        if panel.selected.as_deref() == Some(target.as_str()) {
+                            panel.follow = true;
+                            panel.prepend = None;
+                            cx.notify();
+                        }
+                    }),
+                ),
+            );
+        }
         if phase_active(phase) {
             if let Some(scope) = scope.clone() {
                 header = header.child(
-                    action(
+                    localized_action(
+                        self.locale,
                         "management-stop",
                         if phase == "stopping" {
                             "Stopping…"
@@ -1569,7 +2227,8 @@ impl NativeManagementPanel {
                 && self.view["recoveryRequired"] != true
                 && (record["launchAttempted"] != true || self.view["canResume"] == true);
             header = header.child(
-                action(
+                localized_action(
+                    self.locale,
                     "management-start",
                     if record["nativeSessionId"].is_string() {
                         "Resume"
@@ -1597,19 +2256,26 @@ impl NativeManagementPanel {
             .flex()
             .gap_1()
             .child(
-                action("management-rename", "Rename", enabled && !record.is_null()).on_click(
-                    cx.listener(move |panel, _, _, cx| {
-                        panel.rename = Some(rename.clone());
-                        panel.title.update(cx, |input, cx| {
-                            input.set_query(rename["title"].as_str().unwrap_or_default(), cx);
-                        });
-                        panel.mode = Mode::Rename;
-                        cx.notify();
-                    }),
-                ),
+                localized_action(
+                    self.locale,
+                    "management-rename",
+                    "Rename",
+                    enabled && !record.is_null(),
+                )
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.rename = Some(rename.clone());
+                    let placeholder = panel.t("Session title");
+                    panel.title.update(cx, |input, cx| {
+                        input.set_placeholder(placeholder, cx);
+                        input.set_query(rename["title"].as_str().unwrap_or_default(), cx);
+                    });
+                    panel.mode = Mode::Rename;
+                    cx.notify();
+                })),
             )
             .child(
-                action(
+                localized_action(
+                    self.locale,
                     "management-pin",
                     if record["pinned"] == true {
                         "Unpin"
@@ -1629,7 +2295,8 @@ impl NativeManagementPanel {
                 })),
             )
             .child(
-                action(
+                localized_action(
+                    self.locale,
                     "management-archive",
                     if archived { "Restore" } else { "Archive" },
                     enabled && !phase_active(phase) && !record.is_null(),
@@ -1660,8 +2327,13 @@ impl NativeManagementPanel {
             .p_2();
         if cache.is_some_and(|c| c.has_older && !c.local_limit) {
             messages = messages.child(
-                action("management-older", "Load earlier messages", enabled)
-                    .on_click(cx.listener(|panel, _, _, cx| panel.older(cx))),
+                localized_action(
+                    self.locale,
+                    "management-older",
+                    "Load earlier messages",
+                    enabled,
+                )
+                .on_click(cx.listener(|panel, _, _, cx| panel.older(cx))),
             );
         }
         if cache.is_some_and(|c| c.gap || c.pruned || c.local_limit) {
@@ -1669,10 +2341,180 @@ impl NativeManagementPanel {
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("Earlier history is unavailable or limited by retention."),
+                    .child(self.t("Earlier history is unavailable or limited by retention.")),
             );
         }
-        for message in &self.messages {
+        for (message_index, message) in self.messages.iter().enumerate() {
+            if let Some(tool) = &message.tool {
+                let expanded = local.expanded_tools.contains(&tool.key);
+                let key = tool.key.clone();
+                let target = id.clone();
+                let status = tool.status();
+                let color = match status {
+                    Some("completed") => 0x73bb89,
+                    Some("failed") => 0xe38383,
+                    Some("in_progress") => 0x8bb5ed,
+                    _ => MUTED,
+                };
+                let mut row = div()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .bg(rgb(ELEVATED))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id(gpui::SharedString::from(format!(
+                                "management-tool-{}",
+                                tool.key
+                            )))
+                            .cursor_pointer()
+                            .p_2()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().text_xs().text_color(rgb(color)).child(if expanded {
+                                "▾"
+                            } else {
+                                "▸"
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(div().truncate().child(message.text.clone()))
+                                    .child(div().text_xs().text_color(rgb(color)).child(self.tf(
+                                        if tool.updates == 1 {
+                                            "{status} · {count} event"
+                                        } else {
+                                            "{status} · {count} events"
+                                        },
+                                        &[
+                                            ("status", &self.t(tool_status(status))),
+                                            ("count", &tool.updates.to_string()),
+                                        ],
+                                    ))),
+                            )
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                if panel.selected.as_deref() != Some(target.as_str()) {
+                                    return;
+                                }
+                                if let Some(local) = panel.local.get_mut(&target) {
+                                    if !local.expanded_tools.remove(&key) {
+                                        if local.expanded_tools.len() >= 256 {
+                                            local.expanded_tools.clear();
+                                        }
+                                        local.expanded_tools.insert(key.clone());
+                                    }
+                                }
+                                cx.notify();
+                            })),
+                    );
+                if expanded {
+                    let mut details = div()
+                        .p_2()
+                        .border_t_1()
+                        .border_color(rgb(BORDER))
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .text_xs()
+                        .child(message.text.clone())
+                        .child(
+                            div()
+                                .text_color(rgb(MUTED))
+                                .child(self.t("Reported status history")),
+                        );
+                    for state in &tool.statuses {
+                        details = details.child(format!("• {}", self.t(tool_status(Some(state)))));
+                    }
+                    if tool.statuses.is_empty() {
+                        details = details.child(self.t("No status reported by the Agent."));
+                    }
+                    if let Some(kind) = &tool.tool_kind {
+                        details =
+                            details.child(self.tf("Tool type: {kind}", &[("kind", &self.t(kind))]));
+                    }
+                    if let Some(summary) = &tool.result_summary {
+                        let counts = ["text", "diff", "terminal", "other"]
+                            .into_iter()
+                            .zip(summary)
+                            .filter(|(_, count)| **count > 0)
+                            .map(|(label, count)| format!("{}: {count}", self.t(label)))
+                            .collect::<Vec<_>>();
+                        details = details
+                            .child(
+                                div()
+                                    .text_color(rgb(MUTED))
+                                    .child(self.t("Latest reported result")),
+                            )
+                            .child(if counts.is_empty() {
+                                self.t("No result items reported in this update.")
+                            } else {
+                                counts.join(" · ")
+                            });
+                    }
+                    if tool.raw_output_reported {
+                        details =
+                            details.child(self.t("Raw result reported; content not retained."));
+                    }
+                    if let Some(call_id) = &tool.id {
+                        let copy = call_id.clone();
+                        details = details.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(div().flex_1().min_w_0().truncate().child(call_id.clone()))
+                                .child(
+                                    localized_action(
+                                        self.locale,
+                                        gpui::SharedString::from(format!(
+                                            "management-copy-tool-{}",
+                                            tool.key
+                                        )),
+                                        "Copy ID",
+                                        true,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |_, _, _, cx| {
+                                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                                copy.clone(),
+                                            ));
+                                        },
+                                    )),
+                                ),
+                        );
+                    }
+                    row =
+                        row.child(details.child(div().text_color(rgb(MUTED)).child(
+                            self.t("Raw input and output are not retained in chat history."),
+                        )));
+                }
+                messages = messages.child(row);
+                continue;
+            }
+            let copy = message.text.clone();
+            let message_key = format!("management-message-{id}-{message_index}");
+            let body = self
+                .markdown
+                .get(&message.text)
+                .filter(|_| message.kind == "Agent")
+                .map(|blocks| markdown_blocks(self.locale, blocks, &message_key, cx))
+                .unwrap_or_else(|| {
+                    div()
+                        .text_sm()
+                        .child(if message.kind == "Status" {
+                            self.status_text(&message.text)
+                        } else {
+                            message.text.clone()
+                        })
+                        .into_any_element()
+                });
             messages = messages.child(
                 div()
                     .flex()
@@ -1685,8 +2527,35 @@ impl NativeManagementPanel {
                     } else {
                         PANEL
                     }))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(message.kind))
-                    .child(div().text_sm().child(message.text.clone())),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(self.t(message.kind)),
+                            )
+                            .child(
+                                localized_action(
+                                    self.locale,
+                                    gpui::SharedString::from(format!("{message_key}-copy")),
+                                    "Copy",
+                                    true,
+                                )
+                                .on_click(cx.listener(
+                                    move |_, _, _, cx| {
+                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                            copy.clone(),
+                                        ));
+                                    },
+                                )),
+                            ),
+                    )
+                    .child(body),
             );
         }
         if let Some(scope) = scope.as_ref() {
@@ -1694,7 +2563,8 @@ impl NativeManagementPanel {
         }
         if self.view["receiptArchiveVersion"] == 1 {
             messages = messages.child(
-                action(
+                localized_action(
+                    self.locale,
                     "management-receipt-history",
                     "Browse receipt history",
                     enabled,
@@ -1721,7 +2591,7 @@ impl NativeManagementPanel {
                     div()
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child("Saved action receipts"),
+                        .child(self.t("Saved action receipts")),
                 );
                 for receipt in recent {
                     let task_note = match receipt["taskStatus"].as_str() {
@@ -1743,15 +2613,15 @@ impl NativeManagementPanel {
                             .gap_1()
                             .child(format!(
                                 "{} - {}",
-                                field(receipt, "actionKind"),
-                                field(receipt, "status")
+                                self.t(&field(receipt, "actionKind")),
+                                self.t(&field(receipt, "status"))
                             ))
                             .child(div().text_xs().child(format!(
                                 "{}\n{}\n{}\n{}",
                                 field(receipt, "updatedAt"),
                                 field(receipt, "actionId"),
                                 field(receipt, "note"),
-                                task_note
+                                self.t(task_note)
                             ))),
                     );
                 }
@@ -1767,25 +2637,86 @@ impl NativeManagementPanel {
         if local.unknown_prompt {
             let target = id.clone();
             composer = composer
-                .child("Previous prompt outcome unknown. Inspect before retrying.")
+                .child(self.t("Previous prompt outcome unknown. Inspect before retrying."))
                 .child(
-                    action("management-dismiss-unknown", "Dismiss warning", enabled).on_click(
-                        cx.listener(move |panel, _, _, cx| {
-                            if let Some(local) = panel.local.get_mut(&target) {
-                                local.unknown_prompt = false;
-                            }
-                            cx.notify();
-                        }),
-                    ),
+                    localized_action(
+                        self.locale,
+                        "management-dismiss-unknown",
+                        "Dismiss warning",
+                        enabled,
+                    )
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        if let Some(local) = panel.local.get_mut(&target) {
+                            local.unknown_prompt = false;
+                        }
+                        cx.notify();
+                    })),
                 );
         }
         if !archived {
-            composer = composer.child(local.draft.clone());
-            if let Some(scope) = scope {
-                if matches!(phase, "running" | "queued") {
+            let input_id = id.clone();
+            composer = composer
+                .child(
+                    div()
+                        .on_key_down(cx.listener(
+                            move |panel, event: &gpui::KeyDownEvent, window, cx| {
+                                let Some(local) = panel.local.get(&input_id) else {
+                                    return;
+                                };
+                                let input = local.draft.read(cx);
+                                let key = &event.keystroke;
+                                if panel.selected.as_deref() != Some(input_id.as_str())
+                                    || !input.focus_handle(cx).is_focused(window)
+                                    || input.composing()
+                                    || key.modifiers.shift
+                                    || key.modifiers.control
+                                    || key.modifiers.alt
+                                    || key.modifiers.platform
+                                    || key.modifiers.function
+                                    || (key.key != "enter" && key.key != "return")
+                                {
+                                    return;
+                                }
+                                panel.submit_draft(window, cx);
+                                cx.stop_propagation();
+                            },
+                        ))
+                        .child(local.draft.clone()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(self.t("Enter to send · Shift+Enter for newline")),
+                );
+            if self.pending_send.is_some() {
+                composer = composer.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().flex_1().child(self.t("Starting Agent…")))
+                        .child(
+                            localized_action(
+                                self.locale,
+                                "management-cancel-pending-send",
+                                "Cancel send",
+                                true,
+                            )
+                            .on_click(cx.listener(
+                                |panel, _, _, cx| {
+                                    panel.pending_send = None;
+                                    cx.notify();
+                                },
+                            )),
+                        ),
+                );
+            } else if matches!(phase, "running" | "queued") {
+                if let Some(scope) = scope {
                     let turn = field(live, "turnId");
                     composer = composer.child(
-                        action(
+                        localized_action(
+                            self.locale,
                             "management-cancel",
                             "Cancel turn",
                             enabled && !turn.is_empty(),
@@ -1794,22 +2725,14 @@ impl NativeManagementPanel {
                             panel.scoped(scope.clone(), "cancel", json!({"turnId":turn}), cx)
                         })),
                     );
-                } else {
-                    composer =
-                        composer.child(
-                            action(
-                                "management-send",
-                                "Send",
-                                enabled
-                                    && phase == "ready"
-                                    && !local.unknown_prompt
-                                    && !local.draft.read(cx).query().trim().is_empty(),
-                            )
-                            .on_click(cx.listener(
-                                move |panel, _, _, cx| panel.send_prompt(scope.clone(), cx),
-                            )),
-                        );
                 }
+            } else {
+                composer = composer.child(
+                    localized_action(self.locale, "management-send", "Send", self.can_submit(cx))
+                        .on_click(
+                            cx.listener(|panel, _, window, cx| panel.submit_draft(window, cx)),
+                        ),
+                );
             }
         }
         let mut chat = div()
@@ -1823,11 +2746,10 @@ impl NativeManagementPanel {
             .child(header)
             .child(toolbar);
         if self.view["recoveryRequired"] == true {
-            chat = chat.child(
-                div()
-                    .text_xs()
-                    .child("Original creation outcome is unknown. Create a separate session."),
-            );
+            chat =
+                chat.child(div().text_xs().child(
+                    self.t("Original creation outcome is unknown. Create a separate session."),
+                ));
         }
         if record["nativeSessionId"].is_string()
             && !phase_active(phase)
@@ -1837,36 +2759,36 @@ impl NativeManagementPanel {
             chat = chat.child(
                 div()
                     .text_xs()
-                    .child("Adapter cannot resume the original conversation."),
+                    .child(self.t("Adapter cannot resume the original conversation.")),
             );
         }
         if phase == "stopping" {
             chat = chat.child(
                 div()
                     .text_xs()
-                    .child("Closing adapter and preserving the original conversation…"),
+                    .child(self.t("Closing adapter and preserving the original conversation…")),
             );
         }
         if !phase_active(phase)
             && live["shutdownOutcome"].is_string()
             && live["shutdownOutcome"] != "graceful"
         {
-            chat = chat.child(div().text_xs().child(format!(
-                "Adapter exit was not confirmed graceful: {}. Native history may be incomplete; Resume uses the original session only.",
-                adapter_exit_label(&live["shutdownOutcome"])
+            chat = chat.child(div().text_xs().child(self.tf(
+                "Adapter exit was not confirmed graceful: {outcome}. Native history may be incomplete; Resume uses the original session only.",
+                &[("outcome", &self.t(adapter_exit_label(&live["shutdownOutcome"])))]
             )));
         }
         if phase == "failed"
             && record["nativeSessionId"].is_string()
             && self.view["canResume"] == true
         {
-            chat = chat.child(div().text_xs().child(
+            chat = chat.child(div().text_xs().child(self.t(
                 if live["failureStage"] == "sessionLoad" {
                     "Original session could not be loaded. Saved history is retained; Resume retries only that conversation."
                 } else {
                     "The original session is retained. Resume retries only that conversation."
                 }
-            ));
+            )));
         }
         if let Some(error) = live["error"].as_str() {
             chat = chat.child(div().text_xs().child(error.to_owned()));
@@ -1874,7 +2796,8 @@ impl NativeManagementPanel {
         if live["historyError"] == true {
             let target = id.clone();
             chat = chat.child(
-                action(
+                localized_action(
+                    self.locale,
                     "management-flush",
                     "Unsaved history - retry save",
                     enabled && !phase_active(phase),
@@ -1933,32 +2856,59 @@ impl Render for NativeManagementPanel {
                             .min_w_0()
                             .truncate()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("Management Agent"),
+                            .child(self.t("Management Agent")),
                     )
                     .child(
-                        action("management-refresh", "Refresh", !self.busy).on_click(cx.listener(
-                            |panel, _, _, cx| {
-                                panel.list_due = true;
-                                panel.history_due = true;
-                                panel.refresh(cx);
-                            },
-                        )),
+                        icon_button(
+                            "management-refresh",
+                            UiIcon::Refresh,
+                            self.t("Refresh"),
+                            false,
+                        )
+                        .disabled(self.busy)
+                        .on_click(cx.listener(|panel, _, _, cx| {
+                            panel.list_due = true;
+                            panel.history_due = true;
+                            panel.last_sync_failure = None;
+                            panel.refresh(cx);
+                        })),
                     )
                     .child(
-                        action("management-new", "+", !self.busy).on_click(
-                            cx.listener(|panel, _, _, cx| panel.open_form(Mode::Create, cx)),
-                        ),
+                        icon_button(
+                            "management-new",
+                            UiIcon::Add,
+                            self.t("New session (default Agent)"),
+                            false,
+                        )
+                        .disabled(self.busy)
+                        .on_click(cx.listener(|panel, _, _, cx| panel.create_quick(cx))),
                     )
                     .child(
-                        action("management-settings", "Settings", !self.busy).on_click(
+                        icon_button(
+                            "management-settings",
+                            UiIcon::Settings,
+                            self.t("Settings"),
+                            self.mode == Mode::Settings,
+                        )
+                        .disabled(self.busy)
+                        .on_click(
                             cx.listener(|panel, _, _, cx| panel.open_form(Mode::Settings, cx)),
                         ),
                     )
                     .child(
-                        action(
+                        icon_button(
                             "management-expand",
-                            if self.expanded { "Compact" } else { "Expand" },
-                            true,
+                            if self.expanded {
+                                UiIcon::PanelRight
+                            } else {
+                                UiIcon::Maximize
+                            },
+                            self.t(if self.expanded {
+                                "Compact panel"
+                            } else {
+                                "Expand panel"
+                            }),
+                            self.expanded,
                         )
                         .on_click(cx.listener(|panel, _, _, cx| {
                             panel.expanded = !panel.expanded;
@@ -1966,12 +2916,20 @@ impl Render for NativeManagementPanel {
                         })),
                     )
                     .child(
-                        action("management-close", "Close", true)
+                        icon_button("management-close", UiIcon::Close, self.t("Close"), false)
                             .on_click(cx.listener(|panel, _, _, cx| panel.toggle(cx))),
                     ),
             );
         if self.busy {
-            panel = panel.child(div().text_xs().px_2().child("Request in progress..."));
+            panel = panel.child(
+                div()
+                    .text_xs()
+                    .px_2()
+                    .child(self.t("Request in progress...")),
+            );
+        }
+        if let Some(warning) = self.sync_warning {
+            panel = panel.child(div().text_xs().px_2().child(self.t(warning)));
         }
         if let Some(error) = &self.error {
             panel = panel.child(
@@ -1979,20 +2937,24 @@ impl Render for NativeManagementPanel {
                     .text_xs()
                     .px_2()
                     .text_color(rgb(0xe38383))
-                    .child(error.clone()),
+                    .child(self.t(error)),
             );
         }
         if self.mode == Mode::Receipts {
             return panel
                 .child(
-                    action("management-receipt-back", "Back to conversation", true).on_click(
-                        cx.listener(|p, _, _, cx| {
-                            p.mode = Mode::Chat;
-                            p.receipt_page = Value::Null;
-                            p.receipt_back.clear();
-                            cx.notify();
-                        }),
-                    ),
+                    localized_action(
+                        self.locale,
+                        "management-receipt-back",
+                        "Back to conversation",
+                        true,
+                    )
+                    .on_click(cx.listener(|p, _, _, cx| {
+                        p.mode = Mode::Chat;
+                        p.receipt_page = Value::Null;
+                        p.receipt_back.clear();
+                        cx.notify();
+                    })),
                 )
                 .child(self.receipt_archive(cx))
                 .into_any_element();
@@ -2000,17 +2962,38 @@ impl Render for NativeManagementPanel {
         if matches!(self.mode, Mode::Create | Mode::Rename | Mode::Settings) {
             return panel
                 .child(
-                    action("management-form-back", "Back to conversation", true).on_click(
-                        cx.listener(|panel, _, _, cx| {
-                            panel.mode = Mode::Chat;
-                            cx.notify();
-                        }),
-                    ),
+                    localized_action(
+                        self.locale,
+                        "management-form-back",
+                        "Back to conversation",
+                        true,
+                    )
+                    .on_click(cx.listener(|panel, _, _, cx| {
+                        panel.mode = Mode::Chat;
+                        cx.notify();
+                    })),
                 )
                 .child(self.form(cx))
                 .into_any_element();
         }
         if self.mode == Mode::Chat || self.expanded && w >= 680. {
+            if let Some(target) = self.focus_new_draft.take() {
+                let owner = cx.entity().downgrade();
+                window.defer(cx, move |window, cx| {
+                    if let Some(panel) = owner.upgrade() {
+                        panel.update(cx, |panel, cx| {
+                            if panel.open
+                                && panel.mode == Mode::Chat
+                                && panel.selected.as_deref() == Some(target.as_str())
+                            {
+                                if let Some(local) = panel.local.get(&target) {
+                                    window.focus(&local.draft.read(cx).focus_handle(cx), cx);
+                                }
+                            }
+                        });
+                    }
+                });
+            }
             if self.follow {
                 self.follow = false;
                 if let Some(scroll) = self
@@ -2058,13 +3041,13 @@ impl Render for NativeManagementPanel {
             );
         } else {
             let label = if self.mode == Mode::Sessions {
-                "Back to conversation".into()
+                self.t("Back to conversation")
             } else {
                 self.sessions
                     .iter()
                     .find(|row| row["record"]["id"].as_str() == self.selected.as_deref())
-                    .map(|row| format!("{} v", field(&row["record"], "title")))
-                    .unwrap_or_else(|| "Choose session".into())
+                    .map(|row| format!("{} v", self.display_title(&row["record"])))
+                    .unwrap_or_else(|| self.t("Choose session"))
             };
             panel = panel
                 .child(
@@ -2099,12 +3082,19 @@ impl Workbench {
             .as_ref()
             .is_none_or(|panel| !bridge.owns_management_relay(&panel.read(cx).relay))
         {
-            let panel = cx.new(|cx| NativeManagementPanel::new(bridge.management_relay(), cx));
+            let panel = cx.new(|cx| {
+                NativeManagementPanel::new(bridge.management_relay(), self.settings_menu_locale, cx)
+            });
             cx.subscribe(&panel, |_, _, _: &ManagementAttentionChanged, cx| {
                 cx.notify()
             })
             .detach();
             self.management_panel = Some(panel);
+        } else if let Some(panel) = &self.management_panel {
+            let locale = self.settings_menu_locale;
+            if panel.read(cx).locale != locale {
+                panel.update(cx, |panel, cx| panel.set_locale(locale, cx));
+            }
         }
     }
     pub(super) fn render_management_entry(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -2121,7 +3111,7 @@ impl Workbench {
                 icon_button(
                     "native-management-agent-dock",
                     UiIcon::Bot,
-                    "Management Agent",
+                    &management_tr(self.settings_menu_locale, "Management Agent"),
                     false,
                 )
                 .on_click(cx.listener(|view, _, _, cx| view.toggle_management_panel(cx))),
@@ -2136,8 +3126,10 @@ impl Workbench {
     }
     pub(super) fn toggle_management_panel(&mut self, cx: &mut Context<Self>) {
         let Some(bridge) = self.runtime_bridge.clone() else {
-            self.model
-                .set_status("Management Agent requires a running Runtime Host".to_owned());
+            self.model.set_status(management_tr(
+                self.settings_menu_locale,
+                "Management Agent requires a running Runtime Host",
+            ));
             cx.notify();
             return;
         };

@@ -44,7 +44,9 @@ Future<void> showMobileManagementAgent(
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
-  builder: (_) => MobileManagementAgentSheet(host: host, memory: memory),
+  builder: (_) => ManagementSystemLocale(
+    child: MobileManagementAgentSheet(host: host, memory: memory),
+  ),
 );
 
 class MobileManagementAgentSheet extends ConsumerStatefulWidget {
@@ -328,10 +330,10 @@ class _MobileManagementAgentSheetState
                 children: [
                   ListTile(
                     leading: const Icon(Icons.smart_toy_outlined),
-                    title: const Text('Management Agent'),
+                    title: const ManagementText('Management Agent'),
                     subtitle: Text(widget.host.effectiveName),
                     trailing: IconButton(
-                      tooltip: 'Close',
+                      tooltip: managementText(context, 'Close'),
                       icon: const Icon(Icons.close),
                       onPressed: () => Navigator.of(context).pop(),
                     ),
@@ -348,7 +350,7 @@ class _MobileManagementAgentSheetState
                             else
                               const Icon(Icons.lock_outline, size: 36),
                             const SizedBox(height: 12),
-                            Text(
+                            ManagementText(
                               _unsupported
                                   ? 'Update the desktop Host to use Management Agent.'
                                   : _denied
@@ -361,7 +363,7 @@ class _MobileManagementAgentSheetState
                               onPressed: _checking
                                   ? null
                                   : () => unawaited(_checkAccess()),
-                              child: const Text('Refresh'),
+                              child: const ManagementText('Refresh'),
                             ),
                           ],
                         ),

@@ -361,6 +361,12 @@ impl QuickOpenInput {
         input
     }
 
+    pub fn management_composer(cx: &mut Context<Self>) -> Self {
+        let mut input = Self::terminal_composer("Ask Management Agent...", cx);
+        input.max_input_bytes = 64 * 1024;
+        input
+    }
+
     pub fn query(&self) -> &str {
         &self.text
     }
