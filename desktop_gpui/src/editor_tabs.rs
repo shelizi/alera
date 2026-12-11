@@ -1926,9 +1926,8 @@ mod tests {
             .unwrap();
         assert!(tabs.document().unwrap().is_dirty());
 
-        // Ctrl+P reopening the SAME file must not mint a second editable tab.
-        // The quick-open path pins a preview chip first; the editor focus
-        // path then releases it, exactly like the Explorer promote flow.
+        // Reopening the SAME file must not mint a second editable tab.
+        // Even if a preview already exists, the editor remains canonical.
         assert!(model.open_path(&file));
         assert!(matches!(
             tabs.open_file(&root, &file).unwrap(),
@@ -1940,6 +1939,54 @@ mod tests {
         assert!(model.release_path(&file));
         assert!(model.tabs().is_empty());
         assert_eq!(tabs.document().unwrap().path(), Some(file.as_path()));
+    }
+
+    #[test]
+    fn e01_live_editor_reuse_is_independent_of_full_preview_capacity() {
+        use crate::model::WorkbenchModel;
+
+        let workspace = tempfile::tempdir().unwrap();
+        let mut model = WorkbenchModel::new(workspace.path()).unwrap();
+        let root = model.root().to_path_buf();
+        let file = root.join("working.txt");
+        fs::write(&file, "original\n").unwrap();
+        let mut tabs = EditorTabs::new(None);
+        tabs.open_file(&root, &file).unwrap();
+        let instance = tabs.tab_instance_at(0).unwrap();
+        tabs.document_mut().unwrap().replace(None, "draft").unwrap();
+        let dirty_text = tabs.document().unwrap().content().to_owned();
+        assert!(tabs.document().unwrap().is_dirty());
+
+        // Pin unrelated read-only previews until the preview model is full.
+        let mut preview_count = 0;
+        for index in 0..64 {
+            let preview = root.join(format!("preview-{index}.txt"));
+            fs::write(&preview, "read-only").unwrap();
+            if !model.open_path(&preview) {
+                break;
+            }
+            preview_count += 1;
+        }
+        assert!(preview_count > 0 && preview_count < 64);
+        assert!(!model.open_path(&file), "preview-first open would fail");
+        let selected_preview = model.selected_path().unwrap().to_path_buf();
+
+        // The editable document can be focused directly without requiring
+        // a preview slot or replacing its dirty content and Undo history.
+        assert!(matches!(
+            tabs.open_file(&root, &root.join(".").join("working.txt")).unwrap(),
+            OpenEffect::Focused | OpenEffect::AlreadyOpen
+        ));
+        assert_eq!(tabs.tab_instance_at(0), Some(instance));
+        assert_eq!(tabs.tab_labels().len(), 1);
+        assert_eq!(tabs.document().unwrap().content(), dirty_text);
+        assert!(tabs.document().unwrap().is_dirty());
+        assert!(!model.release_path(&file));
+        assert_eq!(model.tabs().len(), preview_count);
+        assert_eq!(model.selected_path(), Some(selected_preview.as_path()));
+        assert!(tabs.document_mut().unwrap().undo());
+        assert_eq!(tabs.document().unwrap().content(), "original\n");
+        assert!(!tabs.document().unwrap().is_dirty());
     }
 
     #[test]

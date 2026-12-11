@@ -2757,6 +2757,59 @@ impl Workbench {
         true
     }
 
+    /// Reuse a live main-window buffer before touching the preview model.
+    /// A blocked activation (for example IME composition) must never fall
+    /// through to a second buffer or be reported as a successful open.
+    fn focus_existing_main_editor_path(
+        &mut self,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> Option<bool> {
+        let (pane, instance) = self.editor_instance_for_path(path, cx)?;
+        if !self.focus_editor_instance(pane, instance, cx) {
+            return Some(false);
+        }
+        self.release_primary_center_overlays(pane);
+        self.git_graph_center_open = false;
+        self.explorer_preview_active = false;
+        if self.model.release_path(path) {
+            self.sync_mixed_tabs(cx);
+            self.save_mixed_pane_layout(cx);
+        }
+        self.model
+            .set_status("Focused existing editor buffer; no duplicate opened");
+        cx.notify();
+        Some(true)
+    }
+
+    /// Git and MCP open a real working file, not a read-only preview of a
+    /// buffer that is already alive. Keep the old preview validation for new
+    /// documents, but do not make live-buffer reuse depend on its capacity.
+    /// Detached editors are routed by the caller (with a location for MCP).
+    fn open_main_working_editor_path(
+        &mut self,
+        candidate: &Path,
+        cx: &mut Context<Self>,
+    ) -> Result<(), &'static str> {
+        let path = dunce::canonicalize(candidate).map_err(|_| "file_missing")?;
+        if !path.starts_with(self.model.root()) || !path.is_file() {
+            return Err("file_missing");
+        }
+        if let Some(focused) = self.focus_existing_main_editor_path(&path, cx) {
+            return if focused { Ok(()) } else { Err("not_visible") };
+        }
+        if !self.model.open_path(&path) {
+            return Err("file_missing");
+        }
+        self.open_editor(cx);
+        let visible = self.center_view == CenterView::Editor
+            && self.focused_editor().is_some_and(|owner| {
+                let editor = owner.read(cx);
+                !editor.tabs_empty() && editor.document().path() == Some(path.as_path())
+            });
+        if visible { Ok(()) } else { Err("not_visible") }
+    }
+
     fn all_editor_files_and_active(
         &self,
         cx: &Context<Self>,
@@ -3424,12 +3477,15 @@ impl Workbench {
             }
             GitChangeMenuAction::OpenWorkingFile => {
                 let path = self.model.root().join(&row.relative);
-                if self.model.open_path(&path) {
-                    self.git_original_active = false;
-                    self.open_editor(cx);
+                let result = if let Some(focused) = self.focus_detached_editor_path(&path, None, cx) {
+                    if focused { Ok(()) } else { Err("not_visible") }
+                } else {
+                    self.open_main_working_editor_path(&path, cx)
+                };
+                if result.is_ok() {
                     self.model
                         .set_status(format!("Opened worktree file {}", row.relative.display()));
-                } else {
+                } else if result == Err("file_missing") {
                     self.model.set_status("Worktree file is missing or cannot be opened; no Git original was modified");
                 }
                 cx.notify();
@@ -6941,15 +6997,7 @@ impl Workbench {
         }
         // Never open the same disk file as two independent mutable buffers.
         // If a pane already owns it, focus that exact existing document.
-        if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
-            if !self.focus_editor_instance(pane, instance, cx) { return; }
-            self.release_primary_center_overlays(pane);
-            // The editable buffer is the single canonical tab for this
-            // path; release any read-only preview chip that would duplicate it.
-            self.model.release_path(&path);
-            self.model
-                .set_status("Focused existing editor buffer; no duplicate opened");
-            cx.notify();
+        if self.focus_existing_main_editor_path(&path, cx).is_some() {
             return;
         }
         if self.editor.is_none() {
@@ -8343,10 +8391,7 @@ impl Workbench {
                 if let Some(focused) = self.focus_detached_editor_path(&target_file, location, cx) {
                     return if focused { Ok(None) } else { Err("not_visible") };
                 }
-                if !self.model.open_path(&target_file) {
-                    return Err("file_missing");
-                }
-                self.open_editor(cx);
+                self.open_main_working_editor_path(&target_file, cx)?;
                 let Some(editor) = self.focused_editor() else {
                     return Err("ui_not_ready");
                 };
