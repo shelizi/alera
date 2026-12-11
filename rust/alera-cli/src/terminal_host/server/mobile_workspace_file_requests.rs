@@ -1917,13 +1917,23 @@ fn mobile_git_branch_refs_with_peels(
     repo: &Repository,
     peels: &mut mobile_workspace_git_ref_scan::CommitPeels,
 ) -> HostResult<Vec<MobileGitBranchRef>> {
+    // One libgit2 iterator covers both branch namespaces. Two separate
+    // iterators repeat the reference inventory scan before filtering.
+    mobile_git_branch_refs_with_filters(repo, peels, &[None])
+}
+
+fn mobile_git_branch_refs_with_filters(
+    repo: &Repository,
+    peels: &mut mobile_workspace_git_ref_scan::CommitPeels,
+    filters: &[Option<git2::BranchType>],
+) -> HostResult<Vec<MobileGitBranchRef>> {
     let mut refs = Vec::new();
-    for kind in [git2::BranchType::Local, git2::BranchType::Remote] {
+    for &filter in filters {
         let branches = repo
-            .branches(Some(kind))
+            .branches(filter)
             .map_err(|error| HostError::state(format!("Git branches failed: {error}")))?;
         for item in branches {
-            let (branch, _) =
+            let (branch, kind) =
                 item.map_err(|error| HostError::state(format!("Git branches failed: {error}")))?;
             let reference = branch.get();
             // origin/HEAD is usually a symbolic alias, not another branch.

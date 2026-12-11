@@ -224,7 +224,8 @@ mod tests {
     #[test]
     fn mobile_git_history_real_repository_load_profile() {
         use super::super::{
-            mobile_git_branch_refs, workspace_git_history_page_in_repository,
+            mobile_git_branch_refs, mobile_git_branch_refs_with_filters,
+            mobile_workspace_git_ref_scan::CommitPeels, workspace_git_history_page_in_repository,
         };
         use git2::{Repository, Signature, Time};
         use std::time::{Duration, Instant};
@@ -254,6 +255,8 @@ mod tests {
             let tip = ids[COMMITS - 1 - (i % 128) * 3];
             repo.reference(&format!("refs/remotes/origin/bench-{i:03}"), tip, false, "fixture").unwrap();
         }
+        repo.reference_symbolic("refs/remotes/origin/HEAD", "refs/remotes/origin/bench-000", false, "fixture").unwrap();
+        repo.reference("refs/tags/bench", ids[COMMITS - 1], false, "fixture").unwrap();
         drop(tree);
         drop(repo);
 
@@ -317,16 +320,31 @@ mod tests {
         let mut native = vec![Vec::new(); cases.len()];
         let mut encode = vec![Vec::new(); cases.len()];
         let mut scan = Vec::new();
+        let mut legacy_scan = Vec::new();
         let mut open = Vec::new();
         for round in 0..ROUNDS {
             let start = Instant::now();
             let repo = Repository::open(&root).unwrap();
             open.push(start.elapsed());
-            let start = Instant::now();
-            let refs = mobile_git_branch_refs(&repo).unwrap();
-            scan.push(start.elapsed());
-            assert_eq!(refs.len(), 512);
             drop(repo);
+            let mut inventories = Vec::new();
+            for legacy in [round % 2 == 0, round % 2 != 0] {
+                // Each variant gets a fresh repository and peel memo, just
+                // as a real Host request. Alternate order for cache bias.
+                let repo = Repository::open(&root).unwrap();
+                let start = Instant::now();
+                let refs = if legacy {
+                    mobile_git_branch_refs_with_filters(&repo, &mut CommitPeels::default(),
+                        &[Some(git2::BranchType::Local), Some(git2::BranchType::Remote)]).unwrap()
+                } else {
+                    mobile_git_branch_refs(&repo).unwrap()
+                };
+                let elapsed = start.elapsed();
+                if legacy { legacy_scan.push(elapsed); } else { scan.push(elapsed); }
+                assert_eq!(refs.len(), 512);
+                inventories.push(refs.into_iter().map(|r| (r.remote, r.name, r.oid)).collect::<Vec<_>>());
+            }
+            assert_eq!(inventories[0], inventories[1]);
             // Rotate the ordering to reduce systematic warm-cache bias.
             for step in 0..cases.len() {
                 let i = (round + step) % cases.len();
@@ -344,10 +362,19 @@ mod tests {
         eprintln!("Git history real repo profile: {COMMITS} loose commits, 512 refs, 128 distinct tips, {ROUNDS} rotated warm rounds");
         eprintln!("first All 60 {:?}; repository open median {:?}; branch scan median {:?}",
             cold_all, median(&mut open), median(&mut scan));
+        eprintln!("512-ref inventory paired median: two iterators {:?}; single iterator {:?}",
+            median(&mut legacy_scan), median(&mut scan));
         for (i, (name, _, _, _, response)) in cases.iter().enumerate() {
             eprintln!("{name}: native median {:?}, encode median {:?}, {} bytes",
                 median(&mut native[i]), median(&mut encode[i]),
                 serde_json::to_vec(response).unwrap().len());
         }
+        // Neither a symbolic alias nor a tag counts as a branch. One more
+        // direct branch must still fail closed instead of truncating the list.
+        let repo = Repository::open(&root).unwrap();
+        repo.reference("refs/heads/overflow", ids[COMMITS - 1], false, "fixture").unwrap();
+        assert!(mobile_git_branch_refs(&repo).is_err());
+        assert!(mobile_git_branch_refs_with_filters(&repo, &mut CommitPeels::default(),
+            &[Some(git2::BranchType::Local), Some(git2::BranchType::Remote)]).is_err());
     }
 }
