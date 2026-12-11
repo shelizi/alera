@@ -1,5 +1,10 @@
 // Generated from l10n/management_strings.json; keep the catalogs in sync.
 const managementStrings = <String, List<String>>{
+  '{count} completed tool calls': [
+    '{count} 個已完成的工具呼叫',
+    '{count} 个已完成的工具调用',
+    '完了したツール呼び出し {count} 件',
+  ],
   'Leave blank for Agent-generated title.': [
     '留空由代理自動命名。',
     '留空由代理自动命名。',

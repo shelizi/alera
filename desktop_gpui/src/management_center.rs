@@ -184,13 +184,14 @@ impl Event {
         (self.generation.clone(), self.cursor)
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ManagementMessage {
+    pub key: String,
     pub kind: &'static str,
     pub text: String,
     pub tool: Option<ManagementToolCall>,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ManagementToolCall {
     pub key: String,
     pub id: Option<String>,
@@ -203,6 +204,115 @@ pub struct ManagementToolCall {
 impl ManagementToolCall {
     pub fn status(&self) -> Option<&str> {
         self.statuses.last().map(String::as_str)
+    }
+}
+
+fn completed_tool_generation(message: &ManagementMessage) -> Option<&str> {
+    let tool = message.tool.as_ref()?;
+    if tool.status() != Some("completed")
+        || tool
+            .statuses
+            .iter()
+            .any(|s| !matches!(s.as_str(), "pending" | "in_progress" | "completed"))
+    {
+        return None;
+    }
+    let (generation, _) = tool.key.split_once(':')?;
+    (!generation.is_empty()).then_some(generation)
+}
+
+/// Display ranges only; keep every original message and tool identity.
+/// Match Classic/mobile, including hard boundaries and expanded group limit.
+pub fn management_history_rows(messages: &[ManagementMessage]) -> Vec<std::ops::Range<usize>> {
+    let mut rows = Vec::new();
+    let mut start = 0;
+    while start < messages.len() {
+        let mut end = start + 1;
+        if let Some(generation) = completed_tool_generation(&messages[start]) {
+            while end < messages.len()
+                && end - start < 24
+                && completed_tool_generation(&messages[end]) == Some(generation)
+            {
+                end += 1;
+            }
+        }
+        rows.push(start..end);
+        start = end;
+    }
+    rows
+}
+
+/// Lightweight virtual-list identity. No widget, provider payload or source
+/// body is retained here. A group can be matched by any retained member.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManagementHistoryRow {
+    pub key: String,
+    pub members: Vec<String>,
+    pub range: std::ops::Range<usize>,
+    pub layout: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ManagementHistoryChange {
+    pub old_range: std::ops::Range<usize>,
+    pub new_count: usize,
+    pub remeasure: Vec<usize>,
+    /// New logical top row; bool says the exact row identity was retained.
+    pub anchor: Option<(usize, bool)>,
+}
+
+pub fn reconcile_management_history(
+    old: &[ManagementHistoryRow],
+    next: &[ManagementHistoryRow],
+    top: usize,
+) -> ManagementHistoryChange {
+    let prefix = old
+        .iter()
+        .zip(next)
+        .take_while(|(a, b)| a.key == b.key)
+        .count();
+    let suffix = old[prefix..]
+        .iter()
+        .rev()
+        .zip(next[prefix..].iter().rev())
+        .take_while(|(a, b)| a.key == b.key)
+        .count();
+    let old_end = old.len() - suffix;
+    let new_end = next.len() - suffix;
+    let mut remeasure = Vec::new();
+    for i in 0..prefix {
+        if old[i].layout != next[i].layout {
+            remeasure.push(i);
+        }
+    }
+    for i in 0..suffix {
+        if old[old_end + i].layout != next[new_end + i].layout {
+            remeasure.push(new_end + i);
+        }
+    }
+    let anchor = old
+        .get(top)
+        .and_then(|row| {
+            next.iter()
+                .position(|candidate| candidate.key == row.key)
+                .map(|index| (index, true))
+                .or_else(|| {
+                    next.iter()
+                        .position(|candidate| {
+                            candidate
+                                .members
+                                .iter()
+                                .any(|key| row.members.contains(key))
+                        })
+                        .map(|index| (index, false))
+                })
+        })
+        .or_else(|| (!next.is_empty()).then(|| (top.min(next.len() - 1), false)));
+    ManagementHistoryChange {
+        old_range: prefix..old_end,
+        new_count: new_end - prefix,
+        remeasure,
+        anchor,
     }
 }
 #[derive(Clone, Default)]
@@ -463,6 +573,7 @@ impl ManagementCache {
                                     tools.insert(id.clone(), index);
                                 }
                                 out.push(ManagementMessage {
+                                    key: format!("{}:{}", event.generation, event.cursor),
                                     kind: "Tool",
                                     text: "Tool call".into(),
                                     tool: Some(ManagementToolCall {
@@ -552,6 +663,7 @@ impl ManagementCache {
                 out.last_mut().unwrap().text.push_str(&text);
             } else {
                 out.push(ManagementMessage {
+                    key: format!("{}:{}", event.generation, event.cursor),
                     kind,
                     text,
                     tool: None,
@@ -610,7 +722,9 @@ pub fn merge_verified_session_record(sessions: &mut [Value], view: &Value) -> bo
     };
     for row in sessions {
         if row["record"]["id"].as_str() == Some(session)
-            && row["record"]["revision"].as_u64().is_some_and(|old| revision > old)
+            && row["record"]["revision"]
+                .as_u64()
+                .is_some_and(|old| revision > old)
         {
             row["record"] = record.clone();
             return true;
@@ -830,6 +944,128 @@ mod tests {
         json!({"sequence":seq,"generation":gen,"cursor":cursor,"event":event})
     }
     #[test]
+    fn management_history_virtual_rows_retain_anchor_and_measure_only_changes() {
+        let row = |key: &str, layout| ManagementHistoryRow {
+            key: key.into(),
+            members: vec![key.into()],
+            range: 0..1,
+            layout,
+        };
+        let old = vec![
+            row("header", 0),
+            row("a", 1),
+            row("b", 2),
+            row("c", 3),
+            row("footer", 4),
+        ];
+        let next = vec![
+            row("header", 0),
+            row("older", 0),
+            row("a", 1),
+            row("b", 9),
+            row("c", 3),
+            row("footer", 4),
+        ];
+        let change = reconcile_management_history(&old, &next, 2);
+        assert_eq!(change.old_range, 1..1);
+        assert_eq!(change.new_count, 1);
+        assert_eq!(change.anchor, Some((3, true)));
+        assert_eq!(change.remeasure, vec![3]);
+        let mut appended = next.clone();
+        appended.insert(5, row("new", 5));
+        let change = reconcile_management_history(&next, &appended, 3);
+        assert_eq!(change.old_range, 5..5);
+        assert_eq!(change.new_count, 1);
+        assert_eq!(change.anchor, Some((3, true)));
+        assert!(change.remeasure.is_empty());
+        let mut grouped = row("earlier-tool", 8);
+        grouped.members = vec!["earlier-tool".into(), "b".into()];
+        let changed = reconcile_management_history(&old, &[row("a", 1), grouped, row("c", 3)], 2);
+        assert_eq!(changed.anchor, Some((1, false)));
+        let shrunk = reconcile_management_history(&old, &[row("new", 1)], 3);
+        assert_eq!(shrunk.anchor, Some((0, false)));
+        assert_eq!(reconcile_management_history(&old, &[], 2).anchor, None);
+    }
+    #[test]
+    fn management_history_large_prepend_preserves_retained_rows() {
+        let make = |i: usize| ManagementHistoryRow {
+            key: format!("message:{i}"),
+            members: vec![format!("event:{i}")],
+            range: i..i + 1,
+            layout: i as u64,
+        };
+        let old = (64..4000).map(make).collect::<Vec<_>>();
+        let next = (0..4001).map(make).collect::<Vec<_>>();
+        // Both ends changed, but identity still finds the exact reading row.
+        let result = reconcile_management_history(&old, &next, 1500);
+        assert_eq!(result.anchor, Some((1564, true)));
+        let prepended = (0..4000).map(make).collect::<Vec<_>>();
+        let result = reconcile_management_history(&old, &prepended, 1500);
+        assert_eq!(result.old_range, 0..0);
+        assert_eq!(result.new_count, 64);
+        assert_eq!(result.anchor, Some((1564, true)));
+        assert!(result.remeasure.is_empty());
+    }
+    #[test]
+    fn management_completed_tool_groups_preserve_boundaries_and_all_rows() {
+        let tool = |key: &str, statuses: &[&str]| ManagementMessage {
+            key: key.into(),
+            kind: "Tool",
+            text: key.into(),
+            tool: Some(ManagementToolCall {
+                key: key.into(),
+                id: Some(key.into()),
+                statuses: statuses.iter().map(|s| (*s).to_owned()).collect(),
+                updates: statuses.len(),
+                tool_kind: None,
+                result_summary: None,
+                raw_output_reported: false,
+            }),
+        };
+        let messages = vec![
+            tool("g:1", &["completed"]),
+            tool("g:2", &["pending", "in_progress", "completed"]),
+            tool("g:3", &["failed"]),
+            tool("g:4", &["completed"]),
+            tool("g:5", &["failed", "completed"]),
+            tool("g:6", &["pending"]),
+            tool("g:7", &["cancelled"]),
+            tool("g:8", &["unknown", "completed"]),
+            tool("g:9", &["completed"]),
+            tool("h:1", &["completed"]),
+            tool("h:2", &["completed"]),
+            ManagementMessage {
+                key: "user:1".into(),
+                kind: "You",
+                text: "next turn".into(),
+                tool: None,
+            },
+            tool("h:3", &["completed"]),
+            tool("h:4", &["completed"]),
+        ];
+        let rows = management_history_rows(&messages);
+        assert_eq!(
+            rows.iter().map(|range| range.len()).collect::<Vec<_>>(),
+            [2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2]
+        );
+        assert_eq!(
+            rows.into_iter().flatten().collect::<Vec<_>>(),
+            (0..messages.len()).collect::<Vec<_>>()
+        );
+        let mut large = (0..70)
+            .map(|i| tool(&format!("g:{i}"), &["completed"]))
+            .collect::<Vec<_>>();
+        large.extend([tool("bad", &["completed"]), tool("bad2", &["completed"])]);
+        assert_eq!(
+            management_history_rows(&large)
+                .iter()
+                .map(|range| range.len())
+                .collect::<Vec<_>>(),
+            [24, 24, 22, 1, 1]
+        );
+        assert!(management_history_rows(&[]).is_empty());
+    }
+    #[test]
     fn management_verified_status_updates_only_newer_selected_record() {
         let s = uuid();
         let other = uuid();
@@ -845,7 +1081,10 @@ mod tests {
         assert_eq!(rows[1], unchanged);
         let stale = json!({"record":{"id":s,"title":"Stale title","revision":0}});
         assert!(!merge_verified_session_record(&mut rows, &stale));
-        assert!(!merge_verified_session_record(&mut rows, &json!({"record":{"id":uuid(),"title":"Unknown","revision":99}})));
+        assert!(!merge_verified_session_record(
+            &mut rows,
+            &json!({"record":{"id":uuid(),"title":"Unknown","revision":99}})
+        ));
         assert_eq!(rows[0]["record"], named["record"]);
     }
     #[test]

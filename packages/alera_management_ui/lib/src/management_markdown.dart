@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import 'management_localizations.dart';
+import 'management_code_highlight.dart';
 
 /// Renders Agent-provided Markdown as local text and widgets only.
 /// No HTML execution, remote images, URL navigation or automatic commands.
@@ -18,6 +19,10 @@ class ManagementMarkdown extends StatefulWidget {
 
 class _ManagementMarkdownState extends State<ManagementMarkdown> {
   List<md.Node>? _nodes;
+  final _codeSpans = <(String, String, Brightness), TextSpan?>{};
+  final _usedCodeSpans = <(String, String, Brightness)>{};
+  int _codeBlocks = 0;
+  int _codeUnits = 0;
 
   void _parse() {
     if (widget.source.length > 65536) {
@@ -106,6 +111,21 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
         ? (code.attributes['class'] ?? '').replaceFirst('language-', '')
         : '';
     final colors = Theme.of(context).colorScheme;
+    final brightness = Theme.of(context).brightness;
+    final base = managementCodeBase(brightness);
+    TextSpan? syntax;
+    if (_codeBlocks < managementCodeMaxBlocks &&
+        raw.length <= managementCodeMaxUnits &&
+        _codeUnits + raw.length <= managementCodeMessageBudget) {
+      _codeBlocks++;
+      _codeUnits += raw.length;
+      final key = (language, raw, brightness);
+      _usedCodeSpans.add(key);
+      syntax = _codeSpans.putIfAbsent(
+        key,
+        () => highlightManagementCode(raw, language, brightness),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         color: colors.surfaceContainerHighest,
@@ -138,12 +158,14 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
             ),
           ),
           const Divider(height: 1),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(10),
-            child: SelectableText(
-              raw,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+          ColoredBox(
+            color: base.backgroundColor!,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.all(10),
+              child: syntax == null
+                  ? SelectableText(raw, style: base)
+                  : SelectableText.rich(syntax, style: base),
             ),
           ),
         ],
@@ -304,8 +326,16 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
 
   @override
   Widget build(BuildContext context) {
+    _codeBlocks = 0;
+    _codeUnits = 0;
+    _usedCodeSpans.clear();
     final nodes = _nodes;
-    if (nodes == null || nodes.isEmpty) return SelectableText(widget.source);
-    return _blocks(nodes, 0);
+    final result = nodes == null || nodes.isEmpty
+        ? SelectableText(widget.source)
+        : _blocks(nodes, 0);
+    // Preserve unchanged fences across streaming, theme/locale changes and
+    // ordinary rebuilds, while dropping old source versions.
+    _codeSpans.removeWhere((key, _) => !_usedCodeSpans.contains(key));
+    return result;
   }
 }

@@ -84,6 +84,8 @@ void runManagementSessionCacheCases() {
     tail('a', [stored(20, 'g1', 4, message('middle'))], older: true),
   );
   check(cache.messages.single.text == 'middle', 'latest retained page first');
+  final middleKey = cache.messages.single.key;
+  check(middleKey == 'g1:4', 'message identity comes from first event');
   cache.appendTail(
     tail('a', [stored(2, 'g0', 1, message('older'))]),
     before: 20,
@@ -92,6 +94,7 @@ void runManagementSessionCacheCases() {
     cache.messages.map((m) => m.text).join('|') == 'older|middle',
     'older page prepended',
   );
+  check(cache.messages.last.key == middleKey, 'prepend retains row identity');
   check(cache.afterSequence == 20, 'older page cannot rewind forward cursor');
   cache.selectGeneration('g1');
   check(cache.liveCursor == 4, 'resume live cursor from durable history');
@@ -106,12 +109,17 @@ void runManagementSessionCacheCases() {
     after: 4,
   );
   check(cache.messages.last.text == 'middle end', 'streamed chunks merge');
+  check(cache.messages.last.key == middleKey, 'streaming retains row identity');
   check(cache.eventCount == 3, 'permission payload is not cached');
   cache.appendForward(
     forward('a', 20, [stored(25, 'g1', 5, message(' end'))]),
     after: 20,
   );
   check(cache.eventCount == 3, 'durable/live deduplication');
+  check(
+    cache.messages.last.key == middleKey,
+    'durable replacement retains row identity',
+  );
   check(
     cache.messages.last.text == 'middle end',
     'no duplicate assistant chunks',

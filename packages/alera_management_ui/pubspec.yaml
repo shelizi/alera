@@ -10,6 +10,7 @@ dependencies:
   alera_management:
     path: ../alera_management
   markdown: ^7.3.1
+  re_highlight: ^0.0.3
   uuid: ^4.6.0
 dev_dependencies:
   flutter_test:

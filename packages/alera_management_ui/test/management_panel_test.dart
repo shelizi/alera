@@ -66,6 +66,7 @@ class Fixture {
   final createdSessions = <String, ManagementJson>{};
   final toolEvents = <ManagementJson>[];
   Completer<ManagementJson>? delayedStatus;
+  Completer<void>? delayedEvents;
   ManagementJson secondView() => {
     'record': {
       ...record(),
@@ -154,6 +155,11 @@ class Fixture {
       final pending = delayedStatus!;
       delayedStatus = null;
       return pending.future;
+    }
+    if (method == 'mobile.management.events' && delayedEvents != null) {
+      final pending = delayedEvents!;
+      delayedEvents = null;
+      await pending.future;
     }
     if (failList && method == 'mobile.management.sessions' ||
         failHistory && method == 'mobile.management.sessionHistory' ||
@@ -310,6 +316,99 @@ Future<void> disposePanel(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'scrolling to earlier messages during a live RPC never jumps back to the latest',
+    (tester) async {
+      final f = Fixture();
+      for (var i = 0; i < 40; i++) {
+        f.toolEvents.add({'kind': 'userPrompt', 'text': 'Message $i'});
+      }
+      await tester.pumpWidget(panel(f, policy: access));
+      await settle(tester);
+      final list = find.byKey(const ValueKey('management-history-$session'));
+      final scroll = tester.widget<ListView>(list).controller!;
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await settle(tester);
+      expect(scroll.position.maxScrollExtent, greaterThan(1000));
+      final pending = Completer<void>();
+      f.delayedEvents = pending;
+      f.toolEvents.add({'kind': 'userPrompt', 'text': 'New incoming message'});
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      expect(f.delayedEvents, isNull);
+      await tester.drag(list, const Offset(0, 360));
+      await settle(tester);
+      final before = scroll.position.pixels;
+      expect(scroll.position.extentAfter, greaterThan(100));
+      pending.complete();
+      await settle(tester);
+      expect(scroll.position.pixels, closeTo(before, 80));
+      expect(scroll.position.extentAfter, greaterThan(100));
+      expect(
+        f.memory.cache(session).messages.last.text,
+        'New incoming message',
+      );
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+  testWidgets(
+    'completed tool group expands and survives locale and live updates',
+    (tester) async {
+      final f = Fixture();
+      ManagementJson call(String id, String name, String status) => {
+        'kind': 'update',
+        'update': {
+          'sessionUpdate': 'tool_call',
+          'toolCallId': id,
+          'title': name,
+          'status': status,
+          'rawOutput': 'never show private output',
+        },
+      };
+      f.toolEvents.addAll([
+        call('one', 'Read config', 'completed'),
+        call('two', 'Read source', 'completed'),
+      ]);
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(panel(f, policy: access, scale: 1.25));
+      await settle(tester);
+      expect(find.text('2 completed tool calls'), findsOneWidget);
+      expect(find.text('Read config'), findsNothing);
+      await tester.tap(find.text('2 completed tool calls'));
+      await tester.pumpAndSettle();
+      expect(find.text('Read config'), findsOneWidget);
+      expect(find.text('Read source'), findsOneWidget);
+      f.toolEvents.add(call('three', 'Read docs', 'completed'));
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      await tester.pumpWidget(
+        panel(f, policy: access, scale: 1.25, locale: const Locale('zh', 'TW')),
+      );
+      await settle(tester);
+      final group = find.text('3 個已完成的工具呼叫');
+      await tester.ensureVisible(group);
+      expect(group, findsOneWidget);
+      expect(find.text('Read docs'), findsOneWidget);
+      await tester.tap(group);
+      await tester.pumpAndSettle();
+      expect(find.text('Read config'), findsNothing);
+      f.toolEvents.addAll([
+        call('failed', 'Failed command', 'failed'),
+        call('running', 'Running command', 'in_progress'),
+      ]);
+      await tester.tap(find.byTooltip('重新整理'));
+      await settle(tester);
+      expect(find.text('Failed command'), findsOneWidget);
+      expect(find.text('Running command'), findsOneWidget);
+      expect(find.text('never show private output'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
   testWidgets(
     'verified automatic title refreshes list and search even when list RPC fails',
     (tester) async {

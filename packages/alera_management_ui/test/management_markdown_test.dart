@@ -1,5 +1,7 @@
 import 'package:alera_management_ui/src/management_markdown.dart';
+import 'package:alera_management_ui/src/management_code_highlight.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget view(String source, {Brightness brightness = Brightness.dark}) =>
@@ -16,6 +18,92 @@ String displayed(WidgetTester tester) => tester
     .join('\n');
 
 void main() {
+  test('local grammars preserve text and reject unsupported or oversized fences', () {
+    const raw =
+        'fn main() {\n  let name = "你好 😀";\n  // comment\n  println!("{}", name);\n}';
+    for (final brightness in Brightness.values) {
+      final span = highlightManagementCode(raw, 'RS', brightness);
+      expect(span, isNotNull);
+      expect(span!.toPlainText(), raw);
+      final colors = <Color>{};
+      span.visitChildren((child) {
+        if (child.style?.color case final color?) colors.add(color);
+        return true;
+      });
+      expect(colors.length, greaterThan(1));
+    }
+    for (final language in ['', 'text', 'unsupported-agent-fence']) {
+      expect(highlightManagementCode(raw, language, Brightness.dark), isNull);
+    }
+    expect(
+      highlightManagementCode('x' * 1025, 'rust', Brightness.dark),
+      isNull,
+    );
+    expect(
+      highlightManagementCode('x\n' * 4097, 'rust', Brightness.dark),
+      isNull,
+    );
+  });
+  testWidgets(
+    'highlighted code retains exact clipboard text through theme and streaming changes',
+    (tester) async {
+      String? clipboard;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            clipboard = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      const code = 'let label = "你好 😀";\n';
+      for (final brightness in Brightness.values) {
+        await tester.pumpWidget(
+          view('~~~rust\n${code}~~~', brightness: brightness),
+        );
+        await tester.pumpAndSettle();
+        final text = tester.widget<SelectableText>(find.byType(SelectableText));
+        expect(text.textSpan, isNotNull);
+        expect(text.textSpan!.toPlainText(), code);
+        await tester.tap(find.byTooltip('Copy code'));
+        await tester.pumpAndSettle();
+        expect(clipboard, code);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(view('~~~unknown\n${code}~~~'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SelectableText>(find.byType(SelectableText)).data,
+        code,
+      );
+      await tester.tap(find.byTooltip('Copy code'));
+      await tester.pumpAndSettle();
+      expect(clipboard, code);
+    },
+  );
+  testWidgets('message highlighting budget leaves additional fences readable', (
+    tester,
+  ) async {
+    final source = List.generate(
+      10,
+      (i) => '~~~rust\nlet n = $i;\n~~~',
+    ).join('\n\n');
+    await tester.pumpWidget(view(source));
+    await tester.pumpAndSettle();
+    final widgets = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .toList();
+    expect(widgets.length, 10);
+    expect(widgets.where((w) => w.textSpan != null).length, 8);
+    expect(displayed(tester), contains('let n = 9;'));
+  });
   testWidgets(
     'Markdown structures and external references stay local and inert',
     (tester) async {

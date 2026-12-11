@@ -3,11 +3,13 @@ import 'dart:convert';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import 'src/management_markdown.dart';
 import 'src/management_localizations.dart';
+import 'src/management_tool_groups.dart';
 
 export 'src/management_localizations.dart'
     show
@@ -582,6 +584,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   final _adapter = TextEditingController();
   final _search = TextEditingController();
   final _expandedTools = <String>{};
+  final _expandedToolGroups = <String>{};
   List<ManagementJson> _sessions = [];
   ManagementJson _status = {};
   ManagementJson _view = {};
@@ -607,6 +610,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   bool _restoreOffset = false;
   bool _historyCaughtUp = false;
   int _selectionEpoch = 0;
+  int _scrollInteractionEpoch = 0;
   DateTime? _lastList;
   DateTime? _lastHistory;
   int? _lastSavedCursor;
@@ -797,9 +801,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
   }
 
   void _scrollToLatest(String id, int epoch) {
+    final interaction = _scrollInteractionEpoch;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final pos = _scrollPosition;
-      if (_isCurrent(id, epoch) && pos != null && !_restoreOffset) {
+      if (_isCurrent(id, epoch) &&
+          pos != null &&
+          !_restoreOffset &&
+          interaction == _scrollInteractionEpoch) {
         pos.jumpTo(pos.maxScrollExtent);
       }
     });
@@ -1056,10 +1064,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       }
       final savedThrough = live['historySavedThroughCursor'] as int?;
       final cache = _memory.cache(id);
-      final pos = _scrollPosition;
-      final follow =
-          _forceFollow ||
-          (!_restoreOffset && (pos == null || pos.extentAfter < 80));
       final beforeVersion = cache.version;
       statusVerified = true;
       setState(() {
@@ -1138,6 +1142,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         );
       }
       if (cache.version != beforeVersion || _restoreOffset) {
+        // Read the actual viewport after the awaited RPCs, not the stale
+        // position captured when polling started. The user may have scrolled.
+        final pos = _scrollPosition;
+        final follow =
+            _forceFollow ||
+            (!_restoreOffset && pos != null && pos.extentAfter < 80);
         setState(() {});
         if (_restoreOffset) {
           _restoreScroll();
@@ -1208,19 +1218,22 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       return;
     final epoch = _selectionEpoch;
     final before = cache.beforeSequence!;
-    final pos = _scrollPosition;
-    final offset = pos?.pixels ?? 0.0;
-    final extent = pos?.maxScrollExtent ?? 0.0;
     _timer?.cancel();
     setState(() => _loadingOlder = true);
     try {
       final page = await widget.client.history(id, before: before);
       if (!_isCurrent(id, epoch)) return;
+      final pos = _scrollPosition;
+      final offset = pos?.pixels ?? 0.0;
+      final extent = pos?.maxScrollExtent ?? 0.0;
+      final interaction = _scrollInteractionEpoch;
       cache.appendTail(page, before: before);
       setState(() {});
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final pos = _scrollPosition;
-        if (_isCurrent(id, epoch) && pos != null) {
+        if (_isCurrent(id, epoch) &&
+            pos != null &&
+            interaction == _scrollInteractionEpoch) {
           pos.jumpTo(
             (offset + pos.maxScrollExtent - extent)
                 .clamp(pos.minScrollExtent, pos.maxScrollExtent)
@@ -2252,6 +2265,85 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     );
   }
 
+  Widget _toolCard(String id, ManagementMessage message, {String? group}) {
+    final key = 'tool-$id-${message.tool!.key}';
+    return _ManagementToolCard(
+      key: ValueKey(key),
+      message: message,
+      expanded: _expandedTools.contains(key),
+      onExpansionChanged: (open) {
+        if (group != null && !_expandedToolGroups.contains(group)) {
+          if (_expandedToolGroups.length >= 256) {
+            _expandedToolGroups.remove(_expandedToolGroups.first);
+          }
+          _expandedToolGroups.add(group);
+        }
+        if (open) {
+          if (_expandedTools.length >= 256) {
+            _expandedTools.remove(_expandedTools.first);
+          }
+          _expandedTools.add(key);
+        } else {
+          _expandedTools.remove(key);
+        }
+      },
+    );
+  }
+
+  Widget _completedToolGroup(String id, List<ManagementMessage> messages) {
+    final keys = [for (final m in messages) 'tool-$id-${m.tool!.key}'];
+    final anchor = keys.first;
+    // Any existing member anchor keeps expansion when another completed call
+    // arrives or earlier history is prepended. An open detail stays visible.
+    final expanded = keys.any(
+      (key) =>
+          _expandedToolGroups.contains(key) || _expandedTools.contains(key),
+    );
+    return Card(
+      key: ValueKey('group-$anchor'),
+      margin: const EdgeInsets.only(bottom: 6),
+      elevation: 0,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.check_circle_outline, size: 18),
+            title: ManagementText(
+              '{count} completed tool calls',
+              values: {'count': messages.length},
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+            onTap: () => setState(() {
+              if (expanded) {
+                _expandedToolGroups.removeAll(keys);
+                _expandedTools.removeAll(keys);
+              } else {
+                if (_expandedToolGroups.length >= 256) {
+                  _expandedToolGroups.remove(_expandedToolGroups.first);
+                }
+                _expandedToolGroups.add(anchor);
+              }
+            }),
+          ),
+          if (expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final message in messages)
+                    _toolCard(id, message, group: anchor),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _conversation() {
     final id = _sessionId;
     final record = _record;
@@ -2291,6 +2383,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     final recoveryRequired = _view['recoveryRequired'] == true;
     final canResume = _view['canResume'] == true;
     final messages = cache.messages;
+    final historyRows = managementHistoryRows(messages);
     final actions = _fresh && _canReview
         ? managementItems(_status['actions'])
         : <ManagementJson>[];
@@ -2377,6 +2470,17 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     ];
     final earlier = cache.hasOlder;
     final topCount = earlier ? 1 : 0;
+    // Keep row state associated with event identity when earlier pages shift
+    // the list. Group headers use their first member's identity.
+    String historyKey(int row) {
+      final range = historyRows[row];
+      final message = messages[range.start];
+      return 'history-$id-${message.key ?? message.tool?.key ?? range.start}';
+    }
+
+    final historyIndices = <String, int>{
+      for (var i = 0; i < historyRows.length; i++) historyKey(i): topCount + i,
+    };
     return Column(
       children: [
         Padding(
@@ -2560,6 +2664,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
         Expanded(
           child: NotificationListener<ScrollNotification>(
             onNotification: (notification) {
+              if (notification is ScrollStartNotification &&
+                      notification.dragDetails != null ||
+                  notification is UserScrollNotification &&
+                      notification.direction != ScrollDirection.idle) {
+                _scrollInteractionEpoch++;
+                _restoreOffset = false;
+                _forceFollow = false;
+              }
               if (notification is ScrollUpdateNotification &&
                   notification.metrics.pixels < 64 &&
                   (notification.scrollDelta ?? 0) < 0 &&
@@ -2576,10 +2688,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
             child: ListView.builder(
               key: ValueKey('management-history-$id'),
               controller: _scroll,
+              findChildIndexCallback: (key) =>
+                  key is ValueKey<String> ? historyIndices[key.value] : null,
               padding: const EdgeInsets.all(10),
               itemCount:
                   topCount +
-                  messages.length +
+                  historyRows.length +
                   reviewWidgets.length +
                   (messages.isEmpty ? 1 : 0),
               itemBuilder: (context, index) {
@@ -2595,28 +2709,28 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                     ),
                   );
                 index -= topCount;
-                if (index < messages.length) {
-                  final message = messages[index];
+                if (index < historyRows.length) {
+                  final range = historyRows[index];
+                  if (range.end - range.start > 1) {
+                    return KeyedSubtree(
+                      key: ValueKey(historyKey(index)),
+                      child: _completedToolGroup(
+                        id,
+                        messages.sublist(range.start, range.end),
+                      ),
+                    );
+                  }
+                  final message = messages[range.start];
                   if (message.tool != null) {
-                    final key = 'tool-$id-${message.tool!.key}';
-                    return _ManagementToolCard(
-                      key: ValueKey(key),
-                      message: message,
-                      expanded: _expandedTools.contains(key),
-                      onExpansionChanged: (open) {
-                        if (open) {
-                          if (_expandedTools.length >= 256)
-                            _expandedTools.remove(_expandedTools.first);
-                          _expandedTools.add(key);
-                        } else {
-                          _expandedTools.remove(key);
-                        }
-                      },
+                    return KeyedSubtree(
+                      key: ValueKey(historyKey(index)),
+                      child: _toolCard(id, message),
                     );
                   }
                   final colors = Theme.of(context).colorScheme;
                   final user = message.kind == 'user';
                   return Container(
+                    key: ValueKey(historyKey(index)),
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
@@ -2667,7 +2781,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                     ),
                   );
                 }
-                index -= messages.length;
+                index -= historyRows.length;
                 if (messages.isEmpty) {
                   if (index == 0)
                     return const Padding(

@@ -34,10 +34,13 @@ class ManagementScope {
 }
 
 class ManagementMessage {
-  const ManagementMessage(this.kind, this.text, {this.tool});
+  const ManagementMessage(this.kind, this.text, {this.tool, this.key});
   final String kind;
   final String text;
   final ManagementToolCall? tool;
+
+  /// First contributing event, independent of its current page position.
+  final String? key;
 }
 
 /// A display-only tool summary. Never includes ACP raw input/output.
@@ -421,15 +424,19 @@ class ManagementSessionCache {
     final messages = <ManagementMessage>[];
     String? lastGeneration;
     String? lastKind;
+    String? chunkKey;
     StringBuffer? chunk;
     final tools = <String, int>{};
     String? toolGeneration;
     void flush() {
       if (chunk != null && chunk!.isNotEmpty) {
-        messages.add(ManagementMessage(lastKind!, chunk.toString()));
+        messages.add(
+          ManagementMessage(lastKind!, chunk.toString(), key: chunkKey),
+        );
       }
       chunk = null;
       lastKind = null;
+      chunkKey = null;
     }
 
     void addTool(_Event e, ManagementJson update) {
@@ -457,6 +464,7 @@ class ManagementSessionCache {
       final message = ManagementMessage(
         'tool',
         title,
+        key: old?.key ?? '${e.generation}:${e.cursor}',
         tool: ManagementToolCall(
           key: old?.key ?? '${e.generation}:${e.cursor}',
           id: id,
@@ -477,15 +485,10 @@ class ManagementSessionCache {
       }
     }
 
-    void add(
-      String generation,
-      String kind,
-      Object? value, {
-      bool merge = false,
-    }) {
+    void add(_Event event, String kind, Object? value, {bool merge = false}) {
       if (value is! String || value.isEmpty) return;
       if (merge &&
-          lastGeneration == generation &&
+          lastGeneration == event.generation &&
           lastKind == kind &&
           chunk != null &&
           chunk!.length + value.length <= 65536) {
@@ -493,8 +496,9 @@ class ManagementSessionCache {
         return;
       }
       flush();
-      lastGeneration = generation;
+      lastGeneration = event.generation;
       lastKind = kind;
+      chunkKey = '${event.generation}:${event.cursor}';
       chunk = StringBuffer(value);
     }
 
@@ -506,7 +510,7 @@ class ManagementSessionCache {
       }
       switch (event['kind']) {
         case 'userPrompt':
-          add(e.generation, 'user', event['text']);
+          add(e, 'user', event['text']);
         case 'update':
           if (event['update'] is! Map) break;
           final update = managementJson(event['update']);
@@ -514,7 +518,7 @@ class ManagementSessionCache {
             case 'agent_message_chunk':
               if (update['content'] is Map) {
                 add(
-                  e.generation,
+                  e,
                   'assistant',
                   managementJson(update['content'])['text'],
                   merge: true,
@@ -525,26 +529,22 @@ class ManagementSessionCache {
               addTool(e, update);
           }
         case 'promptFinished':
-          add(e.generation, 'status', 'Turn: ${event['stopReason']}');
+          add(e, 'status', 'Turn: ${event['stopReason']}');
         case 'promptRejected':
-          add(e.generation, 'status', 'Prompt rejected (${event['code']})');
+          add(e, 'status', 'Prompt rejected (${event['code']})');
         case 'turnInterrupted':
           add(
-            e.generation,
+            e,
             'status',
             'Turn interrupted; outcome unknown. Verify before retrying.',
           );
         case 'managementActionResult':
-          add(e.generation, 'status', 'Management action: ${event['status']}');
+          add(e, 'status', 'Management action: ${event['status']}');
         case 'historyGap':
         case 'omitted':
-          add(
-            e.generation,
-            'status',
-            'Part of the conversation is unavailable.',
-          );
+          add(e, 'status', 'Part of the conversation is unavailable.');
         case 'permissionCancelled':
-          add(e.generation, 'status', 'Agent permission cancelled.');
+          add(e, 'status', 'Agent permission cancelled.');
       }
     }
     flush();

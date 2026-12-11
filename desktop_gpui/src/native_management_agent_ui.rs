@@ -1,8 +1,8 @@
 //! App-global native ACP management panel. Host owns all processes and grants.
 use super::*;
 use alera_gpui_desktop::management_center::{
-    self, ManagementAttention, ManagementCache, ManagementCaches, ManagementMessage,
-    ManagementScope,
+    self, ManagementAttention, ManagementCache, ManagementCaches, ManagementHistoryRow,
+    ManagementMessage, ManagementScope,
 };
 use alera_gpui_desktop::management_markdown::{
     self, Block as MarkdownBlock, Inline as MarkdownInline,
@@ -10,6 +10,7 @@ use alera_gpui_desktop::management_markdown::{
 use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
 use alera_gpui_desktop::native_i18n::{management_template, management_tr};
 use serde_json::{json, Value};
+use std::hash::{Hash, Hasher};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -22,9 +23,11 @@ enum Mode {
 }
 struct LocalSession {
     draft: Entity<QuickOpenInput>,
-    scroll: gpui::ScrollHandle,
+    history_list: gpui::ListState,
+    history_rows: Vec<ManagementHistoryRow>,
     unknown_prompt: bool,
     expanded_tools: std::collections::HashSet<String>,
+    expanded_tool_groups: std::collections::HashSet<String>,
 }
 #[derive(Clone)]
 struct Creation {
@@ -62,7 +65,9 @@ pub(super) struct NativeManagementPanel {
     view: Value,
     caches: ManagementCaches,
     messages: Vec<ManagementMessage>,
-    markdown: HashMap<String, Vec<MarkdownBlock>>,
+    // Value flag records whether optional grammar work is complete.
+    markdown: HashMap<String, (Vec<MarkdownBlock>, bool)>,
+    markdown_highlighting: bool,
     focus_new_draft: Option<String>,
     local: HashMap<String, LocalSession>,
     title: Entity<QuickOpenInput>,
@@ -88,7 +93,6 @@ pub(super) struct NativeManagementPanel {
     sync_warning: Option<&'static str>,
     last_sync_failure: Option<Instant>,
     follow: bool,
-    prepend: Option<(String, gpui::Pixels, gpui::Pixels)>,
 }
 struct ManagementAttentionChanged;
 impl gpui::EventEmitter<ManagementAttentionChanged> for NativeManagementPanel {}
@@ -207,8 +211,28 @@ fn markdown_blocks(
                 .when(*heading, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
                 .child(markdown_inline(inline))
                 .into_any_element(),
-            MarkdownBlock::Code { language, text } => {
+            MarkdownBlock::Code {
+                language,
+                text,
+                spans,
+            } => {
                 let copy = text.clone();
+                let palette = alera_gpui_desktop::editor_syntax_theme::palette_for_name(
+                    management_markdown::CODE_THEME,
+                );
+                let code =
+                    gpui::StyledText::new(text.clone()).with_highlights(spans.iter().map(|span| {
+                        (
+                            span.range.clone(),
+                            gpui::HighlightStyle {
+                                color: Some(rgb(span.rgb).into()),
+                                background_color: span.bg.map(|bg| rgb(bg).into()),
+                                font_weight: span.bold.then_some(gpui::FontWeight::SEMIBOLD),
+                                font_style: span.italic.then_some(gpui::FontStyle::Italic),
+                                ..Default::default()
+                            },
+                        )
+                    }));
                 div()
                     .min_w_0()
                     .rounded_md()
@@ -258,12 +282,14 @@ fn markdown_blocks(
                             .min_w_0()
                             .overflow_x_scroll()
                             .p_2()
+                            .bg(rgb(palette.background))
+                            .text_color(rgb(palette.foreground))
                             .child(
                                 div()
                                     .flex_shrink_0()
                                     .font_family("JetBrains Mono")
                                     .text_xs()
-                                    .child(text.clone()),
+                                    .child(code),
                             ),
                     )
                     .into_any_element()
@@ -388,6 +414,7 @@ impl NativeManagementPanel {
             caches: ManagementCaches::default(),
             messages: vec![],
             markdown: HashMap::new(),
+            markdown_highlighting: false,
             focus_new_draft: None,
             local: HashMap::new(),
             title,
@@ -413,7 +440,6 @@ impl NativeManagementPanel {
             sync_warning: None,
             last_sync_failure: None,
             follow: false,
-            prepend: None,
         }
     }
     pub(super) fn is_open(&self) -> bool {
@@ -509,13 +535,17 @@ impl NativeManagementPanel {
             input.set_placeholder(management_tr(self.locale, "Ask Management Agent..."), cx)
         });
         cx.observe(&draft, |_, _, cx| cx.notify()).detach();
+        let history_list = gpui::ListState::new(0, gpui::ListAlignment::Bottom, px(96.));
+        history_list.set_follow_mode(gpui::FollowMode::Tail);
         self.local.insert(
             id.into(),
             LocalSession {
                 draft,
-                scroll: gpui::ScrollHandle::new(),
+                history_list,
+                history_rows: Vec::new(),
                 unknown_prompt: false,
                 expanded_tools: Default::default(),
+                expanded_tool_groups: Default::default(),
             },
         );
     }
@@ -537,14 +567,13 @@ impl NativeManagementPanel {
             self.receipt_back.clear();
             self.history_due = true;
             self.last_history = None;
-            self.prepend = None;
             self.messages = self
                 .selected
                 .as_deref()
                 .and_then(|id| self.caches.get(id))
                 .map(ManagementCache::messages)
                 .unwrap_or_default();
-            self.sync_markdown();
+            self.sync_markdown(cx);
             self.follow = self
                 .selected
                 .as_deref()
@@ -554,7 +583,7 @@ impl NativeManagementPanel {
         cx.notify();
         self.refresh(cx);
     }
-    fn sync_markdown(&mut self) {
+    fn sync_markdown(&mut self, cx: &mut Context<Self>) {
         let texts: std::collections::HashSet<&str> = self
             .messages
             .iter()
@@ -565,10 +594,66 @@ impl NativeManagementPanel {
             .retain(|text, _| texts.contains(text.as_str()));
         for text in texts {
             if !self.markdown.contains_key(text) {
-                self.markdown
-                    .insert(text.to_owned(), management_markdown::parse(text));
+                let blocks = management_markdown::parse_unhighlighted(text);
+                let complete = !management_markdown::has_code(&blocks);
+                self.markdown.insert(text.to_owned(), (blocks, complete));
             }
         }
+        self.schedule_markdown_highlighting(cx);
+    }
+
+    /// Only one small grammar batch per panel. Prioritize recent messages;
+    /// keep the original Markdown readable while the worker is running.
+    fn schedule_markdown_highlighting(&mut self, cx: &mut Context<Self>) {
+        if self.markdown_highlighting || !self.open || self.mode != Mode::Chat {
+            return;
+        }
+        let mut batch = Vec::new();
+        let mut bytes = 0usize;
+        let mut unique = std::collections::HashSet::new();
+        for message in self.messages.iter().rev().filter(|m| m.kind == "Agent") {
+            let Some((blocks, false)) = self.markdown.get(&message.text) else {
+                continue;
+            };
+            if !unique.insert(message.text.as_str()) {
+                continue;
+            }
+            if batch.len() >= 8 || bytes + message.text.len() > 128 * 1024 {
+                break;
+            }
+            bytes += message.text.len();
+            batch.push((message.text.clone(), blocks.clone()));
+        }
+        if batch.is_empty() {
+            return;
+        }
+        self.markdown_highlighting = true;
+        let epoch = self.epoch;
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    for (_, blocks) in &mut batch {
+                        management_markdown::apply_code_highlighting(blocks);
+                    }
+                    batch
+                })
+                .await;
+            let _ = owner.update(cx, |panel, cx| {
+                panel.markdown_highlighting = false;
+                if panel.epoch == epoch {
+                    for (text, blocks) in result {
+                        // The exact source may have been replaced by a newer
+                        // streamed version while the grammar worker ran.
+                        if let Some(entry) = panel.markdown.get_mut(&text) {
+                            *entry = (blocks, true);
+                        }
+                    }
+                    cx.notify();
+                }
+                panel.schedule_markdown_highlighting(cx);
+            });
+        })
+        .detach();
     }
     fn refresh_attention(&mut self, cx: &mut Context<Self>) {
         if self.busy
@@ -665,6 +750,7 @@ impl NativeManagementPanel {
         true
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.schedule_markdown_highlighting(cx);
         if !self.open || self.busy || self.polling || self.attention_polling {
             return;
         }
@@ -739,20 +825,12 @@ impl NativeManagementPanel {
                             }
                             panel.messages.clear();
                             panel.follow = true;
-                            panel.prepend = None;
                         }
                         if let (Some(id), Some(cache)) = (poll.session_id, poll.cache) {
-                            let bottom = panel.local.get(&id).is_none_or(|local| {
-                                f32::from(local.scroll.max_offset().y + local.scroll.offset().y)
-                                    < 80.
-                            });
                             let messages = cache.messages();
-                            if messages != panel.messages && bottom {
-                                panel.follow = true;
-                            }
                             if messages != panel.messages {
                                 panel.messages = messages;
-                                panel.sync_markdown();
+                                panel.sync_markdown(cx);
                             }
                             panel.caches.put(id, cache);
                         } else {
@@ -1251,21 +1329,21 @@ impl NativeManagementPanel {
             return;
         }
         let mut cache = cache.clone();
-        let anchor = self
-            .local
-            .get(&id)
-            .map(|l| (id.clone(), l.scroll.offset().y, l.scroll.max_offset().y));
+        // The list reconciler anchors the current visible row at response
+        // time; don't restore a stale pixel extent captured before the RPC.
+        if let Some(local) = self.local.get(&id) {
+            local.history_list.pause_following_tail();
+        }
+        self.follow = false;
         self.request(
             "sessionHistory",
             json!({"managementSessionId":id,"beforeSequence":before,"limit":64}),
-            move |panel, result, _| {
+            move |panel, result, cx| {
                 if let Ok(page) = result {
                     if cache.append_tail(&id, &page, Some(before)).is_ok() {
                         if panel.selected.as_deref() == Some(id.as_str()) {
                             panel.messages = cache.messages();
-                            panel.sync_markdown();
-                            panel.prepend = anchor;
-                            panel.follow = false;
+                            panel.sync_markdown(cx);
                         }
                         panel.caches.put(id, cache);
                     } else {
@@ -2135,6 +2213,523 @@ impl NativeManagementPanel {
         }
         cards
     }
+    /// Keep virtual rows lightweight. Their layout fingerprints are only
+    /// measurement hints; actual rendering always reads the current message.
+    fn sync_history_rows(&mut self) {
+        let Some(id) = self.selected.as_ref() else {
+            return;
+        };
+        let Some(local) = self.local.get_mut(id) else {
+            return;
+        };
+        let mut next = Vec::new();
+        let hash = |value: &dyn std::fmt::Debug| {
+            let mut state = std::collections::hash_map::DefaultHasher::new();
+            format!("{value:?}").hash(&mut state);
+            state.finish()
+        };
+        let cache = self.caches.get(id);
+        next.push(ManagementHistoryRow {
+            key: "header".into(),
+            members: Vec::new(),
+            range: 0..0,
+            layout: hash(&(
+                self.locale,
+                self.fresh,
+                self.busy,
+                cache.map(|c| (c.has_older, c.local_limit, c.gap, c.pruned)),
+            )),
+        });
+        for range in management_center::management_history_rows(&self.messages) {
+            let items = &self.messages[range.clone()];
+            let mut state = std::collections::hash_map::DefaultHasher::new();
+            self.locale.hash(&mut state);
+            items.hash(&mut state);
+            for message in items {
+                if let Some(tool) = &message.tool {
+                    local.expanded_tools.contains(&tool.key).hash(&mut state);
+                    local
+                        .expanded_tool_groups
+                        .contains(&tool.key)
+                        .hash(&mut state);
+                } else if message.kind == "Agent" {
+                    self.markdown
+                        .get(&message.text)
+                        .map(|(_, done)| *done)
+                        .hash(&mut state);
+                }
+            }
+            next.push(ManagementHistoryRow {
+                key: format!("message:{}", items[0].key),
+                members: items.iter().map(|m| m.key.clone()).collect(),
+                range,
+                layout: state.finish(),
+            });
+        }
+        // Only height-affecting review state, not the changing live cursor.
+        let live = &self.view["live"];
+        next.push(ManagementHistoryRow {
+            key: "footer".into(),
+            members: Vec::new(),
+            range: 0..0,
+            layout: hash(&(
+                self.locale,
+                self.fresh,
+                self.busy,
+                &live["generation"],
+                &live["turnId"],
+                &live["actions"],
+                &live["permissions"],
+                &self.view["receiptArchiveVersion"],
+                &self.view["recentActionReceipts"],
+            )),
+        });
+        if local.history_rows == next {
+            return;
+        }
+        let anchor = local.history_list.logical_scroll_top();
+        let following = local.history_list.is_following_tail();
+        let change = management_center::reconcile_management_history(
+            &local.history_rows,
+            &next,
+            anchor.item_ix,
+        );
+        let order_changed = !change.old_range.is_empty() || change.new_count != 0;
+        if order_changed {
+            local
+                .history_list
+                .splice(change.old_range, change.new_count);
+        }
+        if order_changed && !following {
+            if let Some((item_ix, exact)) = change.anchor {
+                local.history_list.scroll_to(gpui::ListOffset {
+                    item_ix,
+                    offset_in_item: if exact { anchor.offset_in_item } else { px(0.) },
+                });
+            }
+        }
+        for index in change.remeasure {
+            local.history_list.remeasure_items(index..index + 1);
+        }
+        local.history_rows = next;
+    }
+
+    fn history_row(&self, target: &str, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Some(id) = self.selected.as_ref().filter(|id| id.as_str() == target) else {
+            return div().into_any_element();
+        };
+        let Some(local) = self.local.get(id) else {
+            return div().into_any_element();
+        };
+        let Some(item) = local.history_rows.get(index) else {
+            return div().into_any_element();
+        };
+        let enabled = self.fresh && !self.busy;
+        let mut messages = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px_2()
+            .py_1();
+        if item.key == "header" {
+            let cache = self.caches.get(id);
+            if cache.is_some_and(|c| c.has_older && !c.local_limit) {
+                messages = messages.child(
+                    localized_action(
+                        self.locale,
+                        "management-older",
+                        "Load earlier messages",
+                        enabled,
+                    )
+                    .on_click(cx.listener(|panel, _, _, cx| panel.older(cx))),
+                );
+            }
+            if cache.is_some_and(|c| c.gap || c.pruned || c.local_limit) {
+                messages = messages.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(self.t("Earlier history is unavailable or limited by retention.")),
+                );
+            }
+            return messages.into_any_element();
+        }
+        if item.key == "footer" {
+            let scope = self.scope();
+            let live = &self.view["live"];
+            if let Some(scope) = scope.as_ref() {
+                messages = messages.children(self.reviews(scope, cx));
+            }
+            if self.view["receiptArchiveVersion"] == 1 {
+                messages = messages.child(
+                    localized_action(
+                        self.locale,
+                        "management-receipt-history",
+                        "Browse receipt history",
+                        enabled,
+                    )
+                    .on_click(cx.listener(|p, _, _, cx| p.open_receipts(cx))),
+                );
+            }
+            if let Some(saved) = self.view["recentActionReceipts"].as_array() {
+                let recent = saved
+                    .iter()
+                    .filter(|receipt| {
+                        receipt["taskStatus"].is_string()
+                            || !live["actions"].as_array().is_some_and(|rows| {
+                                rows.iter().any(|row| {
+                                    row["actionId"] == receipt["actionId"]
+                                        && row["status"] == receipt["status"]
+                                })
+                            })
+                    })
+                    .take(16)
+                    .collect::<Vec<_>>();
+                if !recent.is_empty() {
+                    messages = messages.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(self.t("Saved action receipts")),
+                    );
+                    for receipt in recent {
+                        let task_note = match receipt["taskStatus"].as_str() {
+                            Some("startObserved") => {
+                                "Matching native turn started; end not confirmed."
+                            }
+                            Some("turnEnded") => {
+                                "Matching native turn ended; work success is not verified."
+                            }
+                            Some("interrupted") => "Matching native turn was interrupted.",
+                            Some("notObserved") => "Agent turn not verified.",
+                            _ => "",
+                        };
+                        messages = messages.child(
+                            div()
+                                .rounded_md()
+                                .bg(rgb(ELEVATED))
+                                .p_2()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(format!(
+                                    "{} - {}",
+                                    self.t(&field(receipt, "actionKind")),
+                                    self.t(&field(receipt, "status"))
+                                ))
+                                .child(div().text_xs().child(format!(
+                                    "{}\n{}\n{}\n{}",
+                                    field(receipt, "updatedAt"),
+                                    field(receipt, "actionId"),
+                                    field(receipt, "note"),
+                                    self.t(task_note)
+                                ))),
+                        );
+                    }
+                }
+            }
+            return messages.into_any_element();
+        }
+        let range = item.range.clone();
+        if range.is_empty() || range.end > self.messages.len() {
+            return messages.into_any_element();
+        }
+        let group_anchor =
+            if range.len() > 1 {
+                let keys = self.messages[range.clone()]
+                    .iter()
+                    .filter_map(|message| message.tool.as_ref().map(|tool| tool.key.clone()))
+                    .collect::<Vec<_>>();
+                let anchor = keys[0].clone();
+                let expanded = keys.iter().any(|key| {
+                    local.expanded_tool_groups.contains(key) || local.expanded_tools.contains(key)
+                });
+                let target = id.clone();
+                let group_key = anchor.clone();
+                let count = keys.len().to_string();
+                messages =
+                    messages.child(
+                        div()
+                            .id(gpui::SharedString::from(format!(
+                                "management-tool-group-{anchor}"
+                            )))
+                            .cursor_pointer()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(rgb(BORDER))
+                            .bg(rgb(ELEVATED))
+                            .p_2()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().text_color(rgb(MUTED)).child(if expanded {
+                                "▾"
+                            } else {
+                                "▸"
+                            }))
+                            .child(div().flex_1().min_w_0().text_sm().child(
+                                self.tf("{count} completed tool calls", &[("count", &count)]),
+                            ))
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                if panel.selected.as_deref() != Some(target.as_str()) {
+                                    return;
+                                }
+                                if let Some(local) = panel.local.get_mut(&target) {
+                                    let opened = keys.iter().any(|key| {
+                                        local.expanded_tool_groups.contains(key)
+                                            || local.expanded_tools.contains(key)
+                                    });
+                                    if opened {
+                                        for key in &keys {
+                                            local.expanded_tool_groups.remove(key);
+                                            local.expanded_tools.remove(key);
+                                        }
+                                    } else {
+                                        if local.expanded_tool_groups.len() >= 256 {
+                                            local.expanded_tool_groups.clear();
+                                        }
+                                        local.expanded_tool_groups.insert(group_key.clone());
+                                    }
+                                }
+                                cx.notify();
+                            })),
+                    );
+                if !expanded {
+                    return messages.into_any_element();
+                }
+                Some(anchor)
+            } else {
+                None
+            };
+        for message_index in range {
+            let message = &self.messages[message_index];
+            if let Some(tool) = &message.tool {
+                let expanded = local.expanded_tools.contains(&tool.key);
+                let key = tool.key.clone();
+                let group = group_anchor.clone();
+                let target = id.clone();
+                let status = tool.status();
+                let color = match status {
+                    Some("completed") => 0x73bb89,
+                    Some("failed") => 0xe38383,
+                    Some("in_progress") => 0x8bb5ed,
+                    _ => MUTED,
+                };
+                let mut row = div()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .bg(rgb(ELEVATED))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id(gpui::SharedString::from(format!(
+                                "management-tool-{}",
+                                tool.key
+                            )))
+                            .cursor_pointer()
+                            .p_2()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().text_xs().text_color(rgb(color)).child(if expanded {
+                                "▾"
+                            } else {
+                                "▸"
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(div().truncate().child(message.text.clone()))
+                                    .child(div().text_xs().text_color(rgb(color)).child(self.tf(
+                                        if tool.updates == 1 {
+                                            "{status} · {count} event"
+                                        } else {
+                                            "{status} · {count} events"
+                                        },
+                                        &[
+                                            ("status", &self.t(tool_status(status))),
+                                            ("count", &tool.updates.to_string()),
+                                        ],
+                                    ))),
+                            )
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                if panel.selected.as_deref() != Some(target.as_str()) {
+                                    return;
+                                }
+                                if let Some(local) = panel.local.get_mut(&target) {
+                                    if let Some(group) = &group {
+                                        if !local.expanded_tool_groups.contains(group) {
+                                            if local.expanded_tool_groups.len() >= 256 {
+                                                local.expanded_tool_groups.clear();
+                                            }
+                                            local.expanded_tool_groups.insert(group.clone());
+                                        }
+                                    }
+                                    if !local.expanded_tools.remove(&key) {
+                                        if local.expanded_tools.len() >= 256 {
+                                            local.expanded_tools.clear();
+                                        }
+                                        local.expanded_tools.insert(key.clone());
+                                    }
+                                }
+                                cx.notify();
+                            })),
+                    );
+                if expanded {
+                    let mut details = div()
+                        .p_2()
+                        .border_t_1()
+                        .border_color(rgb(BORDER))
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .text_xs()
+                        .child(message.text.clone())
+                        .child(
+                            div()
+                                .text_color(rgb(MUTED))
+                                .child(self.t("Reported status history")),
+                        );
+                    for state in &tool.statuses {
+                        details = details.child(format!("• {}", self.t(tool_status(Some(state)))));
+                    }
+                    if tool.statuses.is_empty() {
+                        details = details.child(self.t("No status reported by the Agent."));
+                    }
+                    if let Some(kind) = &tool.tool_kind {
+                        details =
+                            details.child(self.tf("Tool type: {kind}", &[("kind", &self.t(kind))]));
+                    }
+                    if let Some(summary) = &tool.result_summary {
+                        let counts = ["text", "diff", "terminal", "other"]
+                            .into_iter()
+                            .zip(summary)
+                            .filter(|(_, count)| **count > 0)
+                            .map(|(label, count)| format!("{}: {count}", self.t(label)))
+                            .collect::<Vec<_>>();
+                        details = details
+                            .child(
+                                div()
+                                    .text_color(rgb(MUTED))
+                                    .child(self.t("Latest reported result")),
+                            )
+                            .child(if counts.is_empty() {
+                                self.t("No result items reported in this update.")
+                            } else {
+                                counts.join(" · ")
+                            });
+                    }
+                    if tool.raw_output_reported {
+                        details =
+                            details.child(self.t("Raw result reported; content not retained."));
+                    }
+                    if let Some(call_id) = &tool.id {
+                        let copy = call_id.clone();
+                        details = details.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(div().flex_1().min_w_0().truncate().child(call_id.clone()))
+                                .child(
+                                    localized_action(
+                                        self.locale,
+                                        gpui::SharedString::from(format!(
+                                            "management-copy-tool-{}",
+                                            tool.key
+                                        )),
+                                        "Copy ID",
+                                        true,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |_, _, _, cx| {
+                                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                                copy.clone(),
+                                            ));
+                                        },
+                                    )),
+                                ),
+                        );
+                    }
+                    row =
+                        row.child(details.child(div().text_color(rgb(MUTED)).child(
+                            self.t("Raw input and output are not retained in chat history."),
+                        )));
+                }
+                messages = messages.child(row);
+                continue;
+            }
+            let copy = message.text.clone();
+            let message_key = format!("management-message-{id}-{}", message.key);
+            let body = self
+                .markdown
+                .get(&message.text)
+                .filter(|_| message.kind == "Agent")
+                .map(|(blocks, _)| markdown_blocks(self.locale, blocks, &message_key, cx))
+                .unwrap_or_else(|| {
+                    div()
+                        .text_sm()
+                        .child(if message.kind == "Status" {
+                            self.status_text(&message.text)
+                        } else {
+                            message.text.clone()
+                        })
+                        .into_any_element()
+                });
+            messages = messages.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_2()
+                    .rounded_md()
+                    .bg(rgb(if message.kind == "You" {
+                        ELEVATED
+                    } else {
+                        PANEL
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(self.t(message.kind)),
+                            )
+                            .child(
+                                localized_action(
+                                    self.locale,
+                                    gpui::SharedString::from(format!("{message_key}-copy")),
+                                    "Copy",
+                                    true,
+                                )
+                                .on_click(cx.listener(
+                                    move |_, _, _, cx| {
+                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                            copy.clone(),
+                                        ));
+                                    },
+                                )),
+                            ),
+                    )
+                    .child(body),
+            );
+        }
+        messages.into_any_element()
+    }
+
     fn chat(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(id) = self.selected.as_ref() else {
             return div()
@@ -2199,7 +2794,6 @@ impl NativeManagementPanel {
                     cx.listener(move |panel, _, _, cx| {
                         if panel.selected.as_deref() == Some(target.as_str()) {
                             panel.follow = true;
-                            panel.prepend = None;
                             cx.notify();
                         }
                     }),
@@ -2318,319 +2912,14 @@ impl NativeManagementPanel {
         let Some(local) = self.local.get(id) else {
             return div().child(header).child(toolbar).into_any_element();
         };
-        let cache = self.caches.get(id);
-        let mut messages = div()
-            .id(gpui::SharedString::from(format!("management-chat-{id}")))
-            .track_scroll(&local.scroll)
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_2();
-        if cache.is_some_and(|c| c.has_older && !c.local_limit) {
-            messages = messages.child(
-                localized_action(
-                    self.locale,
-                    "management-older",
-                    "Load earlier messages",
-                    enabled,
-                )
-                .on_click(cx.listener(|panel, _, _, cx| panel.older(cx))),
-            );
-        }
-        if cache.is_some_and(|c| c.gap || c.pruned || c.local_limit) {
-            messages = messages.child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(self.t("Earlier history is unavailable or limited by retention.")),
-            );
-        }
-        for (message_index, message) in self.messages.iter().enumerate() {
-            if let Some(tool) = &message.tool {
-                let expanded = local.expanded_tools.contains(&tool.key);
-                let key = tool.key.clone();
-                let target = id.clone();
-                let status = tool.status();
-                let color = match status {
-                    Some("completed") => 0x73bb89,
-                    Some("failed") => 0xe38383,
-                    Some("in_progress") => 0x8bb5ed,
-                    _ => MUTED,
-                };
-                let mut row = div()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(BORDER))
-                    .bg(rgb(ELEVATED))
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .id(gpui::SharedString::from(format!(
-                                "management-tool-{}",
-                                tool.key
-                            )))
-                            .cursor_pointer()
-                            .p_2()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().text_xs().text_color(rgb(color)).child(if expanded {
-                                "▾"
-                            } else {
-                                "▸"
-                            }))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(div().truncate().child(message.text.clone()))
-                                    .child(div().text_xs().text_color(rgb(color)).child(self.tf(
-                                        if tool.updates == 1 {
-                                            "{status} · {count} event"
-                                        } else {
-                                            "{status} · {count} events"
-                                        },
-                                        &[
-                                            ("status", &self.t(tool_status(status))),
-                                            ("count", &tool.updates.to_string()),
-                                        ],
-                                    ))),
-                            )
-                            .on_click(cx.listener(move |panel, _, _, cx| {
-                                if panel.selected.as_deref() != Some(target.as_str()) {
-                                    return;
-                                }
-                                if let Some(local) = panel.local.get_mut(&target) {
-                                    if !local.expanded_tools.remove(&key) {
-                                        if local.expanded_tools.len() >= 256 {
-                                            local.expanded_tools.clear();
-                                        }
-                                        local.expanded_tools.insert(key.clone());
-                                    }
-                                }
-                                cx.notify();
-                            })),
-                    );
-                if expanded {
-                    let mut details = div()
-                        .p_2()
-                        .border_t_1()
-                        .border_color(rgb(BORDER))
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .text_xs()
-                        .child(message.text.clone())
-                        .child(
-                            div()
-                                .text_color(rgb(MUTED))
-                                .child(self.t("Reported status history")),
-                        );
-                    for state in &tool.statuses {
-                        details = details.child(format!("• {}", self.t(tool_status(Some(state)))));
-                    }
-                    if tool.statuses.is_empty() {
-                        details = details.child(self.t("No status reported by the Agent."));
-                    }
-                    if let Some(kind) = &tool.tool_kind {
-                        details =
-                            details.child(self.tf("Tool type: {kind}", &[("kind", &self.t(kind))]));
-                    }
-                    if let Some(summary) = &tool.result_summary {
-                        let counts = ["text", "diff", "terminal", "other"]
-                            .into_iter()
-                            .zip(summary)
-                            .filter(|(_, count)| **count > 0)
-                            .map(|(label, count)| format!("{}: {count}", self.t(label)))
-                            .collect::<Vec<_>>();
-                        details = details
-                            .child(
-                                div()
-                                    .text_color(rgb(MUTED))
-                                    .child(self.t("Latest reported result")),
-                            )
-                            .child(if counts.is_empty() {
-                                self.t("No result items reported in this update.")
-                            } else {
-                                counts.join(" · ")
-                            });
-                    }
-                    if tool.raw_output_reported {
-                        details =
-                            details.child(self.t("Raw result reported; content not retained."));
-                    }
-                    if let Some(call_id) = &tool.id {
-                        let copy = call_id.clone();
-                        details = details.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .child(div().flex_1().min_w_0().truncate().child(call_id.clone()))
-                                .child(
-                                    localized_action(
-                                        self.locale,
-                                        gpui::SharedString::from(format!(
-                                            "management-copy-tool-{}",
-                                            tool.key
-                                        )),
-                                        "Copy ID",
-                                        true,
-                                    )
-                                    .on_click(cx.listener(
-                                        move |_, _, _, cx| {
-                                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                                copy.clone(),
-                                            ));
-                                        },
-                                    )),
-                                ),
-                        );
-                    }
-                    row =
-                        row.child(details.child(div().text_color(rgb(MUTED)).child(
-                            self.t("Raw input and output are not retained in chat history."),
-                        )));
-                }
-                messages = messages.child(row);
-                continue;
-            }
-            let copy = message.text.clone();
-            let message_key = format!("management-message-{id}-{message_index}");
-            let body = self
-                .markdown
-                .get(&message.text)
-                .filter(|_| message.kind == "Agent")
-                .map(|blocks| markdown_blocks(self.locale, blocks, &message_key, cx))
-                .unwrap_or_else(|| {
-                    div()
-                        .text_sm()
-                        .child(if message.kind == "Status" {
-                            self.status_text(&message.text)
-                        } else {
-                            message.text.clone()
-                        })
-                        .into_any_element()
-                });
-            messages = messages.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_2()
-                    .rounded_md()
-                    .bg(rgb(if message.kind == "You" {
-                        ELEVATED
-                    } else {
-                        PANEL
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_xs()
-                                    .text_color(rgb(MUTED))
-                                    .child(self.t(message.kind)),
-                            )
-                            .child(
-                                localized_action(
-                                    self.locale,
-                                    gpui::SharedString::from(format!("{message_key}-copy")),
-                                    "Copy",
-                                    true,
-                                )
-                                .on_click(cx.listener(
-                                    move |_, _, _, cx| {
-                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                            copy.clone(),
-                                        ));
-                                    },
-                                )),
-                            ),
-                    )
-                    .child(body),
-            );
-        }
-        if let Some(scope) = scope.as_ref() {
-            messages = messages.children(self.reviews(scope, cx));
-        }
-        if self.view["receiptArchiveVersion"] == 1 {
-            messages = messages.child(
-                localized_action(
-                    self.locale,
-                    "management-receipt-history",
-                    "Browse receipt history",
-                    enabled,
-                )
-                .on_click(cx.listener(|p, _, _, cx| p.open_receipts(cx))),
-            );
-        }
-        if let Some(saved) = self.view["recentActionReceipts"].as_array() {
-            let recent = saved
-                .iter()
-                .filter(|receipt| {
-                    receipt["taskStatus"].is_string()
-                        || !live["actions"].as_array().is_some_and(|rows| {
-                            rows.iter().any(|row| {
-                                row["actionId"] == receipt["actionId"]
-                                    && row["status"] == receipt["status"]
-                            })
-                        })
-                })
-                .take(16)
-                .collect::<Vec<_>>();
-            if !recent.is_empty() {
-                messages = messages.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(self.t("Saved action receipts")),
-                );
-                for receipt in recent {
-                    let task_note = match receipt["taskStatus"].as_str() {
-                        Some("startObserved") => "Matching native turn started; end not confirmed.",
-                        Some("turnEnded") => {
-                            "Matching native turn ended; work success is not verified."
-                        }
-                        Some("interrupted") => "Matching native turn was interrupted.",
-                        Some("notObserved") => "Agent turn not verified.",
-                        _ => "",
-                    };
-                    messages = messages.child(
-                        div()
-                            .rounded_md()
-                            .bg(rgb(ELEVATED))
-                            .p_2()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(format!(
-                                "{} - {}",
-                                self.t(&field(receipt, "actionKind")),
-                                self.t(&field(receipt, "status"))
-                            ))
-                            .child(div().text_xs().child(format!(
-                                "{}\n{}\n{}\n{}",
-                                field(receipt, "updatedAt"),
-                                field(receipt, "actionId"),
-                                field(receipt, "note"),
-                                self.t(task_note)
-                            ))),
-                    );
-                }
-            }
-        }
+        let target = id.clone();
+        let messages = gpui::list(
+            local.history_list.clone(),
+            cx.processor(move |panel, index: usize, _, cx| panel.history_row(&target, index, cx)),
+        )
+        .flex_1()
+        .min_h_0()
+        .w_full();
         let mut composer = div()
             .flex()
             .flex_col()
@@ -2998,29 +3287,11 @@ impl Render for NativeManagementPanel {
                     }
                 });
             }
+            self.sync_history_rows();
             if self.follow {
                 self.follow = false;
-                if let Some(scroll) = self
-                    .selected
-                    .as_deref()
-                    .and_then(|id| self.local.get(id))
-                    .map(|l| l.scroll.clone())
-                {
-                    window.defer(cx, move |_, _| {
-                        scroll.set_offset(gpui::point(px(0.), -scroll.max_offset().y))
-                    });
-                }
-            }
-            if let Some((id, offset, max)) = self.prepend.take() {
-                if let Some(scroll) = self
-                    .local
-                    .get(&id)
-                    .map(|l| l.scroll.clone())
-                    .filter(|_| self.selected.as_deref() == Some(id.as_str()))
-                {
-                    window.defer(cx, move |_, _| {
-                        scroll.set_offset(gpui::point(px(0.), offset + max - scroll.max_offset().y))
-                    });
+                if let Some(local) = self.selected.as_deref().and_then(|id| self.local.get(id)) {
+                    local.history_list.set_follow_mode(gpui::FollowMode::Tail);
                 }
             }
         }
