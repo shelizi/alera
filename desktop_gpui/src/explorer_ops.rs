@@ -233,6 +233,11 @@ impl ExplorerFiles {
             ));
         }
         let source = dunce::canonicalize(source)?;
+        // An external folder may contain the active workspace itself.
+        // Reject this before creating a destination inside the source tree.
+        if folder == source || folder.starts_with(&source) {
+            return Err(forbidden("Cannot import a folder into itself"));
+        }
         if source.starts_with(&self.root) {
             return self.copy_into(&source, &folder);
         }
@@ -256,7 +261,7 @@ impl ExplorerFiles {
                     return Err(forbidden("External import refuses symlink/special files"));
                 }
                 let canonical = dunce::canonicalize(&from)?;
-                if !canonical.starts_with(&source) {
+                if canonical != from || !canonical.starts_with(&source) {
                     return Err(forbidden("External source escaped its selected root"));
                 }
                 if file_type.is_dir() {
@@ -264,15 +269,7 @@ impl ExplorerFiles {
                     if to == destination {
                         created_root = true;
                     }
-                    for entry in fs::read_dir(&canonical)? {
-                        let entry = entry?;
-                        let name = entry.file_name();
-                        check_name(
-                            name.to_str()
-                                .ok_or_else(|| invalid("Invalid imported filename"))?,
-                        )?;
-                        pending.push((entry.path(), to.join(name)));
-                    }
+                    queue_copy_children(&canonical, &to, &mut pending, entries_left)?;
                 } else {
                     let size = fs::metadata(&canonical)?.len();
                     if size > MAX_SINGLE_FILE_BYTES || size > bytes_left {
@@ -309,11 +306,16 @@ impl ExplorerFiles {
     pub fn duplicate(&self, original: &Path) -> io::Result<PathBuf> {
         let source = self.existing(original)?;
         let parent = source.parent().ok_or_else(|| forbidden("Missing parent"))?;
-        let stem = source
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| invalid("Invalid filename stem"))?;
-        let extension = if source.is_file() {
+        let is_file = source.is_file();
+        let stem = if is_file {
+            source.file_stem()
+        } else {
+            // A directory's dots are part of its name, not an extension.
+            source.file_name()
+        }
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| invalid("Invalid filename stem"))?;
+        let extension = if is_file {
             source.extension().and_then(|ext| ext.to_str())
         } else {
             None
@@ -362,15 +364,7 @@ impl ExplorerFiles {
                     if to == destination {
                         created_destination = true;
                     }
-                    for entry in fs::read_dir(&from)? {
-                        let entry = entry?;
-                        let name = entry.file_name();
-                        check_name(
-                            name.to_str()
-                                .ok_or_else(|| invalid("Invalid child filename"))?,
-                        )?;
-                        pending.push((entry.path(), to.join(name)));
-                    }
+                    queue_copy_children(&from, &to, &mut pending, remaining_entries)?;
                 } else if kind.is_file() {
                     let size = fs::metadata(&from)?.len();
                     if size > MAX_SINGLE_FILE_BYTES || size > remaining_bytes {
@@ -466,6 +460,30 @@ impl ExplorerFiles {
         }
         Ok(())
     }
+}
+
+/// The remaining entry budget covers *all* outstanding paths, including
+/// siblings already on the stack. Reject oversized directories while
+/// enumerating them, rather than allocating an unbounded pending vector.
+fn queue_copy_children(
+    source: &Path,
+    destination: &Path,
+    pending: &mut Vec<(PathBuf, PathBuf)>,
+    remaining_entries: usize,
+) -> io::Result<()> {
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        if pending.len() >= remaining_entries {
+            return Err(forbidden("Copy exceeds the entry limit"));
+        }
+        let name = entry.file_name();
+        check_name(
+            name.to_str()
+                .ok_or_else(|| invalid("Invalid child filename"))?,
+        )?;
+        pending.push((entry.path(), destination.join(name)));
+    }
+    Ok(())
 }
 
 fn check_name(name: &str) -> io::Result<()> {
@@ -630,8 +648,11 @@ impl ExplorerClipboardBatch {
 
     /// Match OS file clipboard content with this guarded in-app batch.
     pub fn source_paths(&self) -> Vec<PathBuf> {
-        let mut paths = self.entries.iter()
-            .map(|entry| entry.source().to_path_buf()).collect::<Vec<_>>();
+        let mut paths = self
+            .entries
+            .iter()
+            .map(|entry| entry.source().to_path_buf())
+            .collect::<Vec<_>>();
         paths.sort();
         paths
     }
@@ -1329,6 +1350,73 @@ mod tests {
         assert_eq!(second.file_name().unwrap(), "note (copy 2).txt");
         assert_eq!(fs::read_to_string(&original).unwrap(), "original");
         assert_eq!(fs::read_to_string(&second).unwrap(), "original");
+    }
+
+    #[test]
+    fn duplicate_preserves_dotted_directory_name_and_collision_number() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let ops = ExplorerFiles::new(&root).unwrap();
+        let source = ops.create_folder(&root, "project.v2").unwrap();
+        fs::write(source.join("note.txt"), "original").unwrap();
+        let first = ops.duplicate(&source).unwrap();
+        let second = ops.duplicate(&source).unwrap();
+        assert_eq!(first.file_name().unwrap(), "project.v2 (copy)");
+        assert_eq!(second.file_name().unwrap(), "project.v2 (copy 2)");
+        assert_eq!(
+            fs::read_to_string(second.join("note.txt")).unwrap(),
+            "original"
+        );
+        assert_eq!(
+            fs::read_to_string(source.join("note.txt")).unwrap(),
+            "original"
+        );
+    }
+
+    #[test]
+    fn copy_child_queue_counts_existing_pending_paths_and_exact_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let source = root.join("source");
+        let destination = root.join("destination");
+        fs::create_dir(&source).unwrap();
+        for name in ["one", "two", "three"] {
+            fs::write(source.join(name), name).unwrap();
+        }
+        let sibling = (root.join("sibling"), root.join("other"));
+        let mut pending = vec![sibling.clone()];
+        // Three children plus a pending sibling fit exactly.
+        queue_copy_children(&source, &destination, &mut pending, 4).unwrap();
+        assert_eq!(pending.len(), 4);
+        assert_eq!(pending[0], sibling);
+        // The existing sibling consumes one of the three remaining slots.
+        let mut pending = vec![sibling.clone()];
+        assert!(queue_copy_children(&source, &destination, &mut pending, 3).is_err());
+        assert_eq!(pending.len(), 3);
+        assert_eq!(pending[0], sibling);
+        assert!(!destination.exists());
+        assert_eq!(fs::read_dir(&source).unwrap().count(), 3);
+        let mut pending = Vec::new();
+        assert!(queue_copy_children(&source, &destination, &mut pending, 0).is_err());
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn importing_external_ancestor_refuses_before_creating_destination() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = dunce::canonicalize(temp.path()).unwrap();
+        let root = source.join("workspace");
+        fs::create_dir(&root).unwrap();
+        fs::write(source.join("outside.txt"), "preserve").unwrap();
+        let ops = ExplorerFiles::new(&root).unwrap();
+        let error = ops.import_external(&source, &root).unwrap_err();
+        assert!(error.to_string().contains("into itself"));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        assert_eq!(
+            fs::read_to_string(source.join("outside.txt")).unwrap(),
+            "preserve"
+        );
+        assert!(ops.import_external(&root, &root).is_err());
     }
 
     #[test]
