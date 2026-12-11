@@ -10,7 +10,13 @@ use alera_gpui_desktop::management_markdown::{
 use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
 use alera_gpui_desktop::native_i18n::{management_template, management_tr};
 use serde_json::{json, Value};
-use std::hash::{Hash, Hasher};
+use std::{
+    collections::BTreeSet,
+    hash::{Hash, Hasher},
+};
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+#[path = "native_management_agent_smoke.rs"]
+mod smoke;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -25,9 +31,49 @@ struct LocalSession {
     draft: Entity<QuickOpenInput>,
     history_list: gpui::ListState,
     history_rows: Vec<ManagementHistoryRow>,
+    history_revision: Option<u64>,
+    history_locale: Option<UiLocale>,
+    history_tool_rows: HashMap<String, usize>,
+    history_code_rows: HashMap<u64, Vec<usize>>,
+    history_dirty: BTreeSet<usize>,
+    #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+    history_rebuilds: usize,
+    #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+    history_remeasure_calls: usize,
     unknown_prompt: bool,
     expanded_tools: std::collections::HashSet<String>,
     expanded_tool_groups: std::collections::HashSet<String>,
+}
+impl LocalSession {
+    fn dirty_tool(&mut self, key: &str) {
+        if let Some(&row) = self.history_tool_rows.get(key) {
+            self.history_dirty.insert(row);
+        }
+    }
+    fn dirty_all_tools(&mut self) {
+        self.history_dirty
+            .extend(self.history_tool_rows.values().copied());
+    }
+    fn dirty_code(&mut self, text: &str) {
+        if let Some(rows) = self.history_code_rows.get(&history_hash(text)) {
+            self.history_dirty.extend(rows.iter().copied());
+        }
+    }
+    fn remeasure_history(&mut self, range: std::ops::Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+        self.history_list.remeasure_items(range);
+        #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+        {
+            self.history_remeasure_calls += 1;
+        }
+    }
+}
+fn history_hash<T: Hash + ?Sized>(value: &T) -> u64 {
+    let mut state = std::collections::hash_map::DefaultHasher::new();
+    value.hash(&mut state);
+    state.finish()
 }
 #[derive(Clone)]
 struct Creation {
@@ -63,11 +109,14 @@ pub(super) struct NativeManagementPanel {
     sessions: Vec<Value>,
     selected: Option<String>,
     view: Value,
+    history_footer_content: u64,
     caches: ManagementCaches,
-    messages: Vec<ManagementMessage>,
+    messages: std::sync::Arc<Vec<ManagementMessage>>,
+    history_revision: u64,
     // Value flag records whether optional grammar work is complete.
     markdown: HashMap<String, (Vec<MarkdownBlock>, bool)>,
     markdown_highlighting: bool,
+    markdown_pending: bool,
     focus_new_draft: Option<String>,
     local: HashMap<String, LocalSession>,
     title: Entity<QuickOpenInput>,
@@ -93,6 +142,8 @@ pub(super) struct NativeManagementPanel {
     sync_warning: Option<&'static str>,
     last_sync_failure: Option<Instant>,
     follow: bool,
+    #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+    smoke_rendered: Option<std::cell::RefCell<Vec<usize>>>,
 }
 struct ManagementAttentionChanged;
 impl gpui::EventEmitter<ManagementAttentionChanged> for NativeManagementPanel {}
@@ -360,6 +411,15 @@ fn markdown_blocks(
 }
 impl NativeManagementPanel {
     fn new(relay: ManagementRelay, locale: UiLocale, cx: &mut Context<Self>) -> Self {
+        Self::new_inner(relay, locale, true, cx)
+    }
+
+    fn new_inner(
+        relay: ManagementRelay,
+        locale: UiLocale,
+        poll_enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let title = cx.new(|cx| {
             QuickOpenInput::automation_input(management_tr(locale, "Session title"), false, cx)
         });
@@ -375,21 +435,23 @@ impl NativeManagementPanel {
         for input in [&title, &search, &adapter, &receipt_query] {
             cx.observe(input, |_, _, cx| cx.notify()).detach();
         }
-        cx.spawn(async move |owner, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(650))
-                .await;
-            if owner
-                .update(cx, |panel, cx| {
-                    panel.refresh_attention(cx);
-                    panel.refresh(cx);
-                })
-                .is_err()
-            {
-                break;
-            }
-        })
-        .detach();
+        if poll_enabled {
+            cx.spawn(async move |owner, cx| loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(650))
+                    .await;
+                if owner
+                    .update(cx, |panel, cx| {
+                        panel.refresh_attention(cx);
+                        panel.refresh(cx);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            })
+            .detach();
+        }
         Self {
             locale,
             relay,
@@ -411,10 +473,13 @@ impl NativeManagementPanel {
             sessions: vec![],
             selected: None,
             view: Value::Null,
+            history_footer_content: 0,
             caches: ManagementCaches::default(),
-            messages: vec![],
+            messages: std::sync::Arc::default(),
+            history_revision: 0,
             markdown: HashMap::new(),
             markdown_highlighting: false,
+            markdown_pending: false,
             focus_new_draft: None,
             local: HashMap::new(),
             title,
@@ -440,6 +505,8 @@ impl NativeManagementPanel {
             sync_warning: None,
             last_sync_failure: None,
             follow: false,
+            #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+            smoke_rendered: None,
         }
     }
     pub(super) fn is_open(&self) -> bool {
@@ -543,6 +610,15 @@ impl NativeManagementPanel {
                 draft,
                 history_list,
                 history_rows: Vec::new(),
+                history_revision: None,
+                history_locale: None,
+                history_tool_rows: HashMap::new(),
+                history_code_rows: HashMap::new(),
+                history_dirty: BTreeSet::new(),
+                #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+                history_rebuilds: 0,
+                #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+                history_remeasure_calls: 0,
                 unknown_prompt: false,
                 expanded_tools: Default::default(),
                 expanded_tool_groups: Default::default(),
@@ -562,7 +638,7 @@ impl NativeManagementPanel {
             self.selected = id;
             self.epoch = self.epoch.wrapping_add(1);
             self.fresh = false;
-            self.view = Value::Null;
+            self.set_view(Value::Null);
             self.receipt_page = Value::Null;
             self.receipt_back.clear();
             self.history_due = true;
@@ -571,7 +647,7 @@ impl NativeManagementPanel {
                 .selected
                 .as_deref()
                 .and_then(|id| self.caches.get(id))
-                .map(ManagementCache::messages)
+                .map(ManagementCache::message_snapshot)
                 .unwrap_or_default();
             self.sync_markdown(cx);
             self.follow = self
@@ -584,6 +660,7 @@ impl NativeManagementPanel {
         self.refresh(cx);
     }
     fn sync_markdown(&mut self, cx: &mut Context<Self>) {
+        self.history_revision = self.history_revision.wrapping_add(1);
         let texts: std::collections::HashSet<&str> = self
             .messages
             .iter()
@@ -599,13 +676,18 @@ impl NativeManagementPanel {
                 self.markdown.insert(text.to_owned(), (blocks, complete));
             }
         }
+        self.markdown_pending = self.markdown.values().any(|(_, complete)| !complete);
         self.schedule_markdown_highlighting(cx);
     }
 
     /// Only one small grammar batch per panel. Prioritize recent messages;
     /// keep the original Markdown readable while the worker is running.
     fn schedule_markdown_highlighting(&mut self, cx: &mut Context<Self>) {
-        if self.markdown_highlighting || !self.open || self.mode != Mode::Chat {
+        if !self.markdown_pending
+            || self.markdown_highlighting
+            || !self.open
+            || self.mode != Mode::Chat
+        {
             return;
         }
         let mut batch = Vec::new();
@@ -625,6 +707,7 @@ impl NativeManagementPanel {
             batch.push((message.text.clone(), blocks.clone()));
         }
         if batch.is_empty() {
+            self.markdown_pending = false;
             return;
         }
         self.markdown_highlighting = true;
@@ -646,6 +729,13 @@ impl NativeManagementPanel {
                         // streamed version while the grammar worker ran.
                         if let Some(entry) = panel.markdown.get_mut(&text) {
                             *entry = (blocks, true);
+                            if let Some(local) = panel
+                                .selected
+                                .as_ref()
+                                .and_then(|id| panel.local.get_mut(id))
+                            {
+                                local.dirty_code(&text);
+                            }
                         }
                     }
                     cx.notify();
@@ -823,21 +913,24 @@ impl NativeManagementPanel {
                             if let Some(id) = panel.selected.clone() {
                                 panel.ensure_local(&id, cx);
                             }
-                            panel.messages.clear();
+                            panel.messages = std::sync::Arc::default();
+                            panel.sync_markdown(cx);
                             panel.follow = true;
                         }
                         if let (Some(id), Some(cache)) = (poll.session_id, poll.cache) {
-                            let messages = cache.messages();
-                            if messages != panel.messages {
+                            let messages = cache.message_snapshot();
+                            if !std::sync::Arc::ptr_eq(&messages, &panel.messages) {
                                 panel.messages = messages;
                                 panel.sync_markdown(cx);
                             }
                             panel.caches.put(id, cache);
                         } else {
-                            panel.messages.clear();
-                            panel.markdown.clear();
+                            if !panel.messages.is_empty() {
+                                panel.messages = std::sync::Arc::default();
+                                panel.sync_markdown(cx);
+                            }
                         }
-                        panel.view = poll.view.unwrap_or(Value::Null);
+                        panel.set_view(poll.view.unwrap_or(Value::Null));
                         management_center::merge_verified_session_record(
                             &mut panel.sessions,
                             &panel.view,
@@ -879,6 +972,24 @@ impl NativeManagementPanel {
         })
         .detach();
     }
+    fn set_view(&mut self, view: Value) {
+        // Cache review layout content at the RPC boundary, not on redraw.
+        let live = &view["live"];
+        self.history_footer_content = history_hash(&format!(
+            "{:?}",
+            (
+                &view["record"]["id"],
+                &live["managementSessionId"],
+                &live["generation"],
+                &live["turnId"],
+                &live["actions"],
+                &live["permissions"],
+                &view["receiptArchiveVersion"],
+                &view["recentActionReceipts"],
+            )
+        ));
+        self.view = view;
+    }
     fn scope(&self) -> Option<ManagementScope> {
         if !self.fresh {
             return None;
@@ -894,6 +1005,14 @@ impl NativeManagementPanel {
         complete: impl FnOnce(&mut Self, std::io::Result<Value>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
+        self.request_work(move |relay| relay.request(method, payload), complete, cx);
+    }
+    fn request_work<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(ManagementRelay) -> std::io::Result<T> + Send + 'static,
+        complete: impl FnOnce(&mut Self, std::io::Result<T>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy {
             return;
         }
@@ -903,9 +1022,7 @@ impl NativeManagementPanel {
         self.epoch = self.epoch.wrapping_add(1);
         let relay = self.relay.clone();
         cx.spawn(async move |owner, cx| {
-            let result = cx
-                .background_spawn(async move { relay.request(method, payload) })
-                .await;
+            let result = cx.background_spawn(async move { work(relay) }).await;
             let _ = owner.update(cx, |panel, cx| {
                 panel.busy = false;
                 if result.is_err() {
@@ -1091,7 +1208,7 @@ impl NativeManagementPanel {
                     panel.select(Some(id.clone()), cx);
                     panel.sessions.retain(|r| r["record"]["id"] != id);
                     panel.sessions.insert(0, view.clone());
-                    panel.view = view;
+                    panel.set_view(view);
                     if panel.open { panel.focus_new_draft = Some(id.clone()); }
                 }
             }
@@ -1328,22 +1445,33 @@ impl NativeManagementPanel {
         if self.busy || !cache.has_older || cache.local_limit {
             return;
         }
-        let mut cache = cache.clone();
+        let cache = cache.clone();
+        let target = id.clone();
         // The list reconciler anchors the current visible row at response
         // time; don't restore a stale pixel extent captured before the RPC.
         if let Some(local) = self.local.get(&id) {
             local.history_list.pause_following_tail();
         }
         self.follow = false;
-        self.request(
-            "sessionHistory",
-            json!({"managementSessionId":id,"beforeSequence":before,"limit":64}),
+        self.request_work(
+            move |relay| {
+                let page = relay.request(
+                    "sessionHistory",
+                    json!({"managementSessionId":target,"beforeSequence":before,"limit":64}),
+                )?;
+                // Keep transport failures separate from invalid page scope.
+                // Projection and copy-on-write mutations happen on this worker.
+                Ok(cache.prepare_older_page(&target, &page, before))
+            },
             move |panel, result, cx| {
-                if let Ok(page) = result {
-                    if cache.append_tail(&id, &page, Some(before)).is_ok() {
+                if let Ok(prepared) = result {
+                    if let Ok(cache) = prepared {
                         if panel.selected.as_deref() == Some(id.as_str()) {
-                            panel.messages = cache.messages();
-                            panel.sync_markdown(cx);
+                            let messages = cache.message_snapshot();
+                            if !std::sync::Arc::ptr_eq(&messages, &panel.messages) {
+                                panel.messages = messages;
+                                panel.sync_markdown(cx);
+                            }
                         }
                         panel.caches.put(id, cache);
                     } else {
@@ -2215,6 +2343,33 @@ impl NativeManagementPanel {
     }
     /// Keep virtual rows lightweight. Their layout fingerprints are only
     /// measurement hints; actual rendering always reads the current message.
+    fn history_message_layout(
+        items: &[ManagementMessage],
+        local: &LocalSession,
+        markdown: &HashMap<String, (Vec<MarkdownBlock>, bool)>,
+    ) -> u64 {
+        let mut state = std::collections::hash_map::DefaultHasher::new();
+        items.hash(&mut state);
+        for message in items {
+            if let Some(tool) = &message.tool {
+                local.expanded_tools.contains(&tool.key).hash(&mut state);
+                local
+                    .expanded_tool_groups
+                    .contains(&tool.key)
+                    .hash(&mut state);
+            } else if message.kind == "Agent" {
+                markdown
+                    .get(&message.text)
+                    .map(|(_, done)| *done)
+                    .hash(&mut state);
+            }
+        }
+        state.finish()
+    }
+
+    /// The common redraw path only compares a source revision, two small
+    /// chrome fingerprints and the current locale. Body projection and content
+    /// hashing happen once per changed message source, not once per frame.
     fn sync_history_rows(&mut self) {
         let Some(id) = self.selected.as_ref() else {
             return;
@@ -2222,96 +2377,128 @@ impl NativeManagementPanel {
         let Some(local) = self.local.get_mut(id) else {
             return;
         };
-        let mut next = Vec::new();
-        let hash = |value: &dyn std::fmt::Debug| {
-            let mut state = std::collections::hash_map::DefaultHasher::new();
-            format!("{value:?}").hash(&mut state);
-            state.finish()
-        };
         let cache = self.caches.get(id);
-        next.push(ManagementHistoryRow {
-            key: "header".into(),
-            members: Vec::new(),
-            range: 0..0,
-            layout: hash(&(
-                self.locale,
-                self.fresh,
-                self.busy,
-                cache.map(|c| (c.has_older, c.local_limit, c.gap, c.pruned)),
-            )),
-        });
-        for range in management_center::management_history_rows(&self.messages) {
-            let items = &self.messages[range.clone()];
-            let mut state = std::collections::hash_map::DefaultHasher::new();
-            self.locale.hash(&mut state);
-            items.hash(&mut state);
-            for message in items {
-                if let Some(tool) = &message.tool {
-                    local.expanded_tools.contains(&tool.key).hash(&mut state);
-                    local
-                        .expanded_tool_groups
-                        .contains(&tool.key)
-                        .hash(&mut state);
-                } else if message.kind == "Agent" {
-                    self.markdown
-                        .get(&message.text)
-                        .map(|(_, done)| *done)
-                        .hash(&mut state);
-                }
+        let header = history_hash(&(
+            self.fresh,
+            self.busy,
+            cache.map(|c| (c.has_older, c.local_limit, c.gap, c.pruned)),
+        ));
+        let footer = history_hash(&(self.fresh, self.busy, self.history_footer_content));
+        let locale_changed = local
+            .history_locale
+            .is_some_and(|locale| locale != self.locale);
+        let mut changed = BTreeSet::new();
+        if local.history_revision != Some(self.history_revision) {
+            #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+            {
+                local.history_rebuilds += 1;
             }
+            let mut next = Vec::with_capacity(self.messages.len().saturating_add(2));
             next.push(ManagementHistoryRow {
-                key: format!("message:{}", items[0].key),
-                members: items.iter().map(|m| m.key.clone()).collect(),
-                range,
-                layout: state.finish(),
+                key: "header".into(),
+                members: Vec::new(),
+                range: 0..0,
+                layout: header,
             });
-        }
-        // Only height-affecting review state, not the changing live cursor.
-        let live = &self.view["live"];
-        next.push(ManagementHistoryRow {
-            key: "footer".into(),
-            members: Vec::new(),
-            range: 0..0,
-            layout: hash(&(
-                self.locale,
-                self.fresh,
-                self.busy,
-                &live["generation"],
-                &live["turnId"],
-                &live["actions"],
-                &live["permissions"],
-                &self.view["receiptArchiveVersion"],
-                &self.view["recentActionReceipts"],
-            )),
-        });
-        if local.history_rows == next {
-            return;
-        }
-        let anchor = local.history_list.logical_scroll_top();
-        let following = local.history_list.is_following_tail();
-        let change = management_center::reconcile_management_history(
-            &local.history_rows,
-            &next,
-            anchor.item_ix,
-        );
-        let order_changed = !change.old_range.is_empty() || change.new_count != 0;
-        if order_changed {
-            local
-                .history_list
-                .splice(change.old_range, change.new_count);
-        }
-        if order_changed && !following {
-            if let Some((item_ix, exact)) = change.anchor {
-                local.history_list.scroll_to(gpui::ListOffset {
-                    item_ix,
-                    offset_in_item: if exact { anchor.offset_in_item } else { px(0.) },
+            local.history_tool_rows.clear();
+            local.history_code_rows.clear();
+            for range in management_center::management_history_rows(&self.messages) {
+                let items = &self.messages[range.clone()];
+                let layout = Self::history_message_layout(items, local, &self.markdown);
+                let index = next.len();
+                for message in items {
+                    if let Some(tool) = &message.tool {
+                        local.history_tool_rows.insert(tool.key.clone(), index);
+                    } else if message.kind == "Agent" {
+                        // Only an index hint: a hash collision can cause extra
+                        // measurement, never associate the wrong code/content.
+                        local
+                            .history_code_rows
+                            .entry(history_hash(message.text.as_str()))
+                            .or_default()
+                            .push(index);
+                    }
+                }
+                next.push(ManagementHistoryRow {
+                    key: format!("message:{}", items[0].key),
+                    members: items.iter().map(|m| m.key.clone()).collect(),
+                    range,
+                    layout,
                 });
             }
+            next.push(ManagementHistoryRow {
+                key: "footer".into(),
+                members: Vec::new(),
+                range: 0..0,
+                layout: footer,
+            });
+            let anchor = local.history_list.logical_scroll_top();
+            let following = local.history_list.is_following_tail();
+            let change = management_center::reconcile_management_history(
+                &local.history_rows,
+                &next,
+                anchor.item_ix,
+            );
+            let order_changed = !change.old_range.is_empty() || change.new_count != 0;
+            if order_changed {
+                local
+                    .history_list
+                    .splice(change.old_range, change.new_count);
+            }
+            if order_changed && !following {
+                if let Some((item_ix, exact)) = change.anchor {
+                    local.history_list.scroll_to(gpui::ListOffset {
+                        item_ix,
+                        offset_in_item: if exact { anchor.offset_in_item } else { px(0.) },
+                    });
+                }
+            }
+            changed.extend(change.remeasure);
+            local.history_rows = next;
+            local.history_revision = Some(self.history_revision);
+            // Old dirty indices may have shifted; the new projection already
+            // incorporates their current expansion and Markdown state.
+            local.history_dirty.clear();
+        } else {
+            let last = local.history_rows.len() - 1;
+            for (index, layout) in [(0, header), (last, footer)] {
+                if local.history_rows[index].layout != layout {
+                    local.history_rows[index].layout = layout;
+                    changed.insert(index);
+                }
+            }
+            for index in std::mem::take(&mut local.history_dirty) {
+                let Some(row) = local.history_rows.get(index) else {
+                    continue;
+                };
+                let layout = Self::history_message_layout(
+                    &self.messages[row.range.clone()],
+                    local,
+                    &self.markdown,
+                );
+                if layout != row.layout {
+                    local.history_rows[index].layout = layout;
+                    changed.insert(index);
+                }
+            }
         }
-        for index in change.remeasure {
-            local.history_list.remeasure_items(index..index + 1);
+        local.history_locale = Some(self.locale);
+        if locale_changed {
+            // Bulk invalidation preserves the logical top anchor and avoids
+            // thousands of separate sum-tree edits on a locale change.
+            local.remeasure_history(0..local.history_rows.len());
+        } else {
+            // Adjacent changed rows need only one native list update.
+            let mut iter = changed.into_iter().peekable();
+            while let Some(start) = iter.next() {
+                let mut end = start + 1;
+                while iter.peek() == Some(&end) {
+                    iter.next();
+                    end += 1;
+                }
+                local.remeasure_history(start..end);
+            }
         }
-        local.history_rows = next;
     }
 
     fn history_row(&self, target: &str, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -2324,6 +2511,10 @@ impl NativeManagementPanel {
         let Some(item) = local.history_rows.get(index) else {
             return div().into_any_element();
         };
+        #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+        if let Some(rendered) = &self.smoke_rendered {
+            rendered.borrow_mut().push(index);
+        }
         let enabled = self.fresh && !self.busy;
         let mut messages = div()
             .w_full()
@@ -2488,10 +2679,12 @@ impl NativeManagementPanel {
                                         }
                                     } else {
                                         if local.expanded_tool_groups.len() >= 256 {
+                                            local.dirty_all_tools();
                                             local.expanded_tool_groups.clear();
                                         }
                                         local.expanded_tool_groups.insert(group_key.clone());
                                     }
+                                    local.dirty_tool(&group_key);
                                 }
                                 cx.notify();
                             })),
@@ -2568,6 +2761,7 @@ impl NativeManagementPanel {
                                     if let Some(group) = &group {
                                         if !local.expanded_tool_groups.contains(group) {
                                             if local.expanded_tool_groups.len() >= 256 {
+                                                local.dirty_all_tools();
                                                 local.expanded_tool_groups.clear();
                                             }
                                             local.expanded_tool_groups.insert(group.clone());
@@ -2575,10 +2769,12 @@ impl NativeManagementPanel {
                                     }
                                     if !local.expanded_tools.remove(&key) {
                                         if local.expanded_tools.len() >= 256 {
+                                            local.dirty_all_tools();
                                             local.expanded_tools.clear();
                                         }
                                         local.expanded_tools.insert(key.clone());
                                     }
+                                    local.dirty_tool(&key);
                                 }
                                 cx.notify();
                             })),

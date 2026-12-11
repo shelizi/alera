@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     io,
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 const MAX_EVENTS: usize = 4096;
@@ -317,9 +317,14 @@ pub fn reconcile_management_history(
 }
 #[derive(Clone, Default)]
 pub struct ManagementCache {
-    saved: BTreeMap<u64, Event>,
-    keys: HashMap<(String, u64), u64>,
-    live: BTreeMap<u64, Event>,
+    // Poll and rollback checkpoints share immutable event maps. Detach
+    // only the maps that change, rather than cloning indexes every poll.
+    saved: Arc<BTreeMap<u64, Event>>,
+    keys: Arc<HashMap<(String, u64), u64>>,
+    live: Arc<BTreeMap<u64, Event>>,
+    // Separate lazy cells on mutation, even if neither branch has projected
+    // yet. Cloned snapshots must never initialize each other's new content.
+    projection: Arc<OnceLock<Arc<Vec<ManagementMessage>>>>,
     generation: Option<String>,
     live_cursor: u64,
     after: u64,
@@ -331,6 +336,32 @@ pub struct ManagementCache {
     bytes: usize,
 }
 impl ManagementCache {
+    fn invalidate_projection(&mut self) {
+        if self.projection.get().is_some() || Arc::strong_count(&self.projection) > 1 {
+            self.projection = Arc::default();
+        }
+    }
+    /// Immutable, bounded projection. Poll workers initialize this before
+    /// returning; UI readers only clone the Arc when the source is unchanged.
+    pub fn message_snapshot(&self) -> Arc<Vec<ManagementMessage>> {
+        self.projection
+            .get_or_init(|| Arc::new(self.project_messages()))
+            .clone()
+    }
+    fn reuse_projection(&mut self, previous: &Self) {
+        if Arc::ptr_eq(&self.projection, &previous.projection) {
+            return;
+        }
+        let Some(previous) = previous.projection.get() else {
+            return;
+        };
+        let current = self.message_snapshot();
+        // Durable events can replace identical live events. Compare exact
+        // projected content on the worker, not just cursor/count equality.
+        if Arc::ptr_eq(&current, previous) || current.as_ref() == previous.as_ref() {
+            self.projection = Arc::new(OnceLock::from(previous.clone()));
+        }
+    }
     pub fn before(&self) -> Option<u64> {
         self.saved.first_key_value().map(|(k, _)| *k)
     }
@@ -349,9 +380,10 @@ impl ManagementCache {
         }
         if !self.live.is_empty() {
             self.gap = true;
+            self.invalidate_projection();
+            self.bytes -= self.live.values().map(|e| e.bytes).sum::<usize>();
+            self.live = Arc::default();
         }
-        self.bytes -= self.live.values().map(|e| e.bytes).sum::<usize>();
-        self.live.clear();
         self.live_cursor = generation.as_deref().map_or(0, |g| {
             self.saved
                 .values()
@@ -402,23 +434,34 @@ impl ManagementCache {
         if self.saved.contains_key(&seq) {
             return;
         }
-        self.keys.insert(event.key(), seq);
+        self.invalidate_projection();
+        Arc::make_mut(&mut self.keys).insert(event.key(), seq);
         self.bytes += event.bytes;
         if self.generation.as_deref() == Some(&event.generation) {
-            if let Some(old) = self.live.remove(&event.cursor) {
+            if self.live.contains_key(&event.cursor) {
+                let old = Arc::make_mut(&mut self.live)
+                    .remove(&event.cursor)
+                    .expect("retained live event");
                 self.bytes -= old.bytes;
             }
             self.live_cursor = self.live_cursor.max(event.cursor);
         }
-        self.saved.insert(seq, event);
+        Arc::make_mut(&mut self.saved).insert(seq, event);
     }
     fn trim(&mut self) {
         while self.saved.len() + self.live.len() > MAX_EVENTS || self.bytes > MAX_BYTES {
-            if let Some((_, e)) = self.saved.pop_first() {
-                self.keys.remove(&e.key());
+            self.invalidate_projection();
+            if !self.saved.is_empty() {
+                let (_, e) = Arc::make_mut(&mut self.saved)
+                    .pop_first()
+                    .expect("saved event");
+                Arc::make_mut(&mut self.keys).remove(&e.key());
                 self.bytes -= e.bytes;
                 self.has_older = true;
-            } else if let Some((_, e)) = self.live.pop_first() {
+            } else if !self.live.is_empty() {
+                let (_, e) = Arc::make_mut(&mut self.live)
+                    .pop_first()
+                    .expect("live event");
                 self.bytes -= e.bytes;
                 self.gap = true;
             } else {
@@ -466,6 +509,18 @@ impl ManagementCache {
         self.pruned |= page["historyPruned"] == true;
         self.trim();
         Ok(())
+    }
+    /// Prepare an earlier page on the RPC worker. The returned snapshot is
+    /// fully validated and projected; the original cache remains unchanged.
+    pub fn prepare_older_page(
+        mut self,
+        session: &str,
+        page: &Value,
+        before: u64,
+    ) -> io::Result<Self> {
+        self.append_tail(session, page, Some(before))?;
+        let _ = self.message_snapshot();
+        Ok(self)
     }
     pub fn append_forward(&mut self, session: &str, page: &Value, after: u64) -> io::Result<()> {
         if !self.loaded || after != self.after {
@@ -521,9 +576,12 @@ impl ManagementCache {
             return Err(invalid());
         }
         self.gap |= gap;
+        if !events.is_empty() {
+            self.invalidate_projection();
+        }
         for e in events {
             self.bytes += e.bytes;
-            if let Some(old) = self.live.insert(e.cursor, e) {
+            if let Some(old) = Arc::make_mut(&mut self.live).insert(e.cursor, e) {
                 self.bytes -= old.bytes;
             }
         }
@@ -532,6 +590,9 @@ impl ManagementCache {
         Ok(())
     }
     pub fn messages(&self) -> Vec<ManagementMessage> {
+        self.message_snapshot().as_ref().clone()
+    }
+    fn project_messages(&self) -> Vec<ManagementMessage> {
         let mut out: Vec<ManagementMessage> = Vec::new();
         let mut prior_generation = None::<&str>;
         let mut tool_generation = None::<&str>;
@@ -872,7 +933,12 @@ fn poll_with(
     if history_failed {
         cache = previous_cache;
         more = true;
+    } else {
+        cache.reuse_projection(&previous_cache);
     }
+    // Accepted poll projections, including newly selected sessions and
+    // recovered history, are ready before handing the cache to the UI.
+    let _ = cache.message_snapshot();
     Ok(ManagementPoll {
         sessions,
         session_id,
@@ -942,6 +1008,291 @@ mod tests {
     }
     fn stored(seq: u64, gen: &str, cursor: u64, event: Value) -> Value {
         json!({"sequence":seq,"generation":gen,"cursor":cursor,"event":event})
+    }
+    #[test]
+    fn management_older_page_worker_returns_warmed_isolated_snapshot() {
+        let s = uuid();
+        let g = uuid();
+        let mut cache = ManagementCache::default();
+        cache
+            .append_tail(
+                &s,
+                &json!({"managementSessionId":s,
+            "items":[stored(2,&g,2,message(" world"))],
+            "nextBeforeSequence":2,"latestSequence":2,"hasOlder":true}),
+                None,
+            )
+            .unwrap();
+        let original = cache.message_snapshot();
+        let older = json!({"managementSessionId":s,
+            "items":[stored(1,&g,1,message("hello"))],
+            "nextBeforeSequence":1,"latestSequence":1,"hasOlder":false});
+        // Use a separate worker thread, just like the UI RPC continuation.
+        let worker_cache = cache.clone();
+        let worker_session = s.clone();
+        let prepared = std::thread::spawn(move || {
+            worker_cache
+                .prepare_older_page(&worker_session, &older, 2)
+                .unwrap()
+        })
+        .join()
+        .unwrap();
+        assert!(prepared.projection.get().is_some());
+        assert_eq!(prepared.before(), Some(1));
+        assert_eq!(prepared.after(), 2);
+        assert!(!prepared.has_older);
+        assert_eq!(prepared.message_snapshot().len(), 1);
+        assert_eq!(prepared.message_snapshot()[0].text, "hello world");
+        assert_eq!(prepared.message_snapshot()[0].key, format!("{g}:1"));
+        assert_eq!(original[0].text, " world");
+        assert_eq!(cache.before(), Some(2));
+        assert!(Arc::ptr_eq(&original, &cache.message_snapshot()));
+        let end = json!({"managementSessionId":s,"items":[],
+            "nextBeforeSequence":null,"latestSequence":null,"hasOlder":false});
+        let unchanged = cache.clone().prepare_older_page(&s, &end, 2).unwrap();
+        assert!(!unchanged.has_older);
+        assert!(Arc::ptr_eq(&original, &unchanged.message_snapshot()));
+        assert!(cache.clone().prepare_older_page(&uuid(), &end, 2).is_err());
+        assert!(cache.clone().prepare_older_page(&s, &end, 3).is_err());
+        assert!(Arc::ptr_eq(&original, &cache.message_snapshot()));
+        assert!(cache.has_older);
+    }
+    #[test]
+    fn management_unchanged_poll_reuses_large_event_maps_and_message_snapshot() {
+        let s = uuid();
+        let g = uuid();
+        let mut cache = ManagementCache::default();
+        let items = (1..=4000)
+            .map(|i| {
+                stored(
+                    i,
+                    &g,
+                    i,
+                    json!({"kind":"userPrompt","text":format!("Message {i}")}),
+                )
+            })
+            .collect::<Vec<_>>();
+        cache
+            .append_tail(
+                &s,
+                &json!({"managementSessionId":s,"items":items,
+            "nextBeforeSequence":1,"latestSequence":4000,"hasOlder":true}),
+                None,
+            )
+            .unwrap();
+        cache.select_generation(Some(g.clone()));
+        let original = cache.clone();
+        let snapshot = cache.message_snapshot();
+        assert_eq!(snapshot.len(), 4000);
+        let status = json!({"record":{"id":s},"live":{"phase":"ready",
+            "generation":g,"managementSessionId":s,"latestCursor":4000}});
+        let empty = json!({"managementSessionId":s,"items":[],"nextSequence":4000,"hasMore":false});
+        let started = std::time::Instant::now();
+        for i in 0..200 {
+            let mut calls = 0;
+            let poll = poll_with(
+                |method, _| {
+                    calls += 1;
+                    match method {
+                        "sessionStatus" => Ok(status.clone()),
+                        "sessionHistory" => Ok(empty.clone()),
+                        _ => panic!("unexpected idle RPC: {method}"),
+                    }
+                },
+                Some(s.clone()),
+                false,
+                false,
+                cache,
+                i % 2 == 0,
+            )
+            .unwrap();
+            assert_eq!(calls, if i % 2 == 0 { 2 } else { 1 });
+            assert!(!poll.history_failed && !poll.more);
+            cache = poll.cache.unwrap();
+            assert!(Arc::ptr_eq(&cache.saved, &original.saved));
+            assert!(Arc::ptr_eq(&cache.keys, &original.keys));
+            assert!(Arc::ptr_eq(&cache.live, &original.live));
+            assert!(Arc::ptr_eq(&snapshot, &cache.message_snapshot()));
+        }
+        println!(
+            "200 simulated idle polls, 4000 rows, unchanged map/projection identities: {:.3} ms",
+            started.elapsed().as_secs_f64() * 1000.
+        );
+        // Replay-only progress must not allocate a new projection.
+        let page = json!({"generation":g,"firstCursor":1,"nextCursor":4001,"latestCursor":4001,
+        "historyGap":false,"items":[{"cursor":4001,"event":{
+            "kind":"update","replay":true,"update":message("duplicate")["update"]
+        }}]});
+        cache.append_live(&page, 4000).unwrap();
+        assert_eq!(cache.live_cursor(), 4001);
+        assert!(Arc::ptr_eq(&snapshot, &cache.message_snapshot()));
+    }
+    #[test]
+    fn management_projection_copy_on_write_isolates_uninitialized_branches_and_trim() {
+        let s = uuid();
+        let g = uuid();
+        let mut original = ManagementCache::default();
+        original
+            .append_tail(
+                &s,
+                &json!({"managementSessionId":s,"items":[
+            stored(10,&g,1,message("first"))],"nextBeforeSequence":10,
+            "latestSequence":10,"hasOlder":true}),
+                None,
+            )
+            .unwrap();
+        assert!(original.projection.get().is_none());
+        let mut branch = original.clone();
+        branch
+            .append_tail(
+                &s,
+                &json!({"managementSessionId":s,"items":[
+            stored(5,&uuid(),1,message("older"))],"nextBeforeSequence":5,
+            "latestSequence":5,"hasOlder":false}),
+                Some(10),
+            )
+            .unwrap();
+        assert_eq!(branch.message_snapshot().len(), 2);
+        assert_eq!(original.message_snapshot()[0].text, "first");
+        assert_eq!(original.message_snapshot().len(), 1);
+        assert!(!Arc::ptr_eq(&original.saved, &branch.saved));
+        assert!(Arc::ptr_eq(&original.live, &branch.live));
+        let stable = original.message_snapshot();
+        let mut invalid = original.clone();
+        assert!(invalid
+            .append_forward(
+                &s,
+                &json!({"managementSessionId":s,
+            "items":[stored(11,&g,1,message("wrong duplicate"))],"nextSequence":11}),
+                10
+            )
+            .is_err());
+        assert!(Arc::ptr_eq(&stable, &invalid.message_snapshot()));
+        assert!(Arc::ptr_eq(&original.saved, &invalid.saved));
+        // Force eviction of retained old events with a valid forward page.
+        let items = (11..=(10 + MAX_EVENTS as u64))
+            .map(|seq| {
+                stored(
+                    seq,
+                    &g,
+                    seq - 9,
+                    json!({"kind":"userPrompt","text":format!("Row {seq}")}),
+                )
+            })
+            .collect::<Vec<_>>();
+        original
+            .append_forward(
+                &s,
+                &json!({"managementSessionId":s,"items":items,
+            "nextSequence":10+MAX_EVENTS as u64}),
+                10,
+            )
+            .unwrap();
+        assert_eq!(original.message_snapshot().len(), MAX_EVENTS);
+        assert_eq!(original.before(), Some(11));
+        assert!(original.local_limit && original.has_older);
+        assert_eq!(stable[0].text, "first");
+        assert_eq!(branch.message_snapshot()[0].text, "older");
+    }
+    #[test]
+    fn management_poll_reuses_equivalent_promotion_and_preserves_rollback_snapshot() {
+        let s = uuid();
+        let g = uuid();
+        let mut cache = ManagementCache::default();
+        cache
+            .append_tail(
+                &s,
+                &json!({"managementSessionId":s,"items":[stored(1,&g,1,message("hello"))],
+            "nextBeforeSequence":1,"latestSequence":1,"hasOlder":false}),
+                None,
+            )
+            .unwrap();
+        cache.select_generation(Some(g.clone()));
+        let status = |generation: &str, cursor| {
+            json!({"record":{"id":s},"live":{
+            "phase":"ready","generation":generation,"managementSessionId":s,"latestCursor":cursor}})
+        };
+        let first = cache.message_snapshot();
+        let streamed = poll_with(
+            |method, _| match method {
+                "sessionStatus" => Ok(status(&g, 2)),
+                "events" => Ok(
+                    json!({"generation":g,"firstCursor":1,"nextCursor":2,"latestCursor":2,
+                "historyGap":false,"items":[{"cursor":2,"event":message(" world")}]}),
+                ),
+                _ => Err(invalid()),
+            },
+            Some(s.clone()),
+            false,
+            false,
+            cache,
+            false,
+        )
+        .unwrap();
+        let cache = streamed.cache.unwrap();
+        assert!(cache.projection.get().is_some());
+        let live = cache.message_snapshot();
+        assert!(!Arc::ptr_eq(&first, &live));
+        assert_eq!(first[0].text, "hello");
+        assert_eq!(live[0].text, "hello world");
+        assert_eq!(first[0].key, live[0].key);
+        let promoted = poll_with(
+            |method, _| match method {
+                "sessionStatus" => Ok(status(&g, 2)),
+                "sessionHistory" => Ok(json!({"managementSessionId":s,
+                "items":[stored(2,&g,2,message(" world"))],"nextSequence":2})),
+                _ => Err(invalid()),
+            },
+            Some(s.clone()),
+            false,
+            false,
+            cache,
+            true,
+        )
+        .unwrap();
+        let cache = promoted.cache.unwrap();
+        assert!(cache.live.is_empty());
+        assert!(Arc::ptr_eq(&live, &cache.message_snapshot()));
+        let saved = cache.saved.clone();
+        let failed = poll_with(
+            |method, _| match method {
+                "sessionStatus" => Ok(status(&g, 4)),
+                "sessionHistory" => Ok(json!({"managementSessionId":s,
+                "items":[stored(3,&g,3,message(" discarded"))],"nextSequence":3})),
+                _ => Err(io::Error::other("injected event failure")),
+            },
+            Some(s.clone()),
+            false,
+            false,
+            cache,
+            true,
+        )
+        .unwrap();
+        assert!(failed.history_failed && failed.more);
+        let cache = failed.cache.unwrap();
+        assert_eq!(cache.after(), 2);
+        assert!(Arc::ptr_eq(&saved, &cache.saved));
+        assert!(Arc::ptr_eq(&live, &cache.message_snapshot()));
+        let other = uuid();
+        let replaced = poll_with(
+            |method, _| match method {
+                "sessions" => Ok(json!({"items":[{"record":{"id":other}}]})),
+                "sessionStatus" => Ok(json!({"record":{"id":other}})),
+                "sessionHistory" => Ok(json!({"managementSessionId":other,"items":[],
+                "nextBeforeSequence":null,"latestSequence":null,"hasOlder":false})),
+                _ => Err(invalid()),
+            },
+            Some(s),
+            false,
+            true,
+            cache,
+            true,
+        )
+        .unwrap();
+        assert_eq!(replaced.session_id.as_deref(), Some(other.as_str()));
+        let cache = replaced.cache.unwrap();
+        assert!(cache.message_snapshot().is_empty());
+        assert!(!Arc::ptr_eq(&live, &cache.message_snapshot()));
     }
     #[test]
     fn management_history_virtual_rows_retain_anchor_and_measure_only_changes() {

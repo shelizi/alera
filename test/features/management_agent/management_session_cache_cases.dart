@@ -198,9 +198,21 @@ void runManagementSessionCacheCases() {
   memory.saveDraft('b', 'second draft');
   memory.saveScroll('a', 42);
   final first = memory.cache('a');
+  memory.saveHistoryOrigin('a', 'g1:4');
   memory.cache('b');
+  memory.saveHistoryOrigin('b', 'g2:1');
+  memory.saveScroll('b', -180);
   check(identical(first, memory.cache('a')), 'cache reused after switch');
   memory.cache('c');
+  check(
+    memory.historyOrigin('a') == 'g1:4',
+    'retained cache keeps center identity',
+  );
+  check(memory.historyOrigin('b') == null, 'evicted history origin is removed');
+  check(
+    memory.scroll('b') == -180,
+    'signed history offsets survive cache eviction',
+  );
   check(
     memory.draft('a') == 'first draft' && memory.draft('b') == 'second draft',
     'independent drafts',

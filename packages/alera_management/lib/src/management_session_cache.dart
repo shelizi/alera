@@ -571,6 +571,7 @@ class ManagementSessionMemory {
   final _caches = LinkedHashMap<String, ManagementSessionCache>();
   final _drafts = <String, String>{};
   final _scrolls = <String, double>{};
+  final _historyOrigins = <String, String>{};
   final _prompts = <String, ManagementPendingPrompt>{};
   String? selectedId;
   List<ManagementJson> sessionSummaries = const [];
@@ -581,7 +582,9 @@ class ManagementSessionMemory {
     final cached = _caches.remove(id) ?? ManagementSessionCache(id);
     _caches[id] = cached;
     while (_caches.length > maxCachedSessions) {
-      _caches.remove(_caches.keys.first);
+      final evicted = _caches.keys.first;
+      _caches.remove(evicted);
+      _historyOrigins.remove(evicted);
     }
     return cached;
   }
@@ -620,13 +623,17 @@ class ManagementSessionMemory {
 
   double? scroll(String id) => _scrolls[id];
   void saveScroll(String id, double offset) {
-    if (offset.isFinite && offset >= 0) _scrolls[id] = offset;
+    if (offset.isFinite) _scrolls[id] = offset;
   }
+
+  String? historyOrigin(String id) => _historyOrigins[id];
+  void saveHistoryOrigin(String id, String key) => _historyOrigins[id] = key;
 
   void clear() {
     _caches.clear();
     _drafts.clear();
     _scrolls.clear();
+    _historyOrigins.clear();
     _prompts.clear();
     selectedId = null;
     sessionSummaries = const [];
