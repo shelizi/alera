@@ -1,7 +1,8 @@
 use anyhow::{anyhow, bail, Result};
 use sqlx::sqlite::SqliteRow;
 use sqlx::Row;
-use sqlx::{Sqlite, Transaction};
+use sqlx::{QueryBuilder, Sqlite, Transaction};
+use std::collections::{HashMap, HashSet};
 
 use super::orchestration_message_store::orchestration_id;
 use super::{OrchestrationTask, OrchestrationTaskStatus, RuntimeStore};
@@ -115,6 +116,70 @@ fn derive_display_name(spec: &str) -> String {
     name
 }
 
+// The JSON deps column remains the authoritative and backwards-compatible
+// representation. This derived relation supports reverse traversal; the
+// triggers also cover edits made by older runtimes and SQL fixtures.
+const DEPENDENCY_INDEX_SCHEMA: &[&str] = &[
+    "CREATE TABLE orchestrationTaskDependencies (
+        task_id TEXT NOT NULL,
+        dependency_id TEXT NOT NULL,
+        PRIMARY KEY(task_id, dependency_id)
+    ) WITHOUT ROWID;",
+    "CREATE INDEX orchestrationTaskDependenciesReverseIdx
+        ON orchestrationTaskDependencies(dependency_id, task_id);",
+    "CREATE TRIGGER orchestrationTaskDependenciesInsert AFTER INSERT ON orchestrationTasks BEGIN
+        DELETE FROM orchestrationTaskDependencies WHERE task_id = NEW.id;
+        INSERT OR IGNORE INTO orchestrationTaskDependencies(task_id, dependency_id)
+        SELECT NEW.id, j.value FROM json_each(
+            CASE WHEN json_valid(NEW.deps)
+                 THEN CASE WHEN json_type(NEW.deps) = 'array' THEN NEW.deps ELSE '[]' END
+                 ELSE '[]' END
+        ) j WHERE j.type = 'text';
+    END;",
+    "CREATE TRIGGER orchestrationTaskDependenciesUpdate AFTER UPDATE OF id, deps ON orchestrationTasks BEGIN
+        DELETE FROM orchestrationTaskDependencies WHERE task_id IN (OLD.id, NEW.id);
+        INSERT OR IGNORE INTO orchestrationTaskDependencies(task_id, dependency_id)
+        SELECT NEW.id, j.value FROM json_each(
+            CASE WHEN json_valid(NEW.deps)
+                 THEN CASE WHEN json_type(NEW.deps) = 'array' THEN NEW.deps ELSE '[]' END
+                 ELSE '[]' END
+        ) j WHERE j.type = 'text';
+    END;",
+    "CREATE TRIGGER orchestrationTaskDependenciesDelete AFTER DELETE ON orchestrationTasks BEGIN
+        DELETE FROM orchestrationTaskDependencies WHERE task_id = OLD.id;
+    END;",
+    "INSERT OR IGNORE INTO orchestrationTaskDependencies(task_id, dependency_id)
+     SELECT t.id, j.value FROM orchestrationTasks t, json_each(
+         CASE WHEN json_valid(t.deps)
+              THEN CASE WHEN json_type(t.deps) = 'array' THEN t.deps ELSE '[]' END
+              ELSE '[]' END
+     ) j WHERE j.type = 'text';",
+];
+
+const DEPENDENCY_INDEX_PRESENT_SQL: &str =
+    "SELECT COUNT(*) FROM sqlite_master WHERE
+     (type = 'table' AND name = 'orchestrationTaskDependencies') OR
+     (type = 'index' AND name = 'orchestrationTaskDependenciesReverseIdx' AND tbl_name = 'orchestrationTaskDependencies') OR
+     (type = 'trigger' AND tbl_name = 'orchestrationTasks' AND name IN (
+         'orchestrationTaskDependenciesInsert','orchestrationTaskDependenciesUpdate','orchestrationTaskDependenciesDelete'))";
+
+pub(super) const PENDING_DEPENDENTS_SQL: &str =
+    "SELECT t.id, t.deps FROM orchestrationTaskDependencies e
+     INDEXED BY orchestrationTaskDependenciesReverseIdx
+     CROSS JOIN orchestrationTasks t
+     WHERE e.dependency_id = ? AND t.id = e.task_id AND t.status = 'pending'
+     ORDER BY t.rowid";
+
+pub(super) const CANCELLABLE_DEPENDENTS_SQL: &str =
+    "SELECT t.id, t.deps FROM orchestrationTaskDependencies e
+     INDEXED BY orchestrationTaskDependenciesReverseIdx
+     CROSS JOIN orchestrationTasks t
+     WHERE e.dependency_id = ? AND t.id = e.task_id
+       AND t.status IN ('pending','ready','blocked','stalled')
+     ORDER BY t.status, t.rowid";
+
+const DEPS_PER_QUERY: usize = 128;
+
 async fn status_for_deps(
     tx: &mut Transaction<'_, Sqlite>,
     deps: &[String],
@@ -123,20 +188,30 @@ async fn status_for_deps(
         return Ok(OrchestrationTaskStatus::Ready);
     }
     let mut all_completed = true;
-    for dep in deps {
-        let dep_status: Option<String> =
-            sqlx::query("SELECT status FROM orchestrationTasks WHERE id = ?")
-                .bind(dep)
-                .fetch_optional(&mut **tx)
-                .await?
-                .map(|dep_row| dep_row.try_get("status"))
-                .transpose()?;
-        match dep_status.as_deref() {
-            None => bail!("unknown orchestration task dependency: {dep}"),
-            Some("completed") => {}
-            Some("failed") => return Ok(OrchestrationTaskStatus::Failed),
-            Some("cancelled") => return Ok(OrchestrationTaskStatus::Cancelled),
-            _ => all_completed = false,
+    for chunk in deps.chunks(DEPS_PER_QUERY) {
+        let mut query =
+            QueryBuilder::<Sqlite>::new("SELECT id, status FROM orchestrationTasks WHERE id IN (");
+        let mut binds = query.separated(", ");
+        for dep in chunk {
+            binds.push_bind(dep.as_str());
+        }
+        binds.push_unseparated(")");
+        let states: HashMap<String, String> = query
+            .build_query_as::<(String, String)>()
+            .fetch_all(&mut **tx)
+            .await?
+            .into_iter()
+            .collect();
+        // Preserve the original array's order (including duplicates): the
+        // first failed/cancelled/missing dependency still wins.
+        for dep in chunk {
+            match states.get(dep).map(String::as_str) {
+                None => bail!("unknown orchestration task dependency: {dep}"),
+                Some("completed") => {}
+                Some("failed") => return Ok(OrchestrationTaskStatus::Failed),
+                Some("cancelled") => return Ok(OrchestrationTaskStatus::Cancelled),
+                _ => all_completed = false,
+            }
         }
     }
     Ok(if all_completed {
@@ -152,10 +227,10 @@ pub(super) async fn refresh_pending_dependents_after_task_status(
 ) -> Result<()> {
     let mut changed_ids = vec![changed_task_id.to_string()];
     while let Some(changed_id) = changed_ids.pop() {
-        let pending =
-            sqlx::query("SELECT id, deps FROM orchestrationTasks WHERE status = 'pending'")
-                .fetch_all(&mut **tx)
-                .await?;
+        let pending = sqlx::query(PENDING_DEPENDENTS_SQL)
+            .bind(&changed_id)
+            .fetch_all(&mut **tx)
+            .await?;
         for row in pending {
             let candidate_id: String = row.try_get("id")?;
             let deps_raw: String = row.try_get("deps")?;
@@ -191,6 +266,37 @@ pub(super) async fn refresh_pending_dependents_after_task_status(
 }
 
 impl RuntimeStore {
+    pub(super) async fn ensure_orchestration_dependency_index(&self) -> Result<()> {
+        let present: i64 = sqlx::query_scalar(DEPENDENCY_INDEX_PRESENT_SQL)
+            .fetch_one(self.pool())
+            .await?;
+        if present == 5 {
+            return Ok(());
+        }
+        // The initial backfill and trigger installation are one transaction.
+        // Recheck after acquiring the write reservation in case a second
+        // runtime opened this database at the same time.
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let present: i64 = sqlx::query_scalar(DEPENDENCY_INDEX_PRESENT_SQL)
+            .fetch_one(&mut *tx)
+            .await?;
+        if present != 5 {
+            for statement in [
+                "DROP TRIGGER IF EXISTS orchestrationTaskDependenciesInsert",
+                "DROP TRIGGER IF EXISTS orchestrationTaskDependenciesUpdate",
+                "DROP TRIGGER IF EXISTS orchestrationTaskDependenciesDelete",
+                "DROP TABLE IF EXISTS orchestrationTaskDependencies",
+            ] {
+                sqlx::query(statement).execute(&mut *tx).await?;
+            }
+            for statement in DEPENDENCY_INDEX_SCHEMA {
+                sqlx::query(*statement).execute(&mut *tx).await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn recover_stalled_orchestration_task(
         &self,
         id: &str,
@@ -645,21 +751,20 @@ impl RuntimeStore {
             _ => {}
         }
         let mut cancelled = vec![id.to_string()];
+        let mut visited = HashSet::from([id.to_string()]);
         let mut cursor = 0;
         while cursor < cancelled.len() {
             let changed = cancelled[cursor].clone();
             cursor += 1;
-            let rows = sqlx::query(
-                "SELECT id, deps FROM orchestrationTasks \
-                 WHERE status IN ('pending','ready','blocked','stalled')",
-            )
-            .fetch_all(&mut *tx)
-            .await?;
+            let rows = sqlx::query(CANCELLABLE_DEPENDENTS_SQL)
+                .bind(&changed)
+                .fetch_all(&mut *tx)
+                .await?;
             for row in rows {
                 let candidate: String = row.try_get("id")?;
                 let deps: String = row.try_get("deps")?;
                 if parse_string_array(&deps).iter().any(|dep| dep == &changed)
-                    && !cancelled.contains(&candidate)
+                    && visited.insert(candidate.clone())
                 {
                     cancelled.push(candidate);
                 }

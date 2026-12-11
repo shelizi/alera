@@ -202,6 +202,7 @@ impl RuntimeStore {
         for statement in super::orchestration_message_store::ORCHESTRATION_SCHEMA {
             sqlx::query(*statement).execute(&self.pool).await?;
         }
+        self.ensure_orchestration_dependency_index().await?;
         self.set_metadata(
             "orchestration.schemaVersion",
             super::orchestration_message_store::ORCHESTRATION_SCHEMA_VERSION,
