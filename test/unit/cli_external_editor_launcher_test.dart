@@ -432,6 +432,192 @@ void main() {
   });
 
   group('installation probe', () {
+    test('portable Zed directory resolves the same bundled CLI for every operation', () async {
+      final runner = _FakeProcessRunner();
+      const directory = r'E:\Portable Apps\Zed';
+      const gui = r'E:\Portable Apps\Zed\Zed.exe';
+      const cli = r'E:\Portable Apps\Zed\bin\Zed.exe';
+      const workspace = r'E:\Work Trees\project';
+      const file = r'E:\Work Trees\project\src\main.rs';
+      final launcher = _launcher(
+        runner,
+        existing: {directory, gui, cli, workspace, file},
+        directories: {directory, workspace},
+        command: directory,
+      );
+      expect(await launcher.isInstalled(), isTrue);
+      expect(runner.runs, isEmpty);
+      expect(runner.starts, isEmpty);
+      expect((await launcher.checkAvailability()).available, isTrue);
+      expect(runner.runs.single.executable, cli);
+      expect(runner.runs.single.arguments, ['--version']);
+      expect((await launcher.openWorkspace(workspace)).ok, isTrue);
+      expect(
+        (await launcher.openFile(
+          const ExternalEditorOpenRequest(
+            workspacePath: workspace,
+            filePath: file,
+            line: 42,
+            column: 7,
+          ),
+        )).ok,
+        isTrue,
+      );
+      expect(
+        (await launcher.openFiles(
+          const ExternalEditorOpenFilesRequest(
+            workspacePath: workspace,
+            filePaths: [file],
+          ),
+        )).ok,
+        isTrue,
+      );
+      expect(runner.starts.map((call) => call.executable), [cli, cli, cli]);
+      expect(runner.starts[0].arguments, ['--new', workspace]);
+      expect(runner.starts[1].arguments, ['$file:42:7']);
+      expect(runner.starts[2].arguments, [file]);
+    });
+
+    test('selected Zed GUI executable redirects to bundled CLI', () async {
+      final runner = _FakeProcessRunner();
+      const gui = r'E:\Portable Apps\Zed\Zed.exe';
+      const cli = r'E:\Portable Apps\Zed\bin\Zed.exe';
+      final launcher = _launcher(
+        runner,
+        existing: {gui, cli, '/repo'},
+        command: gui,
+      );
+      expect(await launcher.isInstalled(), isTrue);
+      expect((await launcher.checkAvailability()).available, isTrue);
+      expect((await launcher.openWorkspace('/repo')).ok, isTrue);
+      expect(runner.runs.single.executable, cli);
+      expect(runner.starts.single.executable, cli);
+    });
+
+    test(
+      'explicit bundled CLI is preserved even with a nested bin path',
+      () async {
+        final runner = _FakeProcessRunner();
+        const cli = r'E:\Zed\bin\Zed.exe';
+        final launcher = _launcher(
+          runner,
+          existing: {cli, r'E:\Zed\bin\bin\Zed.exe', '/repo'},
+          command: cli,
+        );
+        expect((await launcher.openWorkspace('/repo')).ok, isTrue);
+        expect(runner.starts.single.executable, cli);
+      },
+    );
+
+    test('portable Zed uses a direct executable when bin is absent', () async {
+      final runner = _FakeProcessRunner();
+      const directory = r'E:\Zed';
+      const cli = r'E:\Zed\Zed.exe';
+      final launcher = _launcher(
+        runner,
+        existing: {directory, cli, '/repo'},
+        directories: {directory},
+        command: directory,
+      );
+      expect(await launcher.isInstalled(), isTrue);
+      expect((await launcher.openWorkspace('/repo')).ok, isTrue);
+      expect(runner.starts.single.executable, cli);
+    });
+
+    test(
+      'portable VS Code directory and GUI path use its own bin command',
+      () async {
+        const directory = r'E:\VS Code';
+        const cli = r'E:\VS Code\bin\code.cmd';
+        const gui = r'E:\VS Code\Code.exe';
+        for (final command in [directory, gui]) {
+          final runner = _FakeProcessRunner();
+          final launcher = _launcher(
+            runner,
+            spec: externalEditorSpecs[ExternalEditorKind.vscode]!,
+            existing: {directory, cli, gui, '/repo'},
+            directories: {directory},
+            command: command,
+          );
+          expect(await launcher.isInstalled(), isTrue);
+          expect((await launcher.checkAvailability()).available, isTrue);
+          expect((await launcher.openWorkspace('/repo')).ok, isTrue);
+          expect(runner.runs.single.executable, cli);
+          expect(runner.starts.single.executable, cli);
+          expect(runner.starts.single.arguments, ['--new-window', '/repo']);
+        }
+      },
+    );
+
+    test('macOS application directory resolves its bundled CLI', () async {
+      final runner = _FakeProcessRunner();
+      const directory = '/Applications/Zed Preview.app';
+      const cli = '/Applications/Zed Preview.app/Contents/MacOS/cli';
+      final launcher = _launcher(
+        runner,
+        existing: {directory, cli, '/repo'},
+        directories: {directory},
+        command: directory,
+      );
+      expect(await launcher.isInstalled(), isTrue);
+      expect((await launcher.openWorkspace('/repo')).ok, isTrue);
+      expect(runner.starts.single.executable, cli);
+    });
+
+    test(
+      'selected directory without executable never falls back to PATH',
+      () async {
+        final runner = _FakeProcessRunner();
+        const directory = '/portable/zed';
+        final launcher = _launcher(
+          runner,
+          existing: {directory, '$directory/bin/zed', '/tools/zed', '/repo'},
+          directories: {directory, '$directory/bin/zed'},
+          command: directory,
+          environment: {'PATH': '/tools'},
+        );
+        expect(await launcher.isInstalled(), isFalse);
+        expect((await launcher.checkAvailability()).available, isFalse);
+        expect(
+          (await launcher.openWorkspace('/repo')).failureKind,
+          ExternalEditorLaunchFailureKind.unavailable,
+        );
+        expect(runner.runs, isEmpty);
+        expect(runner.starts, isEmpty);
+      },
+    );
+
+    test('non-executable bundled file is not an installed CLI', () async {
+      final runner = _FakeProcessRunner();
+      const directory = '/portable/zed';
+      const cli = '$directory/bin/zed';
+      final launcher = _launcher(
+        runner,
+        existing: {directory, cli, '/repo'},
+        directories: {directory},
+        executables: {},
+        command: directory,
+      );
+      expect(await launcher.isInstalled(), isFalse);
+      expect((await launcher.openWorkspace('/repo')).ok, isFalse);
+      expect(runner.starts, isEmpty);
+    });
+
+    test('explicit bare command checks the same PATH name', () async {
+      final runner = _FakeProcessRunner();
+      final launcher = _launcher(
+        runner,
+        existing: {'/tools/zed-preview', '/repo'},
+        command: 'zed-preview',
+        environment: {'PATH': '/tools'},
+      );
+      expect(await launcher.isInstalled(), isTrue);
+      expect((await launcher.checkAvailability()).available, isTrue);
+      expect((await launcher.openWorkspace('/repo')).ok, isTrue);
+      expect(runner.runs.single.executable, 'zed-preview');
+      expect(runner.starts.single.executable, 'zed-preview');
+    });
+
     test('isInstalled resolves a command on PATH', () async {
       final launcher = _launcher(
         _FakeProcessRunner(),
@@ -568,6 +754,8 @@ List<String> _plainFilesArgs(List<String> filePaths) => filePaths;
 CliExternalEditorLauncher _launcher(
   _FakeProcessRunner runner, {
   required Set<String> existing,
+  Set<String> directories = const {},
+  Set<String>? executables,
   ExternalEditorSpec? spec,
   String? command,
   ExternalEditorWorkspaceMode workspaceMode = .newWindow,
@@ -579,6 +767,8 @@ CliExternalEditorLauncher _launcher(
   commandReader: () => command,
   workspaceModeReader: () => workspaceMode,
   pathExists: existing.contains,
+  directoryExists: directories.contains,
+  executableExists: (executables ?? existing).contains,
   pathCanonicalizer: (path) => canonicalPaths?[path] ?? path,
   environmentReader: () => environment ?? const <String, String>{'PATH': ''},
   isWindows: false,

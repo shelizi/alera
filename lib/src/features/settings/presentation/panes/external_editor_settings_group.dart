@@ -86,10 +86,10 @@ class const ExternalEditorSettingsGroup({
             key: const ValueKey<String>('editor-external-executable-path-row'),
             title: '${spec.shortName} Executable',
             description:
-                'Full path to the ${spec.displayName} executable on this machine.',
+                'Full path to the ${spec.displayName} CLI executable or portable install directory.',
             value: customPath,
             hintText:
-                'Path to ${spec.commandCandidates.first} or its executable',
+                'Path to ${spec.commandCandidates.first} or its install directory',
             onChanged: (value) => onChanged(
               (settings) => settings.copyWith(
                 externalEditorExecutablePaths: _withExecutableOverride(

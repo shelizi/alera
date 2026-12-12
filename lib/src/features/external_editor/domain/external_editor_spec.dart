@@ -25,6 +25,9 @@ class const ExternalEditorSpec({
   required this.filesArgs,
   this.versionArgs = const <String>['--version'],
   this.fallbackPaths = const <String>[],
+  this.windowsInstallCliPaths = const <String>[],
+  this.posixInstallCliPaths = const <String>[],
+  this.windowsGuiExecutableName,
   this.parseVersion = _trimmedVersion,
   this.supportsWorkspaceWindowMode = true,
 }) {
@@ -44,6 +47,15 @@ class const ExternalEditorSpec({
   /// Absolute paths tried when no command resolves on PATH. `%VAR%` and
   /// `$VAR`/`${VAR}` tokens expand against the process environment.
   final List<String> fallbackPaths;
+
+  /// Known CLI paths relative to a user-selected portable install directory,
+  /// in preference order. An explicit CLI file still wins.
+  final List<String> windowsInstallCliPaths;
+  final List<String> posixInstallCliPaths;
+
+  /// If the user selects this GUI executable at the install root, prefer its
+  /// bundled CLI. Do not redirect arbitrary custom executable names.
+  final String? windowsGuiExecutableName;
 
   /// Flags prepended to a workspace path argument.
   final ExternalEditorWorkspaceArgs workspaceArgs;
@@ -79,6 +91,9 @@ const _zedSpec = ExternalEditorSpec(
   shortName: 'Zed',
   commandCandidates: <String>['zed'],
   fallbackPaths: <String>['/Applications/Zed.app/Contents/MacOS/cli'],
+  windowsInstallCliPaths: <String>[r'bin\Zed.exe', 'Zed.exe'],
+  posixInstallCliPaths: <String>['bin/zed', 'Contents/MacOS/cli', 'zed'],
+  windowsGuiExecutableName: 'Zed.exe',
   workspaceArgs: _zedWorkspaceArgs,
   fileArgs: _zedFileArgs,
   filesArgs: _identityFilesArgs,
@@ -93,6 +108,13 @@ const _vscodeSpec = ExternalEditorSpec(
     '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code',
     r'%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd',
   ],
+  windowsInstallCliPaths: <String>[r'bin\code.cmd', r'bin\code', 'code.cmd'],
+  posixInstallCliPaths: <String>[
+    'bin/code',
+    'Contents/Resources/app/bin/code',
+    'code',
+  ],
+  windowsGuiExecutableName: 'Code.exe',
   workspaceArgs: _vscodeWorkspaceArgs,
   fileArgs: _vscodeFileArgs,
   filesArgs: _identityFilesArgs,

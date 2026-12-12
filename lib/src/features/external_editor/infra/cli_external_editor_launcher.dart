@@ -27,12 +27,17 @@ class CliExternalEditorLauncher implements ExternalEditorLauncher {
     ExternalEditorCommandReader? commandReader,
     ExternalEditorWorkspaceModeReader? workspaceModeReader,
     ExternalEditorPathExists? pathExists,
+    ExternalEditorPathExists? executableExists,
+    ExternalEditorPathExists? directoryExists,
     ExternalEditorPathCanonicalizer? pathCanonicalizer,
     ExternalEditorEnvironmentReader? environmentReader,
     this._isWindows,
   }) : _commandReader = commandReader ?? _noConfiguredCommand,
        _workspaceModeReader = workspaceModeReader ?? _newWindowMode,
        _pathExists = pathExists ?? _pathExistsOnDisk,
+       _executableExists =
+           executableExists ?? pathExists ?? executablePathExists,
+       _directoryExists = directoryExists ?? _directoryExistsOnDisk,
        _pathCanonicalizer = pathCanonicalizer ?? _canonicalExistingPathOnDisk,
        _environmentReader = environmentReader ?? _processEnvironment;
 
@@ -41,6 +46,8 @@ class CliExternalEditorLauncher implements ExternalEditorLauncher {
   final ExternalEditorCommandReader _commandReader;
   final ExternalEditorWorkspaceModeReader _workspaceModeReader;
   final ExternalEditorPathExists _pathExists;
+  final ExternalEditorPathExists _executableExists;
+  final ExternalEditorPathExists _directoryExists;
   final ExternalEditorPathCanonicalizer _pathCanonicalizer;
   final ExternalEditorEnvironmentReader _environmentReader;
   final bool? _isWindows;
@@ -136,14 +143,27 @@ class CliExternalEditorLauncher implements ExternalEditorLauncher {
   Future<bool> isInstalled() async {
     final override = _nonBlank(_commandReader());
     if (override != null) {
-      return _pathExists(override);
+      final command = _resolveConfiguredCommand(override);
+      if (command == null) return false;
+      if (!command.contains('/') && !command.contains(r'\')) {
+        return commandResolvesOnPath(
+          command,
+          environment: _environmentReader(),
+          isWindows: _isWindows,
+          executableExists: _isExecutable,
+        );
+      }
+      return _isExecutable(command);
     }
     return _resolveExecutable() != null;
   }
 
   @override
   Future<ExternalEditorAvailability> checkAvailability() async {
-    final command = _nonBlank(_commandReader()) ?? _resolveExecutable();
+    final override = _nonBlank(_commandReader());
+    final command = override == null
+        ? _resolveExecutable()
+        : _resolveConfiguredCommand(override);
     if (command == null) {
       return ExternalEditorAvailability(
         available: false,
@@ -175,9 +195,17 @@ class CliExternalEditorLauncher implements ExternalEditorLauncher {
     List<String> arguments, {
     required String workingDirectory,
   }) async {
+    final command = _resolvedCommand();
+    if (command == null) {
+      return externalEditorLaunchFailure(
+        .unavailable,
+        'Could not find the CLI for ${_spec.displayName}. Configure the '
+        'executable or install directory in Settings > Editor.',
+      );
+    }
     try {
       final process = await _processRunner.start(
-        _resolvedCommand(),
+        command,
         arguments,
         workingDirectory: workingDirectory,
       );
@@ -202,10 +230,48 @@ class CliExternalEditorLauncher implements ExternalEditorLauncher {
 
   /// The configured override when set, otherwise the first resolvable
   /// candidate, otherwise the first candidate as a last-ditch spawn target.
-  String _resolvedCommand() =>
-      _nonBlank(_commandReader()) ??
-      _resolveExecutable() ??
-      _spec.commandCandidates.first;
+  String? _resolvedCommand() {
+    final override = _nonBlank(_commandReader());
+    if (override != null) return _resolveConfiguredCommand(override);
+    return _resolveExecutable() ?? _spec.commandCandidates.first;
+  }
+
+  bool _isExecutable(String path) =>
+      !_directoryExists(path) && _executableExists(path);
+
+  /// Preserve an explicit custom executable or command name. For a selected
+  /// install directory (or its known Windows GUI executable), use only the
+  /// editor's declared bundled CLI paths. Never fall back to an unrelated
+  /// PATH installation when an explicit directory has no CLI.
+  String? _resolveConfiguredCommand(String configured) {
+    final external = _externalProcessPath(configured);
+    if (external == null) return null;
+    final context = _pathContextFor(external);
+    if (!context.isAbsolute(external)) return external;
+    final normalized = context.normalize(external);
+    final windows = context.style == p.Style.windows;
+    final candidates = windows
+        ? _spec.windowsInstallCliPaths
+        : _spec.posixInstallCliPaths;
+    String? bundledCli(String directory) {
+      for (final relative in candidates) {
+        final candidate = context.join(directory, relative);
+        if (_isExecutable(candidate)) return candidate;
+      }
+      return null;
+    }
+
+    if (_directoryExists(normalized)) return bundledCli(normalized);
+    final guiName = _spec.windowsGuiExecutableName;
+    final parent = context.dirname(normalized);
+    if (windows &&
+        guiName != null &&
+        context.basename(normalized).toLowerCase() == guiName.toLowerCase() &&
+        context.basename(parent).toLowerCase() != 'bin') {
+      return bundledCli(parent) ?? normalized;
+    }
+    return normalized;
+  }
 
   /// Resolves the executable without consulting the configured override:
   /// PATH candidates first (PATHEXT-aware on Windows), then fallback install
@@ -217,14 +283,14 @@ class CliExternalEditorLauncher implements ExternalEditorLauncher {
         candidate,
         environment: environment,
         isWindows: _isWindows,
-        executableExists: _pathExists,
+        executableExists: _isExecutable,
       )) {
         return candidate;
       }
     }
     for (final path in _spec.fallbackPaths) {
       final expanded = _expandEnvironmentVars(path, environment);
-      if (_pathExists(expanded)) {
+      if (_isExecutable(expanded)) {
         return expanded;
       }
     }
@@ -260,6 +326,8 @@ Map<String, String> _processEnvironment() => Platform.environment;
 
 bool _pathExistsOnDisk(String path) =>
     FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
+
+bool _directoryExistsOnDisk(String path) => Directory(path).existsSync();
 
 String? _canonicalExistingPathOnDisk(String path) {
   try {
