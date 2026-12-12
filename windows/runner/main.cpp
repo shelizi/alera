@@ -86,6 +86,23 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
+  // Opt-in renderer comparison for Windows Release, whose embedder ignores
+  // FLUTTER_ENGINE_SWITCHES. Leave the engine default unchanged otherwise.
+  wchar_t renderer[16] = {};
+  const DWORD renderer_length =
+      ::GetEnvironmentVariableW(L"ALERA_CLASSIC_RENDERER", renderer,
+                                _countof(renderer));
+  if (renderer_length > 0 && renderer_length < _countof(renderer)) {
+    const std::wstring mode(renderer, renderer_length);
+    if (mode == L"skia") {
+      project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+      TraceClassicStartup("native.renderer.skia");
+    } else if (mode == L"impeller") {
+      project.set_impeller_switch(flutter::ImpellerSwitch::Enabled);
+      TraceClassicStartup("native.renderer.impeller");
+    }
+  }
+
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project, shared_engine_tabs);
