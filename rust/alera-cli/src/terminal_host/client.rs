@@ -292,7 +292,7 @@ pub async fn connection_loop(
                 }
             }
             admission = ingress_admission.admit(
-                queued_client_line.as_ref().map_or(0, String::len)
+                queued_client_line.as_ref().map_or(0, String::capacity)
             ), if queued_client_line.is_some() => {
                 let Ok((permit, byte_permit)) = admission else {
                     break;
@@ -475,11 +475,11 @@ pub const CLIENT_TERMINAL_OUT_QUEUE_CAPACITY: usize = 8;
 /// Maximum localhost client request lines queued or executing in the actor
 /// concurrently. This is a command-count admission cap, NOT a total byte cap.
 pub const LOCAL_CLIENT_PENDING_COMMAND_LIMIT: usize = 64;
-/// Sum of admitted localhost request payloads, rounded to 4 KiB units.
+/// Sum of admitted localhost request String capacities, rounded to 4 KiB units.
 /// Does not include read buffers and queued-but-not-admitted line per socket.
 pub const MAX_LOCAL_PENDING_REQUEST_BYTES: usize = 32 * 1024 * 1024;
-/// Also bound completed *unadmitted* lines and partially read lines held by
-/// localhost socket loops. Separate from the actor's admitted payload budget.
+/// Also bound buffer capacities of completed *unadmitted* lines and partially
+/// read lines held by localhost socket loops. Separate from actor admission.
 /// Over-budget readers are disconnected rather than waiting with partial data.
 pub const MAX_LOCAL_UNADMITTED_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 pub const LOCAL_REQUEST_BYTE_UNIT_BYTES: usize = 4096;

@@ -220,6 +220,53 @@ fn request_byte_units_charge_utf8_and_round_up_with_a_nonzero_floor() {
 }
 
 #[tokio::test]
+async fn admitted_request_holds_capacity_budget_until_actor_releases_it() {
+    use tokio::time::{timeout, Duration};
+    let admission = Arc::new(LocalClientIngressAdmission::new(2, 16384));
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (inbox, mut messages) = tokio::sync::mpsc::unbounded_channel();
+    let mut client = TcpStream::connect(address).await.unwrap();
+    let (server, _) = listener.accept().await.unwrap();
+    let (_control_tx, control_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (_terminal_tx, terminal_rx) =
+        tokio::sync::mpsc::channel(CLIENT_TERMINAL_OUT_QUEUE_CAPACITY);
+    let task = tokio::spawn(connection_loop(
+        server,
+        1,
+        inbox,
+        control_rx,
+        terminal_rx,
+        admission.clone(),
+    ));
+    // A 4096-byte payload plus its newline necessarily requires more than
+    // one quota unit, regardless of how TCP splits the writes.
+    let mut request = vec![b'x'; LOCAL_REQUEST_BYTE_UNIT_BYTES];
+    request.push(b'\n');
+    client.write_all(&request).await.unwrap();
+    let read_quota = admission.pending_read_bytes.clone();
+    let full_read_quota = MAX_LOCAL_UNADMITTED_REQUEST_BYTES / LOCAL_REQUEST_BYTE_UNIT_BYTES;
+    let message = timeout(Duration::from_secs(2), messages.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let charged_units = match &message {
+        ServerCommand::AdmittedClientLine { line, .. } => {
+            assert_eq!(line.len(), LOCAL_REQUEST_BYTE_UNIT_BYTES);
+            assert!(line.capacity() > line.len());
+            local_request_byte_permits(line.capacity()) as usize
+        }
+        _ => panic!("expected an admitted client line"),
+    };
+    assert!((2..=4).contains(&charged_units));
+    assert_eq!(admission.bytes.available_permits(), 4 - charged_units);
+    assert_eq!(read_quota.available_permits(), full_read_quota);
+    drop(message);
+    assert_eq!(admission.bytes.available_permits(), 4);
+    task.abort();
+}
+
+#[tokio::test]
 async fn local_multi_client_byte_budget_blocks_second_request_without_blocking_controls() {
     use tokio::time::{timeout, Duration};
     let admission = Arc::new(LocalClientIngressAdmission::new(3, 4096));

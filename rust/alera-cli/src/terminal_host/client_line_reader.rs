@@ -32,7 +32,7 @@ impl PendingLocalLineBudget {
         }
     }
 
-    fn reserve_for_length(&mut self, bytes: usize) -> Result<()> {
+    fn reserve_for_capacity(&mut self, bytes: usize) -> Result<()> {
         let units = bytes.div_ceil(PENDING_READ_BYTE_UNIT);
         if units <= self.reserved_units {
             return Ok(());
@@ -50,6 +50,48 @@ impl PendingLocalLineBudget {
             })?;
         self.reserved_units = units;
         self.reservations.push(permit);
+        Ok(())
+    }
+
+    /// Reserve quota before growing the buffer. Charging only its length
+    /// misses the spare capacity retained by geometric Vec growth and by the
+    /// completed String handed to the actor.
+    fn ensure_buffer_capacity(
+        &mut self,
+        pending: &mut Vec<u8>,
+        required: usize,
+        max_bytes: usize,
+    ) -> Result<()> {
+        let current = pending.capacity();
+        if required <= current {
+            return self.reserve_for_capacity(current);
+        }
+        let preferred = current
+            .saturating_mul(2)
+            .max(required)
+            .max(8)
+            .min(max_bytes);
+        let target = if self.reserve_for_capacity(preferred).is_ok() {
+            preferred
+        } else {
+            // Prefer amortized growth, but don't reject a line merely because
+            // speculative spare capacity would exceed the shared quota.
+            let minimum = required
+                .div_ceil(PENDING_READ_BYTE_UNIT)
+                .saturating_mul(PENDING_READ_BYTE_UNIT)
+                .min(preferred);
+            self.reserve_for_capacity(minimum)?;
+            minimum
+        };
+        pending
+            .try_reserve_exact(target - pending.len())
+            .map_err(|_| Error::new(ErrorKind::OutOfMemory, "client request allocation failed"))?;
+        // Allocators may provide more capacity than requested. Do not retain
+        // an allocation whose actual capacity cannot be charged.
+        if let Err(error) = self.reserve_for_capacity(pending.capacity()) {
+            *pending = Vec::new();
+            return Err(error);
+        }
         Ok(())
     }
 
@@ -107,11 +149,11 @@ async fn next_client_line_inner<R: AsyncBufRead + Unpin>(
                     "client request line exceeds limit",
                 ));
             }
-            // Reserve quota before copying socket bytes into a connection's
-            // owned buffer. This stays held across tokio::select! cancellation
-            // because the connection loop owns `budget`, not this future.
+            // Charge retained capacity before copying socket bytes. The
+            // connection owns both buffer and budget across select! cancellation.
             if let Some(budget) = budget.as_deref_mut() {
-                budget.reserve_for_length(pending.len() + consumed)?;
+                let required = pending.len() + consumed;
+                budget.ensure_buffer_capacity(pending, required, max_bytes)?;
             }
             let terminated = available[consumed - 1] == b'\n';
             pending.extend_from_slice(&available[..consumed]);
@@ -236,6 +278,95 @@ mod client_line_reader_tests {
                 .as_deref(),
             Some("partial line"),
         );
+    }
+
+    #[tokio::test]
+    async fn completed_lines_hold_actual_capacity_until_admission() {
+        for (units, expected_capacity) in [(4, 16384), (3, 12288)] {
+            let quota = Arc::new(Semaphore::new(units));
+            let mut budget = PendingLocalLineBudget::new(quota.clone());
+            let mut data = vec![b'x'; 8192];
+            data.push(b'\n');
+            let mut reader = BufReader::with_capacity(4096, data.as_slice());
+            let mut pending = Vec::new();
+            let line = next_client_line_budgeted(&mut reader, 16384, &mut pending, &mut budget)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(line.len(), 8192);
+            assert_eq!(line.capacity(), expected_capacity);
+            assert!(pending.is_empty());
+            assert_eq!(quota.available_permits(), 0);
+            budget.release_completed_line();
+            assert_eq!(quota.available_permits(), units);
+        }
+    }
+
+    #[tokio::test]
+    async fn shared_pending_budget_rejects_without_copying_and_recovers_after_disconnect() {
+        let quota = Arc::new(Semaphore::new(1));
+        let mut first_budget = PendingLocalLineBudget::new(quota.clone());
+        let mut second_budget = PendingLocalLineBudget::new(quota.clone());
+        let mut first = BufReader::new(&b"first\n"[..]);
+        let mut second = BufReader::new(&b"second\n"[..]);
+        let mut first_pending = Vec::new();
+        let mut second_pending = Vec::new();
+        let first_line =
+            next_client_line_budgeted(&mut first, 32, &mut first_pending, &mut first_budget)
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(first_line, "first");
+        let error =
+            next_client_line_budgeted(&mut second, 32, &mut second_pending, &mut second_budget)
+                .await
+                .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::OutOfMemory);
+        assert_eq!(second_pending.capacity(), 0);
+        assert_eq!(second.buffer(), b"second\n");
+        drop(first_line);
+        drop(first_budget);
+        assert_eq!(quota.available_permits(), 1);
+        assert_eq!(
+            next_client_line_budgeted(&mut second, 32, &mut second_pending, &mut second_budget)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("second"),
+        );
+        second_budget.release_completed_line();
+        assert_eq!(quota.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn cancelled_budgeted_read_retains_reservation_and_partial_line() {
+        use tokio::io::AsyncWriteExt as _;
+        use tokio::time::{timeout, Duration};
+        let quota = Arc::new(Semaphore::new(2));
+        let mut budget = PendingLocalLineBudget::new(quota.clone());
+        let (mut producer, input) = tokio::io::duplex(32);
+        let mut reader = BufReader::with_capacity(2, input);
+        let mut pending = Vec::new();
+        producer.write_all(b"partial ").await.unwrap();
+        assert!(timeout(
+            Duration::from_millis(25),
+            next_client_line_budgeted(&mut reader, 32, &mut pending, &mut budget),
+        )
+        .await
+        .is_err());
+        assert_eq!(pending, b"partial ");
+        assert_eq!(quota.available_permits(), 1);
+        producer.write_all(b"line\n").await.unwrap();
+        assert_eq!(
+            next_client_line_budgeted(&mut reader, 32, &mut pending, &mut budget)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("partial line"),
+        );
+        assert_eq!(quota.available_permits(), 1);
+        budget.release_completed_line();
+        assert_eq!(quota.available_permits(), 2);
     }
 
     #[test]
