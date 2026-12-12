@@ -393,7 +393,7 @@ void _registerTerminalHostClientResilienceTests() {
   );
 
   test(
-    'retries terminal connection after an authentication attempt fails',
+    'retries terminal connection after startup cooldown without relaunching',
     () async {
       final tempDir = await Directory.systemTemp.createTemp(
         'alera-host-client-terminal-auth-retry-',
@@ -404,10 +404,12 @@ void _registerTerminalHostClientResilienceTests() {
         }
       });
       final launcher = _NoopTerminalHostLauncher();
+      const cooldown = Duration(seconds: 1);
       final client = SocketTerminalHostClient(
         launcher: launcher,
         applicationSupportDirectory: () async => tempDir,
         startupTimeout: .zero,
+        connectRetryCooldown: cooldown,
       );
       addTearDown(client.dispose);
 
@@ -415,6 +417,13 @@ void _registerTerminalHostClientResilienceTests() {
         client.detach('session-1'),
         throwsA(isA<TerminalHostStartupException>()),
       );
+      // A failed launch starts the cooldown immediately. Do not start another
+      // process while the previous Host may still be publishing its control.
+      await expectLater(
+        client.detach('session-1'),
+        throwsA(isA<TerminalHostConnectionClosedException>()),
+      );
+      expect(launcher.starts, 1);
 
       final server = await _TerminalHostTestServer.start();
       addTearDown(server.dispose);
@@ -424,6 +433,7 @@ void _registerTerminalHostClientResilienceTests() {
         token: 'retry-token',
       );
 
+      await Future.pause(cooldown);
       await client.detach('session-1');
 
       expect(launcher.starts, 1);
