@@ -87,7 +87,7 @@ void _registerAleraShellSidebarIdentityTests() {
       state: state,
       agentStatuses: {'tab-1': main, 'tab-2': linked('Old message')},
     );
-    await tester.pumpAndSettle();
+    await _pumpShellTransitions(tester);
     final mainRow = find.byKey(
       const ValueKey<String>('workspace-row:regular:workspace-1'),
     );
@@ -96,6 +96,9 @@ void _registerAleraShellSidebarIdentityTests() {
     );
     final beforeMain = tester.widget(mainRow);
     final beforeLinked = tester.widget(linkedRow);
+    await tester.pump();
+    expect(tester.widget(mainRow), same(beforeMain));
+    expect(tester.widget(linkedRow), same(beforeLinked));
     harness.agentStatus.setEntries({
       'tab-1': main,
       'tab-2': linked('New message'),

@@ -13,6 +13,7 @@ Future<_ShellPumpHarness> _pumpShell(
   WorkspaceFolderOpener? workspaceFolderOpener,
   _ShellTestWorkbenchController? controller,
   EditorSessionRegistry? editorSessionRegistry,
+  WorkspaceFileService? workspaceFiles,
   RuntimeHostClient? mcpRuntimeHostClient,
   McpWorkspaceFilePathResolver? mcpFilePathResolver,
   Map<ExternalEditorKind, ExternalEditorLauncher> mcpExternalEditorLaunchers =
@@ -63,6 +64,8 @@ Future<_ShellPumpHarness> _pumpShell(
           managedWorkspaceRuntime,
         ),
         terminalRuntimeProvider.overrideWith((ref) => runtime),
+        if (workspaceFiles != null)
+          workspaceFileServiceProvider.overrideWithValue(workspaceFiles),
         terminalHostClientProvider.overrideWithValue(terminalHostClient),
         if (mcpRuntimeHostClient != null)
           runtimeHostClientProvider.overrideWithValue(mcpRuntimeHostClient),
@@ -117,6 +120,65 @@ Future<_ShellPumpHarness> _pumpShell(
     runtime: runtime,
     agentStatus: agentStatusController,
   );
+}
+
+// Shell behavior tests use a finite animation window rather than global frame
+// quiescence. A visible loading indicator or Agent spinner can keep ticking.
+Future<void> _pumpShellTransitions(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+  await tester.pump();
+  expect(tester.takeException(), isNull);
+}
+
+class _ShellWatcherFileService extends WorkspaceFileService {
+  final started = <String, String>{};
+  final registered = <String, List<String>>{};
+  final stopped = <String>[];
+  final cancelled = <String>[];
+  final _events =
+      <
+        String,
+        StreamController<workspace_native.WorkspaceExplorerWatchBatch>
+      >{};
+
+  @override
+  Future<workspace_native.WorkspaceExplorerWatcherHandle> startExplorerWatcher({
+    required String workspacePath,
+  }) async {
+    final id = 'shell-watcher-${started.length}';
+    started[id] = workspacePath;
+    _events[id] =
+        StreamController<workspace_native.WorkspaceExplorerWatchBatch>(
+          onCancel: () async {
+            cancelled.add(id);
+          },
+        );
+    return workspace_native.WorkspaceExplorerWatcherHandle(id: id);
+  }
+
+  @override
+  Future<void> updateExplorerWatcher({
+    required workspace_native.WorkspaceExplorerWatcherHandle handle,
+    required List<String> watchedRelativePaths,
+  }) async {
+    registered[handle.id] = List.of(watchedRelativePaths);
+  }
+
+  @override
+  Stream<workspace_native.WorkspaceExplorerWatchBatch> watchExplorerEvents({
+    required workspace_native.WorkspaceExplorerWatcherHandle handle,
+  }) => _events[handle.id]!.stream;
+
+  @override
+  Future<void> stopExplorerWatcher({
+    required workspace_native.WorkspaceExplorerWatcherHandle handle,
+  }) async {
+    stopped.add(handle.id);
+    await _events.remove(handle.id)?.close();
+  }
 }
 
 class _ShellAgentProfiles extends AgentProfiles {

@@ -10,7 +10,9 @@ void _registerAleraShellSidebarActionTests() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('From Prompt'), findsOneWidget);
+      expect(find.byType(CreateWorkspaceDialog), findsOneWidget);
+      expect(find.text('New Branch'), findsOneWidget);
+      expect(find.text('Existing Branch'), findsOneWidget);
     },
   );
 
@@ -305,7 +307,10 @@ void _registerAleraShellSidebarActionTests() {
     expect(find.text('Codex · Done (Unread)'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
-        (widget) => widget is Tooltip && widget.message == 'Done (Unread)',
+        (widget) =>
+            widget is Tooltip &&
+            (widget.message == 'Done (Unread)' ||
+                widget.message?.startsWith('Codex · Done (Unread)') == true),
       ),
       findsWidgets,
     );
@@ -623,7 +628,7 @@ void _registerAleraShellSidebarActionTests() {
     await _pumpShell(tester, state: _populatedWorkbenchState());
 
     await tester.tap(find.byTooltip('Collapse Sidebar'));
-    await tester.pumpAndSettle();
+    await _pumpShellTransitions(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -635,9 +640,9 @@ void _registerAleraShellSidebarActionTests() {
     final harness = await _pumpShell(tester, state: _populatedWorkbenchState());
 
     await tester.tap(find.byTooltip('Collapse Sidebar'));
-    await tester.pumpAndSettle();
+    await _pumpShellTransitions(tester);
     await tester.tap(find.byTooltip('Expand Sidebar'));
-    await tester.pumpAndSettle();
+    await _pumpShellTransitions(tester);
 
     expect(harness.controller.state.collapsed, isFalse);
     expect(find.byTooltip('Collapse Sidebar'), findsOneWidget);
@@ -652,7 +657,9 @@ void _registerAleraShellSidebarActionTests() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('From Prompt'), findsOneWidget);
+    expect(find.byType(CreateWorkspaceDialog), findsOneWidget);
+    expect(find.text('New Branch'), findsOneWidget);
+    expect(find.text('Existing Branch'), findsOneWidget);
   });
 
   testWidgets('project context menu can open the create workspace dialog', (
@@ -672,7 +679,9 @@ void _registerAleraShellSidebarActionTests() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('From Prompt'), findsOneWidget);
+    expect(find.byType(CreateWorkspaceDialog), findsOneWidget);
+    expect(find.text('New Branch'), findsOneWidget);
+    expect(find.text('Existing Branch'), findsOneWidget);
   });
 
   testWidgets('project context menu sleeps every workspace in the project', (

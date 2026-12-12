@@ -274,9 +274,16 @@ void _registerAleraShellWorkbenchTests() {
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await _pumpShell(tester, state: _stackedWorkbenchState());
+    final harness = await _pumpShell(tester, state: _stackedWorkbenchState());
 
-    final tabs = find.byWidgetPredicate((widget) => widget is Draggable);
+    final tabs = find.byWidgetPredicate(
+      (widget) =>
+          widget is Draggable &&
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith(
+            'workspace-tab-chip:',
+          ),
+    );
     expect(tabs, findsNWidgets(2));
     expect(find.byTooltip('New Tab'), findsOneWidget);
 
@@ -292,8 +299,11 @@ void _registerAleraShellWorkbenchTests() {
     await gesture.moveTo(target);
     await tester.pump(const Duration(milliseconds: 100));
     await gesture.up();
-    await tester.pumpAndSettle();
+    await _pumpShellTransitions(tester);
 
+    final layout = harness.controller.state.layoutFor('workspace-1')!;
+    expect(layout.paneGroupIds, hasLength(2));
+    expect(layout.root.axis, WorkbenchSplitAxis.horizontal);
     expect(find.byTooltip('New Tab'), findsNWidgets(2));
     expect(
       find.byKey(const ValueKey<String>('fake-terminal-tab-1')),
@@ -310,7 +320,14 @@ void _registerAleraShellWorkbenchTests() {
   ) async {
     final harness = await _pumpShell(tester, state: _stackedWorkbenchState());
 
-    final tabs = find.byWidgetPredicate((widget) => widget is Draggable);
+    final tabs = find.byWidgetPredicate(
+      (widget) =>
+          widget is Draggable &&
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith(
+            'workspace-tab-chip:',
+          ),
+    );
     await tester.tapAt(
       tester.getCenter(tabs.first),
       buttons: kSecondaryMouseButton,
@@ -341,7 +358,14 @@ void _registerAleraShellWorkbenchTests() {
   ) async {
     final harness = await _pumpShell(tester, state: _stackedWorkbenchState());
 
-    final tabs = find.byWidgetPredicate((widget) => widget is Draggable);
+    final tabs = find.byWidgetPredicate(
+      (widget) =>
+          widget is Draggable &&
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith(
+            'workspace-tab-chip:',
+          ),
+    );
     await tester.tapAt(
       tester.getCenter(tabs.first),
       buttons: kMiddleMouseButton,
@@ -686,6 +710,7 @@ void _registerAleraShellWorkbenchTests() {
   ) async {
     final runtime = _FakeTerminalRuntime();
     final registry = EditorSessionRegistry();
+    final files = _ShellWatcherFileService();
     addTearDown(registry.dispose);
     final initialState = _populatedWorkbenchState();
     final workspace = initialState.activeWorkspace!;
@@ -708,7 +733,7 @@ void _registerAleraShellWorkbenchTests() {
         discard: () async {},
       ),
     );
-    await _pumpShell(
+    final harness = await _pumpShell(
       tester,
       state: initialState.copyWith(
         tabsByWorkspace: <String, List<WorkspaceTabRecord>>{
@@ -721,6 +746,7 @@ void _registerAleraShellWorkbenchTests() {
       ),
       terminalRuntime: runtime,
       editorSessionRegistry: registry,
+      workspaceFiles: files,
       workspaceFolderOpener: WorkspaceFolderOpener(
         processRunner: _NoopProcessRunner(),
         platform: .macos,
@@ -728,13 +754,19 @@ void _registerAleraShellWorkbenchTests() {
       ),
     );
 
+    final editorWatchers = files.registered.entries
+        .where((entry) => entry.value.contains(''))
+        .map((entry) => entry.key)
+        .toList();
+    expect(editorWatchers, isNotEmpty);
+    expect(files.stopped, isNot(containsAll(editorWatchers)));
     await tester.tapAt(
       tester.getCenter(find.text('Main').first),
       buttons: kSecondaryMouseButton,
     );
-    await tester.pumpAndSettle();
+    await _pumpShellTransitions(tester);
     await tester.tap(find.text('Sleep'));
-    await tester.pumpAndSettle();
+    await _pumpShellTransitions(tester);
 
     expect(find.text('Sleep Workspace?'), findsOneWidget);
     expect(
@@ -747,9 +779,17 @@ void _registerAleraShellWorkbenchTests() {
     expect(find.text('Terminal 1'), findsAtLeastNWidgets(1));
 
     await tester.tap(find.widgetWithText(FilledButton, 'Sleep'));
-    await tester.pumpAndSettle();
+    await _pumpShellTransitions(tester);
 
     expect(runtime.closedWorkspaceIds, <String>['workspace-1']);
+    expect(harness.controller.state.tabsFor(workspace.id), isEmpty);
+    expect(harness.controller.state.activeWorkspaceId, isNull);
+    expect(
+      find.byType(WorkspaceWorkbenchView, skipOffstage: false),
+      findsNothing,
+    );
+    expect(files.cancelled, containsAll(editorWatchers));
+    expect(files.stopped, containsAll(editorWatchers));
     expect(find.text('Terminal 1'), findsNothing);
     expect(find.text('Main'), findsAtLeastNWidgets(1));
   });
@@ -760,13 +800,13 @@ void _registerAleraShellWorkbenchTests() {
     final harness = await _pumpShell(tester, state: _populatedWorkbenchState());
 
     await tester.tap(find.byTooltip('Collapse Sidebar'));
-    await tester.pumpAndSettle();
+    await _pumpShellTransitions(tester);
 
     expect(harness.controller.state.collapsed, isTrue);
     expect(find.byTooltip('Expand Sidebar'), findsOneWidget);
 
     await tester.tap(find.text('A'));
-    await tester.pumpAndSettle();
+    await _pumpShellTransitions(tester);
 
     expect(harness.controller.state.collapsed, isFalse);
     expect(find.byTooltip('Collapse Sidebar'), findsOneWidget);
