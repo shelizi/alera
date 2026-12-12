@@ -52,18 +52,50 @@ extension _WorkspaceGitHistoryPerspective on _WorkspaceGitHistorySurfaceState {
       return;
     }
 
+    final generation = ++_perspectiveSelectionGeneration;
+    final tabId = widget.tab.id;
+    final path = _sourceControlScope.path;
+    // An older history page must not arrive under the newly selected label
+    // while merged-branch metadata for the new perspective is still loading.
+    ++_generation;
+    _mcpLoaded = false;
     _setSurfaceState(() {
       _allBranches = allBranches;
       _favoritesOnly = favoritesOnly;
       _selectedRef = selectedRef;
+      _hasMore = false;
+      _loadingMore = false;
     });
+    // Queue durable intent before doing any potentially slow Git work.
+    unawaited(
+      _persistPerspective(
+        tabId: tabId,
+        allBranches: allBranches,
+        favoritesOnly: favoritesOnly,
+        selectedRef: selectedRef,
+      ),
+    );
     await _refreshMergedBranchState();
-    unawaited(_reload());
+    if (!mounted ||
+        generation != _perspectiveSelectionGeneration ||
+        tabId != widget.tab.id ||
+        path != _sourceControlScope.path) {
+      return;
+    }
+    await _reload();
+  }
+
+  Future<void> _persistPerspective({
+    required String tabId,
+    required bool allBranches,
+    required bool favoritesOnly,
+    required String? selectedRef,
+  }) async {
     try {
       await ref
           .read(workbenchControllerProvider.notifier)
           .setGitHistoryAllBranches(
-            tabId: widget.tab.id,
+            tabId: tabId,
             allBranches: allBranches,
             favoritesOnly: favoritesOnly,
             selectedRef: selectedRef,

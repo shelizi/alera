@@ -85,18 +85,18 @@ extension _WorkspaceGitHistoryMergedFilters
   ) async {
     if (visibility == _mergedBranchVisibility) return;
     _setSurfaceState(() => _mergedBranchVisibility = visibility);
+    unawaited(_persistMergedBranchFilter());
     await _refreshMergedBranchState();
     _reprojectMergedBranchFilter();
-    unawaited(_persistMergedBranchFilter());
   }
 
   Future<void> _setMergedIntoRef(String? mergedIntoRef) async {
     final normalized = mergedIntoRef == _currentBranch ? null : mergedIntoRef;
     if (normalized == _mergedIntoRef) return;
     _setSurfaceState(() => _mergedIntoRef = normalized);
+    unawaited(_persistMergedBranchFilter());
     await _refreshMergedBranchState();
     _reprojectMergedBranchFilter();
-    unawaited(_persistMergedBranchFilter());
   }
 
   Future<void> _persistMergedBranchFilter() async {

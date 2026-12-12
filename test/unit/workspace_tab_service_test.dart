@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera/src/features/workbench/application/workspace_tab_service.dart';
 import 'package:alera/src/features/workbench/application/workbench_repository.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
@@ -15,6 +17,83 @@ void main() {
     _registerWorkspaceTabPathMoveTests();
     _registerWorkspaceTabGitPreviewTests();
     _registerWorkspaceTabBranchCompareTests();
+
+    test(
+      'Git History preference writes preserve both fields in action order',
+      () async {
+        final repository = _DeferredGitHistoryRepository();
+        final tab = WorkspaceTabRecord(
+          id: 'graph',
+          workspaceId: 'workspace-1',
+          title: 'Commit Graph',
+          kind: .gitHistory,
+          createdAt: .utc(2026, 5, 21),
+          updatedAt: .utc(2026, 5, 21),
+        );
+        repository.tabs.add(tab);
+        final service = WorkspaceTabService(repository: repository);
+        final older = service.setGitHistoryAllBranches(
+          tabId: tab.id,
+          allBranches: false,
+          selectedRef: 'feature',
+        );
+        await repository.firstWriteStarted.future;
+        final filter = service.setGitHistoryMergedBranchFilter(
+          tabId: tab.id,
+          visibility: .hideMergedNames,
+          mergedIntoRef: 'release',
+        );
+        final newer = service.setGitHistoryAllBranches(
+          tabId: tab.id,
+          allBranches: false,
+          selectedRef: 'main',
+        );
+        await Future<void>.delayed(Duration.zero);
+        repository.releaseFirstWrite.complete();
+        await Future.wait([older, filter, newer]);
+        final saved = repository.tabs.single;
+        expect(saved.gitHistorySelectedRef, 'main');
+        expect(saved.gitHistoryAllBranches, isFalse);
+        expect(
+          saved.gitHistoryMergedBranchVisibility,
+          WorkspaceGitHistoryMergedBranchVisibility.hideMergedNames,
+        );
+        expect(saved.gitHistoryMergedIntoRef, 'release');
+      },
+    );
+
+    test(
+      'a failed Git History write does not prevent the next preference save',
+      () async {
+        final repository = _DeferredGitHistoryRepository();
+        final tab = WorkspaceTabRecord(
+          id: 'graph',
+          workspaceId: 'workspace-1',
+          title: 'Commit Graph',
+          kind: .gitHistory,
+          createdAt: .utc(2026, 5, 21),
+          updatedAt: .utc(2026, 5, 21),
+        );
+        repository.tabs.add(tab);
+        final service = WorkspaceTabService(repository: repository);
+        final older = service.setGitHistoryAllBranches(
+          tabId: tab.id,
+          allBranches: false,
+          selectedRef: 'feature',
+        );
+        final failure = expectLater(older, throwsStateError);
+        await repository.firstWriteStarted.future;
+        final newer = service.setGitHistoryAllBranches(
+          tabId: tab.id,
+          allBranches: false,
+          selectedRef: 'main',
+        );
+        repository.releaseFirstWrite.completeError(StateError('write failed'));
+        await failure;
+        await newer;
+        expect(repository.tabs.single.gitHistorySelectedRef, 'main');
+      },
+    );
 
     test(
       'creates numbered untitled editors and promotes to saved path',
@@ -1237,6 +1316,23 @@ void main() {
       expect(repository.tabs.single.isPreview, isFalse);
     });
   });
+}
+
+class _DeferredGitHistoryRepository extends _FakeWorkbenchRepository {
+  final firstWriteStarted = Completer<void>();
+  final releaseFirstWrite = Completer<void>();
+
+  @override
+  Future<WorkspaceTabRecord> upsertWorkspaceTab(
+    WorkspaceTabRecord tab, {
+    bool manualRename = false,
+  }) async {
+    if (!firstWriteStarted.isCompleted) {
+      firstWriteStarted.complete();
+      await releaseFirstWrite.future;
+    }
+    return super.upsertWorkspaceTab(tab, manualRename: manualRename);
+  }
 }
 
 class _FakeWorkbenchRepository implements WorkbenchRepository {

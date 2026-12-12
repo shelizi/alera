@@ -92,6 +92,7 @@ class _WorkspaceGitHistorySurfaceState
   Set<String> _mergedBranches = const <String>{};
   String? _mergedIntoRevision;
   int _mergedBranchRefreshGeneration = 0;
+  int _perspectiveSelectionGeneration = 0;
   bool _loading = false;
   bool _loadingMore = false;
   bool _hasMore = false;

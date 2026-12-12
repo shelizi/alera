@@ -343,44 +343,22 @@ extension WorkspaceTabGitOpening on WorkspaceTabService {
     required bool allBranches,
     bool favoritesOnly = false,
     String? selectedRef,
-  }) async {
-    final tab = await _repository.findWorkspaceTabById(tabId);
-    if (tab == null || tab.kind != WorkspaceTabKind.gitHistory) {
-      return null;
-    }
-    final next = tab.copyWith(
-      updatedAt: _now(),
-      payload: <String, Object?>{
-        ...tab.payload,
-        workspaceTabGitHistoryAllBranchesPayloadKey: allBranches,
-        workspaceTabGitHistoryFavoritesOnlyPayloadKey: favoritesOnly,
-        workspaceTabGitHistorySelectedRefPayloadKey: allBranches
-            ? null
-            : selectedRef,
-      },
-    );
-    return _repository.upsertWorkspaceTab(next);
-  }
+  }) => _updateGitHistoryPreferences(tabId, <String, Object?>{
+    workspaceTabGitHistoryAllBranchesPayloadKey: allBranches,
+    workspaceTabGitHistoryFavoritesOnlyPayloadKey: favoritesOnly,
+    workspaceTabGitHistorySelectedRefPayloadKey: allBranches
+        ? null
+        : selectedRef,
+  });
 
   Future<WorkspaceTabRecord?> setGitHistoryMergedBranchFilter({
     required String tabId,
     required WorkspaceGitHistoryMergedBranchVisibility visibility,
     String? mergedIntoRef,
-  }) async {
-    final tab = await _repository.findWorkspaceTabById(tabId);
-    if (tab == null || tab.kind != WorkspaceTabKind.gitHistory) {
-      return null;
-    }
-    final next = tab.copyWith(
-      updatedAt: _now(),
-      payload: <String, Object?>{
-        ...tab.payload,
-        workspaceTabGitHistoryMergedBranchVisibilityPayloadKey: visibility.key,
-        workspaceTabGitHistoryMergedIntoRefPayloadKey: mergedIntoRef,
-      },
-    );
-    return _repository.upsertWorkspaceTab(next);
-  }
+  }) => _updateGitHistoryPreferences(tabId, <String, Object?>{
+    workspaceTabGitHistoryMergedBranchVisibilityPayloadKey: visibility.key,
+    workspaceTabGitHistoryMergedIntoRefPayloadKey: mergedIntoRef,
+  });
 
   Future<WorkspaceTabRecord> _upsertGitDiffTab({
     required String workspaceId,

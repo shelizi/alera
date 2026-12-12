@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera/src/features/workbench/application/workbench_repository.dart';
 import 'package:alera/src/features/workbench/application/workbench_tab_close_store.dart';
 import 'package:alera/src/features/workbench/application/workbench_workspace_selection_hydrator.dart';
@@ -34,6 +36,36 @@ class WorkspaceTabService._(
   }
 
   static DateTime _defaultNow() => DateTime.now().toUtc();
+
+  final Map<String, Future<void>> _gitHistoryPreferenceTails = {};
+
+  // Both history preference updates read the latest whole tab payload.
+  // Serialize updates for that tab without blocking unrelated tabs.
+  Future<WorkspaceTabRecord?> _updateGitHistoryPreferences(
+    String tabId,
+    Map<String, Object?> changes,
+  ) async {
+    final previous = _gitHistoryPreferenceTails[tabId];
+    final gate = Completer<void>();
+    final tail = gate.future;
+    _gitHistoryPreferenceTails[tabId] = tail;
+    if (previous != null) await previous;
+    try {
+      final tab = await _repository.findWorkspaceTabById(tabId);
+      if (tab == null || tab.kind != WorkspaceTabKind.gitHistory) return null;
+      return await _repository.upsertWorkspaceTab(
+        tab.copyWith(
+          updatedAt: _now(),
+          payload: <String, Object?>{...tab.payload, ...changes},
+        ),
+      );
+    } finally {
+      gate.complete();
+      if (identical(_gitHistoryPreferenceTails[tabId], tail)) {
+        _gitHistoryPreferenceTails.remove(tabId);
+      }
+    }
+  }
 
   @override
   Future<List<WorkspaceTabRecord>> listTabs(String workspaceId) {

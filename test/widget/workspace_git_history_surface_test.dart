@@ -644,6 +644,69 @@ void main() {
       isEmpty,
     );
   });
+  testWidgets('latest perspective stays saved after an older query completes', (
+    tester,
+  ) async {
+    final backend =
+        gitHistoryBackend(<GitHistoryItem>[
+            gitHistoryCommit('c1', parents: <String>[], subject: 'Only Commit'),
+          ])
+          ..headBranch = 'main'
+          ..sourceBranches = <String>['main', 'feature'];
+    final repository = GitHistoryFakeWorkbenchRepository()
+      ..tabs.add(gitHistoryTab());
+    await pumpGitHistorySurface(
+      tester,
+      backend: backend,
+      repository: repository,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('git-history-merged-visibility-menu')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hide Merged Names'));
+    await tester.pumpAndSettle();
+
+    Future<void> selectPerspective(Finder item) async {
+      await tester.tap(
+        find.byKey(const ValueKey('git-history-branch-perspective-menu')),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+
+    await selectPerspective(
+      find.byKey(const ValueKey('git-history-head-perspective')),
+    );
+    final delayed = Completer<GitHistoryResult>();
+    backend.gitHistoryResultQueue.add(delayed.future);
+    await selectPerspective(
+      find.widgetWithText(MenuItemButton, 'All Branches'),
+    );
+    expect(backend.gitHistoryResultQueue, isEmpty);
+    await selectPerspective(find.widgetWithText(MenuItemButton, 'feature'));
+    expect(repository.tabs.single.gitHistorySelectedRef, 'feature');
+    expect(repository.tabs.single.gitHistoryAllBranches, isFalse);
+    final historyCount = backend.calls
+        .where((call) => call.method == 'history')
+        .length;
+
+    delayed.complete(backend.gitHistoryResult);
+    await tester.pumpAndSettle();
+    expect(repository.tabs.single.gitHistorySelectedRef, 'feature');
+    expect(repository.tabs.single.gitHistoryAllBranches, isFalse);
+    expect(
+      backend.calls.where((call) => call.method == 'history'),
+      hasLength(historyCount),
+    );
+    expect(find.text('feature'), findsOneWidget);
+    expect(find.text('Only Commit'), findsOneWidget);
+  });
+
   testWidgets('hide merged names keeps commits and graph history visible', (
     tester,
   ) async {
