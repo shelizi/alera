@@ -237,22 +237,27 @@ class _WorkspaceGitHistorySurfaceState
     }
   }
 
-  Future<void> _reload() async {
-    final generation = ++_generation;
+  // Called inside setState, including before an asynchronous perspective
+  // preparation. Old rows must not remain actionable under a new label.
+  void _resetHistoryForReload() {
+    ++_generation;
     _mcpLoaded = false;
-    setState(() {
-      _items = const <GitHistoryItem>[];
-      _viewModels = const <GitHistoryItemViewModel>[];
-      _compareAnchorId = null;
-      _hasMore = false;
-      _pageFailed = false;
-      _error = null;
-      _loading = true;
-      _loadingMore = false;
-      _hasIncomingChanges = false;
-      _hasOutgoingChanges = false;
-      _mergeBase = null;
-    });
+    _items = const <GitHistoryItem>[];
+    _viewModels = const <GitHistoryItemViewModel>[];
+    _compareAnchorId = null;
+    _hasMore = false;
+    _pageFailed = false;
+    _error = null;
+    _loading = true;
+    _loadingMore = false;
+    _hasIncomingChanges = false;
+    _hasOutgoingChanges = false;
+    _mergeBase = null;
+  }
+
+  Future<void> _reload() async {
+    setState(_resetHistoryForReload);
+    final generation = _generation;
     try {
       final result = await ref
           .read(gitBackendProvider)

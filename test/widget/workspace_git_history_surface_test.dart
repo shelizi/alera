@@ -669,26 +669,47 @@ void main() {
     await tester.tap(find.text('Hide Merged Names'));
     await tester.pumpAndSettle();
 
+    Future<void> settleMenu() async {
+      // The new perspective can remain loading while the user opens another
+      // menu. Advance the menu animation without waiting for an indeterminate
+      // progress indicator to stop.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+    }
+
     Future<void> selectPerspective(Finder item) async {
       await tester.tap(
         find.byKey(const ValueKey('git-history-branch-perspective-menu')),
       );
-      await tester.pumpAndSettle();
+      await settleMenu();
       await tester.ensureVisible(item);
       await tester.tap(item);
-      await tester.pumpAndSettle();
+      await settleMenu();
     }
 
     await selectPerspective(
       find.byKey(const ValueKey('git-history-head-perspective')),
     );
+    expect(find.text('Only Commit'), findsOneWidget);
+    final element = tester.element(find.byType(WorkspaceGitHistorySurface));
+    final surface = element.widget as WorkspaceGitHistorySurface;
+    final registry = ProviderScope.containerOf(
+      element,
+      listen: false,
+    ).read(mcpPreviewRegistryProvider);
+    expect(registry.snapshot(surface.workspace, surface.tab), isNotNull);
     final delayed = Completer<GitHistoryResult>();
     backend.gitHistoryResultQueue.add(delayed.future);
     await selectPerspective(
       find.widgetWithText(MenuItemButton, 'All Branches'),
     );
     expect(backend.gitHistoryResultQueue, isEmpty);
+    expect(find.text('Only Commit'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsWidgets);
+    expect(registry.snapshot(surface.workspace, surface.tab), isNull);
     await selectPerspective(find.widgetWithText(MenuItemButton, 'feature'));
+    await tester.pumpAndSettle();
     expect(repository.tabs.single.gitHistorySelectedRef, 'feature');
     expect(repository.tabs.single.gitHistoryAllBranches, isFalse);
     final historyCount = backend.calls

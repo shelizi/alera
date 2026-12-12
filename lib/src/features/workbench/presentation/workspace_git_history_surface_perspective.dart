@@ -55,16 +55,11 @@ extension _WorkspaceGitHistoryPerspective on _WorkspaceGitHistorySurfaceState {
     final generation = ++_perspectiveSelectionGeneration;
     final tabId = widget.tab.id;
     final path = _sourceControlScope.path;
-    // An older history page must not arrive under the newly selected label
-    // while merged-branch metadata for the new perspective is still loading.
-    ++_generation;
-    _mcpLoaded = false;
     _setSurfaceState(() {
       _allBranches = allBranches;
       _favoritesOnly = favoritesOnly;
       _selectedRef = selectedRef;
-      _hasMore = false;
-      _loadingMore = false;
+      _resetHistoryForReload();
     });
     // Queue durable intent before doing any potentially slow Git work.
     unawaited(
