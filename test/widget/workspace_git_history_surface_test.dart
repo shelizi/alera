@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
@@ -834,6 +835,137 @@ void main() {
     expect(find.text('Main 1'), findsOneWidget);
   });
 
+  testWidgets('older merged-target result cannot overwrite a newer selection', (
+    tester,
+  ) async {
+    const mainRef = GitHistoryItemRef(
+      id: 'refs/heads/main',
+      name: 'main',
+      revision: 'm1',
+      category: GitHistoryRefCategory.branches,
+    );
+    const featureRef = GitHistoryItemRef(
+      id: 'refs/heads/feature',
+      name: 'feature',
+      revision: 'f1',
+      category: GitHistoryRefCategory.branches,
+    );
+    const releaseRef = GitHistoryItemRef(
+      id: 'refs/heads/release',
+      name: 'release',
+      revision: 'r1',
+      category: GitHistoryRefCategory.branches,
+    );
+    final older = Completer<bool>();
+    final newer = Completer<bool>();
+    final backend = _DeferredMergedAncestorBackend()
+      ..sourceBranches = <String>['feature', 'main', 'release']
+      ..headBranch = 'main'
+      ..ancestorResults[('feature', 'main')] = false
+      ..ancestorResults[('release', 'main')] = false
+      ..ancestorResults[('main', 'release')] = false
+      ..releaseFeatureResults.addAll([older, newer])
+      ..gitHistoryResult = GitHistoryResult(
+        currentRef: mainRef,
+        baseRef: releaseRef,
+        items: <GitHistoryItem>[
+          gitHistoryCommit(
+            'm1',
+            parents: <String>[],
+            subject: 'Main Commit',
+            references: const <GitHistoryItemRef>[mainRef],
+          ),
+          gitHistoryCommit(
+            'f1',
+            parents: <String>[],
+            subject: 'Feature Commit',
+            references: const <GitHistoryItemRef>[featureRef],
+          ),
+          gitHistoryCommit(
+            'r1',
+            parents: <String>[],
+            subject: 'Release Commit',
+            references: const <GitHistoryItemRef>[releaseRef],
+          ),
+        ],
+        hasIncomingChanges: false,
+        hasOutgoingChanges: false,
+        hasMore: false,
+        limit: 200,
+      );
+    final repository = GitHistoryFakeWorkbenchRepository()
+      ..tabs.add(gitHistoryTab());
+    await pumpGitHistorySurface(
+      tester,
+      backend: backend,
+      repository: repository,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('git-history-merged-visibility-menu')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hide Merged Names'));
+    await tester.pumpAndSettle();
+    expect(find.text('feature'), findsOneWidget);
+
+    Future<void> selectTarget(String key) async {
+      final target = find.byKey(
+        const ValueKey<String>('git-history-merged-target-menu'),
+      );
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey<String>(key)));
+      await tester.pumpAndSettle();
+    }
+
+    await selectTarget('git-history-merged-target-release');
+    expect(backend.releaseFeatureResults, hasLength(1));
+    await selectTarget('git-history-merged-target-current');
+    await selectTarget('git-history-merged-target-release');
+    expect(backend.releaseFeatureResults, isEmpty);
+
+    newer.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.text('feature'), findsOneWidget);
+    expect(repository.tabs.single.gitHistoryMergedIntoRef, 'release');
+
+    older.complete(true);
+    await tester.pumpAndSettle();
+    expect(find.text('feature'), findsOneWidget);
+    expect(find.text('Feature Commit'), findsOneWidget);
+    expect(repository.tabs.single.gitHistoryMergedIntoRef, 'release');
+
+    await selectTarget('git-history-merged-target-current');
+    final pendingTarget = Completer<GitHistoryResult>();
+    backend.gitHistoryResultQueue.add(pendingTarget.future);
+    await selectTarget('git-history-merged-target-release');
+    expect(backend.gitHistoryResultQueue, isEmpty);
+    final ancestorCallCount = backend.calls
+        .where((call) => call.method == 'isAncestor')
+        .length;
+
+    await tester.tap(
+      find.byKey(const ValueKey('git-history-merged-visibility-menu')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show All'));
+    await tester.pumpAndSettle();
+    pendingTarget.complete(backend.gitHistoryResult);
+    await tester.pumpAndSettle();
+
+    expect(
+      backend.calls.where((call) => call.method == 'isAncestor'),
+      hasLength(ancestorCallCount),
+    );
+    expect(find.text('feature'), findsOneWidget);
+    expect(
+      repository.tabs.single.gitHistoryMergedBranchVisibility,
+      WorkspaceGitHistoryMergedBranchVisibility.showAll,
+    );
+  });
+
   testWidgets('merged target changes comparison without checkout', (
     tester,
   ) async {
@@ -1211,6 +1343,29 @@ void main() {
     expect(find.text('Copy Tag Name'), findsOneWidget);
     expect(find.text('Switch to Branch'), findsNothing);
   });
+}
+
+class _DeferredMergedAncestorBackend extends FakeGitBackend {
+  final releaseFeatureResults = <Completer<bool>>[];
+
+  @override
+  Future<bool> isAncestor({
+    required String path,
+    required String ancestorRef,
+    required String descendantRef,
+  }) async {
+    final fallback = await super.isAncestor(
+      path: path,
+      ancestorRef: ancestorRef,
+      descendantRef: descendantRef,
+    );
+    if (ancestorRef == 'feature' &&
+        descendantRef == 'release' &&
+        releaseFeatureResults.isNotEmpty) {
+      return releaseFeatureResults.removeAt(0).future;
+    }
+    return fallback;
+  }
 }
 
 Future<void> _switchBranchFromMenu(WidgetTester tester) async {

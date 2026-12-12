@@ -91,6 +91,7 @@ class _WorkspaceGitHistorySurfaceState
   late String? _mergedIntoRef = widget.tab.gitHistoryMergedIntoRef;
   Set<String> _mergedBranches = const <String>{};
   String? _mergedIntoRevision;
+  int _mergedBranchRefreshGeneration = 0;
   bool _loading = false;
   bool _loadingMore = false;
   bool _hasMore = false;

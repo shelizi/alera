@@ -115,10 +115,26 @@ extension _WorkspaceGitHistoryMergedFilters
   }
 
   Future<void> _refreshMergedBranchState() async {
-    final visibility = _mergedBranchVisibility;
-    final target = _mergedIntoRef ?? _currentBranch;
     if (!mounted) return;
-    if (!_allBranches ||
+    // A -> B -> A must not let the original A overwrite the newer snapshot.
+    // Disabling filtering also invalidates every outstanding request.
+    final generation = ++_mergedBranchRefreshGeneration;
+    final visibility = _mergedBranchVisibility;
+    final currentBranch = _currentBranch;
+    final target = _mergedIntoRef ?? currentBranch;
+    final allBranches = _allBranches;
+    final path = _sourceControlScope.path;
+    final branches = _branches;
+    bool isCurrent() =>
+        mounted &&
+        generation == _mergedBranchRefreshGeneration &&
+        path == _sourceControlScope.path &&
+        allBranches == _allBranches &&
+        visibility == _mergedBranchVisibility &&
+        target == (_mergedIntoRef ?? _currentBranch) &&
+        identical(branches, _branches);
+
+    if (!allBranches ||
         visibility == WorkspaceGitHistoryMergedBranchVisibility.showAll ||
         target == null ||
         target.trim().isEmpty) {
@@ -130,7 +146,6 @@ extension _WorkspaceGitHistoryMergedFilters
     }
 
     final backend = ref.read(gitBackendProvider);
-    final path = _sourceControlScope.path;
     String? targetRevision;
     try {
       final targetHistory = await backend.history(
@@ -150,7 +165,7 @@ extension _WorkspaceGitHistoryMergedFilters
           break;
         }
       }
-      targetRevision ??= target == _currentBranch
+      targetRevision ??= target == currentBranch
           ? targetHistory.currentRef?.revision
           : targetHistory.baseRef?.revision;
     } catch (_) {
@@ -158,8 +173,9 @@ extension _WorkspaceGitHistoryMergedFilters
       // fails; graph filtering will gracefully fall back to hiding labels.
     }
 
+    if (!isCurrent()) return;
     final merged = <String>{};
-    final candidates = _branches
+    final candidates = branches
         .where((branch) => branch != target)
         .toList(growable: false);
     const batchSize = 16;
@@ -180,16 +196,13 @@ extension _WorkspaceGitHistoryMergedFilters
           }
         }),
       );
+      if (!isCurrent()) return;
       for (final result in results) {
         if (result.isMerged) merged.add(result.branch);
       }
-      if (!mounted ||
-          visibility != _mergedBranchVisibility ||
-          target != (_mergedIntoRef ?? _currentBranch)) {
-        return;
-      }
     }
 
+    if (!isCurrent()) return;
     _setSurfaceState(() {
       _mergedBranches = Set<String>.unmodifiable(merged);
       _mergedIntoRevision = targetRevision;
