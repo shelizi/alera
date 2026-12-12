@@ -112,10 +112,69 @@ pub(super) fn test_session() -> Session {
 #[test]
 fn conpty_startup_cursor_query_is_detected_once_across_output_chunks() {
     let mut session = test_session();
+    let instance_id = session.instance_id();
+    let mut receipts = session.capture_test_write_receipts();
+    let (data, error) = session.filter_initial_conpty_cursor_query(b"prefix\x1b[".to_vec());
+    assert_eq!(data, b"prefix");
+    assert!(error.is_none());
+    assert!(receipts().is_none());
+    let (data, error) = session.filter_initial_conpty_cursor_query(b"6n suffix".to_vec());
+    assert_eq!(data, b" suffix");
+    assert!(error.is_none());
+    let (completion, bytes, deferred) = receipts().unwrap();
+    assert!(
+        matches!(completion, PtyWriteCompletion::ConPtyStartupCursorResponse {
+        session_instance_id
+    } if session_instance_id == instance_id)
+    );
+    assert_eq!(bytes, b"\x1b[1;1R");
+    assert!(deferred.is_empty());
+    let (data, error) = session.filter_initial_conpty_cursor_query(b"\x1b[6n".to_vec());
+    assert_eq!(data, b"\x1b[6n");
+    assert!(error.is_none());
+    assert!(receipts().is_none());
+}
 
-    assert!(!session.take_initial_conpty_cursor_query(b"prefix\x1b["));
-    assert!(session.take_initial_conpty_cursor_query(b"6n suffix"));
-    assert!(!session.take_initial_conpty_cursor_query(b"\x1b[6n"));
+#[cfg(windows)]
+#[test]
+fn conpty_startup_cursor_query_survives_full_input_queue() {
+    let mut session = test_session();
+    let mut receipts = session.capture_test_write_receipts();
+    for request_id in 0..INPUT_QUEUE_CAPACITY as i64 {
+        session
+            .queue_write(
+                PtyWriteCompletion::ClientRequest {
+                    client_id: 1,
+                    request_id,
+                },
+                b"user",
+            )
+            .unwrap();
+    }
+    let (data, error) = session.filter_initial_conpty_cursor_query(b"prefix\x1b[".to_vec());
+    assert_eq!(data, b"prefix");
+    assert!(error.is_none());
+    let (data, error) = session.filter_initial_conpty_cursor_query(b"6n suffix".to_vec());
+    assert_eq!(data, b"\x1b[6n suffix");
+    assert!(
+        error
+            .unwrap()
+            .wire_message()
+            .contains("terminal input queue is full")
+    );
+    for _ in 0..INPUT_QUEUE_CAPACITY {
+        let (completion, bytes, _) = receipts().unwrap();
+        assert!(matches!(
+            completion,
+            PtyWriteCompletion::ClientRequest { .. }
+        ));
+        assert_eq!(bytes, b"user");
+    }
+    // No delayed retry after admission failed, and no later query is eaten.
+    let (data, error) = session.filter_initial_conpty_cursor_query(b"\x1b[6n".to_vec());
+    assert_eq!(data, b"\x1b[6n");
+    assert!(error.is_none());
+    assert!(receipts().is_none());
 }
 
 #[test]

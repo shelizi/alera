@@ -57,15 +57,32 @@ runs:
       with:
         paths: ${{ inputs.submodules }}
 
-    # Pinned rather than `channel: stable`, so a Flutter release does not
-    # invalidate the SDK cache for every job on every platform at once,
-    # including the warm cache on main.
+    # Windows needs the upstream keyboard-state fix that is not yet in the
+    # shared stable pin. Keep the same explicit revision for CI and local
+    # Classic releases; other platforms retain the existing stable SDK.
+    - name: Resolve Windows Classic Flutter revision
+      id: windows-flutter
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $revision = (Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'tool/release/windows_classic_flutter_revision.txt') -Raw).Trim()
+        if ($revision -notmatch '^[0-9a-f]{40}$') { throw 'Invalid Windows Flutter pin.' }
+        "revision=$revision" >> $env:GITHUB_OUTPUT
+        "FLUTTER_PREBUILT_ENGINE_VERSION=$revision" >> $env:GITHUB_ENV
+
+    # Pinned on every platform, including the warm cache on main.
     - name: Setup Flutter
       uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
       with:
-        flutter-version: 3.47.2
-        channel: stable
+        flutter-version: ${{ runner.os == 'Windows' && steps.windows-flutter.outputs.revision || '3.47.2' }}
+        channel: ${{ runner.os == 'Windows' && 'master' || 'stable' }}
         cache: true
+
+    - name: Verify Windows Classic framework and engine
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        & (Join-Path $env:GITHUB_WORKSPACE 'tool/release/verify_windows_classic_flutter.ps1') -FlutterPath (Get-Command flutter).Source
 
     - name: Install Linux Flutter dependencies
       if: runner.os == 'Linux' && inputs.linux-toolchain == 'true'
