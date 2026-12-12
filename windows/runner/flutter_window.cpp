@@ -10,6 +10,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "flutter_view_message_guard.h"
+#include "startup_trace.h"
 #include "win32_app_menu.h"
 #include "win32_dark_mode.h"
 #include "win32_file_drag.h"
@@ -22,7 +23,9 @@ namespace {
 flutter::BinaryMessenger* g_shared_native_messenger = nullptr;
 
 void RegisterSharedEnginePlugins(flutter::PluginRegistry* registry) {
+  TraceClassicStartup("native.plugins.shared.begin");
   RegisterPlugins(registry);
+  TraceClassicStartup("native.plugins.shared.registered");
   auto registrar_ref =
       registry->GetRegistrarForPlugin("AleraRunnerNativeChannels");
   if (!registrar_ref) return;
@@ -53,6 +56,7 @@ FlutterWindow::FlutterWindow(const flutter::DartProject& project,
 FlutterWindow::~FlutterWindow() {}
 
 bool FlutterWindow::OnCreate() {
+  TraceClassicStartup("native.flutter_window.enter");
   if (!Win32Window::OnCreate()) {
     return false;
   }
@@ -65,29 +69,39 @@ bool FlutterWindow::OnCreate() {
     // Exactly one Engine hosts all main/Editor Flutter Views by default.
     // App channels bind to main HWND; their messenger is shared in the isolate.
     g_shared_native_messenger = nullptr;
+    TraceClassicStartup("native.engine.prepare.begin");
     MultiViewDesktopPrepareEngine(project_, GetHandle());
+    TraceClassicStartup("native.engine.prepare.ok");
+    TraceClassicStartup("native.view.create.begin");
     MultiViewDesktopCreateMainView(
         GetHandle(), frame.right - frame.left, frame.bottom - frame.top,
         RegisterSharedEnginePlugins);
+    TraceClassicStartup("native.view.create.returned");
     flutter_hwnd =
         MultiViewDesktopGetFlutterHwnd(MultiViewDesktopGetMainViewId());
     messenger = g_shared_native_messenger;
   } else {
     // Original single-view runner for detached child processes and the
     // explicit --alera-legacy-detached-tabs recovery option.
+    TraceClassicStartup("native.controller.create.begin");
     flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
         frame.right - frame.left, frame.bottom - frame.top, project_);
+    TraceClassicStartup("native.controller.create.returned");
     if (!flutter_controller_->engine() || !flutter_controller_->view()) {
       return false;
     }
+    TraceClassicStartup("native.plugins.single.begin");
     RegisterPlugins(flutter_controller_->engine());
+    TraceClassicStartup("native.plugins.single.registered");
     flutter_hwnd = flutter_controller_->view()->GetNativeWindow();
     messenger = flutter_controller_->engine()->messenger();
   }
   if (!flutter_hwnd || !::IsWindow(flutter_hwnd) || !messenger) {
+    TraceClassicStartup("native.view.invalid");
     return false;
   }
   SetChildContent(flutter_hwnd);
+  TraceClassicStartup("native.view.attached");
   flutter_view_hwnd_ = flutter_hwnd;
   flutter_view_ready_ = true;
   document_preview_.Attach(GetHandle(), flutter_hwnd, shared_engine_, messenger);
@@ -183,6 +197,7 @@ bool FlutterWindow::OnCreate() {
 
   if (!shared_engine_) {
     flutter_controller_->engine()->SetNextFrameCallback([&]() {
+      TraceClassicStartup("native.first_frame");
       this->Show();
     });
     // Flutter can complete the first frame before the "show window" callback
@@ -194,6 +209,7 @@ bool FlutterWindow::OnCreate() {
     this->Show();
   }
 
+  TraceClassicStartup("native.flutter_window.ready");
   return true;
 }
 

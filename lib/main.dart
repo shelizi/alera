@@ -21,6 +21,7 @@ import 'package:alera/src/shared/infra/logging/global_error_handlers.dart';
 import 'package:alera/src/shared/infra/logging/logging_provider_observer.dart';
 import 'package:alera/src/shared/infra/performance/performance_trace.dart';
 import 'package:alera/src/shared/infra/performance/primary_startup.dart';
+import 'package:alera/src/shared/infra/performance/startup_trace.dart';
 import 'package:alera/src/shared/infra/storage/drift_database.dart';
 import 'package:alera/src/shared/infra/storage/storage_providers.dart';
 import 'package:code_forge/code_forge.dart' as code_forge;
@@ -73,12 +74,18 @@ bool shouldUseSharedEngineTabsInvocation(
         (args.length == 1 && args.single == sharedEngineTabsCompatFlag));
 
 Future<void> main(List<String> args) async {
-  await runZonedGuarded<Future<void>>(() => _bootstrap(args), recordZoneError);
+  StartupTrace.instance.mark('main.enter');
+  await runZonedGuarded<Future<void>>(() => _bootstrap(args), (error, stack) {
+    StartupTrace.instance.mark('zone.error.${error.runtimeType}');
+    recordZoneError(error, stack);
+  });
 }
 
 Future<void> _bootstrap(List<String> args) async {
   AleraPerformanceTrace.startStartup();
+  StartupTrace.instance.mark('widgets.initialize.begin');
   WidgetsFlutterBinding.ensureInitialized();
+  StartupTrace.instance.mark('widgets.initialize.ok');
   AleraPerformanceTrace.mark('widgets_initialized');
 
   final detachedArgs = DetachedTabLaunchArguments.parse(args);
@@ -104,8 +111,9 @@ Future<void> _bootstrap(List<String> args) async {
   // Logging comes up before anything that can fail. It used to run after both
   // Rust initializations, so a failure in either went to a console a packaged
   // build does not have, and was lost.
-  await AppLogger.configure();
+  await StartupTrace.instance.measure('logger.configure', AppLogger.configure);
   installGlobalErrorHandlers();
+  StartupTrace.instance.mark('logger.handlers.installed');
 
   // Privacy portable build: do not initialize the Sentry SDK at all.
   await _startApp(
@@ -204,44 +212,42 @@ Future<void> _finishDetachedTabInitialization(
 }
 
 Future<void> _startApp({bool sharedEngineTabs = false}) async {
+  StartupTrace.instance.mark(
+    sharedEngineTabs ? 'primary.shared.begin' : 'primary.single.begin',
+  );
   // Both Rust engines and desktop window/SQLite restore are independent.
   // Do not serialize all three slow cold-start tasks before first Flutter
   // frame; detached Editor windows have already used the same safe pattern.
   final windowBootstrap =
       await initializePrimaryStartupDependencies<AppWindowBootstrapResult>(
-        initializeAleraRust: () => AleraPerformanceTrace.measureAsync(
-          'main_alera_rust_init',
-          () async {
-            await RustLib.init();
-            AleraPerformanceTrace.mark('alera_rust_initialized');
-          },
-        ),
-        initializeCodeForge: () => AleraPerformanceTrace.measureAsync(
-          'main_code_forge_rust_init',
-          () async {
-            await code_forge.RustLib.init();
-            AleraPerformanceTrace.mark('code_forge_rust_initialized');
-          },
-        ),
-        restoreWindow: () => AleraPerformanceTrace.measureAsync(
-          'main_window_database_restore',
-          () async {
-            final result = await bootstrapAppWindowBeforeRunApp();
-            AleraPerformanceTrace.mark('window_bootstrapped');
-            return result;
-          },
-        ),
+        initializeAleraRust: () =>
+            _traceStartupStep('main_alera_rust_init', () async {
+              await RustLib.init();
+              AleraPerformanceTrace.mark('alera_rust_initialized');
+            }),
+        initializeCodeForge: () =>
+            _traceStartupStep('main_code_forge_rust_init', () async {
+              await code_forge.RustLib.init();
+              AleraPerformanceTrace.mark('code_forge_rust_initialized');
+            }),
+        restoreWindow: () =>
+            _traceStartupStep('main_window_database_restore', () async {
+              final result = await bootstrapAppWindowBeforeRunApp();
+              AleraPerformanceTrace.mark('window_bootstrapped');
+              return result;
+            }),
         closeWindowOnFailure: (window) async {
           await window.database?.close();
         },
       );
   AleraPerformanceTrace.mark('primary_bootstrap_ready');
-  await AleraPerformanceTrace.measureAsync(
-    'main_ghostty_init',
-    initializeGhosttyVteWeb,
-  );
+  StartupTrace.instance.mark('primary.dependencies.ok');
+  await _traceStartupStep('main_ghostty_init', initializeGhosttyVteWeb);
   AleraPerformanceTrace.mark('ghostty_initialized');
   AleraPerformanceTrace.recordFirstFrame();
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    StartupTrace.instance.mark('primary.first_frame');
+  });
 
   Widget appScope(Widget child) => ProviderScope(
     observers: const <ProviderObserver>[LoggingProviderObserver()],
@@ -265,6 +271,7 @@ Future<void> _startApp({bool sharedEngineTabs = false}) async {
   );
 
   if (sharedEngineTabs) {
+    StartupTrace.instance.mark('primary.run_multi_app.begin');
     // All Flutter Views must share the *same* root ProviderScope. Creating a
     // ProviderScope per child would silently duplicate EditorSessionRegistry,
     // Rust-backed runtime state and the SQLite owner.
@@ -287,7 +294,15 @@ Future<void> _startApp({bool sharedEngineTabs = false}) async {
     );
   } else {
     // The custom appScope function wraps AleraApp with ProviderScope.
+    StartupTrace.instance.mark('primary.run_app.begin');
     runApp(appScope(const AleraApp()));
   }
   AleraPerformanceTrace.mark('run_app_called');
+  StartupTrace.instance.mark('primary.run_app.returned');
 }
+
+Future<T> _traceStartupStep<T>(String name, Future<T> Function() action) =>
+    StartupTrace.instance.measure(
+      name,
+      () => AleraPerformanceTrace.measureAsync(name, action),
+    );
