@@ -2,13 +2,20 @@ part of 'workspace_git_history_surface.dart';
 
 extension _WorkspaceGitHistoryPerspective on _WorkspaceGitHistorySurfaceState {
   Future<void> _loadBranchPerspectives() async {
+    final generation = ++_branchDiscoveryGeneration;
+    final tabId = widget.tab.id;
+    final path = _sourceControlScope.path;
+    bool isCurrent() =>
+        mounted &&
+        generation == _branchDiscoveryGeneration &&
+        tabId == widget.tab.id &&
+        path == _sourceControlScope.path;
     try {
       final backend = ref.read(gitBackendProvider);
-      final currentBranch = await backend.currentBranch(
-        _sourceControlScope.path,
-      );
-      final branches = await backend.listBranches(_sourceControlScope.path);
-      if (!mounted) return;
+      final currentBranch = await backend.currentBranch(path);
+      if (!isCurrent()) return;
+      final branches = await backend.listBranches(path);
+      if (!isCurrent()) return;
       final selectedBranchRef = _selectedRef == _headRef ? null : _selectedRef;
       final currentBranchRef = currentBranch == _headRef ? null : currentBranch;
       final mergedTargetRef = _mergedIntoRef == _headRef
@@ -55,6 +62,12 @@ extension _WorkspaceGitHistoryPerspective on _WorkspaceGitHistorySurfaceState {
     final generation = ++_perspectiveSelectionGeneration;
     final tabId = widget.tab.id;
     final path = _sourceControlScope.path;
+    bool isCurrent() =>
+        mounted &&
+        generation == _perspectiveSelectionGeneration &&
+        tabId == widget.tab.id &&
+        path == _sourceControlScope.path;
+    ++_mergedBranchRefreshGeneration;
     _setSurfaceState(() {
       _allBranches = allBranches;
       _favoritesOnly = favoritesOnly;
@@ -70,13 +83,13 @@ extension _WorkspaceGitHistoryPerspective on _WorkspaceGitHistorySurfaceState {
         selectedRef: selectedRef,
       ),
     );
+    // Reuse in-flight branch discovery so the latest selection gets the
+    // current inventory, without starting a second history load.
+    final discovery = _branchDiscovery;
+    if (discovery != null) await discovery;
+    if (!isCurrent()) return;
     await _refreshMergedBranchState();
-    if (!mounted ||
-        generation != _perspectiveSelectionGeneration ||
-        tabId != widget.tab.id ||
-        path != _sourceControlScope.path) {
-      return;
-    }
+    if (!isCurrent()) return;
     await _reload();
   }
 

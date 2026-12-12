@@ -62,11 +62,28 @@ List<GitHistoryItem> collapseGitHistoryOntoTargetLane(
 extension _WorkspaceGitHistoryMergedFilters
     on _WorkspaceGitHistorySurfaceState {
   Future<void> _initializeHistory() async {
-    await _loadBranchPerspectives();
-    await _refreshMergedBranchState();
-    if (mounted) {
-      await _reload();
+    if (!mounted) return;
+    final generation = ++_perspectiveSelectionGeneration;
+    final tabId = widget.tab.id;
+    final path = _sourceControlScope.path;
+    bool isCurrent() =>
+        mounted &&
+        generation == _perspectiveSelectionGeneration &&
+        tabId == widget.tab.id &&
+        path == _sourceControlScope.path;
+    ++_mergedBranchRefreshGeneration;
+    _setSurfaceState(_resetHistoryForReload);
+    final discovery = _loadBranchPerspectives();
+    _branchDiscovery = discovery;
+    await discovery;
+    if (identical(_branchDiscovery, discovery)) {
+      _branchDiscovery = null;
     }
+    // A newer perspective can await the same discovery and own the reload.
+    if (!isCurrent()) return;
+    await _refreshMergedBranchState();
+    if (!isCurrent()) return;
+    await _reload();
   }
 
   String get _mergedIntoLabel =>

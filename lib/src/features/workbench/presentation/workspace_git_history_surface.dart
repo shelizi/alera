@@ -93,6 +93,8 @@ class _WorkspaceGitHistorySurfaceState
   String? _mergedIntoRevision;
   int _mergedBranchRefreshGeneration = 0;
   int _perspectiveSelectionGeneration = 0;
+  int _branchDiscoveryGeneration = 0;
+  Future<void>? _branchDiscovery;
   bool _loading = false;
   bool _loadingMore = false;
   bool _hasMore = false;

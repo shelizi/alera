@@ -728,6 +728,115 @@ void main() {
     expect(find.text('Only Commit'), findsOneWidget);
   });
 
+  testWidgets('refresh discovery shares one load with the latest perspective', (
+    tester,
+  ) async {
+    final backend = _DeferredBranchDiscoveryBackend()
+      ..sourceBranches = <String>['main', 'feature']
+      ..gitHistoryResult = gitHistoryResult([
+        gitHistoryCommit('old', parents: [], subject: 'Before refresh'),
+      ]);
+    final repository = GitHistoryFakeWorkbenchRepository()
+      ..tabs.add(gitHistoryTab());
+    await pumpGitHistorySurface(
+      tester,
+      backend: backend,
+      repository: repository,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Before refresh'), findsOneWidget);
+    final element = tester.element(find.byType(WorkspaceGitHistorySurface));
+    final surface = element.widget as WorkspaceGitHistorySurface;
+    final registry = ProviderScope.containerOf(
+      element,
+      listen: false,
+    ).read(mcpPreviewRegistryProvider);
+    expect(registry.snapshot(surface.workspace, surface.tab), isNotNull);
+
+    final pending = Completer<List<String>>();
+    backend.branchResults.add(pending);
+    final oldHistoryCount = backend.calls
+        .where((call) => call.method == 'history')
+        .length;
+    final refresh = find.byTooltip('Refresh Commits');
+    await tester.tap(refresh);
+    await tester.pump();
+    expect(backend.branchResults, isEmpty);
+    expect(find.text('Before refresh'), findsNothing);
+    expect(registry.snapshot(surface.workspace, surface.tab), isNull);
+    expect(find.byType(CircularProgressIndicator), findsWidgets);
+    final branchCalls = backend.calls
+        .where((call) => call.method == 'listBranches')
+        .length;
+    await tester.tap(refresh, warnIfMissed: false);
+    await tester.pump();
+    expect(
+      backend.calls.where((call) => call.method == 'listBranches'),
+      hasLength(branchCalls),
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('git-history-branch-perspective-menu')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(
+      find.byKey(const ValueKey('git-history-head-perspective')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(repository.tabs.single.gitHistorySelectedRef, 'HEAD');
+    expect(
+      backend.calls.where((call) => call.method == 'history'),
+      hasLength(oldHistoryCount),
+    );
+    backend.gitHistoryResult = gitHistoryResult([
+      gitHistoryCommit('new', parents: [], subject: 'After refresh'),
+    ]);
+    pending.complete(['main', 'feature', 'release']);
+    await tester.pumpAndSettle();
+    final calls = backend.calls
+        .where((call) => call.method == 'history')
+        .toList();
+    expect(calls, hasLength(oldHistoryCount + 1));
+    expect(calls.last.args['baseRef'], 'HEAD');
+    expect(find.text('After refresh'), findsOneWidget);
+    expect(find.text('Before refresh'), findsNothing);
+    expect(
+      registry.snapshot(surface.workspace, surface.tab)?.text,
+      contains('After refresh'),
+    );
+  });
+
+  testWidgets('closing history stops unfinished branch discovery', (
+    tester,
+  ) async {
+    final pending = Completer<String>();
+    final backend = _DeferredBranchDiscoveryBackend()..headResults.add(pending);
+    final repository = GitHistoryFakeWorkbenchRepository()
+      ..tabs.add(gitHistoryTab());
+    await pumpGitHistorySurface(
+      tester,
+      backend: backend,
+      repository: repository,
+    );
+    await tester.pump();
+    expect(backend.headResults, isEmpty);
+    expect(
+      backend.calls.where((call) => call.method == 'listBranches'),
+      isEmpty,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    pending.complete('main');
+    await tester.pumpAndSettle();
+    expect(
+      backend.calls.where((call) => call.method == 'listBranches'),
+      isEmpty,
+    );
+    expect(backend.calls.where((call) => call.method == 'history'), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('hide merged names keeps commits and graph history visible', (
     tester,
   ) async {
@@ -1427,6 +1536,25 @@ void main() {
     expect(find.text('Copy Tag Name'), findsOneWidget);
     expect(find.text('Switch to Branch'), findsNothing);
   });
+}
+
+class _DeferredBranchDiscoveryBackend extends FakeGitBackend {
+  final branchResults = <Completer<List<String>>>[];
+  final headResults = <Completer<String>>[];
+
+  @override
+  Future<String> currentBranch(String path) async {
+    final fallback = await super.currentBranch(path);
+    if (headResults.isNotEmpty) return headResults.removeAt(0).future;
+    return fallback;
+  }
+
+  @override
+  Future<List<String>> listBranches(String path) async {
+    final fallback = await super.listBranches(path);
+    if (branchResults.isNotEmpty) return branchResults.removeAt(0).future;
+    return fallback;
+  }
 }
 
 class _DeferredMergedAncestorBackend extends FakeGitBackend {
