@@ -656,8 +656,29 @@ impl Session {
     }
 
     #[cfg(windows)]
-    pub(super) fn take_initial_conpty_cursor_query(&mut self, data: &[u8]) -> bool {
-        self.conpty_startup_cursor_query.take(data)
+    pub(super) fn filter_initial_conpty_cursor_query(
+        &mut self,
+        data: Vec<u8>,
+    ) -> (Vec<u8>, Option<HostError>) {
+        // The matcher and queue admission are synchronous. Keep the
+        // settled state across both success and definitive rejection.
+        let mut matcher = std::mem::take(&mut self.conpty_startup_cursor_query);
+        let instance_id = self.instance_id();
+        let result = matcher.filter(data, || {
+            self.queue_write(
+                PtyWriteCompletion::ConPtyStartupCursorResponse {
+                    session_instance_id: instance_id,
+                },
+                b"\x1b[1;1R",
+            )
+        });
+        self.conpty_startup_cursor_query = matcher;
+        result
+    }
+
+    #[cfg(windows)]
+    pub(super) fn finish_initial_conpty_cursor_query(&mut self) -> Vec<u8> {
+        self.conpty_startup_cursor_query.finish()
     }
 
     #[cfg(test)]

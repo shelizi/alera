@@ -222,6 +222,7 @@ if ([string]::IsNullOrWhiteSpace($CargoScratchDirectory)) {
 }
 $CargoScratchDirectory = [System.IO.Path]::GetFullPath($CargoScratchDirectory)
 $flutter = Resolve-FlutterExecutable
+$classicFlutterRevision = & (Join-Path $PSScriptRoot 'verify_windows_classic_flutter.ps1') -FlutterPath $flutter
 $rustup = Get-Command rustup.exe -ErrorAction SilentlyContinue
 if ($null -eq $rustup) {
     throw 'rustup.exe was not found. Install rustup and the pinned Alera Rust toolchain.'
@@ -256,6 +257,7 @@ $environmentNames = @(
     'RUSTUP_TOOLCHAIN',
     'RUSTC_WRAPPER',
     'GGML_CCACHE'
+    'FLUTTER_PREBUILT_ENGINE_VERSION'
 )
 $oldEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -275,6 +277,7 @@ try {
     Write-Host "Cargo scratch: $CargoScratchDirectory"
 
     $env:ALERA_FLAVOR = 'release'
+    $env:FLUTTER_PREBUILT_ENGINE_VERSION = $classicFlutterRevision
     $env:ALERA_CARGOKIT_TEMP_DIR = $CargoScratchDirectory
     $env:RUSTUP_TOOLCHAIN = $requiredRustToolchain
     $env:GGML_CCACHE = 'OFF'

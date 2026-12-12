@@ -71,7 +71,17 @@ impl ServerActor {
                 self.handle_pty_input_written(session_id, completion, error)
                     .await;
             }
-            PtyEvent::Exit(code) => self.handle_session_exit(session_id, code).await,
+            PtyEvent::Exit(code) => {
+                #[cfg(windows)]
+                if let Some(tail) = self
+                    .sessions
+                    .get_mut(&session_id)
+                    .map(Session::finish_initial_conpty_cursor_query)
+                {
+                    self.handle_pty_output(session_id.clone(), tail).await;
+                }
+                self.handle_session_exit(session_id, code).await;
+            }
         }
     }
 
@@ -80,24 +90,19 @@ impl ServerActor {
             return;
         }
         #[cfg(windows)]
-        let cursor_response_error = self.sessions.get_mut(&session_id).and_then(|session| {
-            if !session.take_initial_conpty_cursor_query(&data) {
-                return None;
-            }
-            let session_instance_id = session.instance_id();
-            session
-                .queue_write(
-                    PtyWriteCompletion::ConPtyStartupCursorResponse {
-                        session_instance_id,
-                    },
-                    b"\x1b[1;1R",
-                )
-                .err()
-                .map(|error| error.wire_message())
-        });
+        let (data, cursor_response_error) = {
+            let Some(session) = self.sessions.get_mut(&session_id) else {
+                return;
+            };
+            session.filter_initial_conpty_cursor_query(data)
+        };
         #[cfg(windows)]
-        if let Some(message) = cursor_response_error {
-            self.broadcast_terminal_error(&session_id, message);
+        if let Some(error) = cursor_response_error {
+            self.broadcast_terminal_error(&session_id, error.wire_message());
+        }
+
+        if data.is_empty() {
+            return;
         }
 
         let state = self.sessions.get_mut(&session_id).map(|session| {
