@@ -23,9 +23,12 @@ Future<AppWindowBootstrapResult> bootstrapAppWindowBeforeRunApp() async {
   final controller = WindowManagerAppWindowController();
   await trace.measure('window.title', () => controller.setTitle(kAleraAppName));
 
-  AleraDatabase? db;
+  final AleraDatabase db;
   try {
-    db = await trace.measure('window.database.open', openAleraDb);
+    db = await trace.measure<AleraDatabase>(
+      'window.database.open',
+      openAleraDb,
+    );
   } catch (error, stackTrace) {
     Logger('AppWindowBootstrap').warning(
       'failed to open database for app window restore',
