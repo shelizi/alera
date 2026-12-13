@@ -318,7 +318,11 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     _openFile(_matches[_selectedIndex].relativePath);
   }
 
-  void _openFile(String relativePath, {bool forceAlera = false}) {
+  void _openFile(
+    String relativePath, {
+    bool forceAlera = false,
+    bool beside = false,
+  }) {
     final workspace = ref.read(workbenchControllerProvider).activeWorkspace;
     if (workspace == null) return;
     // Queue Explorer reveal before closing; a later-mounted tab may consume it.
@@ -326,6 +330,18 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
         .read(workbenchControllerProvider.notifier)
         .revealInExplorer(workspace: workspace, relativePath: relativePath);
     Navigator.of(context).pop();
+    if (beside) {
+      unawaited(
+        ref
+            .read(workbenchControllerProvider.notifier)
+            .openFileTabBeside(
+              workspace: workspace,
+              relativePath: relativePath,
+              preview: true,
+            ),
+      );
+      return;
+    }
     if (forceAlera) {
       unawaited(
         ref
@@ -358,6 +374,14 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
                     ),
           ),
     );
+  }
+
+  bool _besideModifierPressed() {
+    final keyboard = HardwareKeyboard.instance;
+    final mac = Theme.of(context).platform == TargetPlatform.macOS;
+    return keyboard.isAltPressed &&
+        !keyboard.isShiftPressed &&
+        (mac ? keyboard.isMetaPressed : keyboard.isControlPressed);
   }
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
@@ -487,6 +511,12 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
                     color: AleraTokens.foregroundFaint,
                   ),
                 ),
+                Text(
+                  '${theme.platform == TargetPlatform.macOS ? 'Cmd+Option' : 'Ctrl+Alt'}+Click: ${context.tr('Open in Other Pane')}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AleraTokens.foregroundFaint,
+                  ),
+                ),
               ],
             ),
           ),
@@ -585,6 +615,10 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
                 : null,
             child: InkWell(
               onTap: () {
+                if (_besideModifierPressed()) {
+                  _openFile(match.relativePath, beside: true);
+                  return;
+                }
                 if (_handleQuickOpenModifiedSelection(index)) return;
                 setState(() {
                   _selectedIndex = index;

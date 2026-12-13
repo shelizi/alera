@@ -26,6 +26,48 @@ import 'package:alera/src/shared/infra/process/process_runner.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+    testWidgets('Quick Open modifier chord opens beside on $platform', (
+      tester,
+    ) async {
+      final workspace = _workspace('workspace-1', 'Main', '/repo/main');
+      final controller = _QuickOpenTestController(_state(workspace));
+      final launcher = _QuickOpenExternalEditorLauncher();
+      await _pumpQuickOpen(
+        tester,
+        controller: controller,
+        service: _QuickOpenFileService(entries: ['src/a.dart']),
+        platform: platform,
+        coordinator: WorkspaceFileOpenCoordinator(
+          externalEditorLauncher: launcher,
+          defaultTargetReader: () => CodeOpenTarget.external,
+        ),
+      );
+      await tester.tap(find.text('Open Quick Open'));
+      await tester.pumpAndSettle();
+      final mod = platform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      // Plain modifier clicks must continue to select multiple files.
+      await tester.sendKeyDownEvent(mod);
+      await tester.tap(find.text('src/a.dart'));
+      await tester.pumpAndSettle();
+      expect(controller.openedFiles, isEmpty);
+      expect(controller.openedBeside, isEmpty);
+      expect(find.text('Quick Open'), findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tap(find.text('src/a.dart'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyUpEvent(mod);
+      await tester.pumpAndSettle();
+      expect(controller.openedBeside, ['src/a.dart']);
+      expect(controller.openedPreviews, [true]);
+      expect(controller.openedFiles, isEmpty);
+      expect(launcher.fileRequests, isEmpty);
+      expect(find.text('Quick Open'), findsNothing);
+    });
+  }
+
   testWidgets('Ctrl+P uses compact rows and expands only for wrapped names', (
     tester,
   ) async {
@@ -822,6 +864,7 @@ Future<void> _pumpQuickOpen(
   required _QuickOpenTestController controller,
   required _QuickOpenFileService service,
   FocusNode? anchorFocus,
+  TargetPlatform? platform,
   WorkspaceFileOpenCoordinator? coordinator,
   WorkspaceFolderOpener? folderOpener,
   _QuickOpenExternalEditorLauncher? externalEditorLauncher,
@@ -858,6 +901,7 @@ Future<void> _pumpQuickOpen(
         ),
       ],
       child: MaterialApp(
+        theme: ThemeData(platform: platform),
         home: Scaffold(
           body: Focus(
             focusNode: anchorFocus,
@@ -1178,6 +1222,7 @@ class _QuickOpenFileService({
 class _QuickOpenTestController(final WorkbenchState _seed)
     extends WorkbenchController {
   final List<String> openedFiles = <String>[];
+  final List<String> openedBeside = <String>[];
   final List<bool> openedPreviews = <bool>[];
   final List<String> movedFileTabs = <String>[];
 
@@ -1195,6 +1240,25 @@ class _QuickOpenTestController(final WorkbenchState _seed)
 
   @override
   Future<void> bootstrap() async {}
+
+  @override
+  Future<WorkspaceTabRecord> openFileTabBeside({
+    required Workspace workspace,
+    required String relativePath,
+    bool preview = false,
+  }) async {
+    openedBeside.add(relativePath);
+    openedPreviews.add(preview);
+    final now = DateTime.utc(2026);
+    return WorkspaceTabRecord(
+      id: 'beside-${openedBeside.length}',
+      workspaceId: workspace.id,
+      kind: .editor,
+      title: relativePath,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
 
   @override
   Future<WorkspaceTabRecord> openFileTab({

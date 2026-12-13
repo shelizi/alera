@@ -55,6 +55,16 @@ mixin _WorkbenchControllerFileTabs
     preview: preview,
   );
 
+  Future<WorkspaceTabRecord> openFileTabBeside({
+    required Workspace workspace,
+    required String relativePath,
+    bool preview = false,
+  }) => _tabLayoutOwner.openFileTabBeside(
+    workspace: workspace,
+    relativePath: relativePath,
+    preview: preview,
+  );
+
   Future<WorkspaceTabRecord> openGitDiffTab({
     required Workspace workspace,
     String? relativePath,

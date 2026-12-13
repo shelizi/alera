@@ -1,6 +1,114 @@
 part of 'workbench_controller_test.dart';
 
 void _registerWorkbenchControllerPreviewTabTests() {
+  test(
+    'beside open creates a split without replacing the source preview',
+    () async {
+      await _controller.bootstrap();
+      final workspace = await _selectMainWorkspace(_controller, _harness);
+      final source = await _controller.openFileTab(
+        workspace: workspace,
+        relativePath: 'lib/a.dart',
+        preview: true,
+      );
+      final before = _controller.state.layoutFor(workspace.id)!;
+      final sourceGroup = before.groupIdForTab(source.id)!;
+      final beside = await _controller.openFileTabBeside(
+        workspace: workspace,
+        relativePath: 'lib/b.dart',
+        preview: true,
+      );
+      await _flush();
+      final layout = _controller.state.layoutFor(workspace.id)!;
+      expect(layout.paneGroupIds, hasLength(before.paneGroupIds.length + 1));
+      expect(layout.root.axis, WorkbenchSplitAxis.horizontal);
+      expect(layout.groupIdForTab(source.id), sourceGroup);
+      expect(layout.groupIdForTab(beside.id), isNot(sourceGroup));
+      expect(beside.id, isNot(source.id));
+      expect(
+        _controller.state
+            .tabsFor(workspace.id)
+            .singleWhere((tab) => tab.id == source.id)
+            .filePath,
+        'lib/a.dart',
+      );
+    },
+  );
+
+  test(
+    'beside open reuses only destination tabs and preserves source edits',
+    () async {
+      await _controller.bootstrap();
+      final workspace = await _selectMainWorkspace(_controller, _harness);
+      final source = await _controller.openFileTab(
+        workspace: workspace,
+        relativePath: 'lib/shared.dart',
+        preview: true,
+      );
+      final registry = _harness.container.read(editorSessionRegistryProvider);
+      final document = registry.documentFor(source.id);
+      document.loadedText = 'original';
+      document.currentText = 'unsaved source';
+      final sourceGroup = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(source.id)!;
+      final split = await _controller.splitWorkbenchGroupWithTerminal(
+        workspace: workspace,
+        groupId: sourceGroup,
+        zone: .right,
+      );
+      final destination = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(split.id)!;
+      _controller.setActiveWorkspaceTab(
+        workspaceId: workspace.id,
+        groupId: sourceGroup,
+        tabId: source.id,
+      );
+      final first = await _controller.openFileTabBeside(
+        workspace: workspace,
+        relativePath: 'lib/shared.dart',
+        preview: true,
+      );
+      expect(first.id, isNot(source.id));
+      expect(
+        _controller.state.layoutFor(workspace.id)!.groupIdForTab(first.id),
+        destination,
+      );
+      _controller.setActiveWorkspaceTab(
+        workspaceId: workspace.id,
+        groupId: sourceGroup,
+        tabId: source.id,
+      );
+      final again = await _controller.openFileTabBeside(
+        workspace: workspace,
+        relativePath: 'lib/shared.dart',
+        preview: true,
+      );
+      expect(again.id, first.id);
+      expect(registry.isDirty(source.id), isTrue);
+      expect(document.currentText, 'unsaved source');
+      _controller.setActiveWorkspaceTab(
+        workspaceId: workspace.id,
+        groupId: sourceGroup,
+        tabId: source.id,
+      );
+      final next = await _controller.openFileTabBeside(
+        workspace: workspace,
+        relativePath: 'guide.md',
+        preview: true,
+      );
+      expect(next.id, first.id);
+      expect(next.kind, WorkspaceTabKind.markdownViewer);
+      expect(
+        _controller.state.layoutFor(workspace.id)!.groupIdForTab(source.id),
+        sourceGroup,
+      );
+      expect(registry.isDirty(source.id), isTrue);
+      expect(document.currentText, 'unsaved source');
+    },
+  );
+
   test('opening another explorer file replaces the preview tab', () async {
     await _controller.bootstrap();
     final workspace = await _selectMainWorkspace(_controller, _harness);
