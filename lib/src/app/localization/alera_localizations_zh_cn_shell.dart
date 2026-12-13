@@ -237,6 +237,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Operation is unsupported': '不支持此操作',
   'Item not found': '找不到项目',
   'Quick Open': '快速打开',
+  'Open in Other Pane': '在另一个窗格打开',
   'Search workspace files': '搜索工作区文件',
   'Include Git-ignored files': '包含 Git 忽略的文件',
   'Use Up and Down to navigate, Enter to open, or Escape to close.':

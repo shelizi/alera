@@ -240,6 +240,7 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Operation is unsupported': 'この操作はサポートされていません',
   'Item not found': '項目が見つかりません',
   'Quick Open': 'クイックオープン',
+  'Open in Other Pane': '別のペインで開く',
   'Search workspace files': 'ワークスペースのファイルを検索',
   'Include Git-ignored files': 'Git で無視されたファイルを含める',
   'Use Up and Down to navigate, Enter to open, or Escape to close.':
