@@ -10,12 +10,53 @@ fn denied() -> HostError {
 }
 
 impl ServerActor {
+    /// Management has its own live Host-minted origin, not a synthetic PTY.
+    pub(super) async fn verified_management_mcp_origin(
+        &self,
+        client_id: u64,
+        payload: &Value,
+    ) -> HostResult<(String, String)> {
+        self.require_auth(client_id)?;
+        if !self.clients.get(&client_id).is_some_and(|c|
+            c.kind == ClientKind::Local && c.local_role == LocalClientRole::Cli)
+            || payload.get("sessionId").is_some()
+        {
+            return Err(denied());
+        }
+        let generation = payload["generation"].as_str().ok_or_else(denied)?;
+        let capability = payload["capability"].as_str().ok_or_else(denied)?;
+        if !self.management_agent.authorize_mcp(generation, capability, false) {
+            return Err(denied());
+        }
+        let workspace = match payload.get("workspaceId") {
+            None => String::new(),
+            Some(value) => {
+                let id = value.as_str().filter(|s| !s.is_empty() && s.len() <= 128)
+                    .ok_or_else(denied)?;
+                let active = self.runtime_store.find_workspace(id).await
+                    .map_err(|_| denied())?
+                    .is_some_and(|w| w.status == alera_core::runtime::WorkspaceStatus::Active
+                        && w.archived_at.is_none());
+                if !active { return Err(denied()); }
+                id.to_owned()
+            }
+        };
+        if !self.management_agent.authorize_mcp(generation, capability, true) {
+            return Err(denied());
+        }
+        Ok((generation.to_owned(), workspace))
+    }
+
     pub(super) async fn handle_management_mcp_request(
         &mut self,
         client_id: u64,
         request_type: &str,
         payload: &Value,
     ) -> HostResult<Value> {
+        if request_type == "managementMcp.scope" {
+            let (generation, workspace) = self.verified_management_mcp_origin(client_id, payload).await?;
+            return Ok(json!({"authorized":true,"generation":generation,"workspaceId":workspace}));
+        }
         self.require_auth(client_id)?;
         if !self
             .clients
@@ -48,7 +89,7 @@ impl ServerActor {
             let extra =
                 ExtraRequest::parse(name, &payload["arguments"]).map_err(HostError::format)?;
             return self
-                .handle_management_extra_request(generation, token, extra)
+                .handle_management_extra_request(client_id, generation, token, extra)
                 .await;
         };
         let query =
@@ -115,7 +156,7 @@ mod tests {
             .handle_management_mcp_request(1, "managementMcp.catalog", &proof)
             .await
             .unwrap();
-        assert_eq!(catalog["tools"].as_array().unwrap().len(), 13);
+        assert_eq!(catalog["tools"].as_array().unwrap().len(), 32);
         let mut call = proof.clone();
         call["tool"] = json!("alera.list_projects");
         call["arguments"] = json!({});

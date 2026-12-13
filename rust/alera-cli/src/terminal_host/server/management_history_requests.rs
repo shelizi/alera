@@ -593,6 +593,9 @@ mod tests {
         )
         .await;
         let (generation, token) = actor.management_agent.test_capability();
+        let mut prefs = actor.runtime_store.management_preferences().await.unwrap();
+        prefs.preferences.history_search_enabled = false;
+        actor.runtime_store.compare_and_set_management_preferences(prefs.revision, prefs.preferences).await.unwrap();
         let payload = json!({"generation":generation,"capability":token,"tool":"alera.search_agent_sessions","arguments":{"text":"Windows"}});
         assert!(actor
             .management_agent

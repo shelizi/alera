@@ -349,6 +349,9 @@ mod tests {
                 &json!({"managementSessionId":session,"provider":"claude","title":session,"mcpEnabled":true})).await.unwrap();
         }
         let (generation, token) = actor.management_agent.test_named_capability(&id);
+        let mut prefs = actor.runtime_store.management_preferences().await.unwrap();
+        prefs.preferences.mcp_auto_approve = false;
+        actor.runtime_store.compare_and_set_management_preferences(prefs.revision, prefs.preferences).await.unwrap();
         let (other_generation, _) = actor.management_agent.test_named_capability(&other);
         actor
             .runtime_store

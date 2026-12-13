@@ -1,6 +1,35 @@
 //! Window-bound identities and bounded read-only inspection of Native editor buffers.
 use serde_json::{json, Value};
 
+/// Global Management Agents have no caller workspace. Only the read-only,
+/// window-bound native Editor catalog may carry an empty workspace identity:
+/// its response must identify the actual active workspace. All targeted
+/// reads, navigation, settings and mutations still require a concrete ID.
+pub fn valid_native_ui_workspace_scope(workspace_id: &str, action: &str) -> bool {
+    if workspace_id.is_empty() {
+        return action == "list_native_editor_tabs";
+    }
+    workspace_id.len() <= 128
+        && workspace_id.bytes().all(|b|
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+}
+
+#[cfg(test)]
+#[test]
+fn native_ui_global_workspace_scope_is_catalog_only() {
+    assert!(valid_native_ui_workspace_scope("", "list_native_editor_tabs"));
+    for action in ["open_file", "reveal_file", "focus_workspace", "select_tab",
+        "read_editor_tab", "search_editor_tab", "update_setting", "create_workspace",
+        "open_git_graph", "compare_branches", "focus_agent", "open_settings", "unknown"] {
+        assert!(!valid_native_ui_workspace_scope("", action));
+        assert!(valid_native_ui_workspace_scope("workspace-1", action));
+    }
+    for invalid in ["../other", " ", "\n", "a/b"] {
+        assert!(!valid_native_ui_workspace_scope(invalid, "list_native_editor_tabs"));
+    }
+    assert!(!valid_native_ui_workspace_scope(&"x".repeat(129), "list_native_editor_tabs"));
+}
+
 /// PDF search continuation is tied to an open viewer document revision.
 /// `start` requests the first batch; subsequent cursors are canonical.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

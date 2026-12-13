@@ -551,6 +551,7 @@ impl AcpProcess {
             "ALERA_PROJECT_ID",
             "ALERA_MANAGEMENT_MCP_TOKEN",
             "ALERA_MANAGEMENT_MCP_GENERATION",
+            crate::management_mcp::COMPAT_ENV,
             "ALERA_RUNTIME_DIR",
         ] {
             command.env_remove(key);

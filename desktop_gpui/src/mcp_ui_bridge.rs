@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_LINE_BYTES: usize = 16 * 1024;
 
@@ -49,7 +49,7 @@ pub fn parse_native_ui_event(value: &Value, window_id: &str) -> Option<NativeMcp
             let action = command.get("action")?.as_str()?;
             let arguments = command.get("arguments")?;
             if !valid_id(request_id)
-                || !valid_id(workspace_id)
+                || !alera_core::mcp_editor::valid_native_ui_workspace_scope(workspace_id, action)
                 || !valid_id(action)
                 || !arguments.is_object()
             {
@@ -93,6 +93,50 @@ pub fn matching_host_tab_handle<'a>(
                 })
         })
         .map(|session| session.handle.as_str())
+}
+
+/// A freshly created Host terminal may not have reached the window's
+/// asynchronous session inventory yet. Bound the wait below the Host's
+/// 13-second MCP UI deadline and never replay across a workspace generation.
+pub struct PendingNativeMcpTerminalFocus {
+    pub command: NativeMcpUiCommand,
+    generation: u64,
+    deadline: Instant,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum NativeMcpTerminalFocusReadiness {
+    Wait,
+    Ready,
+    Refused(&'static str),
+}
+
+impl PendingNativeMcpTerminalFocus {
+    pub fn new(command: NativeMcpUiCommand, generation: u64, now: Instant) -> Self {
+        Self {
+            command,
+            generation,
+            deadline: now + Duration::from_secs(7),
+        }
+    }
+
+    pub fn readiness(
+        &self,
+        generation: u64,
+        now: Instant,
+        inventory_stale: bool,
+        sessions: &[TerminalSession],
+    ) -> NativeMcpTerminalFocusReadiness {
+        if self.generation != generation {
+            NativeMcpTerminalFocusReadiness::Refused("not_visible")
+        } else if now >= self.deadline {
+            NativeMcpTerminalFocusReadiness::Refused("tab_missing")
+        } else if !inventory_stale && matching_host_tab_handle(&self.command, sessions).is_some() {
+            NativeMcpTerminalFocusReadiness::Ready
+        } else {
+            NativeMcpTerminalFocusReadiness::Wait
+        }
+    }
 }
 
 /// A fresh MCP editor tab may be created only when the path has no existing
@@ -331,6 +375,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn delayed_terminal_focus_waits_for_exact_live_inventory_and_expires() {
+        let now = Instant::now();
+        let command = NativeMcpUiCommand {
+            request_id: "req-focus".into(),
+            workspace_id: "ws1".into(),
+            action: "focus_agent".into(),
+            arguments: json!({"tabId":"tab1","handle":"agent-verified"}),
+        };
+        let pending = PendingNativeMcpTerminalFocus::new(command, 7, now);
+        let mut agent = TerminalSession {
+            handle: "agent-verified".into(),
+            workspace_id: "ws1".into(),
+            tab_id: "tab1".into(),
+            running: true,
+            agent_type: Some("agy".into()),
+            agent_state: None,
+            interrupted: false,
+            agent_state_started_at: None,
+            agent_updated_at: None,
+            agent_context: None,
+            builtin_mcp_status: None,
+        };
+        use NativeMcpTerminalFocusReadiness::*;
+        assert_eq!(pending.readiness(7, now, false, &[]), Wait);
+        assert_eq!(pending.readiness(7, now, true, &[agent.clone()]), Wait);
+        assert_eq!(pending.readiness(7, now, false, &[agent.clone()]), Ready);
+        agent.handle = "different-agent".into();
+        assert_eq!(pending.readiness(7, now, false, &[agent.clone()]), Wait);
+        agent.handle = "agent-verified".into();
+        agent.agent_type = None;
+        assert_eq!(pending.readiness(7, now, false, &[agent.clone()]), Wait);
+        agent.agent_type = Some("agy".into());
+        agent.running = false;
+        assert_eq!(pending.readiness(7, now, false, &[agent.clone()]), Wait);
+        agent.running = true;
+        assert_eq!(pending.readiness(8, now, false, &[agent.clone()]), Refused("not_visible"));
+        assert_eq!(pending.readiness(7, now + Duration::from_secs(7), false, &[agent]), Refused("tab_missing"));
+    }
+
+    #[test]
     fn mcp_open_new_creates_only_a_fresh_file_tab_never_reuses_existing() {
         assert_eq!(native_mcp_file_open_requires_new("reuse", false), Ok(false));
         assert_eq!(native_mcp_file_open_requires_new("reuse", true), Ok(false));
@@ -384,6 +468,26 @@ mod tests {
             Some(NativeMcpUiEvent::Ready)
         ));
         assert!(parse_native_ui_event(&json!({"kind":"command","payload":{"requestId":"../bad", "windowId":"native-a","workspaceId":"ws_1","action":"open_file","arguments":{}}}),"native-a").is_none());
+    }
+
+    #[test]
+    fn native_mcp_ui_accepts_workspace_free_catalog_only() {
+        let catalog = json!({"kind":"command","payload":{
+            "requestId":"catalog","windowId":"native-a","workspaceId":"",
+            "action":"list_native_editor_tabs","arguments":{}
+        }});
+        assert!(matches!(parse_native_ui_event(&catalog, "native-a"),
+            Some(NativeMcpUiEvent::Command(NativeMcpUiCommand {workspace_id, action, ..}))
+                if workspace_id.is_empty() && action == "list_native_editor_tabs"));
+        assert!(parse_native_ui_event(&catalog, "native-b").is_none());
+        for action in ["open_file", "read_editor_tab", "select_tab", "update_setting"] {
+            let mut invalid = catalog.clone();
+            invalid["payload"]["action"] = json!(action);
+            assert!(parse_native_ui_event(&invalid, "native-a").is_none());
+        }
+        let mut invalid = catalog.clone();
+        invalid["payload"]["workspaceId"] = json!("../bad");
+        assert!(parse_native_ui_event(&invalid, "native-a").is_none());
     }
 
     #[test]

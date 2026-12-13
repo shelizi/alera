@@ -32,7 +32,10 @@ fn command_for_window(value: &Value, window_id: &str) -> Option<(String, Value)>
     if object.len() != 5
         || object.get("windowId")?.as_str()? != window_id
         || object.get("arguments")?.as_object().is_none()
-        || !valid_ui_id(object.get("workspaceId")?.as_str()?)
+        || !alera_core::mcp_editor::valid_native_ui_workspace_scope(
+            object.get("workspaceId")?.as_str()?,
+            object.get("action")?.as_str()?,
+        )
         || !valid_ui_id(object.get("action")?.as_str()?)
     {
         return None;
@@ -302,6 +305,25 @@ mod tests {
             &pending
         )
         .is_err());
+    }
+
+    #[test]
+    fn native_bridge_preserves_global_catalog_but_not_empty_targeted_commands() {
+        let catalog = json!({
+            "requestId":"catalog","windowId":"native-one","workspaceId":"",
+            "action":"list_native_editor_tabs","arguments":{}
+        });
+        let (_, forwarded) = command_for_window(&catalog, "native-one").unwrap();
+        assert_eq!(forwarded, catalog);
+        assert!(command_for_window(&catalog, "native-two").is_none());
+        let mut invalid = catalog.clone();
+        invalid["action"] = json!("open_file");
+        assert!(command_for_window(&invalid, "native-one").is_none());
+        invalid["action"] = json!("read_editor_tab");
+        assert!(command_for_window(&invalid, "native-one").is_none());
+        invalid["action"] = json!("list_native_editor_tabs");
+        invalid["workspaceId"] = json!("../bad");
+        assert!(command_for_window(&invalid, "native-one").is_none());
     }
 
     #[test]
