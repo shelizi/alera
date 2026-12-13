@@ -209,4 +209,38 @@ void _registerXtermRuntimeClipboardTests() {
 
     expect(clipboard.writes, <String>['selected']);
   });
+
+  test('copy-on-select trims padding spaces at hard line breaks', () async {
+    final clipboard = _FakeTerminalClipboard();
+    final runtime = XtermTerminalRuntime(
+      terminalClipboard: clipboard,
+      initialSettings: TerminalSettings.defaults.copyWith(
+        clipboardOnSelect: true,
+      ),
+      ptySessionFactory: _FakeTerminalPtySessionFactory(),
+      shellLaunchesBuilder: () => <GhosttyTerminalShellLaunch>[
+        _launch('shell', shell: '/bin/sh'),
+      ],
+    );
+    addTearDown(runtime.dispose);
+    final session = runtime.sessionFor(workspace: _workspace(), tab: _tab());
+    // ConPTY and TUIs can pad hard lines with literal spaces. Preserve
+    // indentation, interior whitespace and blank lines when copying.
+    final pad = ' ' * 30;
+    writeTerminalOutputForTesting(
+      session,
+      'First line$pad\r\n$pad\r\n  indented  text$pad\r\n$pad\r\nLast$pad',
+    );
+
+    selectTerminalRangeForTesting(
+      session,
+      const xterm.CellOffset(0, 0),
+      const xterm.CellOffset(4, 4),
+    );
+    await Future.pause(const Duration(milliseconds: 120));
+
+    expect(clipboard.writes, <String>[
+      'First line\n\n  indented  text\n\nLast',
+    ]);
+  });
 }
