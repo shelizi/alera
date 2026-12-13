@@ -12,12 +12,15 @@ const initialize=(version='2025-06-18')=>request(1,'initialize',{protocolVersion
 const ready={jsonrpc:'2.0',method:'notifications/initialized'};
 const list=(id=2)=>request(id,'tools/list');
 const call=(id=3,args={})=>request(id,'tools/call',{name:'diagnostic_ping',arguments:args});
-function run(input){
+function run(input,catalog=null,isolatedAlias=null){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'alera-mcp-fixture-'));
   try{
     const marker=path.join(dir,'evidence.txt');
     const bytes=Array.isArray(input)?Buffer.from(input.map(r=>JSON.stringify(r)).join('\n')+'\n'):input;
-    const result=spawnSync(process.execPath,[fixture,marker,nonce],{input:bytes,encoding:'utf8',timeout:10000,maxBuffer:256*1024,windowsHide:true});
+    const args=[fixture,marker,nonce];
+    if(catalog){const file=path.join(dir,'catalog.json');fs.writeFileSync(file,JSON.stringify(catalog));args.push(file);}
+    if(isolatedAlias)args.push(isolatedAlias);
+    const result=spawnSync(process.execPath,args,{input:bytes,encoding:'utf8',timeout:10000,maxBuffer:256*1024,windowsHide:true});
     if(result.error)throw result.error;
     return {status:result.status,rows:result.stdout.trim().split('\n').filter(Boolean).map(JSON.parse),
       evidence:fs.existsSync(marker)?fs.readFileSync(marker,'utf8').trim().split('\n'):[]};
@@ -30,6 +33,30 @@ test('normal negotiated handshake, listing and exact tool result',()=>{
   assert.equal(r.rows[0].result.protocolVersion,'2025-06-18');
   assert.equal(r.rows[1].result.tools[0].name,'diagnostic_ping');
   assert.equal(r.rows[2].result.content[0].text,nonce);
+  assert.deepEqual(r.evidence,['initialize','initialized','tools/list','tools/call:'+nonce]);
+});
+test('production-catalog mode allows only exact synthetic terminal lookup',()=>{
+  const schema={type:'object',properties:{limit:{type:'integer'}},additionalProperties:false};
+  const tools=[{name:'alera_list_terminals',inputSchema:schema,parameters:schema},...Array.from({length:31},(_,i)=>({name:'other_'+i,inputSchema:{type:'object'}}))];
+  const r=run([initialize(),ready,list(),request(3,'tools/call',{name:'other_0',arguments:{}}),request(4,'tools/call',{name:'alera_list_terminals',arguments:{}}),request(5,'tools/call',{name:'alera_list_terminals',arguments:{limit:1}})],{tools});
+  assert.equal(r.status,0);
+  assert.deepEqual(r.rows[1].result.tools,tools);
+  assert.deepEqual(r.rows.slice(2,4).map(x=>x.error.code),[-32602,-32602]);
+  assert.equal(r.rows[4].result.content[0].text,nonce);
+  assert.deepEqual(r.evidence,['initialize','initialized','tools/list','tools/call:'+nonce]);
+});
+test('approval-scoped synthetic alias accepts only one exact listed query',()=>{
+  const alias='alera_list_terminals_test_fedcba9876543210';
+  const catalog={tools:[{name:alias,inputSchema:{type:'object',properties:{limit:{type:'integer'}},additionalProperties:false}}]};
+  const query=(id,name=alias,args={limit:1})=>request(id,'tools/call',{name,arguments:args});
+  const r=run([initialize(),ready,query(2),list(3),query(4,'alera_list_terminals'),query(5,alias,{limit:2}),query(6),query(7)],catalog,alias);
+  assert.equal(r.status,0);
+  assert.equal(r.rows[1].error.code,-32600);
+  assert.equal(r.rows[2].result.tools[0].name,alias);
+  assert.equal(r.rows[3].error.code,-32602);
+  assert.equal(r.rows[4].error.code,-32602);
+  assert.equal(r.rows[5].result.content[0].text,nonce);
+  assert.equal(r.rows[6].error.code,-32600);
   assert.deepEqual(r.evidence,['initialize','initialized','tools/list','tools/call:'+nonce]);
 });
 test('supported protocol and fallback for unknown requested version',()=>{

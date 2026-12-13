@@ -1,4 +1,64 @@
 {
+  "Use Alera MCP directly": [
+    "直接使用 Alera MCP",
+    "直接使用 Alera MCP",
+    "Alera MCP を直接使用"
+  ],
+  "Alera MCP direct use: On": [
+    "Alera MCP 直接使用：開啟",
+    "Alera MCP 直接使用：开启",
+    "Alera MCP 直接使用：オン"
+  ],
+  "Alera MCP direct use: Off": [
+    "Alera MCP 直接使用：關閉",
+    "Alera MCP 直接使用：关闭",
+    "Alera MCP 直接使用：オフ"
+  ],
+  "Automatically allow known Alera MCP tools and apply validated actions. Other tools keep their own permissions.": [
+    "自動允許已知 Alera MCP 工具並執行通過檢核的操作；其他工具維持各自權限。",
+    "自动允许已知 Alera MCP 工具并执行通过校验的操作；其他工具保留各自权限。",
+    "既知の Alera MCP ツールを自動許可し、検証済みの操作を実行します。他のツールの権限は変更しません。"
+  ],
+  "Pi needs an explicit Pi SDK installation and the ACP adapter. Install @earendil-works/pi-coding-agent (>=1.3.0 <2) alongside @openma/pi-acp, sign in with Pi, then test the saved adapter.": [
+    "Pi 需要明確安裝 Pi SDK 與 ACP 橋接器。請一併安裝 @earendil-works/pi-coding-agent（>=1.3.0 <2）及 @openma/pi-acp，使用 Pi 登入後再測試已儲存的橋接器。",
+    "Pi 需要显式安装 Pi SDK 与 ACP 适配器。请同时安装 @earendil-works/pi-coding-agent（>=1.3.0 <2）及 @openma/pi-acp，使用 Pi 登录后再测试已保存的适配器。",
+    "Pi SDK と ACP アダプターを明示的にインストールしてください。@earendil-works/pi-coding-agent（>=1.3.0 <2）と @openma/pi-acp を用意し、Pi にログインしてから保存済みアダプターをテストしてください。"
+  ],
+  "Operation history": [
+    "操作紀錄",
+    "操作记录",
+    "操作履歴"
+  ],
+  "Agent: {agent}": [
+    "Agent：{agent}",
+    "Agent：{agent}",
+    "エージェント：{agent}"
+  ],
+  "Choose Agent (new session)": [
+    "選擇 Agent（新對話）",
+    "选择 Agent（新对话）",
+    "エージェントを選択（新規セッション）"
+  ],
+  "New session · {agent}": [
+    "新對話 · {agent}",
+    "新对话 · {agent}",
+    "新規セッション · {agent}"
+  ],
+  "Model: resume to check": [
+    "模型：恢復後查詢",
+    "模型：恢复后查询",
+    "モデル：再開後に確認"
+  ],
+  "Model: no options reported": [
+    "模型：未提供選項",
+    "模型：未提供选项",
+    "モデル：選択肢の報告なし"
+  ],
+  "Model: waiting for Agent": [
+    "模型：等待 Agent",
+    "模型：等待 Agent",
+    "モデル：エージェント待機中"
+  ],
   "Model selection unavailable": [
     "此代理目前不支援模型切換",
     "此代理目前不支持模型切换",

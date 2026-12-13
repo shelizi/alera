@@ -330,6 +330,81 @@ Future<void> disposePanel(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('Pi Agent is selectable only from the Host provider list', (
+    tester,
+  ) async {
+    final f = Fixture()..stopped = true;
+    await tester.pumpWidget(
+      panel(
+        f,
+        policy: {
+          ...access,
+          'providers': ['claude', 'pi'],
+        },
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('management-quick-agent')));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.widgetWithText(SimpleDialogOption, 'Pi Agent'), findsOneWidget);
+    expect(find.widgetWithText(SimpleDialogOption, 'Codex'), findsNothing);
+    await tester.tap(find.widgetWithText(SimpleDialogOption, 'Pi Agent'));
+    await tester.pumpAndSettle();
+    final call = f.requests
+        .where((r) => r.$1 == 'mobile.management.createSession')
+        .single
+        .$2;
+    expect(call['provider'], 'pi');
+    expect(call['managementSessionId'], isNot(session));
+    expect(f.memory.selectedId, call['managementSessionId']);
+    expect(f.requests.where((r) => r.$1.endsWith('.prompt')), isEmpty);
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+
+  testWidgets('quick Agent choice and stopped model status remain visible', (
+    tester,
+  ) async {
+    final f = Fixture()..stopped = true;
+    await tester.pumpWidget(panel(f, policy: access));
+    await settle(tester);
+    expect(find.text('Agent: Claude Code'), findsOneWidget);
+    expect(find.text('Model: resume to check'), findsOneWidget);
+    final selector = find.byKey(const ValueKey('management-quick-agent'));
+    final input = find.byKey(const ValueKey('management-agent-input-$session'));
+    expect(
+      tester.getTopLeft(selector).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(input).dy),
+    );
+    expect(
+      tester
+          .getTopLeft(
+            find.byKey(const ValueKey('management-model-unavailable')),
+          )
+          .dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(input).dy),
+    );
+    await tester.tap(selector);
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(SimpleDialog), findsOneWidget);
+    expect(find.text('Choose Agent (new session)'), findsOneWidget);
+    await tester.tap(find.widgetWithText(SimpleDialogOption, 'Codex'));
+    await tester.pumpAndSettle();
+    final call = f.requests
+        .where((r) => r.$1 == 'mobile.management.createSession')
+        .single
+        .$2;
+    expect(call['provider'], 'codex');
+    expect(call['title'], 'New session');
+    expect(call['managementSessionId'], isNot(session));
+    expect(f.memory.selectedId, call['managementSessionId']);
+    expect(f.requests.where((r) => r.$1.endsWith('.prompt')), isEmpty);
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+
   testWidgets('model selection retains session and draft until host confirms', (
     tester,
   ) async {
@@ -1432,6 +1507,80 @@ void main() {
     expect(tester.takeException(), isNull);
     await disposePanel(tester);
   });
+  testWidgets('Pi setup explains SDK and login without probing or installing', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    final client = ManagementAgentClient((method, payload, _) async {
+      calls.add(method);
+      return switch (method) {
+        'managementAgent.sessions' => {'items': []},
+        'managementAgent.preferences' => {
+          'revision': 1,
+          'preferences': {
+            'defaultProvider': 'pi',
+            'mcpEnabled': true,
+            'adapterPaths': <String, Object?>{},
+          },
+        },
+        'managementAgent.providers' => {
+          'preferencesRevision': 1,
+          'items': [
+            {
+              'provider': 'pi',
+              'available': false,
+              'discovery': {
+                'status': 'adapterMissing',
+                'cliAvailable': false,
+                'adapterPackage': '@openma/pi-acp',
+              },
+              'probe': {'status': 'notTested', 'handshakeVerified': false},
+            },
+          ],
+        },
+        _ => throw StateError('Unexpected request: $method'),
+      };
+    });
+    tester.view.physicalSize = const Size(1024, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 900,
+              height: 720,
+              child: ManagementAgentPanel(
+                client: client,
+                memory: ManagementSessionMemory(),
+                expanded: true,
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byTooltip('Settings'));
+    await settle(tester);
+    expect(
+      find.textContaining('@earendil-works/pi-coding-agent'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('sign in with Pi'), findsOneWidget);
+    final testButton = find.widgetWithText(
+      OutlinedButton,
+      'Test ACP connection',
+    );
+    expect(tester.widget<OutlinedButton>(testButton).onPressed, isNull);
+    expect(calls.where((m) => m == 'managementAgent.probeProvider'), isEmpty);
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+
   testWidgets(
     'desktop ACP diagnostic is explicit and uses saved revision only',
     (tester) async {
@@ -1697,10 +1846,15 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(panel(f, policy: access, expanded: true));
       await settle(tester);
-      final browse = find.text('Browse receipt history');
-      expect(browse, findsOneWidget);
-      await tester.ensureVisible(browse);
-      await tester.tap(browse);
+      expect(find.text('Browse receipt history'), findsNothing);
+      expect(find.text('Operation history'), findsNothing);
+      expect(
+        f.requests.where((r) => r.$1.endsWith('.actionReceipts')),
+        isEmpty,
+      );
+      await tester.tap(find.byTooltip('Session options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Operation history'));
       await settle(tester);
       expect(find.textContaining('Latest receipt'), findsOneWidget);
       final older = find.widgetWithText(TextButton, 'Older');
@@ -1734,6 +1888,14 @@ void main() {
         },
       );
       expect(find.widgetWithText(FilledButton, 'Approve'), findsNothing);
+      await tester.tap(find.byTooltip('Back to conversation'));
+      await settle(tester);
+      expect(find.textContaining('Latest receipt'), findsNothing);
+      expect(find.text('Browse receipt history'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('management-agent-input-$session')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
       await disposePanel(tester);
     },

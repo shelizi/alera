@@ -140,6 +140,7 @@ struct Entry {
     queued_at: Option<Instant>,
     phase: Phase,
     result: Option<Value>,
+    authorization_source: Option<&'static str>,
 }
 
 impl Entry {
@@ -166,7 +167,8 @@ impl Entry {
         };
         json!({"actionId":self.id,"turnId":self.turn,"status":phase.as_str(),"action":self.action,
             "expiresInSeconds":if phase==Phase::Pending{TTL.saturating_sub(self.created.elapsed()).as_secs()}else{0},
-            "result":result,"requiresDesktopApproval":true})
+            "result":result,"requiresDesktopApproval":self.authorization_source!=Some("automaticMcp"),
+            "authorizationSource":self.authorization_source})
     }
 }
 
@@ -247,6 +249,7 @@ impl ActionBook {
             queued_at: None,
             phase: Phase::Pending,
             result: None,
+            authorization_source: None,
         };
         let result = entry.wire();
         self.entries.push_back(entry);
@@ -258,6 +261,13 @@ impl ActionBook {
         turn: &str,
         approved: bool,
     ) -> Result<Decision, &'static str> {
+        self.decide_with_source(id, turn, approved, "userReview")
+    }
+
+    pub(crate) fn decide_with_source(
+        &mut self, id: &str, turn: &str, approved: bool,
+        authorization_source: &'static str,
+    ) -> Result<Decision, &'static str> {
         self.expire();
         let e = self
             .entries
@@ -267,6 +277,7 @@ impl ActionBook {
         if e.phase != Phase::Pending {
             return Err("Management action is no longer pending");
         }
+        e.authorization_source = Some(authorization_source);
         if approved {
             e.phase = Phase::Applying;
             Ok(Decision::Apply(e.action.clone()))

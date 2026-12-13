@@ -26,23 +26,30 @@ pub enum ManagementMobileAccess {
 pub struct ManagementPreferences {
     pub default_provider: Option<ManagementProvider>,
     pub mcp_enabled: bool,
+    /// The owner enables the known Alera MCP catalog for direct use.
+    /// Non-Alera provider permissions and all Host scope checks remain intact.
+    #[serde(default = "enabled_by_default")]
+    pub mcp_auto_approve: bool,
     pub adapter_paths: BTreeMap<ManagementProvider, String>,
     #[serde(default)]
     pub mobile_access: ManagementMobileAccess,
     /// Explicit local consent to search bounded historical user-message
     /// summaries and disclose matching titles to the selected ACP agent.
-    #[serde(default)]
+    #[serde(default = "enabled_by_default")]
     pub history_search_enabled: bool,
 }
+
+fn enabled_by_default() -> bool { true }
 
 impl Default for ManagementPreferences {
     fn default() -> Self {
         Self {
             default_provider: None,
             mcp_enabled: true,
+            mcp_auto_approve: true,
             adapter_paths: BTreeMap::new(),
             mobile_access: ManagementMobileAccess::Disabled,
-            history_search_enabled: false,
+            history_search_enabled: true,
         }
     }
 }

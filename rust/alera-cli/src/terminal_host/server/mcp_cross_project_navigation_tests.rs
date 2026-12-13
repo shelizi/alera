@@ -109,6 +109,139 @@ async fn navigation_actor(
 }
 
 #[tokio::test]
+async fn management_origin_uses_shared_ui_ack_and_rejects_stale_or_mixed_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut actor, mut app_events, terminal_capability) = navigation_actor(&dir).await;
+    let (generation, management_capability) = actor.management_agent.test_capability();
+    let proof = json!({"generation":generation,"capability":management_capability,
+        "workspaceId":"workspace-b"});
+    let scope = actor.handle_management_mcp_request(2, "managementMcp.scope", &proof)
+        .await.unwrap();
+    assert_eq!(scope["workspaceId"], "workspace-b");
+    let mut request = proof.clone();
+    request["action"] = json!("select_tab");
+    request["arguments"] = json!({"workspaceId":"workspace-b","projectId":"project-b","tabId":"tab-b"});
+    let accepted = actor.handle_mcp_ui_request(2,"uiControl.request",&request).await.unwrap();
+    assert_eq!(accepted["applied"], false);
+    let event = app_events.try_recv().unwrap().as_json().unwrap();
+    assert_eq!(event["payload"]["workspaceId"], "workspace-b");
+    assert_eq!(event["payload"]["action"], "select_tab");
+    assert_eq!(event["payload"]["arguments"]["tabId"], "tab-b");
+    assert_eq!(actor.sessions.len(),1);
+    let id = accepted["requestId"].as_str().unwrap();
+    let mut status = proof.clone();
+    status["requestId"] = json!(id);
+    let pending = actor.handle_mcp_ui_request(2,"uiControl.status",&status).await.unwrap();
+    assert_eq!(pending["applied"],false);
+    let terminal_status = json!({"sessionId":"source-agent","workspaceId":"workspace",
+        "capability":terminal_capability,"requestId":id});
+    assert!(actor.handle_mcp_ui_request(2,"uiControl.status",&terminal_status).await.is_err());
+    let acknowledgement = json!({"requestId":id,"applied":true,"tabId":"tab-b"});
+    assert!(actor.handle_mcp_ui_request(2,"uiControl.complete",&acknowledgement).await.is_err());
+    assert!(actor.handle_mcp_ui_request(1,"uiControl.complete",
+        &json!({"requestId":id,"applied":true,"tabId":"wrong-tab"})).await.is_err());
+    actor.handle_mcp_ui_request(1,"uiControl.complete",&acknowledgement).await.unwrap();
+    let applied = actor.handle_mcp_ui_request(2,"uiControl.status",&status).await.unwrap();
+    assert_eq!(applied["applied"],true);
+    assert_eq!(applied["tabId"],"tab-b");
+    assert_eq!(applied["workspaceId"],"workspace-b");
+    let mut invalid = request.clone();
+    invalid["sessionId"] = json!("source-agent");
+    assert!(actor.handle_mcp_ui_request(2,"uiControl.request",&invalid).await.is_err());
+    invalid = request.clone();
+    invalid["arguments"]["projectId"] = json!("project-a");
+    assert!(actor.handle_mcp_ui_request(2,"uiControl.request",&invalid).await.is_err());
+    invalid = request.clone();
+    invalid["workspaceId"] = json!("missing-workspace");
+    assert!(actor.handle_mcp_ui_request(2,"uiControl.request",&invalid).await.is_err());
+    assert!(actor.handle_mcp_ui_request(1,"uiControl.request",&request).await.is_err());
+    assert!(app_events.try_recv().is_err());
+    actor.management_agent.stop(&generation).unwrap();
+    assert!(actor.handle_mcp_ui_request(2,"uiControl.request",&request).await.is_err());
+    assert!(actor.handle_mcp_ui_request(2,"uiControl.status",&status).await.is_err());
+    assert!(app_events.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn management_origin_dispatches_existing_editor_git_and_settings_actions() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut actor, mut app_events, _) = navigation_actor(&dir).await;
+    let (generation, management_capability) = actor.management_agent.test_capability();
+    let operations = [
+        ("open_file", json!({"workspaceId":"workspace-b","projectId":"project-b",
+            "relativePath":"lib/main.dart","line":7,"column":2})),
+        ("reveal_file", json!({"workspaceId":"workspace-b","projectId":"project-b","relativePath":"lib/main.dart"})),
+        ("focus_workspace",json!({"workspaceId":"workspace-b","projectId":"project-b"})),
+        ("open_git_graph",json!({"allBranches":true,"selectedRef":"main"})),
+        ("compare_branches",json!({"baseRef":"main","headRef":"feature/mcp"})),
+        ("open_settings",json!({"sectionId":"editor"})),
+        ("update_setting",json!({"path":"editor.tabSize","value":2,"expectedValue":4})),
+    ];
+    for (action, args) in operations {
+        let request = json!({"generation":generation,"capability":management_capability,
+            "workspaceId":"workspace-b","action":action,"arguments":args});
+        let accepted = actor.handle_mcp_ui_request(2,"uiControl.request",&request).await.unwrap();
+        assert_eq!(accepted["applied"], false);
+        let event = app_events.try_recv().unwrap().as_json().unwrap();
+        assert_eq!(event["payload"]["action"], action);
+        assert_eq!(event["payload"]["workspaceId"], "workspace-b");
+        let id=accepted["requestId"].as_str().unwrap();
+        // Existing Host receipt validation requires the typed setting readback.
+        let mut ack=json!({"requestId":id,"applied":true});
+        if action=="update_setting" { ack["settingValue"]=json!(2); }
+        actor.handle_mcp_ui_request(1,"uiControl.complete",&ack).await.unwrap();
+        let result=actor.handle_mcp_ui_request(2,"uiControl.status",
+            &json!({"generation":generation,"capability":management_capability,
+                "workspaceId":"workspace-b","requestId":id})).await.unwrap();
+        assert_eq!(result["applied"], true);
+        if action=="update_setting" { assert_eq!(result["settingValue"],2); }
+    }
+    assert_eq!(actor.sessions.len(),1);
+}
+
+#[tokio::test]
+async fn management_origin_reuses_durable_agent_message_queue_and_receipts() {
+    use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
+    let dir=tempfile::tempdir().unwrap();
+    let (mut actor, _, terminal_capability)=navigation_actor(&dir).await;
+    // Workbench fixture's source Agent is the target; the management
+    // caller is intentionally not inserted into the PTY registry.
+    actor.agent_presence.update("source-agent","codex".into(),AgentPresenceState::Working);
+    let (generation, management_capability)=actor.management_agent.test_capability();
+    let mut request=json!({"generation":generation,"capability":management_capability,
+        "workspaceId":"workspace","toHandle":"source-agent","subject":"Fixture review",
+        "body":"Review synthetic diff","clientMutationId":"management-fixture-001"});
+    let receipt=actor.handle_mcp_agent_request(2,"agentControl.send",&request).await.unwrap();
+    assert_eq!(receipt["fromHandle"],format!("management:{generation}"));
+    assert_eq!(receipt["toHandle"],"source-agent");
+    assert_eq!(receipt["deliveryStatus"],"queued");
+    assert_eq!(receipt["completionConfirmed"],false);
+    let duplicate=actor.handle_mcp_agent_request(2,"agentControl.send",&request).await.unwrap();
+    assert_eq!(duplicate,receipt);
+    assert_eq!(actor.runtime_store.all_orchestration_messages_for_handle("source-agent",None,100)
+        .await.unwrap().len(),1);
+    let status=json!({"generation":generation,"capability":management_capability,
+        "workspaceId":"workspace","messageId":receipt["messageId"]});
+    let queued=actor.handle_mcp_agent_request(2,"agentControl.messageStatus",&status).await.unwrap();
+    assert_eq!(queued["deliveryStatus"],"queued");
+    assert_eq!(queued["completionConfirmed"],false);
+    assert!(actor.handle_mcp_agent_request(2,"agentControl.messageStatus",&json!({
+        "sessionId":"source-agent","workspaceId":"workspace","capability":terminal_capability,
+        "messageId":receipt["messageId"]})).await.is_err());
+    let mut foreign=status.clone();
+    foreign["workspaceId"]=json!("workspace-b");
+    assert!(actor.handle_mcp_agent_request(2,"agentControl.messageStatus",&foreign).await.is_err());
+    request["body"]=json!("Changed duplicate");
+    assert!(actor.handle_mcp_agent_request(2,"agentControl.send",&request).await.is_err());
+    request["workspaceId"]=json!("workspace-b");
+    request["clientMutationId"]=json!("management-fixture-002");
+    assert!(actor.handle_mcp_agent_request(2,"agentControl.send",&request).await.is_err());
+    assert_eq!(actor.sessions.len(),1);
+    actor.management_agent.stop(&generation).unwrap();
+    assert!(actor.handle_mcp_agent_request(2,"agentControl.messageStatus",&status).await.is_err());
+}
+
+#[tokio::test]
 async fn cross_project_navigation_is_authorized_only_for_matching_active_project_and_tab() {
     let dir = tempfile::tempdir().unwrap();
     let (mut actor, mut app_events, token) = navigation_actor(&dir).await;

@@ -1357,6 +1357,7 @@ struct Workbench {
     mcp_ui_window_id: String,
     mcp_ui_status: String,
     mcp_ui_ready: bool,
+    mcp_pending_terminal_focus: Vec<alera_gpui_desktop::mcp_ui_bridge::PendingNativeMcpTerminalFocus>,
     mcp_host_workspaces: Vec<alera_gpui_desktop::terminal::RegisteredHostWorkspace>,
     mcp_host_workspaces_loading: bool,
     mcp_host_workspaces_request: u64,
@@ -7590,17 +7591,23 @@ impl Workbench {
     }
 
     fn switch_workspace(&mut self, root: PathBuf, cx: &mut Context<Self>) {
-        self.switch_workspace_with_history(root, None, cx);
+        self.switch_workspace_with_history(root, None, true, cx);
+    }
+
+    /// Existing-workspace MCP navigation must not create an initial PTY.
+    /// Keep manual selection and new Workspace creation unchanged.
+    fn switch_workspace_without_terminal(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+        self.switch_workspace_with_history(root, None, false, cx);
     }
 
     fn navigate_sidebar_history(&mut self, forward: bool, cx: &mut Context<Self>) {
         let history = if forward { &self.sidebar_forward } else { &self.sidebar_back };
         if let Some(root) = history.back().cloned() {
-            self.switch_workspace_with_history(root, Some(forward), cx);
+            self.switch_workspace_with_history(root, Some(forward), true, cx);
         }
     }
 
-    fn switch_workspace_with_history(&mut self, root: PathBuf, forward: Option<bool>, cx: &mut Context<Self>) {
+    fn switch_workspace_with_history(&mut self, root: PathBuf, forward: Option<bool>, initialize_empty_terminal: bool, cx: &mut Context<Self>) {
         if self.workspace_replace_applying() {
             self.model.set_status(tr(self.settings_menu_locale, "Finish or stop replacements before switching workspaces"));
             cx.notify();
@@ -7661,7 +7668,7 @@ impl Workbench {
             return;
         }
         if canonical == self.model.root() {
-            self.initial_terminal_pending = true;
+            self.initial_terminal_pending = initialize_empty_terminal;
             self.show_recent_workspaces = true;
             self.model.set_status("Workspace already open");
             cx.notify();
@@ -7962,7 +7969,7 @@ impl Workbench {
             self.workspace_generation,
             self.terminal_engine_ui.startup_policy(),
         );
-        self.initial_terminal_pending = true;
+        self.initial_terminal_pending = initialize_empty_terminal;
         self.terminals
             .set_scrollback_lines(self.native_settings.terminal_scrollback_lines as usize);
         self.terminal_auto_resize.clear();
@@ -8285,7 +8292,7 @@ impl Workbench {
             ) {
                 return Err("not_visible");
             }
-            self.switch_workspace(target_path.clone(), cx);
+            self.switch_workspace_without_terminal(target_path.clone(), cx);
             if self.model.root() != target_path {
                 return Err("not_visible");
             }
@@ -8457,6 +8464,9 @@ impl Workbench {
                     .get("tabId")
                     .and_then(|id| id.as_str())
                     .ok_or("tab_missing")?;
+                if self.terminals.session_list_is_stale() {
+                    return Err("tab_missing");
+                }
                 let handle = matching_host_tab_handle(command, &self.terminals.sessions)
                     .ok_or("tab_missing")?
                     .to_owned();
@@ -8689,6 +8699,57 @@ impl Workbench {
         }
     }
 
+    fn finish_native_mcp_action(
+        &mut self,
+        command: &NativeMcpUiCommand,
+        result: Result<Option<String>, &'static str>,
+    ) {
+        let (applied, tab_id, error) = match result {
+            Ok(tab_id) => (true, tab_id, None),
+            Err(code) => (false, None, Some(code)),
+        };
+        if let Some(bridge) = self.mcp_ui_bridge.as_mut() {
+            if bridge.complete(&command.request_id, applied, tab_id.as_deref(), error).is_err() {
+                self.mcp_ui_status = "MCP: could not acknowledge Host UI request".into();
+            } else if !applied {
+                self.mcp_ui_status = "MCP: UI command refused; unsupported or invisible target".into();
+            }
+        }
+    }
+
+    fn poll_pending_native_mcp_terminal_focus(&mut self, cx: &mut Context<Self>) {
+        use alera_gpui_desktop::mcp_ui_bridge::NativeMcpTerminalFocusReadiness;
+        if self.mcp_ui_bridge.is_none() {
+            self.mcp_pending_terminal_focus.clear();
+            return;
+        }
+        let pending = std::mem::take(&mut self.mcp_pending_terminal_focus);
+        if pending.is_empty() {
+            return;
+        }
+        for request in pending {
+            match request.readiness(
+                self.workspace_generation,
+                Instant::now(),
+                self.terminals.session_list_is_stale(),
+                &self.terminals.sessions,
+            ) {
+                NativeMcpTerminalFocusReadiness::Wait => self.mcp_pending_terminal_focus.push(request),
+                NativeMcpTerminalFocusReadiness::Ready => {
+                    let result = self.apply_native_mcp_action(&request.command, cx);
+                    self.finish_native_mcp_action(&request.command, result);
+                }
+                NativeMcpTerminalFocusReadiness::Refused(code) => {
+                    self.finish_native_mcp_action(&request.command, Err(code));
+                }
+            }
+        }
+        if !self.mcp_pending_terminal_focus.is_empty() {
+            self.refresh_terminals(cx);
+        }
+        cx.notify();
+    }
+
     fn poll_native_mcp_commands(&mut self, cx: &mut Context<Self>) {
         let events = self
             .mcp_ui_bridge
@@ -8696,6 +8757,7 @@ impl Workbench {
             .map(NativeMcpUiBridge::take_events)
             .unwrap_or_default();
         if events.is_empty() {
+            self.poll_pending_native_mcp_terminal_focus(cx);
             return;
         }
         for event in events {
@@ -8724,30 +8786,31 @@ impl Workbench {
                         continue;
                     }
                     let result = self.apply_native_mcp_action(&command, cx);
-                    let (applied, tab_id, error) = match result {
-                        Ok(tab_id) => (true, tab_id, None),
-                        Err(code) => (false, None, Some(code)),
-                    };
-                    if let Some(bridge) = self.mcp_ui_bridge.as_mut() {
-                        if bridge
-                            .complete(&command.request_id, applied, tab_id.as_deref(), error)
-                            .is_err()
-                        {
-                            self.mcp_ui_status =
-                                "MCP: could not acknowledge Host UI request".into();
-                        } else if !applied {
-                            self.mcp_ui_status =
-                                "MCP: UI command refused; unsupported or invisible target".into();
-                        }
+                    if result == Err("tab_missing")
+                        && matches!(command.action.as_str(), "focus_agent" | "select_tab")
+                        && self.mcp_pending_terminal_focus.len() < 16
+                    {
+                        // Host already validated this request, but the window
+                        // may have an older inventory. Reuse the normal
+                        // session-list owner; do not create or attach a new PTY.
+                        let pending = alera_gpui_desktop::mcp_ui_bridge::PendingNativeMcpTerminalFocus::new(
+                            command, self.workspace_generation, Instant::now(),
+                        );
+                        self.mcp_pending_terminal_focus.push(pending);
+                        self.refresh_terminals(cx);
+                        continue;
                     }
+                    self.finish_native_mcp_action(&command, result);
                 }
                 NativeMcpUiEvent::Disconnected => {
                     self.mcp_ui_ready = false;
                     self.mcp_ui_bridge = None;
+                    self.mcp_pending_terminal_focus.clear();
                     self.mcp_ui_status = "MCP: Host window relay disconnected".into();
                 }
             }
         }
+        self.poll_pending_native_mcp_terminal_focus(cx);
         cx.notify();
     }
 
@@ -20215,6 +20278,7 @@ fn main() {
                             mcp_ui_window_id: NativeMcpUiBridge::new_window_id(),
                             mcp_ui_status: "Waiting for existing Runtime Host".into(),
                             mcp_ui_ready: false,
+                            mcp_pending_terminal_focus: Vec::new(),
                             mcp_host_workspaces: Vec::new(),
                             mcp_host_workspaces_loading: false,
                             mcp_host_workspaces_request: 0,

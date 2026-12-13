@@ -25,8 +25,16 @@ if errorlevel 1 exit /b %ERRORLEVEL%
 if not defined FLUTTER_ROOT for /f "delims=" %%F in ('where flutter.bat 2^>nul') do if not defined FLUTTER_ROOT for %%D in ("%%~dpF..") do set "FLUTTER_ROOT=%%~fD"
 if not exist "%FLUTTER_ROOT%\bin\cache\dart-sdk\bin\dart.exe" exit /b 4
 rem Flutter owns generated_config.cmake. Do not hand-edit it or copy an old kernel.
+if "%ALERA_E2E_USE_GENERATED_CONFIG%"=="1" goto verify_generated_config
 call "%FLUTTER_ROOT%\bin\flutter.bat" build windows --debug --config-only --no-pub --dart-define=ALERA_E2E_DESKTOP=1 "--dart-define=ALERA_E2E_SUPPORT_DIR=%SUPPORT%"
 if errorlevel 1 exit /b %ERRORLEVEL%
+goto configure_ninja
+:verify_generated_config
+rem Flutter config-only may emit valid configuration before MSBuild FileTracker
+rem fails. Resume only with the exact isolated support path and E2E define.
+python -c "import base64,os; from pathlib import Path; t=Path('windows/flutter/ephemeral/generated_config.cmake').read_text(encoding='utf-8'); v=[base64.b64decode(x).decode('utf-8') for x in t.split('DART_DEFINES=',1)[1].split(chr(34),1)[0].split(',')]; assert 'ALERA_E2E_DESKTOP=1' in v and 'ALERA_E2E_SUPPORT_DIR='+os.environ['SUPPORT'] in v"
+if errorlevel 1 exit /b %ERRORLEVEL%
+:configure_ninja
 set "CMAKE_GENERATOR=Ninja"
 set "CMAKE_GENERATOR_x86_64_pc_windows_msvc=Ninja"
 set "CL=/FS"

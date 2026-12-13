@@ -18,6 +18,7 @@ pub enum ManagementProvider {
     Antigravity,
     Devin,
     Grok,
+    Pi,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,12 +29,13 @@ pub struct LaunchPreset {
 }
 
 impl ManagementProvider {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Claude,
         Self::Codex,
         Self::Antigravity,
         Self::Devin,
         Self::Grok,
+        Self::Pi,
     ];
 
     /// Explicit adapter overrides must name the preset executable. They are
@@ -72,6 +74,9 @@ impl ManagementProvider {
             Self::Antigravity => ("agy", &["acp"], true),
             Self::Devin => ("devin", &["acp"], true),
             Self::Grok => ("grok", &["agent", "stdio"], false),
+            // Unlike the generic pi-acp adapter, this bridge registers ACP
+            // MCP descriptors for the lifetime of the individual Pi session.
+            Self::Pi => ("openma-pi-acp", &[], false),
         };
         LaunchPreset {
             executable,
@@ -546,6 +551,20 @@ mod tests {
             ManagementProvider::Grok.launch_preset().arguments,
             &["agent", "stdio"]
         );
+        assert_eq!(
+            ManagementProvider::Pi.launch_preset().executable,
+            "openma-pi-acp"
+        );
+        assert!(ManagementProvider::Pi.launch_preset().arguments.is_empty());
+        assert_eq!(
+            serde_json::to_value(ManagementProvider::Pi).unwrap(),
+            json!("pi")
+        );
+        assert_eq!(
+            serde_json::from_value::<ManagementProvider>(json!("pi")).unwrap(),
+            ManagementProvider::Pi
+        );
+        assert_eq!(ManagementProvider::ALL.len(), 6);
         assert_eq!(
             ManagementProvider::ALL
                 .iter()

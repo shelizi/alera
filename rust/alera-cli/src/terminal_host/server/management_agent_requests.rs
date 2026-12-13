@@ -405,7 +405,10 @@ mod tests {
             .handle_management_agent_request(1, "managementAgent.providers", &json!({}))
             .await
             .unwrap();
-        assert_eq!(providers["items"].as_array().unwrap().len(), 5);
+        assert_eq!(
+            providers["items"].as_array().unwrap().len(),
+            alera_core::management_acp::ManagementProvider::ALL.len()
+        );
         assert!(providers["items"]
             .as_array()
             .unwrap()
@@ -413,6 +416,10 @@ mod tests {
             .all(|p| p["handshakeVerified"] == false));
         assert_eq!(providers["probeVersion"], 1);
         let rows = providers["items"].as_array().unwrap();
+        assert_eq!(
+            rows.iter().find(|p| p["provider"] == "pi").unwrap()["discovery"]["adapterPackage"],
+            "@openma/pi-acp"
+        );
         assert_eq!(
             rows.iter().find(|p| p["provider"] == "claude").unwrap()["discovery"]["adapterPackage"],
             "@agentclientprotocol/claude-agent-acp"

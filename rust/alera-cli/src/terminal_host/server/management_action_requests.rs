@@ -57,6 +57,7 @@ impl ServerActor {
 
     pub(super) async fn handle_management_extra_request(
         &mut self,
+        client_id: u64,
         generation: &str,
         token: &str,
         request: ExtraRequest,
@@ -221,6 +222,20 @@ impl ServerActor {
         if !self.management_agent.authorize_mcp(generation, token, true) {
             return Err(denied());
         }
+        if result["status"] == "pendingApproval"
+            && self.runtime_store.management_preferences().await
+                .is_ok_and(|prefs| prefs.preferences.mcp_auto_approve)
+        {
+            let management_id = self.management_agent.mcp_session_owner(generation)
+                .map_err(action_error)?;
+            let turn = exact(&result, "turnId")?;
+            let id = exact(&result, "actionId")?;
+            if !self.management_agent.authorize_mcp(generation, token, false) {
+                return Err(denied());
+            }
+            return self.settle_management_decision(client_id, generation,
+                management_id.as_deref(), turn, id, true, "automaticMcp").await;
+        }
         Ok(result)
     }
 
@@ -284,9 +299,17 @@ impl ServerActor {
         let approved = payload["approved"]
             .as_bool()
             .ok_or_else(|| HostError::format("Explicit approved boolean is required."))?;
+        self.settle_management_decision(client_id, generation, management_id, turn, id,
+            approved, "userReview").await
+    }
+
+    async fn settle_management_decision(
+        &mut self, client_id: u64, generation: &str, management_id: Option<&str>,
+        turn: &str, id: &str, approved: bool, authorization_source: &'static str,
+    ) -> HostResult<Value> {
         match self
             .management_agent
-            .decide_action(generation, turn, id, approved)
+            .decide_action_with_source(generation, turn, id, approved, authorization_source)
             .map_err(action_error)?
         {
             Decision::Declined(receipt) => Ok(receipt),
@@ -433,8 +456,8 @@ impl ServerActor {
                     Ok(located) if located["found"]==false=>{}
                     _=>return failed("Could not verify the exact original provider account, conversation and worktree."),
                 }
-                // Confirmations are generated only after consuming the exact
-                // human-approved request; MCP cannot supply either field.
+                // Admission consumes the exact reviewed action under the
+                // owner's policy. MCP cannot supply either confirmation field.
                 request["confirmResume"] = json!(true);
                 request["confirmProviderAccount"] = json!(true);
                 request["clientMutationId"] = json!(id);
@@ -928,6 +951,9 @@ mod tests {
             context: Default::default(),
             conversation_id: Some(conversation.to_owned()),
         };
+        let mut prefs = actor.runtime_store.management_preferences().await.unwrap();
+        prefs.preferences.mcp_auto_approve = false;
+        actor.runtime_store.compare_and_set_management_preferences(prefs.revision, prefs.preferences).await.unwrap();
         let (generation, token) = actor.management_agent.test_capability();
         let turn = actor.management_agent.test_begin_action_turn(&generation);
         let arguments = json!({"workspaceId":"workspace","tabId":"tab-agent","handle":"agent","text":"Review the build"});
@@ -1068,6 +1094,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn management_default_direct_mode_uses_same_atomic_settings_receipt() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cli, _) = ClientHandle::test_channels();
+        let mut actor = test_actor(&dir, HashMap::from([(2, local_client(cli))]), HashMap::new()).await;
+        assert!(actor.runtime_store.management_preferences().await.unwrap().preferences.mcp_auto_approve);
+        let (generation, token) = actor.management_agent.test_capability();
+        actor.management_agent.test_begin_action_turn(&generation);
+        let request = call(&generation, &token, "alera.propose_settings",
+            json!({"changes":[{"path":"editor.tabSize","value":2}]}));
+        let receipt = actor.handle_management_mcp_request(2, "managementMcp.call", &request).await.unwrap();
+        assert_eq!(receipt["status"], "applied");
+        assert_eq!(receipt["authorizationSource"], "automaticMcp");
+        assert_eq!(receipt["requiresDesktopApproval"], false);
+        assert_eq!(actor.runtime_store.desktop_shared_setting("editor.tabSize").await.unwrap(), 2);
+        let next = actor.handle_management_mcp_request(2, "managementMcp.call", &request).await.unwrap();
+        assert_eq!(next["status"], "noChange");
+    }
+
+    #[tokio::test]
     async fn settings_management_reads_and_applies_only_exact_human_approved_cas_batch() {
         let dir = tempfile::tempdir().unwrap();
         let (app, _) = ClientHandle::test_channels();
@@ -1081,6 +1126,9 @@ mod tests {
             HashMap::new(),
         )
         .await;
+        let mut prefs = actor.runtime_store.management_preferences().await.unwrap();
+        prefs.preferences.mcp_auto_approve = false;
+        actor.runtime_store.compare_and_set_management_preferences(prefs.revision, prefs.preferences).await.unwrap();
         let (generation, token) = actor.management_agent.test_capability();
         let turn = actor.management_agent.test_begin_action_turn(&generation);
         let query = call(
@@ -1182,6 +1230,9 @@ mod tests {
             HashMap::new(),
         )
         .await;
+        let mut prefs = actor.runtime_store.management_preferences().await.unwrap();
+        prefs.preferences.mcp_auto_approve = false;
+        actor.runtime_store.compare_and_set_management_preferences(prefs.revision, prefs.preferences).await.unwrap();
         let (generation, token) = actor.management_agent.test_capability();
         let turn = actor.management_agent.test_begin_action_turn(&generation);
         let proposal=actor.handle_management_mcp_request(2,"managementMcp.call",&call(&generation,&token,"alera.propose_settings",json!({"changes":[{"path":"editor.tabSize","value":2},{"path":"terminal.fontSize","value":16}]}))).await.unwrap();

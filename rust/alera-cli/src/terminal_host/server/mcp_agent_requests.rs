@@ -38,15 +38,14 @@ impl ServerActor {
                 "MCP Agent control requires an authenticated local Agent CLI.",
             ));
         }
-        let session = self.require_mcp_ui_session(payload)?;
-        let from = session.id.clone();
-        let workspace = session.workspace_id.clone();
+        let (from, workspace) = self.verified_mcp_caller(client_id, payload).await?;
+        let management = payload.get("generation").is_some();
 
         match request_type {
             "agentControl.searchTabTerminal" => self.search_mcp_tab_terminal(payload).await,
             "agentControl.searchTabAgentHistory" => self.search_mcp_tab_agent_history(payload).await,
             "agentControl.scope" => {
-                if payload.get("mcpDiscovery").and_then(Value::as_bool) == Some(true)
+                if !management && payload.get("mcpDiscovery").and_then(Value::as_bool) == Some(true)
                     && self.mcp_ui.record_discovery(client_id, &from)
                 {
                     self.broadcast_builtin_mcp_changed();
@@ -57,6 +56,9 @@ impl ServerActor {
                 }))
             }
             "agentControl.send" => {
+                if workspace.is_empty() {
+                    return Err(HostError::format("An exact active workspaceId is required."));
+                }
                 let to = agent_short(payload, "toHandle", 128)?;
                 if is_group_address(&to) || to == from {
                     return Err(HostError::format(
@@ -170,6 +172,9 @@ impl ServerActor {
                 }
             }
             "agentControl.messageStatus" => {
+                if workspace.is_empty() {
+                    return Err(HostError::format("An exact active workspaceId is required."));
+                }
                 let id = agent_short(payload, "messageId", 128)?;
                 let message = self
                     .runtime_store
