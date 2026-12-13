@@ -30,7 +30,7 @@ extension _XtermTerminalParserWorker on _XtermTerminalSessionHandle {
               return;
             }
             final applyWatch = Stopwatch()..start();
-            _applyParserWorkerEffects(profile.delta.effects);
+            _applyParserWorkerEffects(profile.delta.effects, replaying: true);
             terminal.applyBufferDelta(profile.delta);
             applyWatch.stop();
             hydrationWatch.stop();
@@ -57,7 +57,7 @@ extension _XtermTerminalParserWorker on _XtermTerminalSessionHandle {
                 !identical(_terminal, terminal)) {
               return;
             }
-            _applyParserWorkerEffects(delta.effects);
+            _applyParserWorkerEffects(delta.effects, replaying: true);
             terminal.applyBufferDelta(delta);
             _completeRestoreProgress();
             _completePointerInputDirectSnapshotHydration();
@@ -166,7 +166,10 @@ extension _XtermTerminalParserWorker on _XtermTerminalSessionHandle {
     return validatedFuture;
   }
 
-  Future<Duration> _writeToParserWorker(String data) {
+  Future<Duration> _writeToParserWorker(
+    String data, {
+    required bool replaying,
+  }) {
     final terminal = _terminal;
     if (terminal is! TerminalXtermReplicaTerminal) {
       throw StateError('Parser worker backend requires an xterm replica.');
@@ -200,7 +203,7 @@ extension _XtermTerminalParserWorker on _XtermTerminalSessionHandle {
           return;
         }
         final applyClock = Stopwatch()..start();
-        _applyParserWorkerEffects(delta.effects);
+        _applyParserWorkerEffects(delta.effects, replaying: replaying);
         _applyParserWorkerBufferDelta(terminal, generation, delta);
         applyClock.stop();
         uiApplyTime = applyClock.elapsed;
@@ -217,7 +220,7 @@ extension _XtermTerminalParserWorker on _XtermTerminalSessionHandle {
         return;
       }
       final applyClock = Stopwatch()..start();
-      _applyParserWorkerEffects(state.effects);
+      _applyParserWorkerEffects(state.effects, replaying: replaying);
       terminal.applyStateDelta(state);
       applyClock.stop();
       uiApplyTime = applyClock.elapsed;
@@ -462,15 +465,22 @@ extension _XtermTerminalParserWorker on _XtermTerminalSessionHandle {
     return next;
   }
 
-  void _applyParserWorkerEffects(List<TerminalXtermWorkerEffect> effects) {
+  void _applyParserWorkerEffects(
+    List<TerminalXtermWorkerEffect> effects, {
+    bool replaying = false,
+  }) {
     for (final effect in effects) {
       switch (effect) {
         case TerminalXtermWorkerTitleChanged(:final title):
           _handleTitleChanged(title);
         case TerminalXtermWorkerPtyWrite(:final data):
-          _handleTerminalInput(data);
+          if (!replaying) {
+            _handleTerminalInput(data);
+          }
         case TerminalXtermWorkerClipboardStore(:final text):
-          _storeTerminalClipboard(this, text);
+          if (!replaying) {
+            _storeTerminalClipboard(this, text);
+          }
         case TerminalXtermWorkerBell():
           break;
       }

@@ -121,6 +121,7 @@ class _XtermTerminalSessionHandle(
   final ValueNotifier<TerminalRestoreProgress?> _restoreProgress =
       ValueNotifier<TerminalRestoreProgress?>(null);
   int _restoreGeneration = 0, _restoreTotalChars = 0, _restoreWrittenChars = 0;
+  bool _replayingTerminalOutput = false;
   bool _pendingInteractionModeReset = false;
   bool _ptyOutputPaused = false;
   @override
@@ -296,14 +297,23 @@ class _XtermTerminalSessionHandle(
   int get outputRefreshFps => _settings.outputRefreshFps;
 
   @override
-  Future<Duration>? writeToTerminal(String data) {
+  Future<Duration>? writeToTerminal(String data, {required bool replaying}) {
     if (data.isEmpty || _disposed) {
       return null;
     }
     if (_parserWorkerEnabled) {
-      return _writeToParserWorker(data);
+      return _writeToParserWorker(data, replaying: replaying);
     }
-    _terminal.write(data);
+    // Direct parsing emits replies synchronously. Scope the guard to this
+    // write, not the restore overlay lifetime: actual user input must remain
+    // available between restore frames.
+    final previous = _replayingTerminalOutput;
+    _replayingTerminalOutput = replaying;
+    try {
+      _terminal.write(data);
+    } finally {
+      _replayingTerminalOutput = previous;
+    }
     return null;
   }
 

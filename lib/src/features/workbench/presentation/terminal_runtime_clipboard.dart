@@ -1,6 +1,9 @@
 part of 'terminal_runtime.dart';
 
 void _storeTerminalClipboard(_XtermTerminalSessionHandle handle, String text) {
+  if (handle._replayingTerminalOutput) {
+    return;
+  }
   handle._launchInputOwner.storeClipboard(
     text: text,
     allowOsc52Clipboard: handle._settings.allowOsc52Clipboard,

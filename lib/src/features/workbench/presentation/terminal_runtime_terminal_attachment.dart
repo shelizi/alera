@@ -59,6 +59,9 @@ extension _XtermTerminalAttachment on _XtermTerminalSessionHandle {
   static const int _maxPendingTerminalInputLength = 16384;
 
   void _handleTerminalInput(String data) {
+    if (_replayingTerminalOutput) {
+      return;
+    }
     if (_terminalInputTraceSupportDir.isNotEmpty) {
       traceTerminalInput(
         'pty units=${data.codeUnits} session=${_ptySession != null} pending=${_pendingTerminalInput.length}',
