@@ -16,11 +16,13 @@ final class TerminalRuntimeRendererAdapterOwner {
   /// Instantiates a new [xterm.Terminal] configured from [settings].
   xterm.Terminal createTerminal({
     required TerminalSettings settings,
+    bool windowsPtyMode = false,
     bool notificationsEnabled = true,
   }) {
     return _AleraTerminal(
       settings: settings,
       platform: _xtermTargetPlatform,
+      windowsPtyMode: windowsPtyMode,
       wordSeparators: resolveWordSeparators(settings.wordSeparators),
       notificationsEnabled: notificationsEnabled,
     );
@@ -241,11 +243,13 @@ final class _AleraTerminal extends xterm.Terminal {
   _AleraTerminal({
     required TerminalSettings settings,
     required xterm.TerminalTargetPlatform platform,
+    required bool windowsPtyMode,
     required Set<int>? wordSeparators,
     required bool notificationsEnabled,
   }) : _notificationsEnabled = notificationsEnabled,
        super(
          reflowWithHiddenCursor: false,
+         windowsPtyMode: windowsPtyMode,
          preserveOrphanCombiningMarks: true,
          allowITerm2ClipboardCapture: false,
          allowKittyClipboard: false,

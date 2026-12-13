@@ -12,6 +12,12 @@ extension _XtermTerminalAttachment on _XtermTerminalSessionHandle {
   Future<void> _pasteFromClipboard() => _pasteTerminalClipboard(this);
 
   xterm.Terminal _createTerminal({bool notificationsEnabled = false}) {
+    // A Windows UI does not establish the platform of an SSH/remote PTY.
+    // Apply ConPTY row semantics only to known local Windows sessions.
+    final windowsPtyMode =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.windows &&
+        _workspace.hostId == 'local';
     if (_parserWorkerEnabled) {
       _parserWorkerFocused = _focusNode.hasFocus;
       return TerminalXtermReplicaTerminal(
@@ -19,6 +25,7 @@ extension _XtermTerminalAttachment on _XtermTerminalSessionHandle {
         rows: 24,
         maxLines: _settings.scrollbackLines,
         platform: _xtermTargetPlatform,
+        windowsPtyMode: windowsPtyMode,
         wordSeparators: _rendererAdapterOwner.resolveWordSeparators(
           _settings.wordSeparators,
         ),
@@ -29,6 +36,7 @@ extension _XtermTerminalAttachment on _XtermTerminalSessionHandle {
     }
     return _rendererAdapterOwner.createTerminal(
       settings: _settings,
+      windowsPtyMode: windowsPtyMode,
       notificationsEnabled: notificationsEnabled,
     );
   }

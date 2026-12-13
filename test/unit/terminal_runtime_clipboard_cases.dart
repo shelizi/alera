@@ -210,6 +210,66 @@ void _registerXtermRuntimeClipboardTests() {
     expect(clipboard.writes, <String>['selected']);
   });
 
+  for (final workerEnabled in [false, true]) {
+    for (final scenario in [
+      (platform: TargetPlatform.windows, hostId: 'local', hardBreaks: true),
+      (platform: TargetPlatform.windows, hostId: 'remote', hardBreaks: false),
+      (platform: TargetPlatform.linux, hostId: 'local', hardBreaks: false),
+    ]) {
+      test(
+        'copy preserves ConPTY rows only for local Windows '
+        '${scenario.platform}/${scenario.hostId} worker=$workerEnabled',
+        () async {
+          debugDefaultTargetPlatformOverride = scenario.platform;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          final clipboard = _FakeTerminalClipboard();
+          final runtime = XtermTerminalRuntime(
+            terminalClipboard: clipboard,
+            parserWorkerEnabled: workerEnabled,
+            initialSettings: TerminalSettings.defaults.copyWith(
+              clipboardOnSelect: true,
+            ),
+            ptySessionFactory: _FakeTerminalPtySessionFactory(),
+            shellLaunchesBuilder: () => <GhosttyTerminalShellLaunch>[
+              _launch('shell', shell: '/bin/sh'),
+            ],
+          );
+          addTearDown(runtime.dispose);
+          final session = runtime.sessionFor(
+            workspace: _workspace().copyWith(hostId: scenario.hostId),
+            tab: _tab(),
+          );
+          final visibility = acquireTerminalVisibilityForTesting(session);
+          addTearDown(visibility.dispose);
+          resizeTerminalForTesting(session, 12, 4);
+          flushPendingPtyResizeForTesting(session);
+          final padded = 'Hi Erik,${' ' * 16}Hope you${' ' * 4}are well.';
+          queueTerminalOutputForTesting(session, padded);
+          flushTerminalOutputForTesting(session);
+          await waitForTerminalParserApplyForTesting(session);
+          const start = xterm.CellOffset(0, 0);
+          const end = xterm.CellOffset(9, 3);
+          selectTerminalRangeForTesting(session, start, end);
+          await Future.pause(const Duration(milliseconds: 120));
+
+          // For non-ConPTY streams preserve the emulator's ordinary soft
+          // wrapping semantics rather than guessing the remote Host OS.
+          final ordinary = xterm.Terminal(windowsPtyMode: false)
+            ..resize(12, 4)
+            ..write(padded);
+          addTearDown(ordinary.dispose);
+          final expected = scenario.hardBreaks
+              ? 'Hi Erik,\n\nHope you\nare well.'
+              : ordinary.buffer.getText(
+                  xterm.BufferRangeLine(start, end),
+                  true,
+                );
+          expect(clipboard.writes, [expected]);
+        },
+      );
+    }
+  }
+
   test('copy-on-select trims padding spaces at hard line breaks', () async {
     final clipboard = _FakeTerminalClipboard();
     final runtime = XtermTerminalRuntime(

@@ -142,6 +142,7 @@ extension _XtermTerminalParserWorker on _XtermTerminalSessionHandle {
           : terminal.viewHeight,
       maxLines: _settings.scrollbackLines,
       platform: _xtermTargetPlatform,
+      windowsPtyMode: terminal.windowsPtyMode,
       wordSeparators: _rendererAdapterOwner.resolveWordSeparators(
         _settings.wordSeparators,
       ),
