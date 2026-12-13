@@ -2,6 +2,35 @@ part of 'workspace_workbench_view_test.dart';
 
 const String _workspaceId = 'workspace-1';
 
+// These presentation tests do not start the native runtime. Keep the real
+// editor watcher lifecycle wired, with a deterministic event-free backend.
+class _WorkbenchWidgetFileService extends WorkspaceFileService {
+  int _nextWatcher = 0;
+
+  @override
+  Future<workspace_native.WorkspaceExplorerWatcherHandle> startExplorerWatcher({
+    required String workspacePath,
+  }) async => workspace_native.WorkspaceExplorerWatcherHandle(
+    id: 'workbench-test-watcher-${++_nextWatcher}',
+  );
+
+  @override
+  Future<void> updateExplorerWatcher({
+    required workspace_native.WorkspaceExplorerWatcherHandle handle,
+    required List<String> watchedRelativePaths,
+  }) async {}
+
+  @override
+  Stream<workspace_native.WorkspaceExplorerWatchBatch> watchExplorerEvents({
+    required workspace_native.WorkspaceExplorerWatcherHandle handle,
+  }) => const Stream.empty();
+
+  @override
+  Future<void> stopExplorerWatcher({
+    required workspace_native.WorkspaceExplorerWatcherHandle handle,
+  }) async {}
+}
+
 Future<void> _pumpWorkbenchView(
   WidgetTester tester, {
   required List<WorkspaceTabRecord> tabs,
@@ -40,6 +69,9 @@ Future<void> _pumpWorkbenchView(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        workspaceFileServiceProvider.overrideWith(
+          (ref) => _WorkbenchWidgetFileService(),
+        ),
         if (mcpHost != null)
           runtimeHostClientProvider.overrideWithValue(mcpHost),
         settingsControllerProvider.overrideWithValue(
