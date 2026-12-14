@@ -20,8 +20,12 @@ if errorlevel 1 (echo MSVC cl.exe not found after vcvars64. 1>&2 & exit /b 1)
 where link.exe >nul 2>&1
 if errorlevel 1 (echo MSVC link.exe not found after vcvars64. 1>&2 & exit /b 1)
 if not defined CARGO_TARGET_DIR (
-  if exist "D:\c\alera-cli" (
-    rem Reuse the existing Windows CLI compilation cache on this machine.
+  if defined ALERA_CARGOKIT_TEMP_DIR (
+    set "CARGO_TARGET_DIR=%ALERA_CARGOKIT_TEMP_DIR%\alera-cli"
+  ) else if exist "F:\c\" (
+    rem Use the configured local build volume on this machine.
+    set "CARGO_TARGET_DIR=F:\c\alera-cli"
+  ) else if exist "D:\c\alera-cli" (
     set "CARGO_TARGET_DIR=D:\c\alera-cli"
   ) else (
     rem Other developer machines need no special drive or global settings.
