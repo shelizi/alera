@@ -20,7 +20,21 @@ Set-StrictMode -Version Latest
 
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if ([string]::IsNullOrWhiteSpace($TargetDir)) {
-    $TargetDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'AleraNative\build'
+    $storageRoot = $env:ALERA_BUILD_STORAGE_ROOT
+    $metadataPath = Join-Path $repo '.cargo\alera-build-storage.json'
+    if (Test-Path -LiteralPath $metadataPath -PathType Leaf) {
+        $metadata = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json
+        $storageRoot = [string]$metadata.storageRoot
+    }
+    if ([string]::IsNullOrWhiteSpace($storageRoot) -and
+        (Test-Path -LiteralPath 'F:\c' -PathType Container)) {
+        $storageRoot = 'F:\c\alera-build'
+    }
+    if ([string]::IsNullOrWhiteSpace($storageRoot)) {
+        $TargetDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'AleraNative\build'
+    } else {
+        $TargetDir = Join-Path $storageRoot 'native-target'
+    }
 }
 $target = [IO.Path]::GetFullPath($TargetDir)
 if ([string]::IsNullOrWhiteSpace($Workspace)) {

@@ -67,6 +67,17 @@ function Get-ExistingCargoScratchDirectory {
     return Split-Path -Parent $target
 }
 
+# A prepared checkout keeps both roots together; deriving the storage root
+# from the drive letter alone would lose a nested root such as F:\c\alera-build.
+# Explicit parameters still allow callers to choose their own roots.
+if ([string]::IsNullOrWhiteSpace($StorageRoot) -and
+    [string]::IsNullOrWhiteSpace($CargoScratchDirectory) -and
+    (Test-Path -LiteralPath $storageMetadata -PathType Leaf)) {
+    $savedStorage = Get-Content -LiteralPath $storageMetadata -Raw | ConvertFrom-Json
+    $StorageRoot = [string]$savedStorage.storageRoot
+    $CargoScratchDirectory = [string]$savedStorage.cargoScratchDirectory
+}
+
 if ([string]::IsNullOrWhiteSpace($StorageRoot) -and $env:ALERA_BUILD_STORAGE_ROOT) {
     $StorageRoot = $env:ALERA_BUILD_STORAGE_ROOT
 }
@@ -80,7 +91,23 @@ if ([string]::IsNullOrWhiteSpace($StorageRoot) -and
     if ($existingScratch) {
         $CargoScratchDirectory = $existingScratch
         $existingDrive = Get-LocalFixedDrive $existingScratch
-        $StorageRoot = Join-Path $existingDrive.RootDirectory.FullName 'alera-build'
+        $StorageRoot = if ($existingScratch -eq 'F:\c') {
+            Join-Path $existingScratch 'alera-build'
+        } else {
+            Join-Path $existingDrive.RootDirectory.FullName 'alera-build'
+        }
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($StorageRoot) -and
+    [string]::IsNullOrWhiteSpace($CargoScratchDirectory) -and
+    (Test-Path -LiteralPath 'F:\c' -PathType Container)) {
+    $preferredDrive = [IO.DriveInfo]::new('F:\')
+    if ($preferredDrive.IsReady -and
+        $preferredDrive.DriveType -eq [IO.DriveType]::Fixed -and
+        $preferredDrive.AvailableFreeSpace -ge $minimumFreeBytes) {
+        $CargoScratchDirectory = 'F:\c'
+        $StorageRoot = Join-Path $CargoScratchDirectory 'alera-build'
     }
 }
 
@@ -112,7 +139,11 @@ if ([string]::IsNullOrWhiteSpace($StorageRoot) -and
 }
 elseif ([string]::IsNullOrWhiteSpace($StorageRoot)) {
     $drive = Get-LocalFixedDrive $CargoScratchDirectory
-    $StorageRoot = Join-Path $drive.RootDirectory.FullName 'alera-build'
+    $StorageRoot = if ([IO.Path]::GetFullPath($CargoScratchDirectory).TrimEnd('\') -eq 'F:\c') {
+        Join-Path $CargoScratchDirectory 'alera-build'
+    } else {
+        Join-Path $drive.RootDirectory.FullName 'alera-build'
+    }
 }
 elseif ([string]::IsNullOrWhiteSpace($CargoScratchDirectory)) {
     $drive = Get-LocalFixedDrive $StorageRoot
