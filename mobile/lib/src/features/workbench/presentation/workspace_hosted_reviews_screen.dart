@@ -2,6 +2,8 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_actions.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_hosted_review_comment_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -62,6 +64,10 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   MobileHostedReview? _contentReview;
   MobileHostedReviewContentKind? _contentKind;
   int? _selectedFile;
+  MobileHostedReviewCommentActions? _commentActions;
+  bool _composingComment = false;
+  bool get _commentBusy =>
+      _composingComment || (_commentActions?.busy ?? false);
 
   Future<T> _logged<T>(Future<T> future) async {
     try {
@@ -79,16 +85,11 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   }
 
   void _refresh() {
+    if (_commentBusy) return;
     setState(() {
       if (_contentKind case final kind?) {
         _selectedFile = null;
-        _content = _logged(
-          widget.client.hostedReviewContent(
-            _selectedList!,
-            _contentReview!,
-            kind,
-          ),
-        );
+        _content = _loadContent(_contentReview!, kind);
       } else if (_selectedList case final snapshot?) {
         _detail = _logged(
           widget.client.hostedReviewDetail(snapshot, _selectedNumber!),
@@ -115,13 +116,104 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       _contentReview = review;
       _contentKind = kind;
       _selectedFile = null;
-      _content = _logged(
-        widget.client.hostedReviewContent(_selectedList!, review, kind),
-      );
+      if (kind == .comments) {
+        final client = widget.client;
+        final port = client is MobileHostedReviewCommentClient
+            ? client as MobileHostedReviewCommentClient
+            : null;
+        if (port != null &&
+            port.supportsWorkspaceGitHostedReviewComment &&
+            const {'open', 'draft'}.contains(review.state)) {
+          final existing = _commentActions;
+          if (existing == null || !identical(existing.review, review)) {
+            _commentActions = MobileHostedReviewCommentActions(
+              client: port,
+              snapshot: _selectedList!,
+              review: review,
+            );
+          }
+        } else {
+          _commentActions = null;
+        }
+      }
+      _content = _loadContent(review, kind);
     });
   }
 
+  Future<MobileHostedReviewContent> _loadContent(
+    MobileHostedReview review,
+    MobileHostedReviewContentKind kind,
+  ) async {
+    final owner = _commentActions;
+    final wasUnconfirmed = owner?.unconfirmedDraft != null;
+    final value = await _logged(
+      widget.client.hostedReviewContent(_selectedList!, review, kind),
+    );
+    if (kind == .comments &&
+        wasUnconfirmed &&
+        identical(owner, _commentActions)) {
+      owner?.discussionRefreshed();
+    }
+    return value;
+  }
+
+  Future<void> _composeComment({MobileHostedReviewComment? parent}) async {
+    final actions = _commentActions;
+    if (actions == null || !actions.canSubmit || _commentBusy) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _composingComment = true);
+    String? body;
+    try {
+      body = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => MobileHostedReviewCommentDialog(
+          repository: actions.snapshot.repository,
+          number: actions.review.number,
+          parent: parent,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _composingComment = false);
+    }
+    if (!mounted || body == null || !identical(actions, _commentActions)) {
+      return;
+    }
+    final future = actions.submit(body, parent: parent);
+    setState(() {});
+    try {
+      await future;
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Comment submitted to ${actions.snapshot.repository} #${actions.review.number}',
+            ),
+          ),
+        );
+      }
+    } on Object catch (error, trace) {
+      _logger.warning(
+        'Hosted comment submission not confirmed',
+        error.runtimeType,
+        trace,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Comment delivery not confirmed. Refresh the discussion before submitting again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted && identical(actions, _commentActions)) setState(() {});
+    }
+  }
+
   void _back() {
+    if (_commentBusy) return;
     if (_selectedFile != null) {
       setState(() => _selectedFile = null);
       return;
@@ -139,6 +231,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
 
   void _backToList() {
     setState(() {
+      _commentActions = null;
       _selectedList = null;
       _selectedNumber = null;
       _detail = null;
@@ -147,7 +240,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: _detail == null,
+    canPop: _detail == null && !_commentBusy,
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop && _detail != null) _back();
     },
@@ -166,7 +259,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
         actions: [
           IconButton(
             tooltip: 'Refresh Pull Requests',
-            onPressed: _refresh,
+            onPressed: _commentBusy ? null : _refresh,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -421,9 +514,42 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
         ],
       );
     }
+    final actions = _commentActions;
+    final comments = actions?.mergeVisible(value.comments) ?? value.comments;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (actions != null)
+          Padding(
+            padding: AleraTokens.contentPadding,
+            child: FilledButton.icon(
+              onPressed: actions.canSubmit && !_commentBusy
+                  ? () => _composeComment()
+                  : null,
+              icon: const Icon(Icons.add_comment_outlined),
+              label: const Text('New Comment'),
+            ),
+          ),
+        if (actions?.busy == true) const LinearProgressIndicator(),
+        if (actions?.unconfirmedDraft case final draft?)
+          Padding(
+            padding: AleraTokens.contentPadding,
+            child: ExpansionTile(
+              title: const Text('Comment delivery not confirmed'),
+              subtitle: const Text(
+                'Refresh and inspect the discussion before sending again.',
+              ),
+              children: [
+                SelectableText(draft),
+                TextButton(
+                  onPressed: actions!.canAcknowledge
+                      ? () => setState(actions.acknowledgeUnconfirmed)
+                      : null,
+                  child: const Text('I Checked the Discussion'),
+                ),
+              ],
+            ),
+          ),
         if (value.limited)
           const Padding(
             padding: AleraTokens.contentPadding,
@@ -432,13 +558,13 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
             ),
           ),
         Expanded(
-          child: value.comments.isEmpty
+          child: comments.isEmpty
               ? const Center(child: Text('No review comments reported.'))
               : ListView.builder(
                   padding: AleraTokens.contentPadding,
-                  itemCount: value.comments.length,
+                  itemCount: comments.length,
                   itemBuilder: (context, index) {
-                    final comment = value.comments[index];
+                    final comment = comments[index];
                     final label = switch (comment.kind) {
                       'conversation' => 'Conversation',
                       'review' => 'Review Summary',
@@ -475,6 +601,16 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                             ),
                             if (comment.bodyTruncated)
                               const Text('Comment truncated.'),
+                            if (actions != null &&
+                                comment.kind == 'inline' &&
+                                comment.replyTo == null)
+                              TextButton.icon(
+                                onPressed: actions.canSubmit && !_commentBusy
+                                    ? () => _composeComment(parent: comment)
+                                    : null,
+                                icon: const Icon(Icons.reply),
+                                label: const Text('Reply'),
+                              ),
                           ],
                         ),
                       ),

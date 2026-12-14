@@ -3,12 +3,15 @@ use super::*;
 use alera_core::runtime::WorkspaceStatus;
 use serde::Deserialize;
 use std::{process::Stdio, time::Duration};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[path = "mobile_workspace_git_hosted_review_content.rs"]
 mod content;
 pub(super) async fn read_content(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     content::read(store, payload).await
+}
+pub(super) async fn write_comment(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    content::write_comment(store, payload).await
 }
 
 const LIMIT: usize = 30;
@@ -209,6 +212,14 @@ async fn query(scope: &Scope, number: Option<u64>) -> HostResult<Value> {
 }
 
 async fn run_gh_json(scope: &Scope, args: Vec<String>) -> HostResult<Value> {
+    run_gh_json_input(scope, args, None).await
+}
+
+async fn run_gh_json_input(
+    scope: &Scope,
+    args: Vec<String>,
+    input: Option<Vec<u8>>,
+) -> HostResult<Value> {
     let _permit = READ_GATE
         .try_acquire()
         .map_err(|_| HostError::state("Hosted review reads are busy. Try again."))?;
@@ -216,7 +227,11 @@ async fn run_gh_json(scope: &Scope, args: Vec<String>) -> HostResult<Value> {
     command
         .args(args)
         .current_dir(&scope.root)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .env("GH_PROMPT_DISABLED", "1")
@@ -234,6 +249,11 @@ async fn run_gh_json(scope: &Scope, args: Vec<String>) -> HostResult<Value> {
         .ok_or_else(unavailable)?
         .take(OUTPUT_LIMIT + 1);
     let operation = async {
+        if let Some(input) = input {
+            let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
+            stdin.write_all(&input).await.map_err(|_| unavailable())?;
+            stdin.shutdown().await.map_err(|_| unavailable())?;
+        }
         let mut bytes = Vec::new();
         stdout
             .read_to_end(&mut bytes)

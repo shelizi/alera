@@ -1,5 +1,11 @@
-//! Bounded read-only content for a selected GitHub review.
+//! Bounded content for a selected GitHub review.
 use super::*;
+
+#[path = "mobile_workspace_git_hosted_review_actions.rs"]
+mod actions;
+pub(super) async fn write_comment(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    actions::write(store, payload).await
+}
 
 const COMMENT_LIMIT: usize = 30;
 const FILE_LIMIT: usize = 300;

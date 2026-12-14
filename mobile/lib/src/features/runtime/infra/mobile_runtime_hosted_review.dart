@@ -1,6 +1,7 @@
 part of 'mobile_runtime_client.dart';
 
-mixin MobileRuntimeHostedReviewRequests implements MobileHostedReviewClient {
+mixin MobileRuntimeHostedReviewRequests
+    implements MobileHostedReviewClient, MobileHostedReviewCommentClient {
   Set<String> get runtimeCapabilities;
   Future<Map<String, Object?>> requestMap(
     String type, [
@@ -87,5 +88,27 @@ mixin MobileRuntimeHostedReviewRequests implements MobileHostedReviewClient {
       review: review,
       kind: kind,
     );
+  }
+
+  @override
+  bool get supportsWorkspaceGitHostedReviewComment =>
+      supportsWorkspaceGitHostedReviewContent &&
+      runtimeCapabilities.contains(
+        mobileWorkspaceGitHostedReviewCommentCapability,
+      );
+
+  @override
+  Future<MobileHostedReviewComment> submitHostedReviewComment(
+    MobileHostedReviewCommentSubmission submission,
+  ) async {
+    if (!supportsWorkspaceGitHostedReviewComment) {
+      throw UnsupportedError('Update the Host to submit review comments.');
+    }
+    final result = await requestMap(
+      'mobile.workspaceGit.hostedReviewComment',
+      submission.toJson(),
+      const Duration(seconds: 90),
+    );
+    return submission.parseReceipt(result);
   }
 }

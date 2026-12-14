@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 const mobileWorkspaceGitHostedReviewCapability =
     'mobileWorkspaceGitHostedReviewV1';
 
@@ -362,4 +364,76 @@ final class MobileHostedReviewContent {
       comments: List.unmodifiable(comments),
     );
   }
+}
+
+const mobileWorkspaceGitHostedReviewCommentCapability =
+    'mobileWorkspaceGitHostedReviewCommentV1';
+
+/// An explicit, one-time submission pinned to a selected PR.
+final class MobileHostedReviewCommentSubmission {
+  MobileHostedReviewCommentSubmission({
+    required this.snapshot,
+    required this.review,
+    required this.attemptId,
+    required String body,
+    this.replyTo,
+  }) : body = body.replaceAll('\r\n', '\n').replaceAll('\r', '\n') {
+    if (review.baseSha == null ||
+        !const {'open', 'draft'}.contains(review.state) ||
+        (review.number != snapshot.linkedNumber &&
+            !snapshot.reviews.any((entry) => entry.number == review.number)) ||
+        review.url !=
+            'https://github.com/${snapshot.repository}/pull/${review.number}' ||
+        !RegExp(r'^[a-f0-9]{32}$').hasMatch(attemptId) ||
+        this.body.trim().isEmpty ||
+        utf8.encode(this.body).length > 8192 ||
+        this.body.contains('\u0000') ||
+        (replyTo != null && _id(replyTo) != replyTo)) {
+      throw const FormatException('Invalid review comment submission.');
+    }
+  }
+
+  final MobileHostedReviewList snapshot;
+  final MobileHostedReview review;
+  final String attemptId, body;
+  final String? replyTo;
+
+  Map<String, Object?> toJson() => {
+    'workspaceId': snapshot.workspaceId,
+    'expectedRepository': snapshot.repository,
+    'number': review.number,
+    'baseSha': review.baseSha,
+    'headSha': review.headSha,
+    'attemptId': attemptId,
+    'body': body,
+    'replyTo': replyTo,
+  };
+
+  MobileHostedReviewComment parseReceipt(Map<String, Object?> value) {
+    if (value['workspaceId'] != snapshot.workspaceId ||
+        value['repository'] != snapshot.repository ||
+        value['number'] != review.number ||
+        value['baseSha'] != review.baseSha ||
+        value['headSha'] != review.headSha ||
+        value['attemptId'] != attemptId) {
+      _invalid();
+    }
+    final comment = MobileHostedReviewComment.parse(
+      value['comment'],
+      replyTo == null ? 'conversation' : 'inline',
+    );
+    if (comment.bodyTruncated ||
+        comment.body != body ||
+        comment.replyTo != replyTo) {
+      _invalid();
+    }
+    return comment;
+  }
+}
+
+abstract interface class MobileHostedReviewCommentClient {
+  bool get supportsWorkspaceGitHostedReviewComment;
+  Future<MobileHostedReviewComment> submitHostedReviewComment(
+    MobileHostedReviewCommentSubmission submission,
+  );
 }
