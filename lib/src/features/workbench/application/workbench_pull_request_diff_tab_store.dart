@@ -9,6 +9,7 @@ abstract interface class WorkbenchPullRequestDiffTabStore {
     required String parentOid,
     required String retentionId,
     String? subject,
+    Set<String>? reuseTabIds,
   });
 
   Future<void> closeTab(String tabId);

@@ -59,10 +59,12 @@ mixin _WorkbenchControllerFileTabs
     required Workspace workspace,
     required String relativePath,
     bool preview = false,
+    String? originTabId,
   }) => _tabLayoutOwner.openFileTabBeside(
     workspace: workspace,
     relativePath: relativePath,
     preview: preview,
+    originTabId: originTabId,
   );
 
   Future<WorkspaceTabRecord> openEditorTabBeside({

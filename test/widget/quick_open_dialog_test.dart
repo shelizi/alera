@@ -1246,6 +1246,7 @@ class _QuickOpenTestController(final WorkbenchState _seed)
     required Workspace workspace,
     required String relativePath,
     bool preview = false,
+    String? originTabId,
   }) async {
     openedBeside.add(relativePath);
     openedPreviews.add(preview);

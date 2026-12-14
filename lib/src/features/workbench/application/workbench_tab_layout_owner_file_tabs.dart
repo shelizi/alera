@@ -107,9 +107,11 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
     required Workspace workspace,
     required String relativePath,
     bool preview = false,
+    String? originTabId,
   }) => _openReplaceableTabBeside(
     workspace: workspace,
     preview: preview,
+    originTabId: originTabId,
     createTab:
         ({
           required workspaceId,
@@ -170,20 +172,9 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
         ),
   );
 
-  Future<WorkspaceTabRecord> _openReplaceableTabBeside({
-    required Workspace workspace,
-    required bool preview,
-    String? originTabId,
-    required Future<WorkspaceTabRecord> Function({
-      required String workspaceId,
-      required bool preview,
-      String? replacePreviewTabId,
-      Set<String>? reuseTabIds,
-    })
-    createTab,
-  }) => _fileTabMutations.run(() {
-    final previousTabs = _host.readState().tabsFor(workspace.id);
-    var layout = _layoutForMutation(workspace.id, previousTabs);
+  ({WorkbenchLayout layout, String destination, Set<String> reuseTabIds})
+  _planBeside(WorkbenchLayout initialLayout, {String? originTabId}) {
+    var layout = initialLayout;
     final groups = layout.paneGroupIds;
     final origin = originTabId == null
         ? layout.activeGroupId
@@ -209,7 +200,30 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
         ),
       );
     }
-    final reuseTabIds = layout.groups[destination]!.tabIds.toSet();
+    return (
+      layout: layout,
+      destination: destination,
+      reuseTabIds: layout.groups[destination]!.tabIds.toSet(),
+    );
+  }
+
+  Future<WorkspaceTabRecord> _openReplaceableTabBeside({
+    required Workspace workspace,
+    required bool preview,
+    String? originTabId,
+    required Future<WorkspaceTabRecord> Function({
+      required String workspaceId,
+      required bool preview,
+      String? replacePreviewTabId,
+      Set<String>? reuseTabIds,
+    })
+    createTab,
+  }) => _fileTabMutations.run(() {
+    final previousTabs = _host.readState().tabsFor(workspace.id);
+    final (:layout, :destination, :reuseTabIds) = _planBeside(
+      _layoutForMutation(workspace.id, previousTabs),
+      originTabId: originTabId,
+    );
     return _openReplaceableTabUnlocked(
       workspace: workspace,
       targetGroupId: destination,

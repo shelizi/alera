@@ -265,6 +265,7 @@ extension WorkspaceTabGitOpening on WorkspaceTabService {
     required String parentOid,
     required String retentionId,
     String? subject,
+    Set<String>? reuseTabIds,
   }) async {
     if (pullRequestNumber <= 0) {
       throw StateError('Pull request number must be positive.');
@@ -276,7 +277,8 @@ extension WorkspaceTabGitOpening on WorkspaceTabService {
     final normalizedRoot = normalizeSourceControlRootRelativePath(gitDiffRoot);
     final existing = await _repository.listWorkspaceTabs(workspaceId);
     for (final tab in existing) {
-      if (tab.kind == WorkspaceTabKind.gitDiff &&
+      if ((reuseTabIds == null || reuseTabIds.contains(tab.id)) &&
+          tab.kind == WorkspaceTabKind.gitDiff &&
           tab.gitDiffSource == WorkspaceGitDiffSource.pullRequest &&
           tab.gitDiffRoot == normalizedRoot &&
           tab.gitDiffPullRequestNumber == pullRequestNumber &&

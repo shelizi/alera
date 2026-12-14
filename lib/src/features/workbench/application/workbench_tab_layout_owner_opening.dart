@@ -283,10 +283,29 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
     required String retentionId,
     String? subject,
     String? targetGroupId,
-  }) async {
+    bool beside = false,
+    String? originTabId,
+  }) => _fileTabMutations.run(() async {
     try {
       final previousTabs = _host.readState().tabsFor(workspace.id);
-      final layout = _layoutForMutation(workspace.id, previousTabs);
+      var layout = _layoutForMutation(workspace.id, previousTabs);
+      Set<String>? reuseTabIds;
+      if (beside) {
+        try {
+          final plan = _planBeside(layout, originTabId: originTabId);
+          layout = plan.layout;
+          targetGroupId = plan.destination;
+          reuseTabIds = plan.reuseTabIds;
+        } catch (_) {
+          // No coordinator owns this newly fetched lease yet.
+          await _host.hostedReviewRetention.release(
+            workspace: workspace,
+            relativeRoot: gitDiffRoot,
+            retentionId: retentionId,
+          );
+          rethrow;
+        }
+      }
       final tab =
           await WorkbenchPullRequestDiffTabOpenCoordinator(
             tabStore: WorkbenchPullRequestDiffTabStoreAdapter(
@@ -302,6 +321,7 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
             parentOid: parentOid,
             retentionId: retentionId,
             subject: subject,
+            reuseTabIds: reuseTabIds,
             planPlacement: (tab) => planWorkbenchReusableTabToGroup(
               previousTabs: previousTabs,
               layout: layout,
@@ -318,7 +338,7 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
       _host.emitState(_host.readState().copyWith(error: error.toString()));
       rethrow;
     }
-  }
+  });
 
   Future<void> openPersistedWorkspaceTab({
     required String workspaceId,

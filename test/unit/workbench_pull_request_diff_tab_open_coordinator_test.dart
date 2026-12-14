@@ -283,6 +283,7 @@ final class _FakeStore implements WorkbenchPullRequestDiffTabStore {
     required String parentOid,
     required String retentionId,
     String? subject,
+    Set<String>? reuseTabIds,
   }) async {
     events.add('open:$retentionId');
     if (openError case final error?) throw error;

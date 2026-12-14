@@ -290,6 +290,74 @@ void _registerWorkbenchControllerLifecycleTests() {
     expect(release.args['path'], p.join(workspace.path, 'packages', 'app'));
   });
 
+  test(
+    'beside PR diff retains a separate lease and reuses only destination',
+    () async {
+      await _controller.bootstrap();
+      final workspace = await _selectMainWorkspace(_controller, _harness);
+      Future<WorkspaceTabRecord> open(
+        String retentionId, {
+        bool beside = false,
+        String? originTabId,
+      }) => _controller.openGitPullRequestDiffTab(
+        workspace: workspace,
+        gitDiffRoot: 'packages/app',
+        pullRequestNumber: 385,
+        commitOid: 'head-385',
+        parentOid: 'base-385',
+        retentionId: retentionId,
+        beside: beside,
+        originTabId: originTabId,
+      );
+      final source = await open('source-retention');
+      final origin = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(source.id)!;
+      final other = await open(
+        'beside-retention',
+        beside: true,
+        originTabId: source.id,
+      );
+      final destination = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(other.id)!;
+      expect(other.id, isNot(source.id));
+      expect(destination, isNot(origin));
+      expect(other.gitDiffHostedReviewRetentionId, 'beside-retention');
+      final reused = await open(
+        'unused-retention',
+        beside: true,
+        originTabId: source.id,
+      );
+      expect(reused.id, other.id);
+      bool called(String method, String lease) => _harness.gitBackend.calls.any(
+        (call) => call.method == method && call.args['retentionId'] == lease,
+      );
+      expect(called('persistHostedReviewRange', 'source-retention'), isTrue);
+      expect(called('persistHostedReviewRange', 'beside-retention'), isTrue);
+      expect(called('releaseHostedReviewRange', 'unused-retention'), isTrue);
+      await expectLater(
+        open('missing-origin', beside: true, originTabId: 'closed-tab'),
+        throwsStateError,
+      );
+      expect(called('releaseHostedReviewRange', 'missing-origin'), isTrue);
+      await _controller.closeWorkspaceTab(
+        workspace: workspace,
+        tabId: other.id,
+      );
+      await _flushUntil(
+        () => called('releaseHostedReviewRange', 'beside-retention'),
+      );
+      expect(called('releaseHostedReviewRange', 'source-retention'), isFalse);
+      expect(
+        _controller.state
+            .tabsFor(workspace.id)
+            .any((tab) => tab.id == source.id),
+        isTrue,
+      );
+    },
+  );
+
   test('failed project removal keeps hosted review refs retained', () async {
     await _controller.bootstrap();
     final workspace = await _selectMainWorkspace(_controller, _harness);
