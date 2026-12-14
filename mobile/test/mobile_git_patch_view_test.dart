@@ -23,6 +23,67 @@ Future<void> mountPatch(
 }
 
 void main() {
+  testWidgets('intraline styling excludes equal text between edits', (
+    tester,
+  ) async {
+    await mountPatch(tester, '@@ -1 +1 @@\n-old KEEP 123\n+new KEEP 456');
+    final added = tester.widget<Text>(patchLine('+new KEEP 456'));
+    final children = (added.textSpan as TextSpan).children!.cast<TextSpan>();
+    expect(
+      children
+          .where((span) => span.style?.backgroundColor != null)
+          .map((span) => span.text),
+      ['new', '456'],
+    );
+    expect(
+      children
+          .singleWhere((span) => span.text == ' KEEP ')
+          .style
+          ?.backgroundColor,
+      isNull,
+    );
+  });
+
+  testWidgets(
+    'change navigation jumps to far blocks and keeps count in split/filtered layouts',
+    (tester) async {
+      final patch = [
+        '@@ -1,1093 +1,1093 @@',
+        '-first old',
+        '+first new',
+        for (var i = 0; i < 1000; i++) ' context $i',
+        '-middle old',
+        '+middle new',
+        for (var i = 0; i < 90; i++) ' trailing $i',
+        '-last old',
+        '+last new',
+      ].join('\n');
+      await mountPatch(tester, patch);
+      expect(find.text('Change 1/3'), findsOneWidget);
+      expect(patchLine('+middle new'), findsNothing);
+      await tester.tap(find.byTooltip('Next change'));
+      await tester.pumpAndSettle();
+      expect(find.text('Change 2/3'), findsOneWidget);
+      expect(patchLine('+middle new'), findsOneWidget);
+      await tester.tap(find.text('Side by side'));
+      await tester.pumpAndSettle();
+      expect(find.text('Change 2/3'), findsOneWidget);
+      await tester.tap(find.text('Changes only'));
+      await tester.pumpAndSettle();
+      expect(find.text('Change 2/3'), findsOneWidget);
+      await tester.tap(find.text('Change 2/3'));
+      await tester.pumpAndSettle();
+      expect(find.text('Go to change'), findsOneWidget);
+      await tester.tap(find.textContaining('Change 3 ·'));
+      await tester.pumpAndSettle();
+      expect(find.text('Change 3/3'), findsOneWidget);
+      expect(patchLine('+last new'), findsOneWidget);
+      await tester.tap(find.byTooltip('Previous change'));
+      await tester.pumpAndSettle();
+      expect(find.text('Change 2/3'), findsOneWidget);
+    },
+  );
+
   testWidgets('patch is selectable and copy preserves exact original bytes', (
     tester,
   ) async {

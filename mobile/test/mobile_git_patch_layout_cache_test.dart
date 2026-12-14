@@ -12,6 +12,25 @@ MobileWorkspaceFileDiff snapshot(String patch) => MobileWorkspaceFileDiff(
 
 void main() {
   test(
+    'change block index preserves original boundaries with hidden context',
+    () {
+      final layouts = MobileGitPatchLayouts.forPatch(
+        '@@ -1,3 +1,3 @@\n-a\n+b\n middle\n-c\n+d\n@@ -90 +90 @@\n-e\n+f',
+      );
+      for (final mode in MobileGitPatchMode.values) {
+        for (final changesOnly in [false, true]) {
+          final layout = layouts.layout(mode: mode, changesOnly: changesOnly);
+          expect(
+            layout.changeRows.map((index) => layout.rows[index].left?.text),
+            ['-a', '-c', '-e'],
+          );
+          expect(() => layout.changeRows.clear(), throwsUnsupportedError);
+        }
+      }
+    },
+  );
+
+  test(
     'same verified diff snapshot shares immutable parse and layouts on reopen',
     () {
       final diff = snapshot('@@ -1,3 +1,3 @@\n before\n-old\n+新 😀\n after\n');

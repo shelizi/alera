@@ -26,11 +26,13 @@ class _DesktopGitDiffTab extends ConsumerWidget {
     required this.hostId,
     required this.workspaceId,
     required this.tab,
+    required this.editTargetBlocked,
   });
 
   final String hostId;
   final String workspaceId;
   final WorkspaceTabSummary tab;
+  final bool Function(String path) editTargetBlocked;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -88,6 +90,7 @@ class _DesktopGitDiffTab extends ConsumerWidget {
         tabId: tab.id,
         path: path as String?,
         area: selectedArea,
+        editTargetBlocked: editTargetBlocked,
       );
     }
     if (source != 'commit' && source != 'branchCompare') {
@@ -289,6 +292,7 @@ class _DesktopWorkingTreeDiff extends ConsumerStatefulWidget {
     required this.tabId,
     required this.path,
     required this.area,
+    required this.editTargetBlocked,
   });
 
   final MobileRuntimeClient client;
@@ -297,6 +301,7 @@ class _DesktopWorkingTreeDiff extends ConsumerStatefulWidget {
   final String tabId;
   final String? path;
   final MobileGitDiffArea? area;
+  final bool Function(String path) editTargetBlocked;
 
   @override
   ConsumerState<_DesktopWorkingTreeDiff> createState() =>
@@ -423,6 +428,7 @@ class _DesktopWorkingTreeDiffState
       }
       return _WorkingTreeAreaPatch(
         client: widget.client,
+        reviewAllFiles: widget.path == null,
         hostId: widget.hostId,
         workspaceId: widget.workspaceId,
         selectionKey: (
@@ -435,6 +441,7 @@ class _DesktopWorkingTreeDiffState
         catalogUpdating: waiting,
         refreshEpoch: receipt.epoch,
         refreshCatalog: _refresh,
+        editTargetBlocked: widget.editTargetBlocked,
       );
     },
   );
@@ -450,6 +457,8 @@ class _WorkingTreeAreaPatch extends ConsumerStatefulWidget {
     required this.catalogUpdating,
     required this.refreshEpoch,
     required this.refreshCatalog,
+    required this.reviewAllFiles,
+    required this.editTargetBlocked,
   });
 
   final String hostId;
@@ -460,6 +469,8 @@ class _WorkingTreeAreaPatch extends ConsumerStatefulWidget {
   final bool catalogUpdating;
   final int refreshEpoch;
   final VoidCallback refreshCatalog;
+  final bool reviewAllFiles;
+  final bool Function(String path) editTargetBlocked;
 
   @override
   ConsumerState<_WorkingTreeAreaPatch> createState() =>
@@ -576,6 +587,14 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
             ),
           ];
           final actions = <Widget>[
+            if (widget.client.supportsWorkingTreeReadingDiff)
+              MobileWorkingTreeReadingDiffMenu(
+                hostId: widget.hostId,
+                workspaceId: widget.workspaceId,
+                relativePath: _file.path,
+                area: _file.area,
+                allowAllFiles: widget.reviewAllFiles,
+              ),
             if (ref
                     .watch(hostConnectionControllerProvider(widget.hostId))
                     .value
@@ -639,6 +658,8 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
           fullContext: _fullContext,
           refreshEpoch: widget.refreshEpoch,
           catalogUpdating: widget.catalogUpdating,
+          editTargetBlocked: widget.editTargetBlocked,
+          onFileSaved: widget.refreshCatalog,
           visitScope: widget.selectionKey.perspective,
           errorPrefix: 'Cannot load Git patch',
           emptyMessage: 'No ${_file.area.name} changes for this file.',

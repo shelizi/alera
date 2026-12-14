@@ -1,3 +1,4 @@
+import 'package:alera_editor_theme/alera_editor_theme.dart';
 import 'package:flutter/painting.dart';
 import 'package:re_highlight/languages/all.dart';
 import 'package:re_highlight/re_highlight.dart';
@@ -104,7 +105,12 @@ bool mobileWorkspaceSyntaxFits(String text) {
 
 enum MobileSyntaxKind { keyword, string, comment, number, type, name, meta }
 
-typedef MobileSyntaxToken = ({int start, int end, MobileSyntaxKind kind});
+typedef MobileSyntaxToken = ({
+  int start,
+  int end,
+  MobileSyntaxKind? kind,
+  String scope,
+});
 typedef MobileSyntaxRequest = ({String text, String language});
 
 const _scopeKinds = <String, MobileSyntaxKind>{
@@ -161,13 +167,17 @@ List<MobileSyntaxToken> highlightMobileWorkspaceSyntax(
       final grammar = builtinAllLanguages[id];
       if (grammar != null) highlight.registerLanguage(id, grammar);
     }
-    final markerColors = <MobileSyntaxKind, Color>{
-      for (final kind in MobileSyntaxKind.values)
-        kind: Color(0xff000001 + kind.index),
+    final scopes = <String>{
+      ..._scopeKinds.keys,
+      for (final entry in editorSyntaxThemeCatalog) ...entry.theme.keys,
+    }..remove('root');
+    final markerColors = <String, Color>{
+      for (final (index, scope) in scopes.indexed)
+        scope: Color(0xff000001 + index),
     };
     final renderer = TextSpanRenderer(const TextStyle(), {
-      for (final entry in _scopeKinds.entries)
-        entry.key: TextStyle(color: markerColors[entry.value]),
+      for (final entry in markerColors.entries)
+        entry.key: TextStyle(color: entry.value),
     });
     highlight
         .highlight(code: text, language: request.language)
@@ -177,30 +187,37 @@ List<MobileSyntaxToken> highlightMobileWorkspaceSyntax(
         span.toPlainText(includeSemanticsLabels: false) != text) {
       return const [];
     }
-    final kindsByColor = {
+    final scopesByColor = {
       for (final entry in markerColors.entries) entry.value: entry.key,
     };
     final tokens = <MobileSyntaxToken>[];
     var offset = 0;
-    void visit(TextSpan current, MobileSyntaxKind? inherited) {
+    void visit(
+      TextSpan current,
+      String? inherited,
+      MobileSyntaxKind? inheritedKind,
+    ) {
       final color = current.style?.color;
-      final kind = color == null ? inherited : kindsByColor[color];
+      final scope = color == null ? inherited : scopesByColor[color];
+      final kind = _scopeKinds[scope] ?? inheritedKind;
       final length = current.text?.length ?? 0;
       final end = offset + length;
-      if (kind != null && length > 0) {
+      if (scope != null && length > 0) {
         if (tokens.length >= maxMobileSyntaxTokens) {
           throw const FormatException('Syntax token budget exceeded');
         }
         if (tokens.isNotEmpty &&
             tokens.last.end == offset &&
+            tokens.last.scope == scope &&
             tokens.last.kind == kind) {
           tokens[tokens.length - 1] = (
             start: tokens.last.start,
             end: end,
             kind: kind,
+            scope: scope,
           );
         } else {
-          tokens.add((start: offset, end: end, kind: kind));
+          tokens.add((start: offset, end: end, kind: kind, scope: scope));
         }
       }
       offset = end;
@@ -208,11 +225,11 @@ List<MobileSyntaxToken> highlightMobileWorkspaceSyntax(
         if (child is! TextSpan) {
           throw const FormatException('Non-text syntax span');
         }
-        visit(child, kind);
+        visit(child, scope, kind);
       }
     }
 
-    visit(span, null);
+    visit(span, null, null);
     return offset == text.length ? tokens : const [];
   } on Object {
     return const [];

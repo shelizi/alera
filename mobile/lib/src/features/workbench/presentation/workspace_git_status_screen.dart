@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_list_projection.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_switch.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_checkout_screen.dart';
@@ -33,6 +34,7 @@ class const WorkspaceGitStatusScreen({
   required final String workspaceId,
   required final String workspaceName,
   final int refreshRevision = 0,
+  final bool Function(String path)? editTargetBlocked,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceGitStatusScreen> createState() =>
@@ -472,6 +474,7 @@ class _WorkspaceGitStatusScreenState
                 workspaceId: widget.workspaceId,
                 relativePath: item.relativePath,
                 area: area,
+                editTargetBlocked: widget.editTargetBlocked,
               ),
       ),
     );
@@ -1082,6 +1085,9 @@ class _WorkspaceGitStatusScreenState
             overflow: TextOverflow.ellipsis,
           ),
           actions: <Widget>[
+            if(!_selecting && !_busy && source?.supportsWorkingTreeReadingDiff==true)
+              MobileWorkingTreeReadingDiffMenu(hostId:widget.hostId,workspaceId:widget.workspaceId,
+                relativePath:null,area:null),
             if (canHistory && !_selecting)
               IconButton(
                 tooltip: 'Commit History',

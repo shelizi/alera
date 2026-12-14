@@ -1,6 +1,40 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _simplifiedChineseSettingsExtra = <String, String>{
+  'Approval changes persist across Host restarts using the local OS credential store.':
+      '授权变更通过本机操作系统凭证库保存，Host 重启后仍有效。',
+  'Local credential storage is unavailable. Navigation is disabled. Unlock the credential store and restart the Host.':
+      '本机凭证库无法使用，语言导航已停用。请解锁凭证库并重启 Host。',
+  'Mobile language navigation': '手机语言智能导航',
+  'Review and approve the Host language server for a trusted workspace.':
+      '审核并批准受信任工作区使用的 Host 语言服务器。',
+  'Manage mobile language navigation': '管理手机语言导航',
+  'Host approval could not be verified. Refresh and review again.':
+      '无法验证 Host 授权，请刷新并再次审核。',
+  'No installed executable resolved. Choose an installed server path.':
+      '找不到已安装的可执行文件，请选择已安装的服务器路径。',
+  'Could not resolve the desktop server.': '无法解析桌面语言服务器。',
+  'Choose an installed language server executable.': '请选择已安装的语言服务器可执行文件。',
+  'Revoke mobile language navigation?': '撤销手机语言导航授权？',
+  'Approve mobile language navigation?': '批准手机语言导航？',
+  'Language servers can run project tooling while indexing. Approve only trusted workspaces and installed servers.':
+      '语言服务器建立索引时可能运行项目工具。仅批准受信任的工作区及已安装服务器。',
+  'Applies to the current Host process only. A startup-sealed policy may still apply after restart.':
+      '仅对当前 Host 进程生效。重启后仍可能应用启动时封存的授权策略。',
+  'Approve an installed language server for a specific trusted workspace. No Host restart is required.':
+      '为特定受信任工作区批准已安装的语言服务器。无需重启 Host。',
+  'No active workspace is available.': '没有可用的活动工作区。',
+  'Approved for mobile': '已批准手机使用',
+  'Approved server is unavailable': '已批准的服务器不可用',
+  'Not approved for mobile': '尚未批准手机使用',
+  'Installed executable': '已安装的可执行文件',
+  'Node entrypoint (optional)': 'Node 入口点（选填）',
+  'Resolve existing desktop server': '查找现有桌面语言服务器',
+  'Host uses the reviewed provider arguments. Custom desktop arguments are not copied.':
+      'Host 使用已审核的提供者参数，不会复制桌面自定义参数。',
+  'Review and approve': '审核并批准',
+  'Interactive approval is for the current Host process only.':
+      '交互式授权仅对当前 Host 进程有效。',
   // Settings navigation and application.
   'Workspaces': '工作区',
   'Workspace Directory': '工作区目录',
@@ -234,10 +268,13 @@ const Map<String, String> _simplifiedChineseSettingsExtra = <String, String>{
   'MCP not registered': 'MCP 未注册',
   'MCP unavailable': 'MCP 不可用',
   'Built-in Alera MCP': '内置 Alera MCP',
-  'Register alera-workbench for new Managed Codex and Claude sessions. Existing sessions must be restarted; other providers are not supported.': '为新启动的 Managed Codex 和 Claude 注册 alera-workbench。已有会话需要重启；其他 Agent 暂不支持。',
-  'Unavailable: connect to an updated Runtime Host.': '无法使用：请连接新版 Runtime Host。',
+  'Register alera-workbench for new Managed Codex and Claude sessions. Existing sessions must be restarted; other providers are not supported.':
+      '为新启动的 Managed Codex 和 Claude 注册 alera-workbench。已有会话需要重启；其他 Agent 暂不支持。',
+  'Unavailable: connect to an updated Runtime Host.':
+      '无法使用：请连接新版 Runtime Host。',
   'MCP connection diagnostics': 'MCP 连接诊断',
-  'Inspect the last checked Host connection and available MCP tools.': '检查最近一次 Host 连接状态及可用 MCP 工具。',
+  'Inspect the last checked Host connection and available MCP tools.':
+      '检查最近一次 Host 连接状态及可用 MCP 工具。',
   'Refresh MCP diagnostics': '刷新 MCP 诊断',
   'MCP diagnostics unavailable': 'MCP 诊断不可用',
   'Last Host snapshot': '最近一次 Host 快照',

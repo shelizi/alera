@@ -2,6 +2,7 @@
 // Ported and modified from Meat revision f39f41dfe7b5b37a12b35fdfbaecc7e779855bd3.
 
 mod chunk;
+pub mod committed_review;
 mod compiler;
 mod diff;
 mod imports;

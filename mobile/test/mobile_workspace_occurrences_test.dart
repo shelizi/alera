@@ -81,8 +81,8 @@ void main() {
       path: 'main.rs',
       text: text,
       worker: (_) async => [
-        (start: 4, end: 6, kind: MobileSyntaxKind.keyword),
-        (start: 6, end: 7, kind: MobileSyntaxKind.name),
+        (start: 4, end: 6, kind: MobileSyntaxKind.keyword, scope: 'keyword'),
+        (start: 6, end: 7, kind: MobileSyntaxKind.name, scope: 'title'),
       ],
       debounce: const Duration(milliseconds: 1),
     );

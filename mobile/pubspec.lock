@@ -24,6 +24,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  alera_editor_theme:
+    dependency: "direct main"
+    description:
+      path: "../packages/alera_editor_theme"
+      relative: true
+    source: path
+    version: "0.1.0"
   alera_management:
     dependency: "direct main"
     description:

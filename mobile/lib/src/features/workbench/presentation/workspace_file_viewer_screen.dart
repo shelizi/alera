@@ -860,6 +860,8 @@ class _WorkspaceFileViewerScreenState
       return;
     }
     _potentialChange();
+    // The editor may save repeatedly and then close with system Back.
+    var savedDuringEdit = false;
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => WorkspaceTextEditorScreen(
@@ -869,10 +871,12 @@ class _WorkspaceFileViewerScreenState
           originalText: preview.text,
           originalSha256: preview.originalSha256!,
           initialSelection: selection,
+          onSaved: () => savedDuringEdit = true,
         ),
       ),
     );
-    if (saved == true && mounted) {
+    if ((saved == true || savedDuringEdit) && mounted) {
+      _potentialChange();
       setState(() {
         _showContentLocation = false;
         _imagePreview = null;

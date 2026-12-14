@@ -571,12 +571,21 @@ class WorkbenchViewPrefsMapper extends ClassMapperBase<WorkbenchViewPrefs> {
   static const Field<WorkbenchViewPrefs, WorkbenchSortBy> _f$workspaceSort =
       Field('workspaceSort', _$workspaceSort);
   static List<String> _$projectOrder(WorkbenchViewPrefs v) => v.projectOrder;
-  static const Field<WorkbenchViewPrefs, List<String>> _f$projectOrder =
-      Field('projectOrder', _$projectOrder, opt: true, def: const <String>[]);
+  static const Field<WorkbenchViewPrefs, List<String>> _f$projectOrder = Field(
+    'projectOrder',
+    _$projectOrder,
+    opt: true,
+    def: const <String>[],
+  );
   static List<String> _$workspaceOrder(WorkbenchViewPrefs v) =>
       v.workspaceOrder;
   static const Field<WorkbenchViewPrefs, List<String>> _f$workspaceOrder =
-      Field('workspaceOrder', _$workspaceOrder, opt: true, def: const <String>[]);
+      Field(
+        'workspaceOrder',
+        _$workspaceOrder,
+        opt: true,
+        def: const <String>[],
+      );
   static Set<String> _$selectedProjectIds(WorkbenchViewPrefs v) =>
       v.selectedProjectIds;
   static const Field<WorkbenchViewPrefs, Set<String>> _f$selectedProjectIds =
@@ -943,6 +952,9 @@ abstract class WorkbenchViewPrefsCopyWith<
   $Out
 >
     implements ClassCopyWith<$R, $In, $Out> {
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get projectOrder;
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
+  get workspaceOrder;
   MapCopyWith<$R, String, String, ObjectCopyWith<$R, String, String>>
   get sourceControlRootByWorkspaceId;
   MapCopyWith<
@@ -1001,6 +1013,20 @@ class _WorkbenchViewPrefsCopyWithImpl<$R, $Out>
   @override
   late final ClassMapperBase<WorkbenchViewPrefs> $mapper =
       WorkbenchViewPrefsMapper.ensureInitialized();
+  @override
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
+  get projectOrder => ListCopyWith(
+    $value.projectOrder,
+    (v, t) => ObjectCopyWith(v, $identity, t),
+    (v) => call(projectOrder: v),
+  );
+  @override
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>>
+  get workspaceOrder => ListCopyWith(
+    $value.workspaceOrder,
+    (v, t) => ObjectCopyWith(v, $identity, t),
+    (v) => call(workspaceOrder: v),
+  );
   @override
   MapCopyWith<$R, String, String, ObjectCopyWith<$R, String, String>>
   get sourceControlRootByWorkspaceId => MapCopyWith(

@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.d
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/app/horizontal_navigation_edges.dart';
@@ -1564,6 +1565,15 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                                   hostId: widget.hostId,
                                   workspaceId: tab.workspaceId,
                                   tab: tab,
+                                  editTargetBlocked: (path) {
+                                    final target = path.toLowerCase();
+                                    return !mounted || !_sameScope(scope, epoch) ||
+                                        [..._editorDrafts.keys, ..._savingEditors].any(
+                                          (key) => key.host == scope.$1 &&
+                                              key.workspace == scope.$2 &&
+                                              key.path.toLowerCase() == target,
+                                        );
+                                  },
                                 ),
                               final WorkspaceTabSummary tab
                                   when tab.kind == 'markdownViewer' =>
@@ -1580,6 +1590,15 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                                   workspaceId: tab.workspaceId,
                                   path: _desktopEditorPath(tab),
                                   draft: _editorDrafts[_editorKey(tab)],
+                                  navigationTargetBlocked: (path) {
+                                    final target = path.toLowerCase();
+                                    return !mounted || !_sameScope(scope, epoch) ||
+                                        [..._editorDrafts.keys, ..._savingEditors].any(
+                                          (key) => key.host == scope.$1 &&
+                                              key.workspace == scope.$2 &&
+                                              key.path.toLowerCase() == target,
+                                        );
+                                  },
                                   onDraftChanged: (draft) =>
                                       _recordEditorDraft((
                                         host: scope.$1,
@@ -1686,6 +1705,15 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                             workspaceId: widget.workspace.id,
                             workspaceName: widget.workspace.name,
                             refreshRevision: _panelFileRevision,
+                            editTargetBlocked: (path) {
+                              final target = path.toLowerCase();
+                              return !mounted || !_sameScope(scope, epoch) ||
+                                  [..._editorDrafts.keys, ..._savingEditors].any(
+                                    (key) => key.host == scope.$1 &&
+                                        key.workspace == scope.$2 &&
+                                        key.path.toLowerCase() == target,
+                                  );
+                            },
                           )
                         : const Center(
                             child: Text('Source control unavailable'),

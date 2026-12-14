@@ -173,4 +173,4 @@ final class AleraUpdateCheckSchedulerProvider
 }
 
 String _$aleraUpdateCheckSchedulerHash() =>
-    r'67849a95b31b03cd2cf69e09175d3ad56bfc89e5';
+    r'f7c9302e720adfb795ec3a9f6d6295144908cfa0';

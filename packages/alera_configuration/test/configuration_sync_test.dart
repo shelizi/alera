@@ -99,7 +99,139 @@ class LiveTarget extends Target {
   final connection = ReceivePort();
 }
 
+class PhoneTarget extends Target {
+  @override
+  Set<String> get ownedBlocks => {'mobile'};
+}
+
+JsonMap editorFields(ConfigurationDocument document) =>
+    jsonMap(jsonMap(jsonMap(document.json['desktop'])['settings'])['editor']);
+
 void main() {
+  test('phone reviews only shared editor leaves and preserves remote desktop siblings', () async {
+    final cloud = Cloud()
+      ..current = ConfigurationRevision(
+        revision: 2,
+        document: ConfigurationDocument.empty().withBlocks({
+          'desktop': {
+            'settings': {
+              'terminal': {'fontSize': 20},
+              'general': {'showTrayIcon': true},
+              'editor': {
+                'tabSize': 4,
+                'autosaveEnabled': false,
+                'autosaveDelaySeconds': 2,
+              },
+            },
+          },
+        }),
+      );
+    final target = PhoneTarget()
+      ..document = ConfigurationDocument.empty().withBlocks({
+        'desktop': {
+          'settings': {
+            'terminal': {'fontSize': 8, 'fontFamily': 'local only'},
+            'editor': {'tabSize': 2, 'themeName': 'local only'},
+          },
+        },
+      });
+    final sync = ConfigurationSyncService(
+      cloud: cloud,
+      target: target,
+      preferencesOnly: true,
+      privateOrigin: 'https://private.example.test',
+      additionalPrivatePreferencePaths: sharedEditorPreferencePaths,
+    );
+    final review = await sync.review();
+    expect(
+      review.merge.differences.map((d) => d.path.join('/')),
+      unorderedEquals(sharedEditorPreferencePaths),
+    );
+    for (final difference in review.merge.differences) {
+      difference.choice = difference.path.last == 'tabSize'
+          ? ConfigurationChoice.local
+          : ConfigurationChoice.remote;
+    }
+    await sync.apply(review, upload: true);
+    expect(editorFields(cloud.current!.document), {
+      'tabSize': 2,
+      'autosaveEnabled': false,
+      'autosaveDelaySeconds': 2,
+    });
+    final remoteSettings = jsonMap(
+      jsonMap(cloud.current!.document.json['desktop'])['settings'],
+    );
+    expect(remoteSettings['terminal'], {'fontSize': 20});
+    expect(remoteSettings['general'], {'showTrayIcon': true});
+    final localSettings = jsonMap(
+      jsonMap(target.document.json['desktop'])['settings'],
+    );
+    expect(localSettings['terminal'], {
+      'fontSize': 8,
+      'fontFamily': 'local only',
+    });
+    expect(editorFields(target.document)['themeName'], 'local only');
+    expect(editorFields(target.document)['tabSize'], 2);
+  });
+
+  test('partial ownership restores old editor values without restoring other desktop leaves', () async {
+    ConfigurationDocument prefs(int? tab, int font) =>
+        ConfigurationDocument.empty().withBlocks({
+          'desktop': {
+            'settings': {
+              'terminal': {'fontSize': font},
+              if (tab != null) 'editor': {'tabSize': tab},
+            },
+          },
+        });
+    final cloud = Cloud()
+      ..current = ConfigurationRevision(revision: 2, document: prefs(4, 20))
+      ..historical = ConfigurationRevision(
+        revision: 1,
+        document: prefs(null, 12),
+      );
+    final target = PhoneTarget()
+      ..document = prefs(4, 8)
+      ..base = cloud.current;
+    final sync = ConfigurationSyncService(
+      cloud: cloud,
+      target: target,
+      preferencesOnly: true,
+      privateOrigin: 'https://private.example.test',
+      additionalPrivatePreferencePaths: sharedEditorPreferencePaths,
+    );
+    final review = await sync.review(historicalRevision: 1);
+    review.merge.chooseAll(ConfigurationChoice.remote);
+    await sync.apply(review, upload: true);
+    expect(cloud.current!.revision, 3);
+    expect(editorFields(cloud.current!.document), isEmpty);
+    expect(
+      jsonMap(
+        jsonMap(cloud.current!.document.json['desktop'])['settings'],
+      )['terminal'],
+      {'fontSize': 20},
+    );
+    expect(
+      jsonMap(jsonMap(target.document.json['desktop'])['settings'])['terminal'],
+      {'fontSize': 8},
+    );
+  });
+
+  test('additional preference ownership cannot name a parent or non-allowlisted leaf', () async {
+    for (final invalid in [
+      'desktop/settings/editor',
+      'desktop/settings/editor/themeName',
+    ]) {
+      final sync = ConfigurationSyncService(
+        cloud: Cloud(),
+        target: PhoneTarget(),
+        preferencesOnly: true,
+        additionalPrivatePreferencePaths: {invalid},
+      );
+      await expectLater(sync.review(), throwsArgumentError);
+    }
+  });
+
   test(
     'sync isolates never capture a live transport or local target',
     () async {

@@ -1,10 +1,11 @@
 import 'dart:convert';
 
+import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_tab_size.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_syntax.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:flutter/services.dart';
 
-const mobileWorkspaceIndentSize = 4;
+const mobileWorkspaceIndentSize = defaultMobileEditorTabSize;
 
 /// Returns the exact UTF-16 start of a 1-based logical line.
 int? mobileWorkspaceLineOffset(MobileWorkspaceLineIndex index, int line) =>
@@ -32,8 +33,10 @@ bool _safeBoundary(String text, int offset) {
 TextEditingValue? indentMobileWorkspaceDraft(
   TextEditingValue value, {
   required bool outdent,
+  int tabSize = mobileWorkspaceIndentSize,
   int maxBytes = maxMobileWorkspaceTextEditBytes,
 }) {
+  final widthPerTab = normalizeMobileEditorTabSize(tabSize);
   final selection = value.selection;
   final text = value.text;
   if (!selection.isValid ||
@@ -59,28 +62,22 @@ TextEditingValue? indentMobileWorkspaceDraft(
     for (var i = index.starts[first]; i < caret; i++) {
       final char = text.codeUnitAt(i);
       if (char == 9) {
-        column +=
-            mobileWorkspaceIndentSize - column % mobileWorkspaceIndentSize;
+        column += widthPerTab - column % widthPerTab;
       } else if (char < 0xdc00 || char > 0xdfff) {
         column++;
       }
     }
-    final width =
-        mobileWorkspaceIndentSize - column % mobileWorkspaceIndentSize;
+    final width = widthPerTab - column % widthPerTab;
     edits.add((start: caret, end: caret, replacement: ' ' * width));
   } else {
     for (var line = first; line <= last; line++) {
       final start = index.starts[line];
       if (!outdent) {
-        edits.add((
-          start: start,
-          end: start,
-          replacement: ' ' * mobileWorkspaceIndentSize,
-        ));
+        edits.add((start: start, end: start, replacement: ' ' * widthPerTab));
         continue;
       }
       var end = start;
-      while (end < text.length && end - start < mobileWorkspaceIndentSize) {
+      while (end < text.length && end - start < widthPerTab) {
         final char = text.codeUnitAt(end);
         if (char == 32) {
           end++;

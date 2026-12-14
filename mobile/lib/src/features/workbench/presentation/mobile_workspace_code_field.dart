@@ -95,15 +95,21 @@ class MobileWorkspaceCodeFieldState extends State<MobileWorkspaceCodeField> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final root = widget.controller.themeRootStyle;
     final style =
         (Theme.of(context).textTheme.bodyMedium ??
                 const TextStyle(fontSize: 14))
-            .copyWith(fontFamily: AleraTokens.monoFontFamily, height: 1.35);
+            .copyWith(
+              fontFamily: AleraTokens.monoFontFamily,
+              height: 1.35,
+              color: root?.color,
+            );
     final scaler = MediaQuery.textScalerOf(context);
     // Recompute width only on a controller notification; the painter itself
     // reads live RenderEditable geometry instead of estimating wrap widths.
     return DecoratedBox(
       decoration: BoxDecoration(
+        color: root?.backgroundColor,
         border: Border.all(color: colors.outline),
         borderRadius: BorderRadius.circular(4),
       ),
@@ -131,9 +137,9 @@ class MobileWorkspaceCodeFieldState extends State<MobileWorkspaceCodeField> {
                 return SizedBox(
                   width: width,
                   child: ColoredBox(
-                    color: colors.surfaceContainerHighest.withValues(
-                      alpha: .45,
-                    ),
+                    color:
+                        root?.backgroundColor ??
+                        colors.surfaceContainerHighest.withValues(alpha: .45),
                     child: CustomPaint(
                       key: _gutterRoot,
                       painter: MobileEditorGutterPainter(
@@ -143,8 +149,10 @@ class MobileWorkspaceCodeFieldState extends State<MobileWorkspaceCodeField> {
                         gutterRoot: _gutterRoot,
                         style: style,
                         scaler: scaler,
-                        color: colors.onSurfaceVariant,
-                        activeColor: colors.primary,
+                        color:
+                            root?.color?.withValues(alpha: .65) ??
+                            colors.onSurfaceVariant,
+                        activeColor: root?.color ?? colors.primary,
                       ),
                     ),
                   ),
@@ -166,10 +174,12 @@ class MobileWorkspaceCodeFieldState extends State<MobileWorkspaceCodeField> {
                   readOnly: widget.readOnly,
                   keyboardType: TextInputType.multiline,
                   textAlignVertical: TextAlignVertical.top,
+                  cursorColor: root?.color,
                   style: style,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
+                    fillColor: root?.backgroundColor,
                     border: InputBorder.none,
-                    contentPadding: EdgeInsets.all(8),
+                    contentPadding: const EdgeInsets.all(8),
                   ),
                 ),
               ),

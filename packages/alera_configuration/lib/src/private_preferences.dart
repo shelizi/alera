@@ -34,6 +34,20 @@ const _rules = <String, String>{
       'null|zh|en|ja|ko|zh-TW|zh-CN|en-US|en-GB|ja-JP|ko-KR',
 };
 
+/// Editor fields implemented on both phone and desktop. Their canonical
+/// wire paths remain unchanged; the phone must not own other desktop leaves.
+const sharedEditorPreferencePaths = <String>{
+  'desktop/settings/editor/tabSize',
+  'desktop/settings/editor/autosaveEnabled',
+  'desktop/settings/editor/autosaveDelaySeconds',
+};
+
+void requirePrivatePreferencePaths(Set<String> paths) {
+  if (!paths.every(_rules.containsKey)) {
+    throw ArgumentError('Preference ownership must use allowlisted leaves.');
+  }
+}
+
 bool _valid(Object? value, String rule) {
   if (rule == 'bool') return value is bool;
   final parts = rule.split(':');
@@ -102,13 +116,18 @@ void requirePrivatePreferences(ConfigurationDocument document) {
 ConfigurationDocument applyPrivatePreferences(
   ConfigurationDocument local,
   ConfigurationDocument portable,
-  Set<String> ownedBlocks,
-) {
+  Set<String> ownedBlocks, {
+  Set<String> additionalPaths = const {},
+}) {
   requirePrivatePreferences(portable);
+  requirePrivatePreferencePaths(additionalPaths);
   final result = ConfigurationDocument(local.json).json;
   for (final entry in _rules.entries) {
     final path = entry.key.split('/');
-    if (!ownedBlocks.contains(path.first)) continue;
+    if (!ownedBlocks.contains(path.first) &&
+        !additionalPaths.contains(entry.key)) {
+      continue;
+    }
     final (present, value) = _read(portable.json, path);
     if (present) {
       _write(result, path, value);

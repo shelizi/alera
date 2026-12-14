@@ -17,7 +17,7 @@ part 'ai_assist_agent_command_plan.dart';
 
 enum AgentTaskAccessPolicy { repositoryReadOnly, diffOnly }
 
-enum AgentTaskOutputContract { plainText, readingDiffPlanV1 }
+enum AgentTaskOutputContract { plainText, readingDiffPlanV1, codeReviewV1 }
 
 class const AgentTaskRunRequest({
   required final AiAssistSettings settings,

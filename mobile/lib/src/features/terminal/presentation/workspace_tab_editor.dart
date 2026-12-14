@@ -43,6 +43,7 @@ class _DesktopEditorTab extends ConsumerStatefulWidget {
     required this.draft,
     required this.onDraftChanged,
     required this.onSavingChanged,
+    required this.navigationTargetBlocked,
   });
 
   final String hostId;
@@ -51,6 +52,7 @@ class _DesktopEditorTab extends ConsumerStatefulWidget {
   final MobileWorkspaceEditorDraft? draft;
   final ValueChanged<MobileWorkspaceEditorDraft?> onDraftChanged;
   final ValueChanged<bool> onSavingChanged;
+  final bool Function(String path) navigationTargetBlocked;
 
   @override
   ConsumerState<_DesktopEditorTab> createState() => _DesktopEditorTabState();
@@ -91,18 +93,24 @@ class _DesktopEditorTabState extends ConsumerState<_DesktopEditorTab> {
     return (preview: preview, writable: client.supportsWorkspaceTextEdit);
   }
 
-  Widget _editor(String text, String sha, {TextEditingValue? draft}) =>
-      WorkspaceTextEditorScreen(
-        hostId: widget.hostId,
-        workspaceId: widget.workspaceId,
-        relativePath: widget.path!,
-        originalText: text,
-        originalSha256: sha,
-        embedded: true,
-        initialDraft: draft,
-        onDraftChanged: widget.onDraftChanged,
-        onSavingChanged: widget.onSavingChanged,
-      );
+  Widget _editor(
+    String text,
+    String sha, {
+    TextEditingValue? draft,
+    bool autosaveBlocked = false,
+  }) => WorkspaceTextEditorScreen(
+    hostId: widget.hostId,
+    workspaceId: widget.workspaceId,
+    relativePath: widget.path!,
+    originalText: text,
+    originalSha256: sha,
+    embedded: true,
+    initialDraft: draft,
+    initialAutosaveBlocked: autosaveBlocked,
+    onDraftChanged: widget.onDraftChanged,
+    onSavingChanged: widget.onSavingChanged,
+    navigationTargetBlocked: widget.navigationTargetBlocked,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -125,6 +133,7 @@ class _DesktopEditorTabState extends ConsumerState<_DesktopEditorTab> {
         draft.originalText,
         draft.originalSha256,
         draft: draft.value,
+        autosaveBlocked: draft.autosaveBlocked,
       );
     }
     return FutureBuilder(

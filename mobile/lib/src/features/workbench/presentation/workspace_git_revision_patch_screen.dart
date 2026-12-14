@@ -2,8 +2,11 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_committed_ai_review.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_changed_file_status_filter.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +27,7 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
     this.selectedTag,
     this.changedFiles = const [],
     this.changedFilesTruncated = false,
+    this.initialStatus = MobileGitChangedFileStatus.all,
     this.embedded = false,
   });
 
@@ -36,6 +40,7 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
   final MobileGitSelectedTag? selectedTag;
   final List<MobileWorkspaceGitChangedFile> changedFiles;
   final bool changedFilesTruncated;
+  final MobileGitChangedFileStatus initialStatus;
   final bool embedded;
 
   @override
@@ -48,6 +53,7 @@ class _WorkspaceGitRevisionPatchScreenState
   static final Logger _logger = Logger('WorkspaceGitRevisionPatchScreen');
   late final List<MobileWorkspaceGitChangedFile> _files;
   late int _selected;
+  late MobileGitChangedFileStatus _status;
   late Future<MobileWorkspaceGitRevisionPatch> _patch;
   bool _fullContext = false;
   late final _readCache = ref.read(mobileGitReadCacheProvider);
@@ -92,6 +98,9 @@ class _WorkspaceGitRevisionPatchScreenState
     _selected = _files.indexWhere(
       (file) => file.relativePath == widget.relativePath,
     );
+    _status = widget.initialStatus.matches(_file)
+        ? widget.initialStatus
+        : MobileGitChangedFileStatus.all;
     _patch = _fetch(_path, fullContext: _fullContext, initial: true);
   }
 
@@ -214,16 +223,19 @@ class _WorkspaceGitRevisionPatchScreenState
     });
   }
 
-  void _select(int index) {
-    if (index < 0 || index >= _files.length || index == _selected) return;
+  void _select(int index, {MobileGitChangedFileStatus? status}) {
+    if (index < 0 || index >= _files.length) return;
+    if (index == _selected && (status == null || status == _status)) return;
     setState(() {
+      if (status != null) _status = status;
+      if (index == _selected) return;
       _selected = index;
       _patch = _fetch(_path, fullContext: _fullContext, initial: true);
     });
   }
 
   Future<void> _chooseFile() async {
-    final path = await showModalBottomSheet<String>(
+    final choice = await showModalBottomSheet<_ChangedFileChoice>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -231,14 +243,24 @@ class _WorkspaceGitRevisionPatchScreenState
         files: _files,
         selectedPath: _path,
         truncated: widget.changedFilesTruncated,
+        initialStatus: _status,
       ),
     );
-    if (!mounted || path == null) return;
-    _select(_files.indexWhere((file) => file.relativePath == path));
+    if (!mounted || choice == null) return;
+    _select(
+      _files.indexWhere((file) => file.relativePath == choice.path),
+      status: choice.status,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final navigationFiles = filterMobileGitChangedFiles(
+      _files,
+      '',
+      status: _status,
+    );
+    final navigationIndex = navigationFiles.indexOf(_file);
     final source = ref
         .watch(hostConnectionControllerProvider(widget.hostId))
         .asData
@@ -253,6 +275,29 @@ class _WorkspaceGitRevisionPatchScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
+          if (source?.supportsCommittedAiReview == true)
+            MobileGitAiReviewMenu(
+              onSelected: (kind) {
+                // Capture the selected file now, not when the new route builds.
+                final selection = MobileCommittedAiReviewSelection(
+                  workspaceId: widget.workspaceId,
+                  baseCommit: widget.baseCommit?.toLowerCase(),
+                  targetCommit: widget.targetCommit.toLowerCase(),
+                  relativePath: _path,
+                  includeBranches: widget.includeBranches,
+                  selectedTag: widget.selectedTag,
+                  kind: kind,
+                );
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => WorkspaceGitAiReviewScreen(
+                      hostId: widget.hostId,
+                      selection: selection,
+                    ),
+                  ),
+                );
+              },
+            ),
           if (source?.supportsWorkspaceGitFullContext == true)
             IconButton(
               tooltip: _fullContext ? 'Show patch context' : 'Show full file',
@@ -278,8 +323,12 @@ class _WorkspaceGitRevisionPatchScreenState
                   IconButton(
                     tooltip: 'Previous changed file',
                     icon: const Icon(Icons.chevron_left),
-                    onPressed: _selected > 0
-                        ? () => _select(_selected - 1)
+                    onPressed: navigationIndex > 0
+                        ? () => _select(
+                            _files.indexOf(
+                              navigationFiles[navigationIndex - 1],
+                            ),
+                          )
                         : null,
                   ),
                   Expanded(
@@ -294,9 +343,14 @@ class _WorkspaceGitRevisionPatchScreenState
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            '${_selected + 1}/${_files.length}${widget.changedFilesTruncated ? '+' : ''} files',
+                            '${navigationIndex + 1}/${navigationFiles.length}${widget.changedFilesTruncated ? '+' : ''} files',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
+                          if (_status != MobileGitChangedFileStatus.all)
+                            Text(
+                              MobileGitChangedFileStatusFilter.label(_status),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                         ],
                       ),
                     ),
@@ -304,8 +358,12 @@ class _WorkspaceGitRevisionPatchScreenState
                   IconButton(
                     tooltip: 'Next changed file',
                     icon: const Icon(Icons.chevron_right),
-                    onPressed: _selected + 1 < _files.length
-                        ? () => _select(_selected + 1)
+                    onPressed: navigationIndex + 1 < navigationFiles.length
+                        ? () => _select(
+                            _files.indexOf(
+                              navigationFiles[navigationIndex + 1],
+                            ),
+                          )
                         : null,
                   ),
                 ],
@@ -388,10 +446,13 @@ class _WorkspaceGitRevisionPatchScreenState
   }
 }
 
+typedef _ChangedFileChoice = ({String path, MobileGitChangedFileStatus status});
+
 class const _ChangedFilePicker({
   required final List<MobileWorkspaceGitChangedFile> files,
   required final String selectedPath,
   required final bool truncated,
+  required final MobileGitChangedFileStatus initialStatus,
 }) extends StatefulWidget {
   @override
   State<_ChangedFilePicker> createState() => _ChangedFilePickerState();
@@ -399,10 +460,15 @@ class const _ChangedFilePicker({
 
 class _ChangedFilePickerState extends State<_ChangedFilePicker> {
   String _query = '';
+  late MobileGitChangedFileStatus _status = widget.initialStatus;
 
   @override
   Widget build(BuildContext context) {
-    final matches = filterMobileGitChangedFiles(widget.files, _query);
+    final matches = filterMobileGitChangedFiles(
+      widget.files,
+      _query,
+      status: _status,
+    );
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
@@ -417,8 +483,24 @@ class _ChangedFilePickerState extends State<_ChangedFilePicker> {
                 onChanged: (value) => setState(() => _query = value),
               ),
             ),
-            Text(
-              '${matches.length} / ${widget.files.length}${widget.truncated ? '+' : ''} loaded files',
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AleraTokens.space12,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: MobileGitChangedFileStatusFilter(
+                      selected: _status,
+                      onChanged: (value) => setState(() => _status = value),
+                    ),
+                  ),
+                  const SizedBox(width: AleraTokens.space8),
+                  Text(
+                    '${matches.length} / ${widget.files.length}${widget.truncated ? '+' : ''} loaded files',
+                  ),
+                ],
+              ),
             ),
             Expanded(
               child: matches.isEmpty
@@ -448,8 +530,8 @@ class _ChangedFilePickerState extends State<_ChangedFilePicker> {
                                 ? '${file.status} · ${file.oldPath}'
                                 : file.status,
                           ),
-                          onTap: () =>
-                              Navigator.of(context).pop(file.relativePath),
+                          onTap: () => Navigator.of(context)
+                              .pop((path: file.relativePath, status: _status)),
                         );
                       },
                     ),

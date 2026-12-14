@@ -10,6 +10,8 @@ import 'package:alera/src/design_system/icons/alera_file_icon.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_errors.dart';
+import 'package:alera/src/features/code_review/application/code_review_provider.dart';
+import 'package:alera/src/features/code_review/presentation/code_review_dialog.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/language_intelligence/application/language_provider_registry.dart';
 import 'package:alera/src/features/reading_diff/application/reading_diff_providers.dart';
@@ -405,6 +407,13 @@ class _WorkspaceGitDiffSurfaceState
             onRefresh: _load,
             onOpenFile: _canOpenFile ? () => unawaited(_openFile()) : null,
             aiAssistEnabled: aiAssistEnabled && !_isFileRevisionDiff,
+            onCodeReview:
+                aiAssistEnabled &&
+                    _isCommitBackedDiff &&
+                    _loadedResult?.files.isNotEmpty == true &&
+                    widget.tab.gitDiffCommitOid != null
+                ? () => unawaited(_openCodeReview())
+                : null,
             readingDiffReady:
                 !_isFileRevisionDiff && _readingDiffResult != null,
             showingReadingDiff: !_isFileRevisionDiff && _showReadingDiff,
@@ -573,6 +582,18 @@ class _WorkspaceGitDiffSurfaceState
       commitOid: _isCommitBackedDiff ? widget.tab.gitDiffCommitOid : null,
       parentOid: _isCommitBackedDiff ? widget.tab.gitDiffParentOid : null,
       ignoreCache: ignoreCache,
+    );
+  }
+
+  Future<void> _openCodeReview() async {
+    // Capture the exact selected comparison before opening the modal. Do
+    // not read the condensed Reading Diff or a later file selection.
+    final request = _readingDiffRequest();
+    if (request.commitOid == null || !_isCommitBackedDiff) return;
+    final service = ref.read(codeReviewServiceProvider);
+    await showDialog<void>(
+      context: context,
+      builder: (_) => CodeReviewDialog(service: service, request: request),
     );
   }
 

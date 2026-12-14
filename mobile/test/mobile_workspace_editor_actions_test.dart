@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_editor_actions.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_editor_tab_size_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_syntax.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('configured tab stops and block indent respect 1 through 8 spaces', () {
+    for (var size = 1; size <= 8; size++) {
+      const caret = TextEditingValue(
+        text: '\t😀x',
+        selection: TextSelection.collapsed(offset: 3),
+      );
+      expect(
+        indentMobileWorkspaceDraft(caret, outdent: false, tabSize: size)!.text,
+        '\t😀${' ' * (size - 1 % size)}x',
+      );
+      const block = TextEditingValue(
+        text: 'a\r\nb',
+        selection: TextSelection(baseOffset: 0, extentOffset: 4),
+      );
+      final changed = indentMobileWorkspaceDraft(
+        block,
+        outdent: false,
+        tabSize: size,
+      )!;
+      expect(changed.text, '${' ' * size}a\r\n${' ' * size}b');
+      expect(
+        indentMobileWorkspaceDraft(changed, outdent: true, tabSize: size)!.text,
+        block.text,
+      );
+    }
+  });
+
   test('logical line navigation preserves CRLF, emoji and trailing line', () {
     final index = MobileWorkspaceLineIndex('a\r\n😀\n');
     expect(mobileWorkspaceLineOffset(index, 1), 0);
@@ -98,6 +126,11 @@ void main() {
   Future<void> openEditor(WidgetTester tester, String text) async {
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          mobileEditorTabSizeRepositoryProvider.overrideWithValue(
+            _MemoryTabSize(),
+          ),
+        ],
         child: MaterialApp(
           home: WorkspaceTextEditorScreen(
             hostId: 'host',
@@ -223,4 +256,46 @@ void main() {
     expect(find.byType(AleraSearchField), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'live tab size applies to toolbar and hardware keys without replacing the draft',
+    (tester) async {
+      await openEditor(tester, 'abc');
+      final container = ProviderScope.containerOf(tester.element(fieldFinder));
+      await tester.runAsync(
+        () => container
+            .read(mobileEditorTabSizeControllerProvider.notifier)
+            .save(2),
+      );
+      await tester.pumpAndSettle();
+      await tester.showKeyboard(fieldFinder);
+      draft(tester).selection = const TextSelection.collapsed(offset: 0);
+      await command(tester, 'Indent');
+      expect(draft(tester).text, '  abc');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(draft(tester).text, 'abc');
+      await tester.runAsync(
+        () => container
+            .read(mobileEditorTabSizeControllerProvider.notifier)
+            .save(8),
+      );
+      await tester.pumpAndSettle();
+      draft(tester).selection = const TextSelection.collapsed(offset: 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(draft(tester).text, '        abc');
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _MemoryTabSize implements MobileEditorTabSizeRepository {
+  int value = 4;
+  @override
+  Future<int> load() async => value;
+  @override
+  Future<void> save(int value) async => this.value = value;
 }

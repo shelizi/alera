@@ -1047,7 +1047,7 @@ pub fn rename_workspace_text_from_root(
 
 /// Apply portable filename restrictions even on Unix so paired Windows hosts
 /// cannot later interpret a name as an NT device or alternate data stream.
-fn mobile_workspace_leaf_name_is_safe(name: &std::ffi::OsStr) -> bool {
+pub(crate) fn mobile_workspace_leaf_name_is_safe(name: &std::ffi::OsStr) -> bool {
     let Some(name) = name.to_str() else {
         return false;
     };

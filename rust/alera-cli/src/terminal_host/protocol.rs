@@ -115,6 +115,14 @@ pub const RUNTIME_HOST_MOBILE_DESKTOP_NAVIGATION_CAPABILITY: &str = "mobileDeskt
 pub const RUNTIME_HOST_MOBILE_IMAGE_PREVIEW_CAPABILITY: &str = "mobileWorkspaceImagePreviewV1";
 pub const RUNTIME_HOST_MOBILE_MEDIA_PREVIEW_CAPABILITY: &str = "mobileWorkspaceMediaPreviewV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY: &str = "mobileWorkspaceTextEditV1";
+pub const RUNTIME_HOST_MOBILE_LANGUAGE_NAVIGATION_CAPABILITY: &str =
+    "mobileWorkspaceLanguageNavigationV1";
+pub const RUNTIME_HOST_MOBILE_COMMITTED_AI_REVIEW_PREPARE_CAPABILITY: &str =
+    "mobileCommittedAiReviewPreparationV1";
+pub const RUNTIME_HOST_MOBILE_COMMITTED_AI_REVIEW_CAPABILITY: &str =
+    "mobileCommittedAiReviewV1";
+pub const RUNTIME_HOST_MOBILE_WORKING_TREE_READING_DIFF_CAPABILITY: &str =
+    "mobileWorkingTreeReadingDiffV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY: &str = "mobileWorkspaceTextCreateV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_CREATE_CAPABILITY: &str = "mobileWorkspaceDirectoryCreateV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_RENAME_CAPABILITY: &str = "mobileWorkspaceTextRenameV1";

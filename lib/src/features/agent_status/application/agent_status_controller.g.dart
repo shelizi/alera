@@ -184,7 +184,7 @@ final class AgentStatusControllerProvider
 }
 
 String _$agentStatusControllerHash() =>
-    r'c3012fd2583dd28c981defc12658acfeecf0ffbb';
+    r'0c893a55862d05936f4f834eb2e12666fd49f2fc';
 
 abstract class _$AgentStatusController
     extends $Notifier<Map<String, AgentStatusEntry>> {

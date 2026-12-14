@@ -385,6 +385,7 @@ mod tests {
             terminal_pulses: Default::default(),
             codex: None,
             codex_starting: None,
+            language_approvals: Default::default(),
             deferred_admission: Arc::new(
                 super::super::deferred_admission::DeferredAdmission::default(),
             ),

@@ -1,6 +1,41 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _japaneseSettingsExtra = <String, String>{
+  'Approval changes persist across Host restarts using the local OS credential store.':
+      '承認の変更はローカル OS の資格情報ストアに保存され、Host の再起動後も維持されます。',
+  'Local credential storage is unavailable. Navigation is disabled. Unlock the credential store and restart the Host.':
+      'ローカルの資格情報ストアが利用できないため、ナビゲーションは無効です。ストアのロックを解除して Host を再起動してください。',
+  'Mobile language navigation': 'モバイル言語ナビゲーション',
+  'Review and approve the Host language server for a trusted workspace.':
+      '信頼済みワークスペースの Host 言語サーバーを確認して承認します。',
+  'Manage mobile language navigation': 'モバイル言語ナビゲーションの管理',
+  'Host approval could not be verified. Refresh and review again.':
+      'Host の承認を確認できません。更新して再確認してください。',
+  'No installed executable resolved. Choose an installed server path.':
+      'インストール済み実行ファイルが見つかりません。サーバーのパスを指定してください。',
+  'Could not resolve the desktop server.': 'デスクトップの言語サーバーを解決できません。',
+  'Choose an installed language server executable.':
+      'インストール済みの言語サーバー実行ファイルを指定してください。',
+  'Revoke mobile language navigation?': 'モバイル言語ナビゲーションの承認を取り消しますか？',
+  'Approve mobile language navigation?': 'モバイル言語ナビゲーションを承認しますか？',
+  'Language servers can run project tooling while indexing. Approve only trusted workspaces and installed servers.':
+      '言語サーバーはインデックス作成時にプロジェクトツールを実行する場合があります。信頼できるワークスペースとサーバーのみ承認してください。',
+  'Applies to the current Host process only. A startup-sealed policy may still apply after restart.':
+      '現在の Host プロセスのみに適用されます。再起動後は起動時に固定されたポリシーが適用される場合があります。',
+  'Approve an installed language server for a specific trusted workspace. No Host restart is required.':
+      '特定の信頼済みワークスペースにインストール済み言語サーバーを承認します。Host の再起動は不要です。',
+  'No active workspace is available.': '有効なワークスペースがありません。',
+  'Approved for mobile': 'モバイル利用を承認済み',
+  'Approved server is unavailable': '承認済みサーバーが利用できません',
+  'Not approved for mobile': 'モバイル利用は未承認',
+  'Installed executable': 'インストール済み実行ファイル',
+  'Node entrypoint (optional)': 'Node エントリーポイント（任意）',
+  'Resolve existing desktop server': '既存のデスクトップサーバーを解決',
+  'Host uses the reviewed provider arguments. Custom desktop arguments are not copied.':
+      'Host は確認済みプロバイダー引数を使用します。デスクトップのカスタム引数はコピーされません。',
+  'Review and approve': '確認して承認',
+  'Interactive approval is for the current Host process only.':
+      '対話的な承認は現在の Host プロセスのみ有効です。',
   // Settings navigation and application.
   'Workspaces': 'ワークスペース',
   'Workspace Directory': 'ワークスペースのディレクトリ',
@@ -236,9 +271,11 @@ const Map<String, String> _japaneseSettingsExtra = <String, String>{
   'MCP unavailable': 'MCP 利用不可',
   'Built-in Alera MCP': '内蔵 Alera MCP',
   'Register alera-workbench for new Managed Codex and Claude sessions. Existing sessions must be restarted; other providers are not supported.': '新規 Managed Codex と Claude セッションに alera-workbench を登録します。既存セッションは再起動が必要です。他の Agent は未対応です。',
-  'Unavailable: connect to an updated Runtime Host.': '利用不可：新しい Runtime Host に接続してください。',
+  'Unavailable: connect to an updated Runtime Host.':
+      '利用不可：新しい Runtime Host に接続してください。',
   'MCP connection diagnostics': 'MCP 接続診断',
-  'Inspect the last checked Host connection and available MCP tools.': '直近の Host 接続状態と利用可能な MCP ツールを確認します。',
+  'Inspect the last checked Host connection and available MCP tools.':
+      '直近の Host 接続状態と利用可能な MCP ツールを確認します。',
   'Refresh MCP diagnostics': 'MCP 診断を更新',
   'MCP diagnostics unavailable': 'MCP 診断は利用できません',
   'Last Host snapshot': '直近の Host スナップショット',

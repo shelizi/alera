@@ -1,6 +1,7 @@
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_working_tree_patch_pane.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_compare_screen.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_history.dart';
@@ -16,6 +17,7 @@ class const WorkspaceFileDiffScreen({
   required final String workspaceId,
   required final String relativePath,
   final MobileGitDiffArea? area,
+  final bool Function(String path)? editTargetBlocked,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceFileDiffScreen> createState() =>
@@ -47,6 +49,13 @@ class _WorkspaceFileDiffScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (client?.supportsWorkingTreeReadingDiff == true)
+            MobileWorkingTreeReadingDiffMenu(
+              hostId: widget.hostId,
+              workspaceId: widget.workspaceId,
+              relativePath: widget.relativePath,
+              area: widget.area,
+            ),
           if (ref
                       .watch(hostConnectionControllerProvider(widget.hostId))
                       .value
@@ -140,6 +149,7 @@ class _WorkspaceFileDiffScreenState
                       area: widget.area,
                       fullContext: _fullContext,
                       refreshEpoch: _refreshEpoch,
+                      editTargetBlocked: widget.editTargetBlocked,
                       errorPrefix: 'Unable to load Git diff',
                       emptyMessage: widget.area == null
                           ? 'No tracked changes from HEAD.'

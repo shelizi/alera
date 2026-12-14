@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_autosave_prefs.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_tab_size.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -30,14 +32,24 @@ class MobileConfigurationPreferences {
     if (raw == null) return;
     final writes = await compute(_decodeJournal, raw);
     for (final entry in writes.entries) {
-      await prefs.setString(entry.key, entry.value);
+      final value = entry.value;
+      switch (value) {
+        case String():
+          await prefs.setString(entry.key, value);
+        case int():
+          await prefs.setInt(entry.key, value);
+        case null:
+          await prefs.remove(entry.key);
+        default:
+          throw const FormatException('Unsupported preference journal value.');
+      }
     }
     await prefs.remove(journalKey);
   }
 
   static Future<void> apply(
     SharedPreferencesAsync prefs,
-    Map<String, String> writes,
+    Map<String, Object?> writes,
   ) async {
     await prefs.setString(journalKey, await compute(_encodeJournal, writes));
     await recover(prefs);
@@ -53,6 +65,26 @@ class MobileConfigurationPreferences {
   }
 }
 
-Map<String, String> _decodeJournal(String raw) =>
-    Map<String, String>.from(jsonDecode(raw) as Map);
-String _encodeJournal(Map<String, String> writes) => jsonEncode(writes);
+Map<String, Object?> _decodeJournal(String raw) {
+  final writes = Map<String, Object?>.from(jsonDecode(raw) as Map);
+  // Legacy journals contain only strings. The only new typed operations are
+  // the editor's existing integer preference and removal of its two keys.
+  for (final entry in writes.entries) {
+    final value = entry.value;
+    if (value is String) continue;
+    if (entry.key == mobileEditorTabSizeKey &&
+        (value == null ||
+            value is int && normalizeMobileEditorTabSize(value) == value)) {
+      continue;
+    }
+    if (entry.key == mobileEditorAutosaveKey && value == null) continue;
+    throw const FormatException('Unsupported preference journal value.');
+  }
+  return writes;
+}
+
+String _encodeJournal(Map<String, Object?> writes) {
+  final raw = jsonEncode(writes);
+  _decodeJournal(raw);
+  return raw;
+}

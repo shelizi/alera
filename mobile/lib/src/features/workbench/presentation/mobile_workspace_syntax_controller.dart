@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:alera_editor_theme/alera_editor_theme.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_theme.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_occurrences.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_syntax.dart';
 import 'package:flutter/foundation.dart';
@@ -38,6 +40,8 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
   MobileWorkspaceLineIndex _lineIndex;
   late bool _fits;
   bool _enabled = true;
+  String _themeName = mobileEditorSystemTheme;
+  Map<String, TextStyle>? _preset;
   bool _disposed = false;
   bool _running = false;
   bool _pending = false;
@@ -95,6 +99,20 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
   bool get highlightEnabled => _enabled;
   bool get syntaxFits => _fits;
   bool get syntaxSupported => language != null;
+  String get themeName => _themeName;
+  TextStyle? get themeRootStyle => _preset?['root'];
+
+  set themeName(String name) {
+    final next = normalizeMobileEditorTheme(name);
+    if (_disposed || _themeName == next) return;
+    _themeName = next;
+    _preset = editorSyntaxThemeEntryForName(next)?.theme;
+    // Theme changes recolor the retained tokens; never restart the parser,
+    // reset the text controller, or invalidate a pending parse.
+    _cachedSpan = null;
+    notifyListeners();
+  }
+
   bool get _canParse =>
       !_disposed && _enabled && _fits && language != null && text.isNotEmpty;
 
@@ -185,9 +203,13 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
         next <= 0xdfff);
   }
 
-  Color _color(MobileSyntaxKind kind, Brightness brightness) {
+  Color? _color(MobileSyntaxToken token, Brightness brightness) {
+    final selected = _preset;
+    if (selected != null) {
+      return selected[token.scope]?.color ?? selected['root']?.color;
+    }
     final dark = brightness == Brightness.dark;
-    return switch (kind) {
+    return switch (token.kind) {
       .keyword => dark ? const Color(0xffc792ea) : const Color(0xff7b1fa2),
       .string => dark ? const Color(0xffa5d6a7) : const Color(0xff236b33),
       .comment => dark ? const Color(0xff9e9e9e) : const Color(0xff666666),
@@ -195,6 +217,7 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
       .type => dark ? const Color(0xff80cbc4) : const Color(0xff00695c),
       .name => dark ? const Color(0xff90caf9) : const Color(0xff1759a6),
       .meta => dark ? const Color(0xffb0bec5) : const Color(0xff455a64),
+      null => null,
     };
   }
 
@@ -264,7 +287,7 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
           text: text.substring(offset, next),
           style: inToken || inOccurrence
               ? TextStyle(
-                  color: inToken ? _color(token.kind, brightness) : null,
+                  color: inToken ? _color(token, brightness) : null,
                   backgroundColor: inOccurrence ? occurrenceColor : null,
                 )
               : null,

@@ -208,7 +208,7 @@ final class WorkbenchSidebarRowsProvider
 }
 
 String _$workbenchSidebarRowsHash() =>
-    r'0124389c0fe466ee211101c55e5714cdd6607b34';
+    r'b819a1cd7ebf4b4ae6e7e20fa08c0199d9c13c01';
 
 /// Rechecks the terminal memory budget when the active workspace changes.
 
@@ -502,7 +502,7 @@ final class WorkspaceSearchServiceProvider
 }
 
 String _$workspaceSearchServiceHash() =>
-    r'd4b42d3d093dad896f72742e1ba91f7a5e556d67';
+    r'80bf0caa2da54e3ae73cb5f4b5c33c331aef9ef1';
 
 @ProviderFor(managedWorkspaceRuntime)
 final managedWorkspaceRuntimeProvider = ManagedWorkspaceRuntimeProvider._();

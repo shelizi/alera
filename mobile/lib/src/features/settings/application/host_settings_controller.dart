@@ -36,6 +36,29 @@ class HostSettingsController extends _$HostSettingsController {
     return _update(<String, Object?>{'confirmWorkspaceRemoval': value});
   }
 
+  Future<void> setAutoArchiveWorkspacesAfterDays(
+    int days, {
+    required int? expectedRevision,
+  }) {
+    if (days < 0 || days > 365) {
+      throw RangeError.range(days, 0, 365);
+    }
+    return _update(<String, Object?>{
+      'autoArchiveWorkspacesAfterDays': days,
+      'expectedRevision': ?expectedRevision,
+    });
+  }
+
+  Future<void> setDefaultAgentProfile(
+    String? profileId, {
+    required int? expectedRevision,
+  }) {
+    return _update(<String, Object?>{
+      'defaultAgentProfileId': profileId,
+      'expectedRevision': ?expectedRevision,
+    });
+  }
+
   Future<void> setAgentHook(String agent, bool value) async {
     final current = state.requireValue;
     final hooks = <String, bool>{...current.agentStatusHooks, agent: value};

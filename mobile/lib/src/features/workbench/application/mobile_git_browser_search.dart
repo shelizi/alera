@@ -146,23 +146,37 @@ class MobileGitCommitSearch {
   }
 }
 
+enum MobileGitChangedFileStatus {
+  all,
+  added,
+  modified,
+  deleted,
+  renamed,
+  copied;
+
+  bool matches(MobileWorkspaceGitChangedFile file) =>
+      this == all || file.status == name;
+}
+
 /// Retain original paths and ordering. Renames are searchable by either path.
 List<MobileWorkspaceGitChangedFile> filterMobileGitChangedFiles(
   List<MobileWorkspaceGitChangedFile> files,
-  String query,
-) {
+  String query, {
+  MobileGitChangedFileStatus status = MobileGitChangedFileStatus.all,
+}) {
   final terms = _terms(query);
-  if (terms.isEmpty) return files;
+  if (terms.isEmpty && status == MobileGitChangedFileStatus.all) return files;
   return [
     for (final file in files)
-      if (terms.every(
-        [
-          file.relativePath,
-          file.status,
-          file.oldPath ?? '',
-          file.newPath ?? '',
-        ].join('\n').toLowerCase().contains,
-      ))
+      if (status.matches(file) &&
+          terms.every(
+            [
+              file.relativePath,
+              file.status,
+              file.oldPath ?? '',
+              file.newPath ?? '',
+            ].join('\n').toLowerCase().contains,
+          ))
         file,
   ];
 }

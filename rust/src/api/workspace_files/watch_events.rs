@@ -27,7 +27,6 @@ impl WatchDelivery {
     }
 }
 
-#[derive(Default)]
 struct MailboxState {
     events: VecDeque<FsEvent>,
     path_count: usize,
@@ -140,7 +139,15 @@ impl Drop for WatchEventInbox {
 fn watch_mailbox(signal_only: bool) -> (WatchEventSender, WatchStopper, WatchEventInbox) {
     let mailbox = Arc::new(WatchMailbox {
         signal_only,
-        state: Mutex::new(MailboxState::default()),
+        // Keep this private mailbox initializer out of the FRB public
+        // surface: codegen expands a derived Default into an exported
+        // trait method even though the containing type is private.
+        state: Mutex::new(MailboxState {
+            events: VecDeque::new(),
+            path_count: 0,
+            collapsed_count: 0,
+            stopped: false,
+        }),
         ready: Condvar::new(),
     });
     (

@@ -27,6 +27,9 @@ class const PortableHostSettings({
   required final bool confirmWorkspaceRemoval,
   required final Map<String, bool> agentStatusHooks,
   required final QuotaSettings agentQuotas,
+  final int? autoArchiveWorkspacesAfterDays,
+  final String? defaultAgentProfileId,
+  final bool supportsDefaultAgentProfile = false,
   final int? revision,
 }) {
   factory fromJson(Map<String, Object?> json) {
@@ -39,6 +42,12 @@ class const PortableHostSettings({
         for (final agent in supportedAgentHooks) agent: hooks[agent] == true,
       },
       agentQuotas: .fromJson(json.mapValue('agentQuotas')),
+      autoArchiveWorkspacesAfterDays:
+          json['autoArchiveWorkspacesAfterDays'] is int
+          ? json['autoArchiveWorkspacesAfterDays'] as int
+          : null,
+      defaultAgentProfileId: json.optionalString('defaultAgentProfileId'),
+      supportsDefaultAgentProfile: json.containsKey('defaultAgentProfileId'),
       revision: (json['revision'] as num?)?.toInt(),
     );
   }
@@ -50,6 +59,10 @@ class const PortableHostSettings({
     bool? confirmWorkspaceRemoval,
     Map<String, bool>? agentStatusHooks,
     QuotaSettings? agentQuotas,
+    int? autoArchiveWorkspacesAfterDays,
+    String? defaultAgentProfileId,
+    bool clearDefaultAgentProfile = false,
+    bool? supportsDefaultAgentProfile,
     int? revision,
   }) {
     return PortableHostSettings(
@@ -62,6 +75,13 @@ class const PortableHostSettings({
           confirmWorkspaceRemoval ?? this.confirmWorkspaceRemoval,
       agentStatusHooks: agentStatusHooks ?? this.agentStatusHooks,
       agentQuotas: agentQuotas ?? this.agentQuotas,
+      autoArchiveWorkspacesAfterDays:
+          autoArchiveWorkspacesAfterDays ?? this.autoArchiveWorkspacesAfterDays,
+      defaultAgentProfileId: clearDefaultAgentProfile
+          ? null
+          : defaultAgentProfileId ?? this.defaultAgentProfileId,
+      supportsDefaultAgentProfile:
+          supportsDefaultAgentProfile ?? this.supportsDefaultAgentProfile,
       revision: revision ?? this.revision,
     );
   }

@@ -167,7 +167,9 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 20));
     expect(requests.length, 1);
-    jobs[0].complete([(start: 0, end: 3, kind: MobileSyntaxKind.keyword)]);
+    jobs[0].complete([
+      (start: 0, end: 3, kind: MobileSyntaxKind.keyword, scope: 'keyword'),
+    ]);
     await tester.pump();
     expect(requests.last.text, 'new😀');
     expect(
@@ -176,7 +178,9 @@ void main() {
           .toPlainText(),
       'new😀',
     );
-    jobs[1].complete([(start: 0, end: 3, kind: MobileSyntaxKind.string)]);
+    jobs[1].complete([
+      (start: 0, end: 3, kind: MobileSyntaxKind.string, scope: 'string'),
+    ]);
     await tester.pump();
     final value = controller.value;
     final span = controller.buildTextSpan(

@@ -56,6 +56,12 @@ class _GitRuntime implements MobileRuntimeClient {
   bool get supportsWorkspaceGitBranchHistory => true;
   @override
   bool get supportsWorkspaceGitFullContext => true;
+  @override
+  bool get supportsCommittedAiReview => false;
+  @override
+  bool get supportsWorkingTreeReadingDiff => false;
+  @override
+  bool get supportsWorkspaceTextEdit => false;
 
   @override
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(

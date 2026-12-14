@@ -2,6 +2,31 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch
 import 'package:test/test.dart';
 
 void main() {
+  test('separate edits preserve the unchanged middle and complete emoji', () {
+    final lines = classifyMobileGitPatchLines(
+      '@@ -1 +1 @@\n-🐱 old KEEP middle 123!\n+🐶 new KEEP middle 456!',
+    );
+    List<String> highlights(MobileGitPatchLine line) => line.changedRanges
+        .map((range) => line.text.substring(range.start, range.end))
+        .toList();
+    expect(highlights(lines[1]), ['🐱', 'old', '123']);
+    expect(highlights(lines[2]), ['🐶', 'new', '456']);
+    expect(() => lines[1].changedRanges.clear(), throwsUnsupportedError);
+  });
+
+  test('insertion-only character change has no phantom removal', () {
+    final lines = classifyMobileGitPatchLines('-abc\n+ab😀c');
+    expect(lines.first.changedRanges, isEmpty);
+    final range = lines.last.changedRanges.single;
+    expect(lines.last.text.substring(range.start, range.end), '😀');
+  });
+
+  test('large alignment matrix falls back to bounded single range', () {
+    final lines = classifyMobileGitPatchLines('-${'a' * 300}\n+${'b' * 300}');
+    expect(lines.first.changedRanges, hasLength(1));
+    expect(lines.last.changedRanges, hasLength(1));
+  });
+
   test('unified patch distinguishes hunk, file markers and added lines', () {
     const patch =
         'diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n context\n';

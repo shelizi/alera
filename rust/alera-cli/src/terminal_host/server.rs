@@ -389,6 +389,7 @@ struct ServerActor {
     codex_starting: Option<codex_server_startup::CodexServerStartup>,
     inbox: UnboundedSender<ServerCommand>,
     deferred_admission: Arc<deferred_admission::DeferredAdmission>,
+    language_approvals: mobile_workspace_file_requests::LocalLanguageApprovals,
     workspace_sidebar_snapshots: workspace_sidebar_requests::WorkspaceSidebarSnapshotState,
     history_search_state: crate::agent_session_history_service::HistorySearchState,
     next_client_id: Arc<AtomicU64>,

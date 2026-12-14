@@ -327,6 +327,17 @@ class MobileGitReadCache {
     graphs.invalidate(key);
   }
 
+  /// A text save changes the mutable working tree/status, not committed
+  /// history or reading positions. Retire pending mutable reads too.
+  void invalidateWorkingTree(String host, String workspace) {
+    bool affected(MobileGitReadKey key) =>
+        key.host == host &&
+        key.workspace == workspace &&
+        (key.view == 'status' || key.view == 'workingTreePatch');
+    _entries.removeWhere((key, _) => affected(key));
+    _pending.removeWhere((key, _) => affected(key));
+  }
+
   void invalidateWorkspace(String host, String workspace) {
     graphs.invalidateWhere(
       (key) => key.host == host && key.workspace == workspace,

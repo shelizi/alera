@@ -1,4 +1,8 @@
 use alera_core::reading_diff;
+use alera_core::reading_diff::committed_review::{
+    prepare_committed_review, PreparedReview, ReviewKind, CODE_REVIEW_SCHEMA,
+    MAX_REVIEW_REPLY_BYTES,
+};
 
 use super::git::{GitChangeArea, GitError};
 
@@ -36,6 +40,82 @@ pub struct ReadingDiffCompiledChunk {
 #[derive(Debug)]
 pub struct ReadingDiffError {
     pub message: String,
+}
+
+/// Immutable, native-owned Code Review snapshot. Desktop and Host use the
+/// same preparation, prompt, source anchors and final validation.
+#[flutter_rust_bridge::frb(opaque)]
+pub struct ClassicCodeReviewSession {
+    prepared: PreparedReview,
+}
+
+pub struct ClassicCodeReviewMetadata {
+    pub raw_bytes: u32,
+    pub digest: String,
+    pub skipped_chunks: u32,
+    pub output_schema: String,
+    pub prompts: Vec<String>,
+}
+
+pub fn prepare_classic_code_review(
+    diff: Vec<u8>,
+    prompt_limit: u32,
+) -> Result<ClassicCodeReviewSession, ReadingDiffError> {
+    Ok(ClassicCodeReviewSession {
+        prepared: prepare_committed_review(
+            diff,
+            ReviewKind::CodeReview,
+            prompt_limit as usize,
+            "",
+        )?,
+    })
+}
+
+impl ClassicCodeReviewSession {
+    pub fn metadata(&self) -> ClassicCodeReviewMetadata {
+        ClassicCodeReviewMetadata {
+            raw_bytes: self.prepared.raw_bytes as u32,
+            digest: self.prepared.digest.clone(),
+            skipped_chunks: self.prepared.skipped_chunks as u32,
+            output_schema: CODE_REVIEW_SCHEMA.to_owned(),
+            prompts: self
+                .prepared
+                .chunks
+                .iter()
+                .map(|chunk| chunk.prompt.clone())
+                .collect(),
+        }
+    }
+
+    /// Fail immediately on malformed/ungrounded output. Final assembly
+    /// validates the same exact source and never reports a partial review.
+    pub fn validate_chunk(&self, index: u32, reply: String) -> Result<(), ReadingDiffError> {
+        self.prepared.compile_review_chunk(index as usize, &reply)?;
+        Ok(())
+    }
+
+    pub fn finish(&self, replies: Vec<String>) -> Result<String, ReadingDiffError> {
+        if replies.len() != self.prepared.chunks.len()
+            || replies
+                .iter()
+                .any(|reply| reply.len() > MAX_REVIEW_REPLY_BYTES)
+            || replies.iter().map(String::len).sum::<usize>() > MAX_REVIEW_REPLY_BYTES
+        {
+            return Err(ReadingDiffError {
+                message: "Code Review replies are incomplete or exceed the total output budget."
+                    .into(),
+            });
+        }
+        let compiled = replies
+            .iter()
+            .enumerate()
+            .map(|(index, reply)| self.prepared.compile_review_chunk(index, reply))
+            .collect::<Result<Vec<_>, _>>()?;
+        let result = self.prepared.finish_review(compiled)?;
+        serde_json::to_string(&result).map_err(|_| ReadingDiffError {
+            message: "Code Review result serialization failed.".into(),
+        })
+    }
 }
 
 impl From<reading_diff::ReadingDiffError> for ReadingDiffError {

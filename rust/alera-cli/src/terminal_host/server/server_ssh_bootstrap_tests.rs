@@ -59,6 +59,7 @@ async fn stale_ssh_bootstrap_progress_is_not_broadcast() {
         terminal_pulses: Default::default(),
         codex: None,
         codex_starting: None,
+        language_approvals: Default::default(),
         deferred_admission: Arc::new(deferred_admission::DeferredAdmission::default()),
         workspace_sidebar_snapshots: Default::default(),
         history_search_state: Default::default(),

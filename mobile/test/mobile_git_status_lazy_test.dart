@@ -19,6 +19,8 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceGitDiffArea => true;
   @override
+  bool get supportsWorkingTreeReadingDiff => false;
+  @override
   bool get supportsWorkspaceGitStage => true;
   @override
   bool get supportsWorkspaceGitBatch => true;

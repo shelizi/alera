@@ -7,6 +7,7 @@ class const _GitDiffBar({
   required final VoidCallback onRefresh,
   required final VoidCallback? onOpenFile,
   required final bool aiAssistEnabled,
+  required final VoidCallback? onCodeReview,
   required final bool readingDiffReady,
   required final bool showingReadingDiff,
   required final bool readingDiffBusy,
@@ -80,6 +81,14 @@ class const _GitDiffBar({
                   onPressed: onRegenerateReadingDiff,
                 ),
               ],
+              const SizedBox(width: AleraTokens.space2),
+            ],
+            if (onCodeReview != null) ...<Widget>[
+              AleraIconButton(
+                tooltip: 'Code Review',
+                icon: Icons.fact_check_outlined,
+                onPressed: onCodeReview,
+              ),
               const SizedBox(width: AleraTokens.space2),
             ],
             PopupMenuButton<WorkspaceTextEncodingSelection>(

@@ -59,6 +59,52 @@ void main() {
     },
   );
 
+  test('shared archive and default-profile edits preserve the observed settings revision', () async {
+    final harness = await _connectRuntimeSettingsClient(
+      responseForType: (type, payload) => switch (type) {
+        'mobile.runtimeSettings.get' => {
+          'ok': true,
+          'payload': {
+            'autoArchiveWorkspacesAfterDays': 30,
+            'defaultAgentProfileId': 'profile-a',
+            'revision': 4,
+          },
+        },
+        'mobile.runtimeSettings.update' => {
+          'ok': true,
+          'payload': {
+            'autoArchiveWorkspacesAfterDays':
+                payload['autoArchiveWorkspacesAfterDays'] ?? 30,
+            'defaultAgentProfileId':
+                payload.containsKey('defaultAgentProfileId')
+                ? payload['defaultAgentProfileId']
+                : 'profile-a',
+            'revision': 5,
+          },
+        },
+        _ => null,
+      },
+    );
+    final initial = await harness.client.loadPortableSettings();
+    expect(initial.autoArchiveWorkspacesAfterDays, 30);
+    expect(initial.defaultAgentProfileId, 'profile-a');
+    final disabled = await harness.client.updatePortableSettings({
+      'autoArchiveWorkspacesAfterDays': 0,
+      'expectedRevision': initial.revision,
+    });
+    expect(disabled.autoArchiveWorkspacesAfterDays, 0);
+    final cleared = await harness.client.updatePortableSettings({
+      'defaultAgentProfileId': null,
+      'expectedRevision': initial.revision,
+    });
+    expect(cleared.defaultAgentProfileId, isNull);
+    expect(cleared.supportsDefaultAgentProfile, isTrue);
+    expect(harness.server.payloadsFor('mobile.runtimeSettings.update'), [
+      {'autoArchiveWorkspacesAfterDays': 0, 'expectedRevision': 4},
+      {'defaultAgentProfileId': null, 'expectedRevision': 4},
+    ]);
+  });
+
   test('legacy mobile runtime settings omit expectedRevision and keep LWW behavior', () async {
     final harness = await _connectRuntimeSettingsClient(
       responseForType: (type, payload) {

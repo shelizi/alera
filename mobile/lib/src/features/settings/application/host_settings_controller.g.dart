@@ -53,7 +53,7 @@ final class HostSettingsControllerProvider
 }
 
 String _$hostSettingsControllerHash() =>
-    r'4256d7938f88dc9f311261c351aba8854d874e4c';
+    r'3a90a0994033a3d0c00795b4e79abd68afd6ff43';
 
 final class HostSettingsControllerFamily extends $Family
     with

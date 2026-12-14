@@ -231,11 +231,8 @@ class AgentStatusEntryMapper extends ClassMapperBase<AgentStatusEntry> {
   );
   static Map<String, dynamic>? _$contextOverview(AgentStatusEntry v) =>
       v.contextOverview;
-  static const Field<AgentStatusEntry, Map<String, dynamic>> _f$contextOverview = Field(
-    'contextOverview',
-    _$contextOverview,
-    opt: true,
-  );
+  static const Field<AgentStatusEntry, Map<String, dynamic>>
+  _f$contextOverview = Field('contextOverview', _$contextOverview, opt: true);
 
   @override
   final MappableFields<AgentStatusEntry> fields = const {
@@ -334,6 +331,8 @@ extension AgentStatusEntryValueCopy<$R, $Out>
 
 abstract class AgentStatusEntryCopyWith<$R, $In extends AgentStatusEntry, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
+  MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>?>?
+  get contextOverview;
   $R call({
     String? terminalSessionId,
     String? workspaceId,
@@ -362,6 +361,15 @@ class _AgentStatusEntryCopyWithImpl<$R, $Out>
   @override
   late final ClassMapperBase<AgentStatusEntry> $mapper =
       AgentStatusEntryMapper.ensureInitialized();
+  @override
+  MapCopyWith<$R, String, dynamic, ObjectCopyWith<$R, dynamic, dynamic>?>?
+  get contextOverview => $value.contextOverview != null
+      ? MapCopyWith(
+          $value.contextOverview!,
+          (v, t) => ObjectCopyWith(v, $identity, t),
+          (v) => call(contextOverview: v),
+        )
+      : null;
   @override
   $R call({
     String? terminalSessionId,

@@ -178,6 +178,8 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceEntryDetails,
     WorkspaceDirectoryCreate,
     WorkspaceFileRead,
+    WorkspaceLanguageStatus,
+    WorkspaceLanguageNavigate,
     WorkspaceImagePreview,
     WorkspaceMediaPreview,
     WorkspaceFileWrite,
@@ -289,6 +291,8 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitArchiveRelease,
     WorkspaceGitCompare,
     WorkspaceGitRevisionPatch,
+    WorkspaceGitAiReviewPrepare,
+    WorkspaceGitAiReviewGenerate,
     PromptAttachmentRead,
 }
 
@@ -406,6 +410,8 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         },
 
         "terminal.ensureInitial" | "terminal.createDesktopShell" => LOCAL_CONFLICT,
+        "languageNavigation.local.snapshot" | "languageNavigation.local.review" => LOCAL,
+        "languageNavigation.local.apply" => LOCAL_CONFLICT,
 
         "automation.approve"
         | "automation.import"
@@ -510,6 +516,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceFile.read" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileRead),
+        ),
+        "mobile.workspaceLanguage.status" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceLanguageStatus),
+        ),
+        "mobile.workspaceLanguage.navigate" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceLanguageNavigate),
         ),
         "mobile.workspaceEntry.details" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceEntryDetails),
@@ -851,6 +863,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
                 MobileWorkspaceFileOperation::WorkspaceGitRevisionPatch,
             ))
         }
+        "mobile.workspaceGit.aiReviewPrepare" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitAiReviewPrepare),
+        ),
+        "mobile.workspaceGit.aiReviewGenerate" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitAiReviewGenerate),
+        ),
         "mobile.promptAttachment.read" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::PromptAttachmentRead),
         ),
@@ -1057,6 +1075,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.workspaceQuickOpen.stop"
         | "mobile.workspaceContent.cancel"
         | "mobile.workspaceFilename.cancel"
+        | "mobile.workspaceLanguage.cancel"
+        | "mobile.workspaceGit.aiReviewProgress"
+        | "mobile.workspaceGit.aiReviewCancel"
         | "project.clone.cancel"
         | "project.clone.list"
         | "project.clone.start"
@@ -1435,6 +1456,14 @@ mod tests {
             (
                 "mobile.workspaceFile.read",
                 MobileWorkspaceFileOperation::WorkspaceFileRead,
+            ),
+            (
+                "mobile.workspaceLanguage.status",
+                MobileWorkspaceFileOperation::WorkspaceLanguageStatus,
+            ),
+            (
+                "mobile.workspaceLanguage.navigate",
+                MobileWorkspaceFileOperation::WorkspaceLanguageNavigate,
             ),
             (
                 "mobile.workspaceEntry.details",

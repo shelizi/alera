@@ -3,6 +3,9 @@ import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_committed_ai_review.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_changed_file_status_filter.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,6 +41,7 @@ class _WorkspaceGitCompareScreenState
   static final Logger _logger = Logger('WorkspaceGitCompareScreen');
   late Future<MobileWorkspaceGitComparison> _changes;
   final _search = TextEditingController();
+  MobileGitChangedFileStatus _status = MobileGitChangedFileStatus.all;
 
   @override
   void initState() {
@@ -110,6 +114,29 @@ class _WorkspaceGitCompareScreenState
     appBar: AppBar(
       title: const Text('Changed files'),
       actions: <Widget>[
+        if (ref
+                .watch(hostConnectionControllerProvider(widget.hostId))
+                .asData
+                ?.value
+                .supportsCommittedAiReview ==
+            true)
+          MobileGitAiReviewMenu(
+            onSelected: (kind) => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => WorkspaceGitAiReviewScreen(
+                  hostId: widget.hostId,
+                  selection: MobileCommittedAiReviewSelection(
+                    workspaceId: widget.workspaceId,
+                    baseCommit: widget.baseCommit?.toLowerCase(),
+                    targetCommit: widget.targetCommit.toLowerCase(),
+                    includeBranches: widget.includeBranches,
+                    selectedTag: widget.selectedTag,
+                    kind: kind,
+                  ),
+                ),
+              ),
+            ),
+          ),
         IconButton(
           tooltip: 'Refresh Git comparison',
           onPressed: _refresh,
@@ -139,6 +166,7 @@ class _WorkspaceGitCompareScreenState
           final files = filterMobileGitChangedFiles(
             comparison.items,
             _search.text,
+            status: _status,
           );
           return RefreshIndicator(
             onRefresh: _refresh,
@@ -165,8 +193,19 @@ class _WorkspaceGitCompareScreenState
                 ),
                 Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text(
-                    '${files.length} / ${comparison.items.length} loaded files',
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: MobileGitChangedFileStatusFilter(
+                          selected: _status,
+                          onChanged: (value) => setState(() => _status = value),
+                        ),
+                      ),
+                      const SizedBox(width: AleraTokens.space8),
+                      Text(
+                        '${files.length} / ${comparison.items.length} loaded files',
+                      ),
+                    ],
                   ),
                 ),
                 if (comparison.truncated)
@@ -206,6 +245,7 @@ class _WorkspaceGitCompareScreenState
                           selectedTag: widget.selectedTag,
                           changedFiles: comparison.items,
                           changedFilesTruncated: comparison.truncated,
+                          initialStatus: _status,
                         ),
                       ),
                     ),

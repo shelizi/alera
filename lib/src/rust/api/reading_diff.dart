@@ -10,6 +10,14 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `from`, `from`
 
+Future<ClassicCodeReviewSession> prepareClassicCodeReview({
+  required List<int> diff,
+  required int promptLimit,
+}) => RustLib.instance.api.crateApiReadingDiffPrepareClassicCodeReview(
+  diff: diff,
+  promptLimit: promptLimit,
+);
+
 Future<Uint8List> gitReadingDiffPatch({
   required String path,
   String? filePath,
@@ -53,6 +61,52 @@ Future<ReadingDiffCompileResult> mergeReadingDiffChunks({
   chunks: chunks,
   sourceDiff: sourceDiff,
 );
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClassicCodeReviewSession>>
+abstract class ClassicCodeReviewSession implements RustOpaqueInterface {
+  Future<String> finish({required List<String> replies});
+
+  Future<ClassicCodeReviewMetadata> metadata();
+
+  /// Fail immediately on malformed/ungrounded output. Final assembly
+  /// validates the same exact source and never reports a partial review.
+  Future<void> validateChunk({required int index, required String reply});
+}
+
+class ClassicCodeReviewMetadata {
+  final int rawBytes;
+  final String digest;
+  final int skippedChunks;
+  final String outputSchema;
+  final List<String> prompts;
+
+  const ClassicCodeReviewMetadata({
+    required this.rawBytes,
+    required this.digest,
+    required this.skippedChunks,
+    required this.outputSchema,
+    required this.prompts,
+  });
+
+  @override
+  int get hashCode =>
+      rawBytes.hashCode ^
+      digest.hashCode ^
+      skippedChunks.hashCode ^
+      outputSchema.hashCode ^
+      prompts.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClassicCodeReviewMetadata &&
+          runtimeType == other.runtimeType &&
+          rawBytes == other.rawBytes &&
+          digest == other.digest &&
+          skippedChunks == other.skippedChunks &&
+          outputSchema == other.outputSchema &&
+          prompts == other.prompts;
+}
 
 class ReadingDiffChunk {
   final int index;

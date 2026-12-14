@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_restart_result.
 import 'package:alera_mobile/src/features/settings/application/host_settings_controller.dart';
 import 'package:alera_mobile/src/features/settings/domain/portable_host_settings.dart';
 import 'package:alera_mobile/src/features/settings/presentation/host_agent_tools_section.dart';
+import 'package:alera_mobile/src/features/settings/presentation/host_general_parity_tiles.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -115,6 +116,31 @@ class const _SettingsBody({
                   'Ask before removing a managed workspace.',
                 ),
               ),
+              if (settings.autoArchiveWorkspacesAfterDays case final days?)
+                HostAutoArchiveTile(
+                  days: days,
+                  enabled: connection.asData != null,
+                  onChanged: (value) =>
+                      controller.setAutoArchiveWorkspacesAfterDays(
+                        value,
+                        expectedRevision: settings.revision,
+                      ),
+                ),
+              if (settings.supportsDefaultAgentProfile)
+                HostDefaultAgentProfileTile(
+                  profileId: settings.defaultAgentProfileId,
+                  enabled: connection.asData != null,
+                  loadProfiles: () async {
+                    final client = await ref.read(
+                      hostConnectionControllerProvider(host.id).future,
+                    );
+                    return client.listAgentProfiles();
+                  },
+                  onChanged: (value) => controller.setDefaultAgentProfile(
+                    value,
+                    expectedRevision: settings.revision,
+                  ),
+                ),
             ],
           ),
         ),

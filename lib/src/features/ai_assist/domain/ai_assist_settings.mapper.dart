@@ -639,12 +639,13 @@ class AiAssistSettingsMapper extends ClassMapperBase<AiAssistSettings> {
   );
   static bool _$autoSummarizeAgentReports(AiAssistSettings v) =>
       v.autoSummarizeAgentReports;
-  static const Field<AiAssistSettings, bool> _f$autoSummarizeAgentReports = Field(
-    'autoSummarizeAgentReports',
-    _$autoSummarizeAgentReports,
-    opt: true,
-    def: false,
-  );
+  static const Field<AiAssistSettings, bool> _f$autoSummarizeAgentReports =
+      Field(
+        'autoSummarizeAgentReports',
+        _$autoSummarizeAgentReports,
+        opt: true,
+        def: false,
+      );
   static String _$agent(AiAssistSettings v) => v.agent;
   static const Field<AiAssistSettings, String> _f$agent = Field(
     'agent',

@@ -7,6 +7,9 @@ import 'package:alera_mobile/src/features/ai_dictation/presentation/mobile_ai_di
 import 'package:alera_mobile/src/features/quotas/presentation/quota_hosts_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_display_screen.dart';
+import 'package:alera_mobile/src/features/settings/presentation/mobile_editor_settings_tile.dart';
+import 'package:alera_mobile/src/features/settings/presentation/mobile_editor_autosave_tile.dart';
+import 'package:alera_mobile/src/features/settings/presentation/mobile_editor_theme_tile.dart';
 import 'package:flutter/material.dart';
 
 /// App-scoped settings (this phone). Host-portable settings stay under
@@ -75,6 +78,18 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
                     builder: (_) => const TerminalKeysSettingsScreen(),
                   ),
                 ),
+              ),
+            ),
+            const SizedBox(height: AleraTokens.spaceXl),
+            Text('Editor', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: AleraTokens.spaceSm),
+            const Card(
+              child: Column(
+                children: [
+                  MobileEditorSettingsTile(),
+                  MobileEditorThemeTile(),
+                  MobileEditorAutosaveTile(),
+                ],
               ),
             ),
             const SizedBox(height: AleraTokens.spaceXl),

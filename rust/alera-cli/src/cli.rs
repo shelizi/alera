@@ -732,6 +732,11 @@ pub enum DesktopSettingsAction {
     AgentHooksGet,
     /// Read the existing Host's workspace storage root and revision only.
     WorkspaceDirectoryGet,
+    /// Local desktop review of mobile language navigation approval; bounded JSON on stdin.
+    MobileLanguageApproval {
+        #[arg(long, value_parser = ["snapshot", "review", "apply"])]
+        operation: String,
+    },
     /// Re-read the existing Host login-shell environment; never return environment values.
     ShellEnvironmentReload,
     /// Read local identity and disabled cloud-push policy; no cloud access.

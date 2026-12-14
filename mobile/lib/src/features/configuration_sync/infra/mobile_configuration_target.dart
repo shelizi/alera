@@ -1,4 +1,6 @@
 import 'package:alera_configuration/alera_configuration.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_autosave_prefs.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_tab_size.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -33,6 +35,8 @@ class MobileConfigurationTarget({
       'dictation': await MobileConfigurationPreferences.dictation(prefs),
       'accessory': await prefs.getString(accessoryKey),
       'codex': await prefs.getString(codexKey),
+      'editorTabSize': (await prefs.getInt(mobileEditorTabSizeKey))?.toString(),
+      'editorAutosave': await prefs.getString(mobileEditorAutosaveKey),
     };
     return compute(
       decodeMobileConfigurationSnapshot,
