@@ -9,6 +9,7 @@ import 'package:alera/src/features/workbench/application/workspace_search_focus_
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_search_panel.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,7 +23,13 @@ void main() {
     );
     addTearDown(container.dispose);
     final workspace = _workspace(id: 'progress', path: '/workspace');
-    await _pumpSearchPanel(tester, container: container, workspace: workspace);
+    final opened = <WorkspaceSearchMatchTarget>[];
+    await _pumpSearchPanel(
+      tester,
+      container: container,
+      workspace: workspace,
+      onOpenMatch: opened.add,
+    );
     final controller = container.read(
       workspaceSearchControllerProvider(workspace.id).notifier,
     );
@@ -68,6 +75,21 @@ void main() {
     await tester.pump();
     expect(find.text('1 match in 1 file'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+    final match = find.byWidgetPredicate(
+      (widget) => widget is RichText && widget.text.toPlainText() == 'needle',
+    );
+    expect(match, findsOneWidget);
+    await tester.tap(match);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.tap(match);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(opened.map((target) => target.beside), [false, true]);
+    expect(opened.last.relativePath, 'src/main.rs');
+    expect(opened.last.line, 1);
+    expect(opened.last.column, 1);
+    expect(opened.last.matchLength, 6);
     unawaited(service.batches.close());
     await tester.pump();
   });
@@ -237,6 +259,7 @@ Future<void> _pumpSearchPanel(
   required ProviderContainer container,
   required Workspace workspace,
   bool visible = true,
+  ValueChanged<WorkspaceSearchMatchTarget>? onOpenMatch,
 }) {
   return tester.pumpWidget(
     UncontrolledProviderScope(
@@ -249,7 +272,7 @@ Future<void> _pumpSearchPanel(
             child: WorkspaceSearchPanel(
               workspace: workspace,
               visible: visible,
-              onOpenMatch: (_) {},
+              onOpenMatch: onOpenMatch ?? (_) {},
             ),
           ),
         ),

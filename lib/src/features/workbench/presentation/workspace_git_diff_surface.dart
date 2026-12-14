@@ -12,6 +12,8 @@ import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_errors.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/language_intelligence/application/language_provider_registry.dart';
+import 'package:alera/src/features/keyboard/domain/key_chord.dart';
+import 'package:alera/src/features/external_editor/domain/external_editor_launcher.dart';
 import 'package:alera/src/features/reading_diff/application/reading_diff_providers.dart';
 import 'package:alera/src/features/reading_diff/application/reading_diff_generation_progress.dart';
 import 'package:alera/src/features/reading_diff/application/reading_diff_service.dart';
@@ -695,6 +697,9 @@ class _WorkspaceGitDiffSurfaceState
   }
 
   Future<void> _openFile() async {
+    final beside = isOpenBesideModifierPressed(Theme.of(context).platform);
+    final originTabId = widget.tab.id;
+    final workspace = widget.workspace;
     final file = _openableDiffFile;
     if (file == null) return;
     final relativePath = _sourceControlScope.toWorkspaceRelativePath(file.path);
@@ -708,7 +713,10 @@ class _WorkspaceGitDiffSurfaceState
             workspacePath: widget.workspace.path,
             relativePath: relativePath,
           );
-      if (!mounted) return;
+      if (!mounted ||
+          widget.tab.id != originTabId ||
+          widget.workspace.id != workspace.id)
+        return;
       if (token == null) {
         _updateDiffState(() => _branchCompareExistingWorkingTreePath = null);
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -722,17 +730,27 @@ class _WorkspaceGitDiffSurfaceState
     await ref
         .read(workspaceFileOpenCoordinatorProvider)
         .open<WorkspaceTabRecord>(
-          workspace: widget.workspace,
+          workspace: workspace,
           relativePath: relativePath,
+          targetOverride: beside ? CodeOpenTarget.alera : null,
           openInAlera:
-              ({required workspace, required relativePath, required preview}) =>
-                  ref
-                      .read(workbenchControllerProvider.notifier)
-                      .openEditorTab(
+              ({required workspace, required relativePath, required preview}) {
+                final controller = ref.read(
+                  workbenchControllerProvider.notifier,
+                );
+                return beside
+                    ? controller.openEditorTabBeside(
                         workspace: workspace,
                         relativePath: relativePath,
                         preview: preview,
-                      ),
+                        originTabId: originTabId,
+                      )
+                    : controller.openEditorTab(
+                        workspace: workspace,
+                        relativePath: relativePath,
+                        preview: preview,
+                      );
+              },
         );
   }
 

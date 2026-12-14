@@ -495,16 +495,25 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                                       relativePath: target.relativePath,
                                       line: target.line,
                                       column: target.column,
+                                      targetOverride: target.beside
+                                          ? CodeOpenTarget.alera
+                                          : null,
                                       openInAlera:
                                           ({
                                             required workspace,
                                             required relativePath,
                                             required preview,
-                                          }) => controller.openEditorTab(
-                                            workspace: workspace,
-                                            relativePath: relativePath,
-                                            preview: preview,
-                                          ),
+                                          }) => target.beside
+                                          ? controller.openEditorTabBeside(
+                                              workspace: workspace,
+                                              relativePath: relativePath,
+                                              preview: preview,
+                                            )
+                                          : controller.openEditorTab(
+                                              workspace: workspace,
+                                              relativePath: relativePath,
+                                              preview: preview,
+                                            ),
                                     );
                                 final tab = result.internalValue;
                                 if (tab == null) return;

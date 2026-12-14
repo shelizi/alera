@@ -16,6 +16,7 @@ import 'package:alera/src/design_system/icons/alera_file_icon.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera/src/design_system/layout/alera_dialog.dart';
+import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/language_intelligence/application/language_intelligence_activity.dart';
 import 'package:alera/src/features/language_intelligence/application/language_intelligence_manager.dart';
 import 'package:alera/src/features/language_intelligence/application/language_navigation_port.dart';
@@ -617,12 +618,20 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   }
 
   Future<void> _openDiffForFile() async {
+    final beside = isOpenBesideModifierPressed(Theme.of(context).platform);
+    final originTabId = widget.tab.id;
+    final workspace = widget.workspace;
     final filePath = widget.tab.filePath;
+    bool currentSource() =>
+        mounted &&
+        widget.tab.id == originTabId &&
+        widget.workspace.id == workspace.id &&
+        widget.tab.filePath == filePath;
     if (filePath == null) {
       return;
     }
     final diffTarget = workspaceEditorDiffTargetForFile(
-      workspace: widget.workspace,
+      workspace: workspace,
       filePath: filePath,
       sourceControlScope: widget.sourceControlScope,
     );
@@ -638,7 +647,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
             filePath: diffTarget.gitFilePath,
           );
       final entries = status.entriesForPath(diffTarget.gitFilePath);
-      if (!mounted) {
+      if (!currentSource()) {
         return;
       }
       if (entries.isEmpty) {
@@ -649,40 +658,46 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
         await ref
             .read(workbenchControllerProvider.notifier)
             .openGitDiffTab(
-              workspace: widget.workspace,
+              workspace: workspace,
               relativePath: filePath,
               area: entries.single.area,
               scope: .file,
               gitDiffRoot: diffTarget.gitDiffRoot,
               preview: true,
+              beside: beside,
+              originTabId: originTabId,
             );
         return;
       }
       final choice = await _showDiffChoiceMenu(entries);
-      if (!mounted || choice == null) {
+      if (!currentSource() || choice == null) {
         return;
       }
       if (choice.allForFile) {
         await ref
             .read(workbenchControllerProvider.notifier)
             .openGitDiffTab(
-              workspace: widget.workspace,
+              workspace: workspace,
               relativePath: filePath,
               scope: .fileAll,
               gitDiffRoot: diffTarget.gitDiffRoot,
               preview: true,
+              beside: beside,
+              originTabId: originTabId,
             );
         return;
       }
       await ref
           .read(workbenchControllerProvider.notifier)
           .openGitDiffTab(
-            workspace: widget.workspace,
+            workspace: workspace,
             relativePath: filePath,
             area: choice.area,
             scope: .file,
             gitDiffRoot: diffTarget.gitDiffRoot,
             preview: true,
+            beside: beside,
+            originTabId: originTabId,
           );
     } catch (_) {
       if (mounted) {

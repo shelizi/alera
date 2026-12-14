@@ -145,9 +145,35 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
         },
   );
 
+  /// Text navigation needs an editor even for Markdown matches.
+  Future<WorkspaceTabRecord> openEditorTabBeside({
+    required Workspace workspace,
+    required String relativePath,
+    bool preview = false,
+    String? originTabId,
+  }) => _openReplaceableTabBeside(
+    workspace: workspace,
+    preview: preview,
+    originTabId: originTabId,
+    createTab:
+        ({
+          required workspaceId,
+          required preview,
+          replacePreviewTabId,
+          reuseTabIds,
+        }) => _host.workspaceTabService.openOrCreateEditorTab(
+          workspaceId: workspaceId,
+          relativePath: relativePath,
+          preview: preview,
+          replacePreviewTabId: replacePreviewTabId,
+          reuseTabIds: reuseTabIds,
+        ),
+  );
+
   Future<WorkspaceTabRecord> _openReplaceableTabBeside({
     required Workspace workspace,
     required bool preview,
+    String? originTabId,
     required Future<WorkspaceTabRecord> Function({
       required String workspaceId,
       required bool preview,
@@ -159,7 +185,12 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
     final previousTabs = _host.readState().tabsFor(workspace.id);
     var layout = _layoutForMutation(workspace.id, previousTabs);
     final groups = layout.paneGroupIds;
-    final origin = layout.activeGroupId;
+    final origin = originTabId == null
+        ? layout.activeGroupId
+        : layout.groupIdForTab(originTabId);
+    if (origin == null) {
+      throw StateError('The source pane is no longer available.');
+    }
     final originIndex = groups.indexOf(origin);
     var destination = origin;
     if (groups.length > 1) {
@@ -205,6 +236,7 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
     String? targetGroupId,
     bool preview = false,
     bool beside = false,
+    String? originTabId,
   }) {
     Future<WorkspaceTabRecord> createTab({
       required String workspaceId,
@@ -225,6 +257,7 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
       return _openReplaceableTabBeside(
         workspace: workspace,
         preview: preview,
+        originTabId: originTabId,
         createTab: createTab,
       );
     }
@@ -314,6 +347,7 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
     String? targetGroupId,
     bool preview = false,
     bool beside = false,
+    String? originTabId,
   }) {
     Future<WorkspaceTabRecord> createTab({
       required String workspaceId,
@@ -339,6 +373,7 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
       return _openReplaceableTabBeside(
         workspace: workspace,
         preview: preview,
+        originTabId: originTabId,
         createTab: createTab,
       );
     }

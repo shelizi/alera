@@ -219,9 +219,30 @@ class _GitDiffSurfaceTestController extends WorkbenchController {
 
   final WorkbenchViewPrefs initialViewPrefs;
   final List<String> openedRelativePaths = <String>[];
+  final openedBeside = <({String path, String? origin})>[];
 
   @override
   WorkbenchState build() => WorkbenchState(viewPrefs: initialViewPrefs);
+
+  @override
+  Future<WorkspaceTabRecord> openEditorTabBeside({
+    required Workspace workspace,
+    required String relativePath,
+    bool preview = false,
+    String? originTabId,
+  }) async {
+    openedBeside.add((path: relativePath, origin: originTabId));
+    final now = DateTime.utc(2026, 6, 6);
+    return WorkspaceTabRecord(
+      id: 'beside-editor',
+      workspaceId: workspace.id,
+      kind: .editor,
+      title: relativePath,
+      createdAt: now,
+      updatedAt: now,
+      payload: <String, Object?>{workspaceTabFilePathPayloadKey: relativePath},
+    );
+  }
 
   @override
   Future<WorkspaceTabRecord> openEditorTab({

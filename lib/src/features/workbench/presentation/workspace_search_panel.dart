@@ -8,6 +8,7 @@ import 'package:alera/src/design_system/forms/alera_search_focus.dart';
 import 'package:alera/src/design_system/forms/alera_text_field.dart';
 import 'package:alera/src/design_system/icons/alera_file_icon.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
+import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera/src/features/workbench/application/workspace_search_controller.dart';
 import 'package:alera/src/features/workbench/application/workspace_search_focus_request.dart';
@@ -30,6 +31,7 @@ class const WorkspaceSearchMatchTarget({
   required final int line,
   required final int column,
   required final int matchLength,
+  final bool beside = false,
 });
 
 class const WorkspaceSearchPanel({
@@ -263,6 +265,9 @@ class _WorkspaceSearchPanelState extends ConsumerState<WorkspaceSearchPanel> {
                               line: match.line,
                               column: match.column,
                               matchLength: match.matchLength,
+                              beside: isOpenBesideModifierPressed(
+                                Theme.of(context).platform,
+                              ),
                             ),
                           ),
                           onReplace: _replaceVisible && _canReplace(state)

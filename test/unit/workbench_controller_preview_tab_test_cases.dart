@@ -2,6 +2,60 @@ part of 'workbench_controller_test.dart';
 
 void _registerWorkbenchControllerPreviewTabTests() {
   test(
+    'beside editor navigation keeps its originating pane after focus changes',
+    () async {
+      await _controller.bootstrap();
+      final workspace = await _selectMainWorkspace(_controller, _harness);
+      final source = await _controller.openEditorTab(
+        workspace: workspace,
+        relativePath: 'lib/source.dart',
+        preview: true,
+      );
+      final origin = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(source.id)!;
+      final other = await _controller.openFileTabBeside(
+        workspace: workspace,
+        relativePath: 'other.md',
+        preview: true,
+      );
+      final destination = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(other.id)!;
+      final matched = await _controller.openEditorTabBeside(
+        workspace: workspace,
+        relativePath: 'README.md',
+        preview: true,
+        originTabId: source.id,
+      );
+      expect(matched.kind, WorkspaceTabKind.editor);
+      expect(matched.filePath, 'README.md');
+      expect(
+        _controller.state.layoutFor(workspace.id)!.groupIdForTab(matched.id),
+        destination,
+      );
+      expect(
+        _controller.state.layoutFor(workspace.id)!.groupIdForTab(source.id),
+        origin,
+      );
+      expect(
+        _controller.state
+            .tabsFor(workspace.id)
+            .singleWhere((tab) => tab.id == source.id)
+            .filePath,
+        'lib/source.dart',
+      );
+      await expectLater(
+        _controller.openEditorTabBeside(
+          workspace: workspace,
+          relativePath: 'bad.dart',
+          originTabId: 'missing',
+        ),
+        throwsStateError,
+      );
+    },
+  );
+  test(
     'beside Git diff isolates reuse and destination preview replacement',
     () async {
       await _controller.bootstrap();

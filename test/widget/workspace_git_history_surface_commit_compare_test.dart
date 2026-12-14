@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
+import 'package:alera/src/features/workbench/domain/workspace.dart';
+import 'package:alera/src/features/workbench/application/workbench_controller.dart';
+import 'package:alera/src/features/workbench/application/workbench_state.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +14,60 @@ import '../unit/fake_git_backend.dart';
 import 'workspace_git_history_surface_test_harness.dart';
 
 void main() {
+  testWidgets(
+    'split chord opens one graph commit without invoking range compare',
+    (tester) async {
+      final anchor = gitHistoryCommit(
+        'anchor123456',
+        parents: ['root123'],
+        subject: 'Anchor Commit',
+      );
+      final head = gitHistoryCommit(
+        'head123456',
+        parents: ['anchor123456'],
+        subject: 'Head Commit',
+      );
+      final backend = _compareBackend(anchor, head)
+        ..gitCommitCompareResult = const GitCommitCompareResult(
+          summary: GitCommitCompareSummary(
+            commitOid: 'head123456',
+            parentOid: 'anchor123456',
+            compareRef: 'head123456',
+            baseRef: 'anchor123456',
+            changedFiles: 1,
+            status: GitCommitCompareStatus.ready,
+          ),
+          entries: [],
+        );
+      final controller = _GraphBesideController();
+      await pumpGitHistorySurface(
+        tester,
+        backend: backend,
+        repository: GitHistoryFakeWorkbenchRepository()
+          ..tabs.add(gitHistoryTab()),
+        controller: controller,
+      );
+      await tester.pumpAndSettle();
+      await _tapWithModifier(tester, anchor.subject);
+      final modifier = Platform.isMacOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tap(find.text(head.subject));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pumpAndSettle();
+      expect(controller.opens, [
+        (beside: true, originTabId: 'tab-graph', commit: 'head123456'),
+      ]);
+      expect(
+        backend.calls.where((call) => call.method == 'compareRange'),
+        isEmpty,
+      );
+      expect(_selectedAnchorRows(tester), findsNothing);
+    },
+  );
   testWidgets('modifier-click compares two commits and opens the diff tab', (
     tester,
   ) async {
@@ -148,4 +205,30 @@ Finder _selectedAnchorRows(WidgetTester tester) {
         (widget.decoration as BoxDecoration).color ==
             AleraTokens.surfaceVariant,
   );
+}
+
+class _GraphBesideController extends WorkbenchController {
+  final opens = <({bool beside, String? originTabId, String commit})>[];
+  @override
+  WorkbenchState build() => WorkbenchState();
+  @override
+  Future<WorkspaceTabRecord> openGitCommitDiffTab({
+    required Workspace workspace,
+    String? relativePath,
+    String? oldPath,
+    required WorkspaceGitDiffScope scope,
+    String? gitDiffRoot,
+    required String commitOid,
+    String? parentOid,
+    required String compareRef,
+    String? subject,
+    String? message,
+    String? targetGroupId,
+    bool preview = false,
+    bool beside = false,
+    String? originTabId,
+  }) async {
+    opens.add((beside: beside, originTabId: originTabId, commit: commitOid));
+    return gitHistoryTab();
+  }
 }
