@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/accounts/application/cloud_account_pro
 import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/application/host_connection_health.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,13 @@ void main() {
     expect(gateway.sockets, hasLength(2));
     expect(original.isConnectionUsable, isFalse);
     expect(container.read(provider).requireValue.isConnectionUsable, isTrue);
+    final health = hostConnectionHealthControllerProvider(_host);
+    await _until(() => container.read(health).diagnostics.recovered == 1);
+    final metrics = container.read(health).diagnostics;
+    expect(metrics.outages, 1);
+    expect(metrics.recoveryAttempts, 1);
+    expect(metrics.recoverySuccessPercent, 100);
+    expect(metrics.lastRecovery, isNotNull);
   });
 
   test('A single missed reply is confirmed on the existing socket', () async {
@@ -84,6 +92,9 @@ void main() {
     expect(gateway.sockets, hasLength(1));
     expect(container.read(provider).requireValue, same(original));
     expect(original.isConnectionUsable, isTrue);
+    final health = hostConnectionHealthControllerProvider(_host);
+    await _until(() => container.read(health).diagnostics.lastProbeRtt != null);
+    expect(container.read(health).diagnostics.outages, 0);
   });
 
   test('Background cancels heartbeat and resume probes immediately', () async {
@@ -131,6 +142,11 @@ void main() {
     expect(gateway.sockets, hasLength(2));
     expect(container.read(provider).requireValue, same(replacement));
     expect(replacement.isConnectionUsable, isTrue);
+    final metrics = container
+        .read(hostConnectionHealthControllerProvider(_host))
+        .diagnostics;
+    expect(metrics.outages, 0);
+    expect(metrics.recoveryAttempts, 0);
   });
 }
 

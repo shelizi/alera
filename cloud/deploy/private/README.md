@@ -345,7 +345,325 @@ Use `device-policy ... off` to disable access without permanent revocation,
 or `device-revoke` to revoke the existing device identity. Do not choose
 staged MCP policy read/full for normal remote access.
 
+## Local operator console
+
+Use `alera-cloud private manage` in an interactive terminal on the trusted
+server. The console provides a status summary, account/device selection,
+registered key fingerprints, device Relay/MCP policy updates, account and
+device revocation, and the scheduled backup inventory. Account creation
+and password entry continue to use the dedicated operator CLI commands
+above. No administration route is exposed through the public Relay API.
+
+For a native installation:
+
+```sh
+alera-cloud private manage
+alera-cloud private status
+alera-cloud private backups
+```
+
+For the running Docker service, reuse the Compose files and environment
+from your deployment, including the optional backup overlay when enabled:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private manage
+docker compose --env-file .env.private -f docker-compose.private.yml exec -T cloud alera-cloud private status
+```
+
+The status and backups commands produce JSON for local automation without
+running migrations. SQLite status requires the schema to match the binary.
+The status probe checks only the configured loopback health endpoint with
+a bounded timeout and no redirects or proxy. An available health endpoint
+does not prove that it belongs to the same database. Login-family counts
+describe persisted, unexpired credentials, not active WebSocket connections;
+the live socket count is unavailable unless the optional local diagnostics
+below are enabled. Backup inventory reports
+completed records and sizes, not a fresh integrity verification; it may
+need to be retried if retention rotates a snapshot concurrently.
+
+Policy approval binds the reviewed device key, key version and previous
+policy to an atomic update. If they change before confirmation, refresh
+and review again. Full MCP requires the separate confirmation
+`APPROVE FULL`; mobile devices cannot receive MCP permissions. Device
+and account revocation require their own explicit confirmation and cannot
+be undone from the menu. Keep access to the operator console restricted
+to trusted server administrators; ordinary Relay accounts do not grant it.
+
+### Optional live Relay diagnostics
+
+Set `ALERA_PRIVATE_DIAGNOSTICS_DIR` to an existing protected local
+directory, dedicated to one server instance (0700 on Unix, restricted ACL
+on Windows). Restart the private server with that setting; use the same
+setting and database configuration when running `private status` or
+`private manage`. Diagnostics are disabled by default. The configured
+loopback bind must have an explicit nonzero port.
+
+For Docker, a dedicated runtime directory can be mounted only into the
+cloud container, not the proxy. Add the following optional overlay to the
+same Compose files you already use:
+
+```sh
+mkdir -p private-diagnostics
+sudo chown 65532:65532 private-diagnostics
+sudo chmod 700 private-diagnostics
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private-diagnostics.yml up -d --build --wait
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private-diagnostics.yml exec -T cloud alera-cloud private status
+```
+
+Adjust mapped UID/GID for rootless Docker. Include existing proxy and
+storage overlays as appropriate. Keep this directory on local storage
+outside Git and do not expose it through a file server.
+
+The server atomically replaces a small aggregate-only status record every
+5 seconds. The record contains no account identifiers, device names, keys,
+tokens or traffic contents. The local operator report distinguishes:
+
+- Registered runtime and mobile WebSocket connections, with mobile
+  handshake-ready connections counted separately. These count
+  connections, not distinct physical devices.
+- Occupied socket slots, including pending upgrades and retiring sockets,
+  versus the configured socket capacity.
+- The charged Relay queue bytes (including packet overhead and in-flight
+  writes) versus its byte budget.
+- Process-local upgrade attempts, admitted runtime/mobile connections and
+  categorized rejected or abandoned attempts; pending attempts are reported
+  separately. Only requests that reach the WebSocket upgrade handler are
+  counted (not TLS, proxy or malformed HTTP handshake failures).
+- Disconnect outcomes for admitted connections: peer close, receive
+  error/EOF, replacement, peer loss, policy/lease termination, explicit
+  peer request, idle timeout, write failure, protocol rejection, capacity
+  or retirement, and other/aborted work. These are server-observed reasons,
+  not a diagnosis of the client's network.
+- Renewal commands, acknowledged renewals and failed/interrupted renewals,
+  and admission/renewal success percentages over completed outcomes.
+  Pending work is excluded from the denominator; no completed outcome
+  yields null. This is **not** a client reconnect success rate: the server
+  intentionally does not correlate identities across attempts.
+- Received and successfully written WebSocket binary message counts and
+  bytes, plus write timeouts/errors. These include protocol and control
+  message bytes, exclude WebSocket/TLS/TCP overhead and ping/pong/close
+  frames, and count ingress and egress separately. A successful write
+  does not prove remote application delivery. Sampled bytes/messages per
+  second use the actual monotonic interval between observations; the first
+  sample has no rate. Counters reset on process restart and are not written
+  into the database.
+- Fresh, unavailable, disabled, stale, stopped and configuration-mismatch
+  observations. A missing or more-than-15-second-old record is never
+  reported as zero active connections. A graceful stop marks the record
+  stopped; after a crash the last observation expires.
+
+Each directory has an exclusive OS writer lock. The record is scoped to
+the storage driver and loopback bind, and to the canonical SQLite file
+path for SQLite. PostgreSQL deployments must use a separate dedicated
+directory per server/database; the report does not contain the database
+URL or its hash. Choose a new directory when changing storage or bind
+configuration. The status record is an observation, not an authorization
+decision or proof of end-to-end availability. The public health endpoint
+is unchanged; there is no new diagnostics HTTP route.
+
+The current reader can open earlier v1 records without transport counters
+and reports their transport section as null. When downgrading to an older
+binary that does not recognize the newer optional transport field, use a
+new dedicated diagnostics directory rather than modifying the old record.
+
+### Optional local history and alert dashboard
+
+History is disabled by default, even when live diagnostics are enabled. Set
+`ALERA_PRIVATE_HISTORY_SAMPLES=1440` in the private server environment (or
+in .env.private when using the diagnostics Compose overlay). The supported
+range is 4 to 1440 samples; 0 disables sampling. Each sample is collected
+approximately once per minute. The latest 1440 samples cover about one
+day under uninterrupted operation; gaps and restarts are preserved, so
+this is a sample-count limit, not a guaranteed time-to-live. The dedicated
+history.json record is atomically replaced, capped at 2 MiB, and shares
+the existing exclusive writer lock and configuration scope. No manual
+files or another configuration's history are overwritten.
+
+Set optional alert thresholds before starting the server:
+
+| Environment variable | Default | Range |
+| --- | ---: | --- |
+| ALERA_PRIVATE_ALERT_SOCKET_PERCENT | 80 | 0 to 100 |
+| ALERA_PRIVATE_ALERT_QUEUE_PERCENT | 80 | 0 to 100 |
+| ALERA_PRIVATE_ALERT_REJECTED_PER_MINUTE | 10 | 0 to 1000000 |
+| ALERA_PRIVATE_ALERT_WRITE_FAILURES_PER_MINUTE | 3 | 0 to 1000000 |
+| ALERA_PRIVATE_ALERT_RENEWAL_FAILURES_PER_MINUTE | 3 | 0 to 1000000 |
+
+Zero disables the individual rule. An active alert requires three
+consecutive qualifying observations (capacity) or completed intervals
+(failure rate). Missing samples, process changes, counter resets and
+stale live status do not produce invented rates or active failure alerts.
+Rates use actual monotonic sample intervals. Existing history can still
+be inspected after the process stops; alert state then becomes unknown.
+Alerts are local report states, not push, email or webhook notifications.
+
+On a native installation, with the same driver, bind and diagnostics
+directory as the server:
+
+```sh
+alera-cloud private history
+alera-cloud private dashboard /srv/alera/diagnostics/relay-report.html
+```
+
+The interactive `private manage` menu also has a History and alerts
+summary. The JSON command and HTML export read only the protected local
+observations; they do not open or migrate the database. The HTML snapshot
+contains current aggregate counts, eight history charts and alert states.
+Open it locally in a browser. It has no scripts, external assets, network
+requests, or administrative actions. Re-export to a new filename to
+refresh; existing files are never overwritten. The output parent must be
+an existing private directory (0700 on Unix, restricted ACL on Windows).
+Do not serve the exported snapshot through a web server.
+
+For Docker, enable history in .env.private and recreate the server and
+proxy with your deployment's Compose files (including the diagnostics
+overlay). Then use the same files to run, for example:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private-diagnostics.yml exec -T cloud alera-cloud private history
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private-diagnostics.yml exec -T cloud alera-cloud private dashboard /var/lib/alera-diagnostics/relay-report.html
+```
+
+The snapshot is then in the protected host private-diagnostics directory.
+Use local administrator access to review it; never relax the directory
+permissions to make a report publicly readable.
+
+Use `alera-cloud private watch` for a local interactive terminal view
+that redraws every five seconds; Ctrl+C exits. It reads the same protected
+files and never opens a database or starts an HTTP listener. Use an
+ANSI-capable terminal. HTML exports remain offline, immutable snapshots.
+Both views include aggregate completed backup count, last completion,
+retained bytes and whether the completion time is past the configured
+interval. These are inventory observations, not fresh verification,
+backup failure detection or proof that the scheduler is running.
+SQLite storage usage reports file lengths for the database, WAL and SHM
+(a missing optional sidecar counts as zero); these are not disk allocation,
+free space or process memory. PostgreSQL-specific storage is not measured.
+
+The history record also retains the most recent 256 alert transitions
+independent of the sample retention count. `private history` returns
+`alertEvents` newest first. The HTML dashboard displays the last 20,
+the live view the last five, and the management summary the last ten.
+Events distinguish activated, cleared, interrupted and configurationChanged.
+Changing the history/threshold policy requires a new qualifying streak;
+an observed restart, gap or missing counter interval interrupts an active
+rule rather than asserting recovery. An interruption is recorded at the
+next valid sample, not at an inferred failure time. Stopping the server
+immediately makes current alerts unknown, but does not fabricate events.
+Earlier history records remain readable; no old events are backfilled.
+When downgrading to a binary that does not recognize these history fields,
+use a new dedicated diagnostics directory.
+
+### Process resources and backup scheduler health
+
+Live diagnostics also sample the Relay server process and configured storage
+volumes every five seconds. On Windows and Linux the CPU value represents
+process CPU time divided by elapsed monotonic time (100% = one fully busy
+logical core; multicore values can exceed 100%). It is not the host CPU
+utilization or the percentage of a container CPU quota. Resident memory
+is the current Windows working set or Linux VmRSS, not peak usage or the
+container's total memory. On other Unix systems resident memory is unknown.
+Filesystem free space is available to the caller on the database, backup
+and diagnostics volumes; a configured path may be on the same volume as
+another. PostgreSQL server process and storage metrics are not collected.
+No extra subprocesses, database queries or external network calls are used.
+
+| Environment variable | Default | Range |
+| --- | ---: | --- |
+| ALERA_PRIVATE_ALERT_CPU_PERCENT | 200 | 0 to 100000 |
+| ALERA_PRIVATE_ALERT_RESIDENT_MIB | 512 | 0 to 1048576 |
+| ALERA_PRIVATE_ALERT_DISK_FREE_MIB | 512 | 0 to 1048576 |
+
+Zero disables a rule, not sampling. Three consecutive observations at or
+above CPU/memory thresholds or at or below the free-space threshold
+activate a resource alert. Unknown samples or a sampling gap reset the
+streak. The first CPU sample has no rate; failed or unsupported metrics
+remain unknown. Stale/stopped diagnostics never report active resource
+alarms. When history is enabled, each minute sample includes the latest
+resource observation and its alert state; the dashboard graphs CPU,
+resident memory, and available space on the configured storage volumes.
+
+The actual scheduled SQLite backup task reports starting, checking,
+waiting or retrying, its most recent successful and failed check, number
+of consecutive failures and estimated next attempt. Any backup,
+verification or retention failure activates the backup alert; starting
+a retry does not clear it. Only a complete successful check clears the
+alert. A successful check may verify a recent snapshot instead of
+creating a new one. This state resets with the server process and is
+available only with fresh live diagnostics. It is separate from retained
+backup inventory. Resource and backup state appears in `private status`,
+`private watch` and HTML exports. With history enabled, the minute samples
+also retain scheduler counters and graph consecutive failed checks. The
+shared 256-event journal records observed resource and backup alert
+transitions at minute boundaries. A missing observation, sampling gap or
+restart interrupts an active alert rather than claiming recovery; a
+changed resource threshold ends the previous alert configuration. Short
+transitions between minute samples may not be retained. These are not
+an exhaustive audit log or a second alert threshold detector. Earlier
+samples without these fields remain unknown. The history retention and
+2 MiB file cap are unchanged. Old records remain readable; use a fresh
+diagnostics directory if downgrading to a reader without these fields.
+
 ## Stop, upgrade, backup
+
+### Consistent SQLite backup and verified restore
+
+The private operator CLI can create a standalone SQLite snapshot while the server is running on the same local filesystem. It uses SQLite's `VACUUM INTO` to capture committed data, including committed WAL changes. It never copies the live DB file by itself, modifies the source schema, or overwrites an existing output. The destination directory must already exist, be protected from other users, and support hard links. On Unix the output is created with mode 0600; on Windows use a directory with restricted ACLs. Keep backups outside Git, synchronized source directories, and the live SQLite volume, and encrypt them at rest.
+
+For a native deployment, set the paths to your own protected directories and use the same binary version as the database:
+
+```sh
+export ALERA_DEPLOYMENT_MODE=private DATABASE_DRIVER=sqlite
+unset DATABASE_URL
+export ALERA_SQLITE_PATH=/srv/alera/data/private.sqlite
+umask 077
+backup="/srv/alera/backups/$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+alera-cloud private backup-sqlite "$backup"
+alera-cloud private verify-sqlite-backup "$backup"
+```
+
+The destination is published only after checking the exact current migration history, schema objects, SQLite integrity and foreign keys. The JSON report contains counts, size and schema version, not account details, settings contents or credentials. A failure does not overwrite another file. A crash can leave a protected temporary directory named `.alera-sqlite-*`; inspect and remove abandoned temporary snapshots only when no backup or restore operation is running. Schedule the two commands using the operator's existing scheduler and alert on failure; choose unique names and keep encrypted, independently stored copies. No automatic retention/deletion policy is enabled by these commands.
+
+For Docker, execute the same commands with an explicit, separately mounted protected backup directory accessible to the nonroot cloud UID. The existing offline volume archive procedure below remains available when no separate backup mount has been configured.
+
+To restore, stop the old service, preserve its database and secrets, and point the operator command at a **new, nonexistent** database file. Never restore over a live file or its WAL/SHM sidecars.
+
+```sh
+alera-cloud private verify-sqlite-backup "$backup"
+ALERA_SQLITE_PATH=/srv/alera/data/restored.sqlite \
+  alera-cloud private restore-sqlite "$backup" confirm-offline
+```
+
+Restore preserves accounts, local credential hashes, OAuth links, device identities and configuration revisions, but removes all previous login families, refresh tokens, pending sign-in/pairing records and issued/used relay grants. Every client must sign in again, and every device's Relay/MCP policy is disabled until explicitly reapproved. Account revocations, credential changes and settings made after the snapshot cannot be reconstructed. Review all account identities, revocations and password changes, rotate the server signing key as part of the controlled cutover, and review device approvals before exposing the restored service. Do not run the original and restored server simultaneously. Verify the new DB and update the service configuration only after that review. The restore command never changes the configured running server or deletes the original backup.
+
+### Optional scheduled SQLite backups
+
+Automatic backups are disabled unless the private SQLite server starts with `ALERA_SQLITE_BACKUP_DIR` set to an existing, protected directory. The operator can enable them on a native deployment with the following settings:
+
+| Environment variable | Default | Accepted range |
+| --- | ---: | --- |
+| `ALERA_SQLITE_BACKUP_DIR` | disabled | Existing private directory (0700 on Unix; restricted ACL on Windows) |
+| `ALERA_SQLITE_BACKUP_INTERVAL_HOURS` | 24 | 1-168 hours |
+| `ALERA_SQLITE_BACKUP_KEEP` | 7 | 1-365 completed snapshots |
+| `ALERA_SQLITE_BACKUP_MAX_AGE_DAYS` | 30 | 1-3650 days |
+| `ALERA_SQLITE_BACKUP_MAX_MIB` | 2048 | 1-1048576 MiB of completed database files |
+
+For Docker SQLite, use the optional `docker-compose.private-backups.yml` overlay together with the same base and proxy files used by your deployment. On ordinary Linux Docker with no UID remapping, prepare the backup directory from `cloud/`:
+
+```sh
+mkdir -p private-backups
+sudo chown 65532:65532 private-backups
+sudo chmod 700 private-backups
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private-backups.yml up -d --build --wait
+```
+
+With rootless/user-namespace remapping, use the mapped UID/GID and verify directory access. For other proxy configurations include their existing Compose overlays as well. Keep the backup directory on protected local storage and copy encrypted verified backups to independent storage; this directory is excluded from Git and the image build context. Do not use the SQLite backup overlay with the PostgreSQL driver. Optional retention variables can be set in `.env.private` before recreating the cloud service.
+
+The first snapshot is immediate if no recent verified backup exists. Restarts reuse the latest completed snapshot's timestamp; an invalid recent snapshot is replaced. Each source path has a dedicated managed subdirectory with an exclusive OS lock and completion records. A new snapshot is verified before retention removes the oldest completed managed backups. At least one verified snapshot is retained even if it exceeds the configured limits. Manual backups and unrelated files outside or inside the backup directory are not automatically deleted; reserve the managed namespace for the scheduler and do not edit its completion records. If creation or retention fails, the server remains available and retries after 5 minutes, doubling to at most 1 hour. Logs report completion counts, retained bytes, or the retry delay without database contents. Graceful shutdown waits for the current snapshot to finish.
+
+The capacity limit applies to completed managed SQLite database files, not the entire filesystem, manual backups, or temporary staging files. Allow enough free disk for one additional snapshot and SQLite working space. A new snapshot larger than the limit is rejected without deleting older backups. Unexpected, incomplete or interrupted snapshot directories are not automatically removed. Investigate warnings, monitor free disk, and verify independent copies before manually removing abandoned files. To restore a scheduled snapshot, use its `backup.sqlite` with the previously described offline restore workflow. Copy it to protected staging first so retention cannot remove it during restore.
+
+### Offline volume archive
 
 Use the selected Compose files with `stop` or `down` (no `-v`). Never use
 `down -v` on real data. Back up the SQLite volume while the server is stopped,
@@ -507,15 +825,43 @@ shared source/global budgets can still be exhausted. Use trusted VPN
 or source firewall/allowlist controls. Do not expose unrestricted
 public access based on these safeguards alone.
 
+### SQLite migration line endings across builds
+
+Private SQLite startup, status, backup verification and offline storage
+migration accept the original exact SHA-384 checksum for each applied
+migration. For the seven reviewed historical scripts only, the binary
+also recognizes the exact LF and CRLF representations of their immutable
+SQL. This handles databases initialized from Windows checkouts or Git
+archives with different line endings. It does not ignore checksums or
+rewrite the migration ledger. New migrations use the canonical LF bytes;
+arbitrary SQL edits, dirty rows, missing versions and future versions are
+rejected. Backup verification recreates the schema with the exact recorded
+representations, rather than normalizing or ignoring stored schema SQL.
+The cloud-local Git attributes also keep SQL files at LF when archiving
+only the cloud subtree. This compatibility change is for private SQLite;
+the PostgreSQL migration checksum rules are unchanged. Older binaries
+may still reject a different line-ending representation, so validate a
+rollback using an untouched pre-upgrade backup and the original binary.
+
 ### Local Windows validation with WSLC
 
 WSLC 3.0.5 can build and run these Linux images without a separate WSL
-Linux distribution or Docker Compose. From `cloud/` in PowerShell:
+Linux distribution or Docker Compose. A Windows checkout may contain
+a target-directory junction that the WSLC build-context sender cannot
+read, even when target is ignored. Build from a clean committed-source
+archive instead of modifying the build-storage junction. From the
+repository root in PowerShell:
 
 ```powershell
-wslc build --target private --tag alera-cloud-private:wslc-qa .
-wslc build -f Dockerfile.private-proxy --tag alera-cloud-private-proxy:wslc-qa .
-./deploy/private/smoke-wslc.ps1 -CloudImage alera-cloud-private:wslc-qa -ProxyImage alera-cloud-private-proxy:wslc-qa
+$qa = Join-Path (Get-Location) ('.worktrees/wslc-qa-' + [Guid]::NewGuid().ToString('N'))
+$context = Join-Path $qa 'source'
+New-Item -ItemType Directory -Path $context | Out-Null
+$archive = Join-Path $qa 'cloud.tar'
+git archive --format=tar --output=$archive HEAD:cloud
+tar.exe -xf $archive -C $context
+wslc build --target private --tag alera-cloud-private:wslc-qa $context
+wslc build -f (Join-Path $context 'Dockerfile.private-proxy') --tag alera-cloud-private-proxy:wslc-qa $context
+./cloud/deploy/private/smoke-wslc.ps1 -CloudImage alera-cloud-private:wslc-qa -ProxyImage alera-cloud-private-proxy:wslc-qa
 ```
 
 The script uses the actual Cloud and Caddy images, unique disposable volumes,
@@ -523,7 +869,50 @@ a random signing seed, a fixture local account without OAuth, and a loopback
 port. It verifies shared container networking, nonroot operation, secret
 separation, all three Caddy configuration variants, a 70 KiB configuration
 roundtrip, oversized-body rejection, and persistence after recreation.
-It removes only the fixture containers and volumes, retaining the built images.
+It also checks native Linux process/volume metrics, history and protected
+HTML export, scheduled and manual verified backups, restart continuity,
+and restoration into a separate database with session and device access
+state cleared. The fixture deliberately retains the same signing key to
+test session rejection independently of key rotation; a real restore
+still requires rotating the signing key before cutover.
+Pass `-PreviousCloudImage <locally-cached-old-tag>` to initialize and
+populate the database with an earlier compatible release before upgrading.
+The WSLC fixture also runs `smoke-wslc-relay.ps1` through the actual Caddy
+WebSocket endpoint using real login, enrollment, explicit local approval
+and signed grants. It checks offline/online discovery, one-use pairing,
+two simultaneous mobile peers, 64 exact binary deliveries in both
+directions, in-place runtime and mobile grant renewal, replacement close
+codes, stale connection-ID isolation, abrupt runtime transport loss,
+fresh reconnect handshakes, live device revocation, and aggregate
+admission/renewal counters. The reported fixture recovery duration
+includes a five-second server observation polling interval and is not
+a native client's automatic reconnect benchmark. The fixture uses
+opaque test public keys and binary payloads, not an implementation of
+the native clients' encrypted application protocol. Actual native
+client encryption, automatic backoff, external TLS/VPN, and physical
+phone connectivity remain separate acceptance checks.
+The cross-process native fixture is driven by
+`tool/testing/private_relay_integration.mjs` with the exact compiled
+Cloud library test executable, Runtime CLI test executable and Flutter
+SDK. Its private SQLite Cloud uses a test-only loopback TCP proxy with
+the Flutter test emitting a ready marker after compilation, before Cloud
+and Runtime start. This avoids spending enrollment deadlines compiling
+the mobile test on a slow build machine. The proxy preserves
+the same signed/advertised origin throughout the run. After real
+Flutter/Rust encrypted authentication, a three-second transport outage
+closes both clients' TCP streams. The native Runtime worker and the
+production Flutter Host connection controller must recover without a
+manual reconnect, complete a fresh authenticated RPC, and retain the
+same account and configuration revision. Local mobile gateway access
+is enabled through a disposable loopback listener rather than removing
+the production prerequisite. Use the optional 125-second renewal phase
+to cross the real grant lifetime and check server renewal acknowledgements.
+The test substitutes only the OAuth provider exchange and local platform
+repositories; it does not validate a physical phone, Internet TLS,
+terminal PTY restoration or an entire Runtime process restart.
+The script removes only its unique fixture containers and volumes,
+retaining the built images. A failed startup retains its container log
+until cleanup, so the migration or configuration error remains visible.
 WSLC lacks Compose and some Compose hardening flags (including read-only
 rootfs and security-opt); this does not replace full Linux Compose validation,
 forwarded-source boundary tests, or external HTTPS/VPN/ARM64 acceptance.

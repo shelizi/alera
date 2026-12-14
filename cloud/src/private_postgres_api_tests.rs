@@ -101,7 +101,7 @@ impl Fixture {
             oauth.clone(),
             Url::parse(&format!("ws://{address}/v1/relay")).unwrap(),
             admission,
-            socket_limit,
+            RelayMonitor::new(socket_limit),
         )
         .unwrap();
         let server = tokio::spawn(async move {
@@ -863,6 +863,10 @@ async fn private_router_never_exposes_hosted_only_routes() {
         "/v1/runtime/transfer",
         "/v1/runtime/events",
         "/v1/mobile/push-token",
+        "/admin",
+        "/v1/admin/status",
+        "/v1/admin/devices",
+        "/v1/admin/backups",
     ] {
         let result = fixture.post(path, json!({}), None).send().await.unwrap();
         assert_eq!(result.status(), 404, "{path}");

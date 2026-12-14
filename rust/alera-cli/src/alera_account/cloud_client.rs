@@ -505,7 +505,7 @@ fn cloud_error(status: StatusCode, body: &str, path: &str) -> anyhow::Error {
     .into()
 }
 
-fn parse_retry_after(value: &str) -> Option<std::time::Duration> {
+pub(crate) fn parse_retry_after(value: &str) -> Option<std::time::Duration> {
     if let Ok(seconds) = value.parse::<u64>() {
         return Some(std::time::Duration::from_secs(seconds));
     }

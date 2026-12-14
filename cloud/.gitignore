@@ -3,6 +3,7 @@
 .env.private.local
 private-secrets/
 private-backups/
+private-diagnostics/
 *.sqlite
 *.sqlite-*
 *.sqlite3

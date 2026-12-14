@@ -1,0 +1,16 @@
+# Optional overlay for the private SQLite deployment only.
+# The host backup directory must already exist with protected permissions.
+services:
+  cloud:
+    environment:
+      ALERA_SQLITE_BACKUP_DIR: /var/lib/alera-backups
+      ALERA_SQLITE_BACKUP_INTERVAL_HOURS: "${ALERA_SQLITE_BACKUP_INTERVAL_HOURS:-24}"
+      ALERA_SQLITE_BACKUP_KEEP: "${ALERA_SQLITE_BACKUP_KEEP:-7}"
+      ALERA_SQLITE_BACKUP_MAX_AGE_DAYS: "${ALERA_SQLITE_BACKUP_MAX_AGE_DAYS:-30}"
+      ALERA_SQLITE_BACKUP_MAX_MIB: "${ALERA_SQLITE_BACKUP_MAX_MIB:-2048}"
+    volumes:
+      - type: bind
+        source: ./private-backups
+        target: /var/lib/alera-backups
+        bind:
+          create_host_path: false

@@ -10,6 +10,12 @@ pub(super) struct RelayRejected;
 #[error("a newer runtime replaced this relay connection")]
 pub(super) struct RelayReplaced;
 
+#[derive(Debug, thiserror::Error)]
+#[error("relay Retry-After exceeds the supported deadline")]
+pub(super) struct RelayRetryLimit;
+
+pub(super) const MAX_RETRY_AFTER: Duration = Duration::from_secs(365 * 86400);
+
 pub(super) fn retry_policy(error: &anyhow::Error) -> (&'static str, bool, Option<Duration>) {
     if let Some(cloud) = error.downcast_ref::<CloudRequestError>() {
         return (
@@ -25,6 +31,9 @@ pub(super) fn retry_policy(error: &anyhow::Error) -> (&'static str, bool, Option
     if error.is::<RelayReplaced>() {
         return ("connection_replaced", false, None);
     }
+    if error.is::<RelayRetryLimit>() {
+        return ("retry_after_exceeds_limit", false, None);
+    }
     if error.is::<RelayRejected>() {
         return ("protocol_rejected", false, None);
     }
@@ -39,7 +48,15 @@ pub(super) fn retry_policy(error: &anyhow::Error) -> (&'static str, bool, Option
                 "transport_unavailable"
             },
             !permanent,
-            None,
+            (!permanent)
+                .then(|| {
+                    response
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|value| value.to_str().ok())
+                        .and_then(crate::terminal_host::alera_account::parse_retry_after)
+                })
+                .flatten(),
         );
     }
     if matches!(

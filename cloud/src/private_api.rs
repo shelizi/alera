@@ -7,7 +7,7 @@ use crate::{
     database::DatabaseDriver,
     error::ApiError,
     mcp_relay::McpRelay,
-    mcp_websocket::{self, RuntimeAuthorizer},
+    mcp_websocket::{self, RelayMonitor, RuntimeAuthorizer},
     private_admission::{self, PrivateAdmission},
     relay::grant::valid_runtime,
     signing::JsonWebKeySet,
@@ -98,7 +98,7 @@ pub(crate) fn router(
     relay_base: &Url,
     authorizer: Arc<dyn RuntimeAuthorizer>,
     admission: PrivateAdmission,
-    socket_limit: usize,
+    monitor: RelayMonitor,
 ) -> anyhow::Result<Router> {
     validate_relay_base(relay_base)?;
     let state = ApiState { backend, tokens };
@@ -129,10 +129,8 @@ pub(crate) fn router(
             private_admission::CONFIGURATION_BODY_LIMIT,
         ))
         .with_state(state)
-        .merge(mcp_websocket::router_with_limit(
-            relay,
-            authorizer,
-            socket_limit,
+        .merge(mcp_websocket::router_with_monitor(
+            relay, authorizer, monitor,
         ))
         .route_layer(middleware::from_fn_with_state(
             admission,
