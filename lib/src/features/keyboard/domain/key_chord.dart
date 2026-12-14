@@ -1,4 +1,17 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+/// Explicit split-pane opening, distinct from Ctrl/Cmd multi-selection.
+bool isOpenBesideModifierPressed(
+  TargetPlatform platform, {
+  KeyModifierState? modifiers,
+}) {
+  final state =
+      modifiers ?? KeyModifierState.fromKeyboard(HardwareKeyboard.instance);
+  return state.alt &&
+      !state.shift &&
+      (platform == TargetPlatform.macOS ? state.meta : state.control);
+}
 
 /// Result of validating/parsing a keyboard chord string.
 sealed class const KeyChordParseResult();

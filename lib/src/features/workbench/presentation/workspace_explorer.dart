@@ -20,6 +20,7 @@ import 'package:alera/src/features/external_editor/application/external_editor_p
 import 'package:alera/src/features/external_editor/domain/external_editor_launcher.dart';
 import 'package:alera/src/features/external_editor/domain/external_editor_spec.dart';
 import 'package:alera/src/features/external_editor/presentation/external_editor_menu_entries.dart';
+import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_controller_state.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_directory_read_batch.dart';
 import 'package:alera/src/features/workbench/infra/workspace_explorer_expansion_store.dart';
@@ -115,6 +116,7 @@ class const WorkspaceExplorer({
   required final bool showHiddenFiles,
   required final ValueChanged<bool> onShowHiddenFilesChanged,
   required final ValueChanged<String> onOpenFile,
+  final ValueChanged<String>? onOpenFileBeside,
   final ValueChanged<String>? onOpenFilePermanently,
   final ValueChanged<String>? onOpenFileInAlera,
   required final Future<void> Function(
@@ -925,11 +927,22 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
   );
 
   Future<void> _handlePrimaryTap(tree.VisibleNode node) async {
+    final entry = _entryByNodeId[node.id];
+    final openBeside = widget.onOpenFileBeside;
+    if (openBeside != null &&
+        entry != null &&
+        !_isDirectoryEntry(entry) &&
+        isOpenBesideModifierPressed(Theme.of(context).platform)) {
+      _select(node);
+      _lastOpenedFilePath = null;
+      _lastOpenedFileAt = null;
+      openBeside(entry.relativePath);
+      return;
+    }
     if (_handleModifiedSelection(node)) {
       return;
     }
     _select(node);
-    final entry = _entryByNodeId[node.id];
     if (_isDirectoryEntry(entry)) {
       await _toggleDirectory(node);
       return;
@@ -1353,6 +1366,21 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
   }
 
   void _handleFilteredPrimaryTap(String path) {
+    final openBeside = widget.onOpenFileBeside;
+    if (openBeside != null &&
+        !_isDirectoryEntry(_visibleEntryForPath(path)) &&
+        isOpenBesideModifierPressed(Theme.of(context).platform)) {
+      _filterSelectedPaths
+        ..clear()
+        ..add(path);
+      _filterSelectionAnchor = path;
+      _lastOpenedFilePath = null;
+      _lastOpenedFileAt = null;
+      setState(() {});
+      openBeside(path);
+      unawaited(_revealPathInTree(path));
+      return;
+    }
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isShiftPressed && _filterSelectionAnchor != null) {
       final entries = _visibleFilteredEntries();

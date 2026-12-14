@@ -367,6 +367,15 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                                 ),
                               );
                             },
+                            onOpenFileBeside: (relativePath) {
+                              unawaited(
+                                controller.openFileTabBeside(
+                                  workspace: workspace,
+                                  relativePath: relativePath,
+                                  preview: false,
+                                ),
+                              );
+                            },
                             onOpenFilePermanently: (relativePath) {
                               unawaited(
                                 _openWorkspaceFile(

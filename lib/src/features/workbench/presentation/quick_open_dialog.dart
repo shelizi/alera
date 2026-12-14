@@ -376,13 +376,8 @@ class _QuickOpenDialogState extends ConsumerState<QuickOpenDialog> {
     );
   }
 
-  bool _besideModifierPressed() {
-    final keyboard = HardwareKeyboard.instance;
-    final mac = Theme.of(context).platform == TargetPlatform.macOS;
-    return keyboard.isAltPressed &&
-        !keyboard.isShiftPressed &&
-        (mac ? keyboard.isMetaPressed : keyboard.isControlPressed);
-  }
+  bool _besideModifierPressed() =>
+      isOpenBesideModifierPressed(Theme.of(context).platform);
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) {
