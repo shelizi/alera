@@ -12,6 +12,10 @@ import 'package:alera/src/features/settings/domain/alera_settings.dart';
 import 'package:alera/src/features/settings/infra/drift_settings_repository.dart';
 import 'package:alera/src/features/workbench/application/terminal_runtime_lifecycle.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
+import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_markdown_viewer_surface.dart';
+import 'package:alera/src/rust/frb_generated.dart';
+import 'package:flutter/services.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/infra/drift_workbench_repository.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_runtime.dart';
@@ -34,6 +38,7 @@ void main() {
   testWidgets('adds a local folder and opens its terminal workspace', (
     tester,
   ) async {
+    await RustLib.init();
     final tempRoot = await Directory.systemTemp.createTemp('alera-e2e-');
     addTearDown(() async {
       if (tempRoot.existsSync()) {
@@ -45,6 +50,9 @@ void main() {
     final projectName = 'e2e-${DateTime.now().millisecondsSinceEpoch % 100000}';
     final projectDir = Directory(p.join(tempRoot.path, projectName))
       ..createSync(recursive: true);
+    const previewPath = 'split-verification.md';
+    File(p.join(projectDir.path, previewPath))
+        .writeAsStringSync('# Split acceptance\n\nNative desktop fixture.');
 
     final db = AleraDatabase(executor: NativeDatabase.memory());
     var dbClosed = false;
@@ -165,6 +173,62 @@ void main() {
       terminalRuntime.startedTitles,
       containsAll(<String>['Terminal 1', 'Terminal 2']),
     );
+
+    final container = ProviderScope.containerOf(
+      tester.element(
+        find.byKey(const ValueKey<String>('workbench-new-tab-button')).first,
+      ),
+      listen: false,
+    );
+    final before = container
+        .read(workbenchControllerProvider)
+        .layoutFor(workspace.id)!;
+    final origin = before.activeGroupId;
+    final originTab = before.activeTabId!;
+    final terminal =
+        terminalRuntime.peekSession(originTab)! as _E2eTerminalSessionHandle;
+    terminal.requestFocus();
+    await tester.pump();
+    expect(terminal._focusNode.hasPrimaryFocus, isTrue);
+    final modifier = Platform.isMacOS
+        ? LogicalKeyboardKey.metaLeft
+        : LogicalKeyboardKey.controlLeft;
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await tester.sendKeyUpEvent(modifier);
+    final input = find.byKey(const ValueKey<String>('quick-open-query-input'));
+    await _pumpUntilFound(tester, input);
+    await tester.enterText(input, previewPath);
+    final result = find.descendant(
+      of: find.byKey(const ValueKey<String>('quick-open-results')),
+      matching: find.text(previewPath),
+    );
+    await _pumpUntilFound(tester, result);
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.tap(result);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(modifier);
+    await _pumpUntilFound(tester, find.byType(WorkspaceMarkdownViewerSurface));
+    await _pumpUntilFound(
+      tester,
+      find.textContaining('Native desktop fixture.', findRichText: true),
+    );
+    final after = container.read(workbenchControllerProvider);
+    final opened = after
+        .tabsFor(workspace.id)
+        .singleWhere(
+          (tab) =>
+              tab.kind == WorkspaceTabKind.markdownViewer &&
+              tab.filePath == previewPath,
+        );
+    final layout = after.layoutFor(workspace.id)!;
+    expect(layout.paneGroupIds, hasLength(before.paneGroupIds.length + 1));
+    expect(layout.groupIdForTab(originTab), origin);
+    expect(layout.groupIdForTab(opened.id), isNot(origin));
+    expect(opened.isPreview, isTrue);
+    expect(find.text('E2E terminal: Terminal 2'), findsOneWidget);
   });
 }
 
@@ -284,6 +348,7 @@ class _E2eTerminalSessionHandle({
   required final WorkspaceTabRecord tab,
 }) extends TerminalSessionHandle {
   bool _started = false;
+  final _focusNode = FocusNode(debugLabel: 'E2E Terminal');
 
   @override
   String get displayTitle => tab.title;
@@ -314,7 +379,13 @@ class _E2eTerminalSessionHandle({
     bool autofocus = false,
     FocusOnKeyEventCallback? onKeyEvent,
   }) {
-    return Center(key: key, child: Text('E2E terminal: ${tab.title}'));
+    return Focus(
+      key: key,
+      focusNode: _focusNode,
+      autofocus: autofocus,
+      onKeyEvent: onKeyEvent,
+      child: Center(child: Text('E2E terminal: ${tab.title}')),
+    );
   }
 
   @override
@@ -327,7 +398,13 @@ class _E2eTerminalSessionHandle({
   }
 
   @override
-  void requestFocus() {}
+  void requestFocus() => _focusNode.requestFocus();
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
 
   @override
   TerminalVisibilityLease acquireVisibility() =>
