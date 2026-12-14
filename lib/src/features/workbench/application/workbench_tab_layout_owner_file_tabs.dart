@@ -107,6 +107,54 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
     required Workspace workspace,
     required String relativePath,
     bool preview = false,
+  }) => _openReplaceableTabBeside(
+    workspace: workspace,
+    preview: preview,
+    createTab:
+        ({
+          required workspaceId,
+          required preview,
+          replacePreviewTabId,
+          reuseTabIds,
+        }) {
+          final service = _host.workspaceTabService;
+          if (isWorkspaceMarkdownFilePath(relativePath)) {
+            return service.openOrCreateMarkdownViewerTab(
+              workspaceId: workspaceId,
+              relativePath: relativePath,
+              preview: preview,
+              replacePreviewTabId: replacePreviewTabId,
+              reuseTabIds: reuseTabIds,
+            );
+          }
+          return isWorkspacePdfFilePath(relativePath)
+              ? service.openOrCreatePdfTab(
+                  workspaceId: workspaceId,
+                  relativePath: relativePath,
+                  preview: preview,
+                  replacePreviewTabId: replacePreviewTabId,
+                  reuseTabIds: reuseTabIds,
+                )
+              : service.openOrCreateEditorTab(
+                  workspaceId: workspaceId,
+                  relativePath: relativePath,
+                  preview: preview,
+                  replacePreviewTabId: replacePreviewTabId,
+                  reuseTabIds: reuseTabIds,
+                );
+        },
+  );
+
+  Future<WorkspaceTabRecord> _openReplaceableTabBeside({
+    required Workspace workspace,
+    required bool preview,
+    required Future<WorkspaceTabRecord> Function({
+      required String workspaceId,
+      required bool preview,
+      String? replacePreviewTabId,
+      Set<String>? reuseTabIds,
+    })
+    createTab,
   }) => _fileTabMutations.run(() {
     final previousTabs = _host.readState().tabsFor(workspace.id);
     var layout = _layoutForMutation(workspace.id, previousTabs);
@@ -138,31 +186,12 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
       plannedLayout: layout,
       createTab:
           ({required workspaceId, required preview, replacePreviewTabId}) {
-            final service = _host.workspaceTabService;
-            if (isWorkspaceMarkdownFilePath(relativePath)) {
-              return service.openOrCreateMarkdownViewerTab(
-                workspaceId: workspaceId,
-                relativePath: relativePath,
-                preview: preview,
-                replacePreviewTabId: replacePreviewTabId,
-                reuseTabIds: reuseTabIds,
-              );
-            }
-            return isWorkspacePdfFilePath(relativePath)
-                ? service.openOrCreatePdfTab(
-                    workspaceId: workspaceId,
-                    relativePath: relativePath,
-                    preview: preview,
-                    replacePreviewTabId: replacePreviewTabId,
-                    reuseTabIds: reuseTabIds,
-                  )
-                : service.openOrCreateEditorTab(
-                    workspaceId: workspaceId,
-                    relativePath: relativePath,
-                    preview: preview,
-                    replacePreviewTabId: replacePreviewTabId,
-                    reuseTabIds: reuseTabIds,
-                  );
+            return createTab(
+              workspaceId: workspaceId,
+              preview: preview,
+              replacePreviewTabId: replacePreviewTabId,
+              reuseTabIds: reuseTabIds,
+            );
           },
     );
   });
@@ -175,23 +204,35 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
     String? gitDiffRoot,
     String? targetGroupId,
     bool preview = false,
+    bool beside = false,
   }) {
+    Future<WorkspaceTabRecord> createTab({
+      required String workspaceId,
+      required bool preview,
+      String? replacePreviewTabId,
+      Set<String>? reuseTabIds,
+    }) => _host.workspaceTabService.openOrCreateGitDiffTab(
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+      area: area,
+      scope: scope,
+      gitDiffRoot: gitDiffRoot,
+      preview: preview,
+      replacePreviewTabId: replacePreviewTabId,
+      reuseTabIds: reuseTabIds,
+    );
+    if (beside) {
+      return _openReplaceableTabBeside(
+        workspace: workspace,
+        preview: preview,
+        createTab: createTab,
+      );
+    }
     return _openReplaceableTab(
       workspace: workspace,
       targetGroupId: targetGroupId,
       preview: preview,
-      createTab:
-          ({required workspaceId, required preview, replacePreviewTabId}) {
-            return _host.workspaceTabService.openOrCreateGitDiffTab(
-              workspaceId: workspaceId,
-              relativePath: relativePath,
-              area: area,
-              scope: scope,
-              gitDiffRoot: gitDiffRoot,
-              preview: preview,
-              replacePreviewTabId: replacePreviewTabId,
-            );
-          },
+      createTab: createTab,
     );
   }
 
@@ -272,28 +313,40 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
     String? message,
     String? targetGroupId,
     bool preview = false,
+    bool beside = false,
   }) {
+    Future<WorkspaceTabRecord> createTab({
+      required String workspaceId,
+      required bool preview,
+      String? replacePreviewTabId,
+      Set<String>? reuseTabIds,
+    }) => _host.workspaceTabService.openOrCreateGitCommitDiffTab(
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+      oldPath: oldPath,
+      scope: scope,
+      gitDiffRoot: gitDiffRoot,
+      commitOid: commitOid,
+      parentOid: parentOid,
+      compareRef: compareRef,
+      subject: subject,
+      message: message,
+      preview: preview,
+      replacePreviewTabId: replacePreviewTabId,
+      reuseTabIds: reuseTabIds,
+    );
+    if (beside) {
+      return _openReplaceableTabBeside(
+        workspace: workspace,
+        preview: preview,
+        createTab: createTab,
+      );
+    }
     return _openReplaceableTab(
       workspace: workspace,
       targetGroupId: targetGroupId,
       preview: preview,
-      createTab:
-          ({required workspaceId, required preview, replacePreviewTabId}) {
-            return _host.workspaceTabService.openOrCreateGitCommitDiffTab(
-              workspaceId: workspaceId,
-              relativePath: relativePath,
-              oldPath: oldPath,
-              scope: scope,
-              gitDiffRoot: gitDiffRoot,
-              commitOid: commitOid,
-              parentOid: parentOid,
-              compareRef: compareRef,
-              subject: subject,
-              message: message,
-              preview: preview,
-              replacePreviewTabId: replacePreviewTabId,
-            );
-          },
+      createTab: createTab,
     );
   }
 

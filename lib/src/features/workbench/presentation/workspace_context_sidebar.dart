@@ -44,6 +44,8 @@ class const WorkspaceContextSidebar({
   final ValueChanged<String>? onRevealInExplorer,
   required final OpenGitDiffTabCallback onOpenGitDiff,
   required final OpenGitCommitDiffTabCallback onOpenGitCommitDiff,
+  final OpenGitDiffTabCallback? onOpenGitDiffBeside,
+  final OpenGitCommitDiffTabCallback? onOpenGitCommitDiffBeside,
   final Future<void> Function(String branch)? onSwitchBranch,
   required final ValueChanged<WorkspaceSearchMatchTarget> onOpenSearchMatch,
   final Future<void> Function(WorkspaceReferenceMatch match)? onOpenReference,
@@ -215,6 +217,10 @@ class const WorkspaceContextSidebar({
                                         onOpenGitDiff: onOpenGitDiff,
                                         onOpenGitCommitDiff:
                                             onOpenGitCommitDiff,
+                                        onOpenGitDiffBeside:
+                                            onOpenGitDiffBeside,
+                                        onOpenGitCommitDiffBeside:
+                                            onOpenGitCommitDiffBeside,
                                         onSwitchBranch: onSwitchBranch,
                                         onOpenFile:
                                             onOpenFilePermanently ?? onOpenFile,

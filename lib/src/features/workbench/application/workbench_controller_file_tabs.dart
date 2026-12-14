@@ -73,6 +73,7 @@ mixin _WorkbenchControllerFileTabs
     String? gitDiffRoot,
     String? targetGroupId,
     bool preview = false,
+    bool beside = false,
   }) => _tabLayoutOwner.openGitDiffTab(
     workspace: workspace,
     relativePath: relativePath,
@@ -81,6 +82,7 @@ mixin _WorkbenchControllerFileTabs
     gitDiffRoot: gitDiffRoot,
     targetGroupId: targetGroupId,
     preview: preview,
+    beside: beside,
   );
 
   Future<WorkspaceTabRecord> openGitFileRevisionDiffTab({
@@ -144,6 +146,7 @@ mixin _WorkbenchControllerFileTabs
     String? message,
     String? targetGroupId,
     bool preview = false,
+    bool beside = false,
   }) => _tabLayoutOwner.openGitCommitDiffTab(
     workspace: workspace,
     relativePath: relativePath,
@@ -157,6 +160,7 @@ mixin _WorkbenchControllerFileTabs
     message: message,
     targetGroupId: targetGroupId,
     preview: preview,
+    beside: beside,
   );
 
   Future<WorkspaceTabRecord> keepPreviewTab(String tabId) =>

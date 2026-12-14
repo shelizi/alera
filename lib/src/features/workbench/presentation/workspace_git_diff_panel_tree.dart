@@ -23,6 +23,7 @@ class const _GitDiffTree({
   required final ValueChanged<String> onToggleTreeNode,
   required final ValueChanged<GitChangeEntry> onToggleSubmodule,
   required final OpenGitDiffTabCallback onOpenGitDiff,
+  final bool canOpenBeside = false,
   final ValueChanged<String>? onOpenFile,
   final ValueChanged<String>? onOpenWithDefaultApplication,
   final void Function(String path, ExternalEditorKind kind)? onOpenExternally,
@@ -128,6 +129,7 @@ class _GitDiffTreeState extends State<_GitDiffTree> {
       final expanded = widget.expandedSubmodules.contains(entry.id);
       return <Widget>[
         _GitDiffFileRow(
+          canOpenBeside: widget.canOpenBeside,
           entry: entry,
           dropKey: widget.dropKeyForId(entry.id),
           dragAbsolutePaths:
@@ -210,6 +212,7 @@ class _GitDiffTreeState extends State<_GitDiffTree> {
             depth: row.depth + 1,
             busy: widget.busy,
             onOpenGitDiff: widget.onOpenGitDiff,
+            canOpenBeside: widget.canOpenBeside,
             onOpenFile: widget.onOpenFile,
             onOpenWithDefaultApplication: widget.onOpenWithDefaultApplication,
             onOpenExternally: widget.onOpenExternally,
@@ -445,6 +448,7 @@ class const _GitDiffDirectoryRow({
 
 class const _GitDiffFileRow({
   required final GitChangeEntry entry,
+  final bool canOpenBeside = false,
   required final String filterQuery,
   required final String absolutePath,
   final GlobalKey? dropKey,
@@ -490,9 +494,14 @@ class const _GitDiffFileRow({
       onTap: () {
         final keyboard = HardwareKeyboard.instance;
         onSelect?.call(false);
-        if (!keyboard.isShiftPressed &&
-            !keyboard.isControlPressed &&
-            !keyboard.isMetaPressed) {
+        final beside =
+            canOpenBeside &&
+            !entry.isSubmoduleWorktreeOnly &&
+            isOpenBesideModifierPressed(Theme.of(context).platform);
+        if (beside ||
+            (!keyboard.isShiftPressed &&
+                !keyboard.isControlPressed &&
+                !keyboard.isMetaPressed)) {
           onTap();
         }
       },

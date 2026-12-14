@@ -10,6 +10,7 @@ extension WorkspaceTabGitOpening on WorkspaceTabService {
     String? gitDiffRoot,
     bool preview = false,
     String? replacePreviewTabId,
+    Set<String>? reuseTabIds,
   }) async {
     final normalizedPath = relativePath == null
         ? null
@@ -23,7 +24,8 @@ extension WorkspaceTabGitOpening on WorkspaceTabService {
     }
     final existing = await _repository.listWorkspaceTabs(workspaceId);
     for (final tab in existing) {
-      if (tab.kind != WorkspaceTabKind.gitDiff) {
+      if (tab.kind != WorkspaceTabKind.gitDiff ||
+          (reuseTabIds != null && !reuseTabIds.contains(tab.id))) {
         continue;
       }
       if (tab.gitDiffSource == WorkspaceGitDiffSource.workingTree &&
@@ -48,7 +50,10 @@ extension WorkspaceTabGitOpening on WorkspaceTabService {
       workspaceId: workspaceId,
       existing: existing,
       preview: preview,
-      replacePreviewTabId: replacePreviewTabId,
+      replacePreviewTabId:
+          reuseTabIds == null || reuseTabIds.contains(replacePreviewTabId)
+          ? replacePreviewTabId
+          : null,
       title: _titleForGitDiff(
         scope: scope,
         path: normalizedPath,
@@ -190,6 +195,7 @@ extension WorkspaceTabGitOpening on WorkspaceTabService {
     String? message,
     bool preview = false,
     String? replacePreviewTabId,
+    Set<String>? reuseTabIds,
   }) async {
     final normalizedPath = relativePath == null
         ? null
@@ -204,14 +210,17 @@ extension WorkspaceTabGitOpening on WorkspaceTabService {
     final existing = await _repository.listWorkspaceTabs(workspaceId);
     for (final tab in existing) {
       if (tab.kind != WorkspaceTabKind.gitDiff ||
-          tab.gitDiffSource != WorkspaceGitDiffSource.commit) {
+          tab.gitDiffSource != WorkspaceGitDiffSource.commit ||
+          (reuseTabIds != null && !reuseTabIds.contains(tab.id))) {
         continue;
       }
       if (tab.gitDiffScope == scope &&
           tab.filePath == normalizedPath &&
           tab.gitDiffOldPath == normalizedOldPath &&
           tab.gitDiffRoot == normalizedRoot &&
-          tab.gitDiffCommitOid == commitOid) {
+          tab.gitDiffCommitOid == commitOid &&
+          tab.gitDiffParentOid == parentOid &&
+          tab.gitDiffCompareRef == compareRef) {
         if (!preview && tab.isPreview) {
           return keepPreviewTab(tab.id);
         }
@@ -235,7 +244,10 @@ extension WorkspaceTabGitOpening on WorkspaceTabService {
       workspaceId: workspaceId,
       existing: existing,
       preview: preview,
-      replacePreviewTabId: replacePreviewTabId,
+      replacePreviewTabId:
+          reuseTabIds == null || reuseTabIds.contains(replacePreviewTabId)
+          ? replacePreviewTabId
+          : null,
       title: _titleForGitCommitDiff(
         scope: scope,
         path: normalizedPath,

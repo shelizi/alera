@@ -440,6 +440,52 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                                     preview: preview,
                                   );
                                 },
+                            onOpenGitDiffBeside:
+                                ({
+                                  relativePath,
+                                  area,
+                                  gitDiffRoot,
+                                  required scope,
+                                  preview = false,
+                                }) {
+                                  return controller.openGitDiffTab(
+                                    workspace: workspace,
+                                    relativePath: relativePath,
+                                    area: area,
+                                    scope: scope,
+                                    gitDiffRoot: gitDiffRoot,
+                                    preview: preview,
+                                    beside: true,
+                                  );
+                                },
+                            onOpenGitCommitDiffBeside:
+                                ({
+                                  relativePath,
+                                  oldPath,
+                                  required scope,
+                                  gitDiffRoot,
+                                  required commitOid,
+                                  parentOid,
+                                  required compareRef,
+                                  subject,
+                                  message,
+                                  preview = false,
+                                }) {
+                                  return controller.openGitCommitDiffTab(
+                                    workspace: workspace,
+                                    relativePath: relativePath,
+                                    oldPath: oldPath,
+                                    scope: scope,
+                                    gitDiffRoot: gitDiffRoot,
+                                    commitOid: commitOid,
+                                    parentOid: parentOid,
+                                    compareRef: compareRef,
+                                    subject: subject,
+                                    message: message,
+                                    preview: preview,
+                                    beside: true,
+                                  );
+                                },
                             onOpenSearchMatch: (target) {
                               unawaited(() async {
                                 final result = await ref

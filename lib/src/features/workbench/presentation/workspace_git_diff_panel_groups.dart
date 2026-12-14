@@ -26,6 +26,7 @@ class const _GitDiffGroups({
   required final ValueChanged<String> onToggleTreeNode,
   required final ValueChanged<GitChangeEntry> onToggleSubmodule,
   required final OpenGitDiffTabCallback onOpenGitDiff,
+  final bool canOpenBeside = false,
   final ValueChanged<String>? onOpenFile,
   final ValueChanged<String>? onOpenWithDefaultApplication,
   final void Function(String path, ExternalEditorKind kind)? onOpenExternally,
@@ -174,6 +175,7 @@ class const _GitDiffGroups({
                       onToggleTreeNode: onToggleTreeNode,
                       onToggleSubmodule: onToggleSubmodule,
                       onOpenGitDiff: onOpenGitDiff,
+                      canOpenBeside: canOpenBeside,
                       onOpenFile: onOpenFile,
                       onOpenWithDefaultApplication:
                           onOpenWithDefaultApplication,
@@ -213,6 +215,7 @@ class const _GitDiffGroups({
     final submoduleExpanded = expandedSubmodules.contains(entry.id);
     final children = <Widget>[
       _GitDiffFileRow(
+        canOpenBeside: canOpenBeside,
         dropKey: dropKeyForId(entry.id),
         dragAbsolutePaths:
             gitSourceSelectedPaths(
@@ -287,6 +290,7 @@ class const _GitDiffGroups({
           depth: 1,
           busy: busy,
           onOpenGitDiff: onOpenGitDiff,
+          canOpenBeside: canOpenBeside,
           onOpenFile: onOpenFile,
           onOpenWithDefaultApplication: onOpenWithDefaultApplication,
           onOpenExternally: onOpenExternally,
