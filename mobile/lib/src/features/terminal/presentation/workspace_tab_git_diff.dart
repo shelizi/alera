@@ -93,6 +93,38 @@ class _DesktopGitDiffTab extends ConsumerWidget {
         editTargetBlocked: editTargetBlocked,
       );
     }
+    if (source == 'pullRequest') {
+      final selection = MobileRetainedReviewDiffSelection.fromTab(
+        workspaceId: workspaceId,
+        tabId: tab.id,
+        payload: payload,
+      );
+      if (selection == null || tab.workspaceId != workspaceId) {
+        return const _DiffTabMessage('Invalid saved pull request comparison.');
+      }
+      final connection = ref.watch(hostConnectionControllerProvider(hostId));
+      final client = connection.asData?.value;
+      if (connection.isLoading || client == null) {
+        return connection.hasError
+            ? const _DiffTabMessage('Could not connect to Host.')
+            : const Center(child: CircularProgressIndicator());
+      }
+      if (!client.supportsWorkspaceGitRetainedReviewDiff) {
+        return const _DiffTabMessage(
+          'Update the paired Host to view saved pull request diffs.',
+        );
+      }
+      return _DesktopCommitDiff(
+        key: ValueKey((client, selection.identity)),
+        hostId: hostId,
+        workspaceId: workspaceId,
+        base: selection.baseCommit,
+        target: selection.targetCommit,
+        path: null,
+        includeBranches: false,
+        retainedReview: selection,
+      );
+    }
     if (source != 'commit' && source != 'branchCompare') {
       return const _DiffTabMessage(
         'This desktop revision or hosted review diff is not supported on mobile yet.',
@@ -181,6 +213,7 @@ class _DesktopCommitDiff extends ConsumerStatefulWidget {
     required this.target,
     required this.path,
     required this.includeBranches,
+    this.retainedReview,
   });
 
   final String hostId;
@@ -189,6 +222,7 @@ class _DesktopCommitDiff extends ConsumerStatefulWidget {
   final String target;
   final String? path;
   final bool includeBranches;
+  final MobileRetainedReviewDiffSelection? retainedReview;
 
   @override
   ConsumerState<_DesktopCommitDiff> createState() => _DesktopCommitDiffState();
@@ -203,11 +237,20 @@ class _DesktopCommitDiffState extends ConsumerState<_DesktopCommitDiff> {
     _comparison = widget.path == null ? _fetch() : null;
   }
 
-  Future<MobileWorkspaceGitComparison> _fetch() async {
+  Future<MobileWorkspaceGitComparison> _fetch() {
+    final pending = _readComparison();
+    pending.ignore();
+    return pending;
+  }
+
+  Future<MobileWorkspaceGitComparison> _readComparison() async {
     final client = await ref.read(
       hostConnectionControllerProvider(widget.hostId).future,
     );
-    final result = widget.includeBranches
+    final retained = widget.retainedReview;
+    final result = retained != null
+        ? await client.compareRetainedReviewDiff(retained)
+        : widget.includeBranches
         ? await client.compareWorkspaceGitBranchCommits(
             workspaceId: widget.workspaceId,
             baseCommit: widget.base,
@@ -218,7 +261,15 @@ class _DesktopCommitDiffState extends ConsumerState<_DesktopCommitDiff> {
             baseCommit: widget.base,
             targetCommit: widget.target,
           );
-    if (result.baseCommit != widget.base ||
+    if (!mounted ||
+        !identical(
+          ref
+              .read(hostConnectionControllerProvider(widget.hostId))
+              .asData
+              ?.value,
+          client,
+        ) ||
+        result.baseCommit != widget.base ||
         result.targetCommit != widget.target ||
         result.includeBranches != widget.includeBranches ||
         result.items.any((file) => !_validDiffPath(file.relativePath))) {
@@ -240,6 +291,7 @@ class _DesktopCommitDiffState extends ConsumerState<_DesktopCommitDiff> {
     targetCommit: widget.target,
     relativePath: path,
     includeBranches: widget.includeBranches,
+    retainedReview: widget.retainedReview,
     changedFiles: files,
     changedFilesTruncated: truncated,
     embedded: true,

@@ -35,6 +35,55 @@ typedef _AreaRequest = (String, String, MobileGitDiffArea, bool);
 typedef _RevisionRequest = (String, String?, String, String, bool);
 
 class _GitRuntime implements MobileRuntimeClient {
+  bool retainedSupported = true;
+  bool retainedReleased = false;
+  final retainedComparisons = <Object>[];
+  final retainedPatches = <(Object, String, bool)>[];
+
+  @override
+  bool get supportsWorkspaceGitRetainedReviewDiff => retainedSupported;
+
+  @override
+  Future<MobileWorkspaceGitComparison> compareRetainedReviewDiff(
+    MobileRetainedReviewDiffSelection selection,
+  ) async {
+    retainedComparisons.add(selection.identity);
+    if (retainedReleased) throw StateError('Retained range released');
+    return MobileWorkspaceGitComparison(
+      baseCommit: selection.baseCommit,
+      targetCommit: selection.targetCommit,
+      items: const [
+        MobileWorkspaceGitChangedFile(
+          relativePath: 'src/a.dart',
+          status: 'modified',
+        ),
+        MobileWorkspaceGitChangedFile(
+          relativePath: 'src/b.dart',
+          status: 'added',
+        ),
+      ],
+      truncated: false,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitRevisionPatch> loadRetainedReviewPatch(
+    MobileRetainedReviewDiffSelection selection, {
+    required String relativePath,
+    bool fullContext = false,
+  }) async {
+    retainedPatches.add((selection.identity, relativePath, fullContext));
+    if (retainedReleased) throw StateError('Retained range released');
+    return MobileWorkspaceGitRevisionPatch(
+      baseCommit: selection.baseCommit,
+      targetCommit: selection.targetCommit,
+      relativePath: relativePath,
+      patch: '@@ -1 +1 @@\n-before\n+retained $relativePath',
+      truncated: false,
+      fullContext: fullContext,
+    );
+  }
+
   bool scoped = true;
   bool wrongArea = false;
   int statuses = 0;
@@ -248,6 +297,127 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  testWidgets(
+    'Classic PR diff opens retained snapshot and navigates exact file patches',
+    (tester) async {
+      final runtime = _GitRuntime();
+      final payload = <String, Object?>{
+        'gitDiffSource': 'pullRequest',
+        'gitDiffScope': 'all',
+        'gitDiffCommitOid': _head,
+        'gitDiffParentOid': _base,
+        'gitDiffPullRequestNumber': 7,
+        'gitDiffHostedReviewRetentionId': 'a' * 32,
+      };
+      final selection = MobileRetainedReviewDiffSelection.fromTab(
+        workspaceId: 'workspace-1',
+        tabId: 'pr',
+        payload: payload,
+      )!;
+      final client = await _mount(tester, runtime, [
+        _tab('pr', 'Pull request #7', payload),
+      ]);
+      await tester.pumpAndSettle();
+      expect(runtime.retainedComparisons, [selection.identity]);
+      expect(runtime.retainedPatches, [
+        (selection.identity, 'src/a.dart', false),
+      ]);
+      expect(runtime.comparisons, isEmpty);
+      expect(runtime.revisions, isEmpty);
+      expect(_patch(tester), contains('retained src/a.dart'));
+      await _tap(tester, find.byTooltip('Next changed file'));
+      expect(runtime.retainedPatches.last, (
+        selection.identity,
+        'src/b.dart',
+        false,
+      ));
+      await _tap(tester, find.byTooltip('Show full file'));
+      expect(runtime.retainedPatches.last, (
+        selection.identity,
+        'src/b.dart',
+        true,
+      ));
+      runtime.retainedReleased = true;
+      await _tap(tester, find.byTooltip('Refresh historical diff'));
+      expect(find.textContaining('Retained range released'), findsOneWidget);
+      expect(find.byType(MobileGitPatchView), findsNothing);
+      expect(client.attachments, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'saved PR diff refuses legacy Host without falling back to generic comparisons',
+    (tester) async {
+      final runtime = _GitRuntime()..retainedSupported = false;
+      await _mount(tester, runtime, [
+        _tab('pr', 'Pull request #7', {
+          'gitDiffSource': 'pullRequest',
+          'gitDiffScope': 'all',
+          'gitDiffCommitOid': _head,
+          'gitDiffParentOid': _base,
+          'gitDiffPullRequestNumber': 7,
+          'gitDiffHostedReviewRetentionId': 'a' * 32,
+        }),
+      ]);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'Update the paired Host to view saved pull request diffs',
+        ),
+        findsOneWidget,
+      );
+      expect(runtime.retainedComparisons, isEmpty);
+      expect(runtime.comparisons, isEmpty);
+      expect(runtime.revisions, isEmpty);
+    },
+  );
+
+  test(
+    'saved PR selection validates identity and rejects mismatched receipts',
+    () {
+      final payload = <String, Object?>{
+        'gitDiffSource': 'pullRequest',
+        'gitDiffScope': 'all',
+        'gitDiffCommitOid': _head,
+        'gitDiffParentOid': _base,
+        'gitDiffPullRequestNumber': 7,
+        'gitDiffHostedReviewRetentionId': 'a' * 32,
+      };
+      MobileRetainedReviewDiffSelection? selection(
+        Map<String, Object?> value,
+      ) => MobileRetainedReviewDiffSelection.fromTab(
+        workspaceId: 'workspace-1',
+        tabId: 'pr',
+        payload: value,
+      );
+      expect(selection(payload), isNotNull);
+      for (final altered in [
+        {...payload, 'gitDiffSource': 'commit'},
+        {...payload, 'gitDiffRoot': 'nested'},
+        {...payload, 'gitDiffScope': 'file'},
+        {...payload, 'gitDiffPullRequestNumber': 0},
+        {...payload, 'gitDiffParentOid': 'main'},
+        {...payload, 'gitDiffHostedReviewRetentionId': '../bad'},
+      ]) {
+        expect(selection(altered), isNull);
+      }
+      final saved = selection(payload)!;
+      final receipt = {...saved.toJson(), 'includeBranches': false};
+      expect(() => saved.checkReceipt(receipt), returnsNormally);
+      for (final altered in [
+        {...receipt, 'tabId': 'other'},
+        {...receipt, 'workspaceId': 'other'},
+        {...receipt, 'number': 8},
+        {...receipt, 'retentionId': 'b' * 32},
+        {...receipt, 'baseCommit': _newHead},
+        {...receipt, 'includeBranches': true},
+      ]) {
+        expect(() => saved.checkReceipt(altered), throwsFormatException);
+      }
+    },
+  );
+
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   testWidgets(

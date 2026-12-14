@@ -1561,6 +1561,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                                     tab.payload['gitDiffCommitOid'],
                                     tab.payload['gitDiffParentOid'],
                                     tab.payload['gitBranchCompareMode'],
+                                    tab.payload['gitDiffPullRequestNumber'],
+                                    tab.payload['gitDiffHostedReviewRetentionId'],
                                   )),
                                   hostId: widget.hostId,
                                   workspaceId: tab.workspaceId,

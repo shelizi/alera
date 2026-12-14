@@ -2,6 +2,7 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_hosted_review.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_committed_ai_review.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
@@ -25,6 +26,7 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
     required this.relativePath,
     this.includeBranches = false,
     this.selectedTag,
+    this.retainedReview,
     this.changedFiles = const [],
     this.changedFilesTruncated = false,
     this.initialStatus = MobileGitChangedFileStatus.all,
@@ -38,6 +40,7 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
   final String relativePath;
   final bool includeBranches;
   final MobileGitSelectedTag? selectedTag;
+  final MobileRetainedReviewDiffSelection? retainedReview;
   final List<MobileWorkspaceGitChangedFile> changedFiles;
   final bool changedFilesTruncated;
   final MobileGitChangedFileStatus initialStatus;
@@ -73,6 +76,7 @@ class _WorkspaceGitRevisionPatchScreenState
       widget.selectedTag?.name,
       widget.selectedTag?.objectOid,
       widget.selectedTag?.commitOid,
+      widget.retainedReview?.identity,
       path,
       fullContext,
     ),
@@ -108,22 +112,40 @@ class _WorkspaceGitRevisionPatchScreenState
     String path, {
     required bool fullContext,
     bool initial = false,
+  }) {
+    final pending = _readPatch(
+      path,
+      fullContext: fullContext,
+      initial: initial,
+    );
+    // A fast rejection can arrive before the next FutureBuilder frame.
+    // Keep the original error available to the builder (and logger).
+    pending.ignore();
+    return pending;
+  }
+
+  Future<MobileWorkspaceGitRevisionPatch> _readPatch(
+    String path, {
+    required bool fullContext,
+    required bool initial,
   }) async {
     final key = _key(path, fullContext);
     final generation = ++_generation;
     final base = widget.baseCommit;
     final target = widget.targetCommit;
     final tag = widget.selectedTag;
+    final retained = widget.retainedReview;
     final includeBranches = widget.includeBranches;
     final knownSource = ref
         .read(hostConnectionControllerProvider(widget.hostId))
         .asData
         ?.value;
-    if (_displayKey != key || !identical(_displaySource, knownSource)) {
-      _displayPatch = _readCache.peek<MobileWorkspaceGitRevisionPatch>(
-        key,
-        knownSource,
-      );
+    if (retained != null ||
+        _displayKey != key ||
+        !identical(_displaySource, knownSource)) {
+      _displayPatch = retained == null
+          ? _readCache.peek<MobileWorkspaceGitRevisionPatch>(key, knownSource)
+          : null;
       _displayKey = key;
       _displaySource = knownSource;
     }
@@ -135,60 +157,71 @@ class _WorkspaceGitRevisionPatchScreenState
         throw StateError('Git patch request retired.');
       }
       if (!identical(_displaySource, client)) {
-        _displayPatch = _readCache.peek<MobileWorkspaceGitRevisionPatch>(
-          key,
-          client,
-        );
+        _displayPatch = retained == null
+            ? _readCache.peek<MobileWorkspaceGitRevisionPatch>(key, client)
+            : null;
         _displaySource = client;
       }
-      final fresh = await _readCache.load<MobileWorkspaceGitRevisionPatch>(
-        key,
-        client,
-        () async {
-          final result = tag != null
-              ? await client.loadWorkspaceGitTagRevisionPatch(
-                  workspaceId: key.workspace,
-                  tag: tag,
-                  baseCommit: base,
-                  targetCommit: target,
-                  relativePath: path,
-                  fullContext: fullContext,
-                )
-              : includeBranches
-              ? await client.loadWorkspaceGitBranchRevisionPatch(
-                  workspaceId: key.workspace,
-                  baseCommit: base,
-                  targetCommit: target,
-                  relativePath: path,
-                  fullContext: fullContext,
-                )
-              : fullContext
-              ? await client.loadWorkspaceGitRevisionFullContext(
-                  workspaceId: key.workspace,
-                  baseCommit: base,
-                  targetCommit: target,
-                  relativePath: path,
-                )
-              : await client.loadWorkspaceGitRevisionPatch(
-                  workspaceId: key.workspace,
-                  baseCommit: base,
-                  targetCommit: target,
-                  relativePath: path,
-                );
-          if (result.includeBranches != includeBranches ||
-              !sameMobileGitTag(tag, result.selectedTag) ||
-              result.fullContext != fullContext ||
-              result.relativePath != path ||
-              result.baseCommit != base ||
-              result.targetCommit.toLowerCase() != target.toLowerCase()) {
-            throw StateError(
-              'Git patch does not match the selected file and commits.',
+      Future<MobileWorkspaceGitRevisionPatch> read() async {
+        final result = retained != null
+            ? await client.loadRetainedReviewPatch(
+                retained,
+                relativePath: path,
+                fullContext: fullContext,
+              )
+            : tag != null
+            ? await client.loadWorkspaceGitTagRevisionPatch(
+                workspaceId: key.workspace,
+                tag: tag,
+                baseCommit: base,
+                targetCommit: target,
+                relativePath: path,
+                fullContext: fullContext,
+              )
+            : includeBranches
+            ? await client.loadWorkspaceGitBranchRevisionPatch(
+                workspaceId: key.workspace,
+                baseCommit: base,
+                targetCommit: target,
+                relativePath: path,
+                fullContext: fullContext,
+              )
+            : fullContext
+            ? await client.loadWorkspaceGitRevisionFullContext(
+                workspaceId: key.workspace,
+                baseCommit: base,
+                targetCommit: target,
+                relativePath: path,
+              )
+            : await client.loadWorkspaceGitRevisionPatch(
+                workspaceId: key.workspace,
+                baseCommit: base,
+                targetCommit: target,
+                relativePath: path,
+              );
+        if (result.includeBranches != includeBranches ||
+            !sameMobileGitTag(tag, result.selectedTag) ||
+            result.fullContext != fullContext ||
+            result.relativePath != path ||
+            result.baseCommit != base ||
+            result.targetCommit.toLowerCase() != target.toLowerCase()) {
+          throw StateError(
+            'Git patch does not match the selected file and commits.',
+          );
+        }
+        return result;
+      }
+
+      // A retained tab must prove it still owns the refs on every read;
+      // do not display or join a stale cached patch after removal.
+      final fresh = retained != null
+          ? await read()
+          : await _readCache.load<MobileWorkspaceGitRevisionPatch>(
+              key,
+              client,
+              read,
+              joinInitial: initial,
             );
-          }
-          return result;
-        },
-        joinInitial: initial,
-      );
       if (!mounted ||
           generation != _generation ||
           key != _key(_path, _fullContext) ||
@@ -275,7 +308,8 @@ class _WorkspaceGitRevisionPatchScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
-          if (source?.supportsCommittedAiReview == true)
+          if (widget.retainedReview == null &&
+              source?.supportsCommittedAiReview == true)
             MobileGitAiReviewMenu(
               onSelected: (kind) {
                 // Capture the selected file now, not when the new route builds.
@@ -298,7 +332,9 @@ class _WorkspaceGitRevisionPatchScreenState
                 );
               },
             ),
-          if (source?.supportsWorkspaceGitFullContext == true)
+          if (widget.retainedReview != null
+              ? source?.supportsWorkspaceGitRetainedReviewDiff == true
+              : source?.supportsWorkspaceGitFullContext == true)
             IconButton(
               tooltip: _fullContext ? 'Show patch context' : 'Show full file',
               icon: Icon(_fullContext ? Icons.unfold_less : Icons.unfold_more),

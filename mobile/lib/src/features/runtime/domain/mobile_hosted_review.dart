@@ -549,3 +549,90 @@ abstract interface class MobileHostedReviewCommentPageClient {
     int page,
   );
 }
+
+const mobileWorkspaceGitRetainedReviewDiffCapability =
+    'mobileWorkspaceGitRetainedReviewDiffV1';
+
+/// Exact identity of an existing Classic retained PR diff tab. The Host
+/// independently resolves this tab and its persistent Git references.
+final class MobileRetainedReviewDiffSelection {
+  const MobileRetainedReviewDiffSelection._({
+    required this.workspaceId,
+    required this.tabId,
+    required this.number,
+    required this.retentionId,
+    required this.baseCommit,
+    required this.targetCommit,
+  });
+  final String workspaceId, tabId, retentionId, baseCommit, targetCommit;
+  final int number;
+
+  Object get identity =>
+      (workspaceId, tabId, number, retentionId, baseCommit, targetCommit);
+
+  static MobileRetainedReviewDiffSelection? fromTab({
+    required String workspaceId,
+    required String tabId,
+    required Map<String, Object?> payload,
+  }) {
+    final number = payload['gitDiffPullRequestNumber'];
+    final retention = payload['gitDiffHostedReviewRetentionId'];
+    final base = payload['gitDiffParentOid'];
+    final target = payload['gitDiffCommitOid'];
+    final root = payload['gitDiffRoot'];
+    bool hex(Object? value, int length) =>
+        value is String &&
+        value.length == length &&
+        !RegExp(r'[^0-9a-f]').hasMatch(value);
+    if (workspaceId.isEmpty ||
+        tabId.isEmpty ||
+        number is! int ||
+        number < 1 ||
+        payload['gitDiffSource'] != 'pullRequest' ||
+        payload['gitDiffScope'] != 'all' ||
+        (root != null && root != '' && root != '.') ||
+        payload['filePath'] != null ||
+        !hex(retention, 32) ||
+        !hex(base, 40) ||
+        !hex(target, 40)) {
+      return null;
+    }
+    return MobileRetainedReviewDiffSelection._(
+      workspaceId: workspaceId,
+      tabId: tabId,
+      number: number,
+      retentionId: retention as String,
+      baseCommit: base as String,
+      targetCommit: target as String,
+    );
+  }
+
+  Map<String, Object?> toJson({
+    String? relativePath,
+    bool fullContext = false,
+  }) => {
+    'workspaceId': workspaceId,
+    'tabId': tabId,
+    'number': number,
+    'retentionId': retentionId,
+    'baseCommit': baseCommit,
+    'targetCommit': targetCommit,
+    'relativePath': ?relativePath,
+    if (relativePath != null) 'fullContext': fullContext,
+  };
+
+  void checkReceipt(Map<String, Object?> value) {
+    if (value['workspaceId'] != workspaceId ||
+        value['tabId'] != tabId ||
+        value['number'] != number ||
+        value['retentionId'] != retentionId ||
+        value['baseCommit'] != baseCommit ||
+        value['targetCommit'] != targetCommit ||
+        value['includeBranches'] != false ||
+        value['selectedTag'] != null) {
+      throw const FormatException(
+        'Saved pull request comparison identity changed.',
+      );
+    }
+  }
+}

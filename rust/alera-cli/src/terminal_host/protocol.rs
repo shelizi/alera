@@ -145,6 +145,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CAPABILITY: &str = "mobileWorksp
 pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CONTENT_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewContentV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_COMMENT_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewCommentV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_PAGING_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewPagingV1";
+pub const RUNTIME_HOST_MOBILE_GIT_RETAINED_REVIEW_DIFF_CAPABILITY: &str = "mobileWorkspaceGitRetainedReviewDiffV1";
 pub const RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY: &str = "mobileWorkspaceGitCommitV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY: &str = "mobileWorkspaceGitSyncV1";
 pub const RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY: &str = "mobileWorkspaceGitBatchV1";

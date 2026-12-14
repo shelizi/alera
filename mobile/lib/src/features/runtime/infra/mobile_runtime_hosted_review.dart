@@ -162,4 +162,55 @@ mixin MobileRuntimeHostedReviewRequests
       page: page,
     );
   }
+
+  bool get supportsWorkspaceGitRetainedReviewDiff => runtimeCapabilities
+      .contains(mobileWorkspaceGitRetainedReviewDiffCapability);
+
+  Future<MobileWorkspaceGitComparison> compareRetainedReviewDiff(
+    MobileRetainedReviewDiffSelection selection,
+  ) async {
+    if (!supportsWorkspaceGitRetainedReviewDiff) {
+      throw UnsupportedError('Update the Host for saved pull request diffs.');
+    }
+    final value = await requestMap(
+      'mobile.workspaceGit.retainedReviewDiff',
+      selection.toJson(),
+      const Duration(seconds: 60),
+    );
+    selection.checkReceipt(value);
+    if (value['items'] is! List || value['truncated'] is! bool) {
+      throw const FormatException('Invalid retained comparison.');
+    }
+    final result = MobileWorkspaceGitComparison.fromJson(value);
+    if (result.items.length != (value['items'] as List).length ||
+        result.items.length > 200 ||
+        result.items.map((row) => row.relativePath).toSet().length !=
+            result.items.length) {
+      throw const FormatException('Invalid retained changed files.');
+    }
+    return result;
+  }
+
+  Future<MobileWorkspaceGitRevisionPatch> loadRetainedReviewPatch(
+    MobileRetainedReviewDiffSelection selection, {
+    required String relativePath,
+    bool fullContext = false,
+  }) async {
+    if (!supportsWorkspaceGitRetainedReviewDiff) {
+      throw UnsupportedError('Update the Host for saved pull request diffs.');
+    }
+    final value = await requestMap(
+      'mobile.workspaceGit.retainedReviewDiff',
+      selection.toJson(relativePath: relativePath, fullContext: fullContext),
+      const Duration(seconds: 60),
+    );
+    selection.checkReceipt(value);
+    if (value['relativePath'] != relativePath ||
+        value['fullContext'] != fullContext ||
+        value['patch'] is! String ||
+        value['truncated'] is! bool) {
+      throw const FormatException('Invalid retained review patch.');
+    }
+    return MobileWorkspaceGitRevisionPatch.fromJson(value);
+  }
 }

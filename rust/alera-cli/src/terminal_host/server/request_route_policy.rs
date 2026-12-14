@@ -296,6 +296,7 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitArchiveRead,
     WorkspaceGitArchiveRelease,
     WorkspaceGitCompare,
+    WorkspaceGitRetainedReviewDiff,
     WorkspaceGitRevisionPatch,
     WorkspaceGitAiReviewPrepare,
     WorkspaceGitAiReviewGenerate,
@@ -878,6 +879,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.archiveRelease" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitArchiveRelease),
+        ),
+        "mobile.workspaceGit.retainedReviewDiff" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitRetainedReviewDiff),
         ),
         "mobile.workspaceGit.compare" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitCompare),

@@ -327,6 +327,8 @@ void main() {
     var contentSupport = false;
     var writeSupport = false;
     var pagingSupport = false;
+    var retainedSupport = false;
+    var wrongRetainedReceipt = false;
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
       sockets.add(socket);
@@ -343,11 +345,27 @@ void main() {
                 mobileWorkspaceGitHostedReviewContentCapability,
               if (writeSupport) mobileWorkspaceGitHostedReviewCommentCapability,
               if (pagingSupport) mobileWorkspaceGitHostedReviewPagingCapability,
+              if (retainedSupport)
+                mobileWorkspaceGitRetainedReviewDiffCapability,
             ],
           };
         } else if (type == 'mobile.workspaceGit.hostedReviews') {
           requests.add(payload!);
           result = payload.containsKey('number') ? detail() : list();
+        } else if (type == 'mobile.workspaceGit.retainedReviewDiff') {
+          requests.add(payload!);
+          result = {
+            ...payload,
+            'includeBranches': false,
+            'truncated': false,
+            if (wrongRetainedReceipt) 'tabId': 'different-tab',
+            if (payload.containsKey('relativePath'))
+              'patch': '@@ -1 +1 @@\n-old\n+new'
+            else
+              'items': [
+                {'relativePath': 'src/a.txt', 'status': 'modified'},
+              ],
+          };
         } else if (type == 'mobile.workspaceGit.hostedReviewCommentPage') {
           requests.add(payload!);
           result = pageReceipt(
@@ -471,6 +489,40 @@ void main() {
       2,
     );
     expect(page.items.single.id, '31');
+    final retainedSelection = MobileRetainedReviewDiffSelection.fromTab(
+      workspaceId: 'ws',
+      tabId: 'pr-tab',
+      payload: {
+        'gitDiffSource': 'pullRequest',
+        'gitDiffScope': 'all',
+        'gitDiffPullRequestNumber': 7,
+        'gitDiffHostedReviewRetentionId': 'c' * 32,
+        'gitDiffParentOid': 'b' * 40,
+        'gitDiffCommitOid': 'a' * 40,
+      },
+    )!;
+    await expectLater(
+      pager.compareRetainedReviewDiff(retainedSelection),
+      throwsUnsupportedError,
+    );
+    retainedSupport = true;
+    final retained = await connect();
+    expect(retained.supportsWorkspaceGitRetainedReviewDiff, true);
+    final comparison = await retained.compareRetainedReviewDiff(
+      retainedSelection,
+    );
+    expect(comparison.items.single.relativePath, 'src/a.txt');
+    final patch = await retained.loadRetainedReviewPatch(
+      retainedSelection,
+      relativePath: 'src/a.txt',
+      fullContext: true,
+    );
+    expect(patch.fullContext, true);
+    wrongRetainedReceipt = true;
+    await expectLater(
+      retained.compareRetainedReviewDiff(retainedSelection),
+      throwsFormatException,
+    );
     expect(requests, [
       {'workspaceId': 'ws'},
       {'workspaceId': 'ws', 'expectedRepository': 'owner/repo', 'number': 7},
@@ -494,6 +546,9 @@ void main() {
         'category': 'conversation',
         'page': 2,
       },
+      retainedSelection.toJson(),
+      retainedSelection.toJson(relativePath: 'src/a.txt', fullContext: true),
+      retainedSelection.toJson(),
     ]);
   });
 }

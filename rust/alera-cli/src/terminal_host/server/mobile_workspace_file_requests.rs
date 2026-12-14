@@ -88,6 +88,8 @@ mod mobile_workspace_git_blame;
 mod mobile_workspace_git_discard;
 #[path = "mobile_workspace_git_hosted_reviews.rs"]
 mod mobile_workspace_git_hosted_reviews;
+#[path = "mobile_workspace_git_retained_review.rs"]
+mod mobile_workspace_git_retained_review;
 #[path = "mobile_workspace_git_partial_stage.rs"]
 mod mobile_workspace_git_partial_stage;
 #[path = "mobile_workspace_git_ignore.rs"]
@@ -582,6 +584,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitBlame => {
             mobile_workspace_git_blame::read(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitRetainedReviewDiff => {
+            mobile_workspace_git_retained_review::read(&runtime_store, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitCompare => {
             read_mobile_workspace_git_comparison(&runtime_store, payload).await
@@ -2572,6 +2577,16 @@ fn workspace_git_revision_patch_with_tag(
     let base = base_commit
         .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
         .transpose()?;
+    workspace_git_revision_patch_for_commits(&repo, base, target, base_commit, relative_path,
+        full_context, include_branches, selected_tag)
+}
+
+fn workspace_git_revision_patch_for_commits(
+    repo: &Repository, base: Option<git2::Commit<'_>>, target: git2::Commit<'_>,
+    base_commit: Option<&str>, relative_path: &str, full_context: bool,
+    include_branches: bool, selected_tag: Option<&MobileGitSelectedTag>,
+) -> HostResult<Value> {
+    let path = Path::new(relative_path);
     let base_tree = base
         .as_ref()
         .map(|commit| commit.tree())
@@ -2651,6 +2666,13 @@ fn workspace_git_compare_with_tag(
     let base = base_commit
         .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
         .transpose()?;
+    workspace_git_compare_for_commits(&repo, base, target, base_commit, include_branches, selected_tag)
+}
+
+fn workspace_git_compare_for_commits(
+    repo: &Repository, base: Option<git2::Commit<'_>>, target: git2::Commit<'_>,
+    base_commit: Option<&str>, include_branches: bool, selected_tag: Option<&MobileGitSelectedTag>,
+) -> HostResult<Value> {
     let base_tree = base
         .as_ref()
         .map(|commit| commit.tree())
