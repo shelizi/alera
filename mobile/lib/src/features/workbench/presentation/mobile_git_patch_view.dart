@@ -26,6 +26,8 @@ class MobileGitPatchView extends StatefulWidget {
     this.referenceOnly = false,
     this.onEditWorkingFile,
     this.onRestoreWorkingChange,
+    this.onStageWorkingChange,
+    this.stageWorkingChange = true,
     this.editingWorkingFile = false,
     this.showWorkingFileProgress = true,
     this.emptyMessage = 'No printable patch for this file.',
@@ -42,6 +44,9 @@ class MobileGitPatchView extends StatefulWidget {
   final ValueChanged<MobileGitPatchEditTarget?>? onEditWorkingFile;
   final void Function(MobileGitPatchLine anchor, bool singleLine)?
   onRestoreWorkingChange;
+  final void Function(MobileGitPatchLine anchor, bool singleLine)?
+  onStageWorkingChange;
+  final bool stageWorkingChange;
   final bool editingWorkingFile;
   final bool showWorkingFileProgress;
   final String emptyMessage;
@@ -848,6 +853,42 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.edit_outlined),
+                  ),
+                if (widget.onStageWorkingChange != null &&
+                    restoreAnchor != null)
+                  PopupMenuButton<bool>(
+                    tooltip: widget.stageWorkingChange
+                        ? 'Stage selected change'
+                        : 'Unstage selected change',
+                    icon: Icon(
+                      widget.stageWorkingChange
+                          ? Icons.add_circle_outline
+                          : Icons.remove_circle_outline,
+                    ),
+                    enabled:
+                        !widget.revalidating &&
+                        !widget.truncated &&
+                        !widget.editingWorkingFile,
+                    onSelected: (singleLine) => widget.onStageWorkingChange
+                        ?.call(restoreAnchor, singleLine),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: false,
+                        child: Text(
+                          widget.stageWorkingChange
+                              ? 'Stage change block'
+                              : 'Unstage change block',
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: true,
+                        child: Text(
+                          widget.stageWorkingChange
+                              ? 'Stage one line…'
+                              : 'Unstage one line…',
+                        ),
+                      ),
+                    ],
                   ),
                 if (widget.onRestoreWorkingChange != null &&
                     restoreAnchor != null)

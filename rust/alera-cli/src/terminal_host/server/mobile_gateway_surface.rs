@@ -146,6 +146,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_TAG_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_INTEGRATE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_PARTIAL_STAGE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY,
@@ -325,6 +326,10 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.workspaceGit.scopeSyncApply"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.stage"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_PARTIAL_STAGE_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.partialStageReview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.partialStageApply"));
+        assert!(!mobile_request_allowed("mobile.workspaceGit.partialStagePatch"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.commitPreview"));
         assert!(mobile_request_allowed("mobile.workspaceGit.commitPatch"));

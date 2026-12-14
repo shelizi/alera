@@ -192,7 +192,7 @@ fn model_selection(settings: &RuntimeAiAssistSettings) -> HostResult<ModelSelect
     })
 }
 
-fn path_allowed(root: &Path, registered: &[PathBuf], path: &Path) -> bool {
+pub(super) fn path_allowed(root: &Path, registered: &[PathBuf], path: &Path) -> bool {
     let Some(text) = path.to_str() else {
         return false;
     };

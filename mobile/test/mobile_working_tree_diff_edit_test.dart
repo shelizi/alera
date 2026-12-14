@@ -37,6 +37,9 @@ class _Host implements MobileRuntimeClient {
   String text = 'header\r\nnew 🐱\r\ntail\r\n';
   String patch = '@@ -1,3 +1,3 @@\n header\n-old\n+new 🐱\n tail\n';
   bool writable = true;
+  bool partialStage = false;
+  final partialReviews = <MobileGitPartialStageSelection>[];
+  final partialApplies = <MobileGitPartialStageSelection>[];
   bool truncated = false;
   bool changeDuringRead = false;
   int patches = 0;
@@ -52,6 +55,36 @@ class _Host implements MobileRuntimeClient {
   bool get supportsWorkspaceGitFileHistory => false;
   @override
   bool get supportsWorkingTreeReadingDiff => false;
+  @override
+  bool get supportsWorkspaceGitPartialStage => partialStage;
+  @override
+  Future<MobileGitPartialStageReview> reviewPartialStage(
+    MobileGitPartialStageSelection selection,
+  ) async {
+    partialReviews.add(selection);
+    return MobileGitPartialStageReview.parse({
+      'selection': selection.toJson(),
+      'token': 'a' * 64,
+      'removedCount': 2,
+      'addedCount': 2,
+      'choices': [
+        {'index': 0, 'before': 'old1', 'after': 'new1'},
+        {'index': 1, 'before': 'old2', 'after': 'new2'},
+      ],
+      'candidateSha256': 'b' * 64,
+    }, selection);
+  }
+
+  @override
+  Future<String> applyPartialStage(
+    MobileGitPartialStageReview review, {
+    required bool confirmed,
+  }) async {
+    expect(confirmed, isTrue);
+    partialApplies.add(review.selection);
+    return 'c' * 40;
+  }
+
   @override
   bool get supportsWorkspaceTextEdit => writable;
   @override
@@ -202,6 +235,81 @@ Future<void> save(WidgetTester tester) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets(
+    'stage one selected line reviews exact selection then confirms once',
+    (tester) async {
+      final host = _restoreHost()..partialStage = true;
+      final initial = host.text;
+      await _mountDiff(tester, host);
+      await tester.tap(find.byTooltip('Stage selected change'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Stage one line…'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose one line to stage'), findsOneWidget);
+      expect(host.partialApplies, isEmpty);
+      await tester.tap(find.text('Change line 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stage selected line?'), findsOneWidget);
+      expect(find.text('After: new2'), findsOneWidget);
+      expect(host.partialReviews.length, 2);
+      expect(host.partialReviews.last.lineIndex, 1);
+      expect(host.partialReviews.last.patchSha256, digest(host.patch));
+      expect(host.partialApplies, isEmpty);
+      await tester.tap(find.widgetWithText(FilledButton, 'Stage'));
+      await tester.pumpAndSettle();
+      expect(host.partialApplies.single.lineIndex, 1);
+      expect(host.partialApplies.single.area, MobileGitDiffArea.unstaged);
+      expect(host.text, initial);
+      expect(host.saves, isEmpty);
+      expect(host.patches, 2);
+    },
+  );
+  testWidgets(
+    'unstage block cancel does not write; confirming refreshes index view',
+    (tester) async {
+      final host = _restoreHost()..partialStage = true;
+      await _mountDiff(tester, host, area: MobileGitDiffArea.staged);
+      Future<void> choose() async {
+        await tester.tap(find.byTooltip('Unstage selected change'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Unstage change block'));
+        await tester.pumpAndSettle();
+      }
+
+      await choose();
+      expect(find.text('Unstage change block?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(host.partialApplies, isEmpty);
+      await choose();
+      await tester.tap(find.widgetWithText(FilledButton, 'Unstage'));
+      await tester.pumpAndSettle();
+      expect(host.partialApplies.single.area, MobileGitDiffArea.staged);
+      expect(host.partialApplies.single.lineIndex, isNull);
+      expect(host.saves, isEmpty);
+    },
+  );
+  testWidgets('old Host hides partial index changes', (tester) async {
+    await _mountDiff(tester, _restoreHost());
+    expect(find.byTooltip('Stage selected change'), findsNothing);
+  });
+  testWidgets('replacement Host blocks a pending index confirmation', (
+    tester,
+  ) async {
+    final host = _restoreHost()..partialStage = true;
+    final connection = await _mountDiff(tester, host);
+    await tester.tap(find.byTooltip('Stage selected change'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stage change block'));
+    await tester.pumpAndSettle();
+    final replacement = _restoreHost()..partialStage = true;
+    connection.replace(replacement);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Stage'));
+    await tester.pumpAndSettle();
+    expect(host.partialApplies, isEmpty);
+    expect(replacement.partialApplies, isEmpty);
+  });
   testWidgets(
     'restore a block creates an explicit unsaved draft, preserves other changes, then saves',
     (tester) async {

@@ -86,6 +86,8 @@ mod mobile_workspace_git_file_compare;
 mod mobile_workspace_git_blame;
 #[path = "mobile_workspace_git_discard.rs"]
 mod mobile_workspace_git_discard;
+#[path = "mobile_workspace_git_partial_stage.rs"]
+mod mobile_workspace_git_partial_stage;
 #[path = "mobile_workspace_git_ignore.rs"]
 mod mobile_workspace_git_ignore;
 #[path = "mobile_workspace_git_scope.rs"]
@@ -250,7 +252,7 @@ async fn handle_mobile_workspace_file_request(
     payload: &Value,
 ) -> HostResult<Value> {
     let _git_write = if matches!(operation, MobileWorkspaceFileOperation::WorkspaceGitStage |
-        MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitCommit |
+        MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitPartialStageApply | MobileWorkspaceFileOperation::WorkspaceGitCommit |
         MobileWorkspaceFileOperation::WorkspaceGitScopeStageApply | MobileWorkspaceFileOperation::WorkspaceGitScopeCommitApply | MobileWorkspaceFileOperation::WorkspaceGitScopeGitlinkApply |
         MobileWorkspaceFileOperation::WorkspaceGitScopeBranchApply | MobileWorkspaceFileOperation::WorkspaceGitScopeSyncApply | MobileWorkspaceFileOperation::WorkspaceGitScopeStashApply | MobileWorkspaceFileOperation::WorkspaceGitScopeTagApply | MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateApply | MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryApply | MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteTagApply |
         MobileWorkspaceFileOperation::WorkspaceGitSync | MobileWorkspaceFileOperation::WorkspaceGitStashSave |
@@ -515,6 +517,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch => {
             update_mobile_workspace_git_stage_batch(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitPartialStageReview | MobileWorkspaceFileOperation::WorkspaceGitPartialStageApply => {
+            mobile_workspace_git_partial_stage::handle(client_id, &runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitDiscardReview | MobileWorkspaceFileOperation::WorkspaceGitDiscard => {
             mobile_workspace_git_discard::handle(&runtime_store, operation, payload).await

@@ -46,5 +46,36 @@ existing Host SHA-256 conditional file save. This is a fresh comparison
 followed by a file CAS, not a transaction locking the Git index. No index
 write is performed. Other edits outside the selected block are preserved.
 Real Git fixture tests cover partial/full patch matching and verify that
-planning changes neither disk nor index. Partial staging/unstaging and
-hosted pull-request operations remain follow-up parity work.
+planning changes neither disk nor index.
+
+## Selected block and line Stage / Unstage
+
+The Host advertises mobileWorkspaceGitPartialStageV1. The unstaged tracked
+file patch offers Stage change block / Stage one line, and the staged patch
+offers the corresponding Unstage operations. The client sends only the
+selected exact patch digest, area, context mode, changed source coordinate,
+display evidence and optional line index. It cannot submit an arbitrary
+patch, command or replacement blob.
+
+The Host reconstructs the exact current libgit2 patch, verifies the selected
+block against complete literal UTF-8 source contents, and prepares an
+owner-, workspace-instance-, HEAD-, full-index- and content-bound review
+token. Only ordinary existing index entries with unchanged regular mode,
+no conflicts, literal source contents within 256 KiB, and a complete bounded
+patch are eligible. Repository filters, special modes and lossy normalized
+sources are not inferred. Unequal mixed replacements and oversized line
+selection lists require whole-block selection.
+
+After explicit confirmation the Host takes Git's per-worktree index.lock,
+recomputes the exact review, creates the content-addressed blob and builds
+the private replacement index. It verifies all serialized semantic index
+entries and flags, rechecks the original index bytes, HEAD and stage source,
+then publishes the synchronized replacement through the lock file. Existing
+locks are never removed; the working tree is never written. This protects
+against ordinary concurrent Git index writers, not arbitrary programs that
+ignore Git locks; HEAD and worktree are rechecked but not separately locked.
+The receipt must match the exact selection and review token. The phone
+never retries an uncertain mutation; it invalidates mutable Git reads and
+refreshes before another explicit action.
+
+Hosted pull-request list, details and diff parity remain follow-up work.

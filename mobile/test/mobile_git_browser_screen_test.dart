@@ -362,6 +362,8 @@ class _GitClient implements MobileRuntimeClient {
   @override
   bool get supportsWorkingTreeReadingDiff => false;
   @override
+  bool get supportsWorkspaceGitPartialStage => false;
+  @override
   bool get supportsWorkspaceTextEdit => false;
 
   @override

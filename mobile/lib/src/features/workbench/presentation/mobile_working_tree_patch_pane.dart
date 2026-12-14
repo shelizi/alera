@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -73,6 +75,222 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
   MobileGitPatchViewport? _viewport;
   bool _openingEditor = false;
   bool _choosingRestoreLine = false;
+
+  Future<void> _partialStage(
+    MobileWorkspaceFileDiff original,
+    MobileGitPatchLine anchor,
+    bool singleLine,
+  ) async {
+    if (_openingEditor || original.truncated || widget.catalogUpdating) return;
+    final area = widget.area;
+    if (area != .staged && area != .unstaged) return;
+    final client = widget.client;
+    if (!client.supportsWorkspaceGitPartialStage) return;
+    final key = widget.readKey;
+    final read = _read;
+    final epoch = widget.refreshEpoch;
+    final blocked = widget.editTargetBlocked;
+    final notifySaved = widget.onFileSaved;
+    final provider = hostConnectionControllerProvider(widget.hostId);
+    bool current() {
+      if (!mounted ||
+          widget.readKey != key ||
+          !identical(client, widget.client) ||
+          !identical(read, _read) ||
+          widget.refreshEpoch != epoch ||
+          widget.catalogUpdating) {
+        return false;
+      }
+      final connection = ref.read(provider);
+      return connection is AsyncData &&
+          !connection.isLoading &&
+          identical(connection.value, client);
+    }
+
+    void notice(String message) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    }
+
+    if (!current()) return;
+    if (blocked?.call(original.relativePath) == true) {
+      notice(
+        'This file already has an unsaved editor draft. Return to that editor.',
+      );
+      return;
+    }
+    final stage = area == .unstaged;
+    final verb = stage ? 'Stage' : 'Unstage';
+    setState(() => _openingEditor = true);
+    var applying = false;
+    try {
+      final before = anchor.kind == .removed;
+      final selection = MobileGitPartialStageSelection(
+        workspaceId: key.workspace,
+        relativePath: original.relativePath,
+        area: area!,
+        fullContext: original.fullContext,
+        patchSha256: sha256.convert(utf8.encode(original.patch)).toString(),
+        anchorSide: before ? 'before' : 'after',
+        anchorLine: (before ? anchor.oldLineNumber : anchor.newLineNumber)!,
+        anchorText: anchor.text,
+      );
+      var review = await client.reviewPartialStage(selection);
+      if (!mounted ||
+          !current() ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      if (singleLine) {
+        if (review.choices.isEmpty) {
+          notice(
+            'This block cannot be split safely. Select the whole change block.',
+          );
+          return;
+        }
+        setState(() => _choosingRestoreLine = true);
+        final index = await showModalBottomSheet<int>(
+          context: context,
+          useSafeArea: true,
+          isScrollControlled: true,
+          builder: (context) => FractionallySizedBox(
+            heightFactor: .75,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text('Choose one line to ${verb.toLowerCase()}'),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: review.choices.length,
+                    itemBuilder: (context, i) {
+                      final choice = review.choices[i];
+                      return ListTile(
+                        title: Text('Change line ${i + 1}'),
+                        subtitle: Text(
+                          [
+                            if (choice.before case final text?) 'Before: $text',
+                            if (choice.after case final text?) 'After: $text',
+                          ].join('\n'),
+                          maxLines: 5,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () => Navigator.pop(context, i),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (mounted) setState(() => _choosingRestoreLine = false);
+        if (index == null ||
+            !mounted ||
+            !current() ||
+            ModalRoute.of(context)?.isCurrent == false) {
+          return;
+        }
+        final choice = review.choices[index];
+        review = await client.reviewPartialStage(selection.chooseLine(index));
+        if (!mounted ||
+            !current() ||
+            ModalRoute.of(context)?.isCurrent == false) {
+          return;
+        }
+        if (review.choices[index] != choice) {
+          notice('The selected line changed. Refresh before continuing.');
+          return;
+        }
+      }
+      final choice = review.selection.lineIndex == null
+          ? null
+          : review.choices[review.selection.lineIndex!];
+      setState(() => _choosingRestoreLine = true);
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            '$verb ${choice == null ? 'change block' : 'selected line'}?',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(original.relativePath),
+                const SizedBox(height: 8),
+                if (choice == null)
+                  Text(
+                    '${review.removedCount} removed · ${review.addedCount} added lines',
+                  )
+                else ...[
+                  if (choice.before case final text?) Text('Before: $text'),
+                  if (choice.after case final text?) Text('After: $text'),
+                ],
+                const SizedBox(height: 8),
+                const Text(
+                  'Only the Git index will change. The working file and other staged changes are preserved.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(verb),
+            ),
+          ],
+        ),
+      );
+      if (mounted) setState(() => _choosingRestoreLine = false);
+      if (confirmed != true ||
+          !mounted ||
+          !current() ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      if (blocked?.call(original.relativePath) == true) {
+        notice('The file has an unsaved editor draft. Review again.');
+        return;
+      }
+      applying = true;
+      await client.applyPartialStage(review, confirmed: true);
+      _cache.invalidateWorkingTree(key.host, key.workspace);
+      if (current()) {
+        setState(() => _start(initial: false));
+        notifySaved?.call();
+        notice(stage ? 'Selected change staged.' : 'Selected change unstaged.');
+      }
+    } on Object catch (error) {
+      if (applying) {
+        _cache.invalidateWorkingTree(key.host, key.workspace);
+        if (current()) {
+          setState(() => _start(initial: false));
+          notifySaved?.call();
+          notice(
+            'Could not confirm the Git index update. Refresh before retrying.',
+          );
+        }
+      } else if (current()) {
+        notice('Unable to review selected change: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _openingEditor = false;
+          _choosingRestoreLine = false;
+        });
+      }
+    }
+  }
 
   Future<MobileWorkspaceFileDiff> _fetchPatch(
     MobileRuntimeClient client,
@@ -465,6 +683,13 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
               revalidating: waiting || widget.catalogUpdating,
               editingWorkingFile: _openingEditor,
               showWorkingFileProgress: !_choosingRestoreLine,
+              stageWorkingChange: widget.area == .unstaged,
+              onStageWorkingChange:
+                  (widget.area == .staged || widget.area == .unstaged) &&
+                      widget.client.supportsWorkspaceGitPartialStage
+                  ? (anchor, singleLine) =>
+                        unawaited(_partialStage(diff, anchor, singleLine))
+                  : null,
               onEditWorkingFile:
                   widget.area != MobileGitDiffArea.staged &&
                       widget.client.supportsWorkspaceTextEdit &&
