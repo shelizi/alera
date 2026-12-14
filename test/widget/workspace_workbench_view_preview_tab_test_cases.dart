@@ -1,6 +1,86 @@
 part of 'workspace_workbench_view_test.dart';
 
 void _registerWorkspaceWorkbenchViewPreviewTabTests() {
+  for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+    testWidgets(
+      'Markdown source button opens beside its original pane on $platform',
+      (tester) async {
+        final source = _tab(
+          'markdown-origin',
+          title: 'readme.md',
+          kind: .markdownViewer,
+          filePath: 'docs/readme.md',
+        );
+        final opened =
+            <
+              ({
+                String path,
+                String origin,
+                WorkbenchBesideFileKind kind,
+                String? fragment,
+              })
+            >[];
+        await _pumpWorkbenchView(
+          tester,
+          tabs: [source],
+          terminalRuntime: terminalRuntime,
+          layout: WorkbenchLayout.single(
+            workspaceId: _workspaceId,
+            tabIds: [source.id],
+          ),
+          createdTabs: createdTabs,
+          selectedTabs: selectedTabs,
+          closedTabs: closedTabs,
+          closedTabGroups: closedTabGroups,
+          renamedTabs: renamedTabs,
+          movedTabs: movedTabs,
+          splitGroups: splitGroups,
+          mergedGroups: mergedGroups,
+          updatedRatios: updatedRatios,
+          fileContent: '# Introduction\n\nSample text.',
+          size: const Size(740, 530),
+          platform: platform,
+          onOpenFileBeside:
+              ({
+                required relativePath,
+                required originTabId,
+                required kind,
+                fragment,
+              }) async {
+                opened.add((
+                  path: relativePath,
+                  origin: originTabId,
+                  kind: kind,
+                  fragment: fragment,
+                ));
+              },
+        );
+        await tester.pumpAndSettle();
+        final button = find.byTooltip('Open source file');
+        expect(button, findsOneWidget);
+        await tester.tap(button);
+        await tester.pump();
+        expect(opened, isEmpty);
+        final modifier = platform == TargetPlatform.macOS
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        await tester.tap(button);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+        expect(opened, [
+          (
+            path: 'docs/readme.md',
+            origin: source.id,
+            kind: WorkbenchBesideFileKind.editor,
+            fragment: null,
+          ),
+        ]);
+      },
+    );
+  }
   testWidgets('preview file tabs render italic titles', (tester) async {
     final terminalTab = _tab('tab-1', title: 'Terminal');
     final previewTab = _tab(

@@ -67,6 +67,20 @@ mixin _WorkbenchControllerFileTabs
     originTabId: originTabId,
   );
 
+  Future<WorkspaceTabRecord> openMarkdownViewerTabBeside({
+    required Workspace workspace,
+    required String relativePath,
+    String? fragment,
+    String? originTabId,
+    bool preview = false,
+  }) => _tabLayoutOwner.openMarkdownViewerTabBeside(
+    workspace: workspace,
+    relativePath: relativePath,
+    fragment: fragment,
+    originTabId: originTabId,
+    preview: preview,
+  );
+
   Future<WorkspaceTabRecord> openEditorTabBeside({
     required Workspace workspace,
     required String relativePath,

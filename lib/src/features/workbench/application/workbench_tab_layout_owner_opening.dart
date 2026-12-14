@@ -159,14 +159,24 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
     required Workspace workspace,
     required String relativePath,
     String? targetGroupId,
-  }) async {
+    bool beside = false,
+    String? originTabId,
+  }) => _fileTabMutations.run(() async {
     try {
       final previousTabs = _host.readState().tabsFor(workspace.id);
-      final layout = _layoutForMutation(workspace.id, previousTabs);
+      var layout = _layoutForMutation(workspace.id, previousTabs);
+      Set<String>? reuseTabIds;
+      if (beside) {
+        final plan = _planBeside(layout, originTabId: originTabId);
+        layout = plan.layout;
+        targetGroupId = plan.destination;
+        reuseTabIds = plan.reuseTabIds;
+      }
       final tab = await WorkbenchTabPlacementCoordinator(
         openTab: () => _host.workspaceTabService.openOrCreateMermanPreviewTab(
           workspaceId: workspace.id,
           relativePath: relativePath,
+          reuseTabIds: reuseTabIds,
         ),
         planPlacement: (tab) => planWorkbenchReusableTabToGroup(
           previousTabs: previousTabs,
@@ -183,7 +193,7 @@ extension WorkbenchTabLayoutOwnerOpening on WorkbenchTabLayoutOwner {
       _host.emitState(_host.readState().copyWith(error: error.toString()));
       rethrow;
     }
-  }
+  });
 
   Future<WorkspaceTabRecord> openGitHistoryTab({
     required Workspace workspace,

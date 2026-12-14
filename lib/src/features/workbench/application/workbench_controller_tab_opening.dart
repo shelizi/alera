@@ -73,10 +73,14 @@ mixin _WorkbenchControllerTabOpening
     required Workspace workspace,
     required String relativePath,
     String? targetGroupId,
+    bool beside = false,
+    String? originTabId,
   }) => _tabLayoutOwner.openMermanPreviewTab(
     workspace: workspace,
     relativePath: relativePath,
     targetGroupId: targetGroupId,
+    beside: beside,
+    originTabId: originTabId,
   );
 
   /// The main-area commit graph tab for a workspace's source-control scope.

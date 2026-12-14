@@ -1,6 +1,49 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _japaneseSettingsExtra = <String, String>{
+  // Recent account, work report and gateway settings.
+  'AI Assist Agent Work Reports': 'AI アシスト Agent 作業レポート',
+  'Accounts remain separate by default. Choose Sync All or Sync by Group to explicitly share history with other accounts of the same Agent.': 'アカウントは既定で分離されます。「すべて同期」または「グループごとに同期」を選択した場合のみ、同じ Agent の他のアカウントと履歴を共有します。',
+  'Additional Google Accounts': '追加の Google アカウント',
+  'Agent History Sync': 'Agent 履歴の同期',
+  'Antigravity Default': 'Antigravity の既定アカウント',
+  'Auto-Summarize Agent Work Reports': 'Agent 作業レポートの自動要約',
+  'Claude Default': 'Claude の既定アカウント',
+  'Codex Default': 'Codex の既定アカウント',
+  'Configure automatic work report summaries, provider, model and instructions.':
+      '作業レポートの自動要約、プロバイダー、モデル、指示を設定します。',
+  'Configure your own server and enable its encrypted mobile relay.':
+      '独自のサーバーを設定し、暗号化されたモバイルリレーを有効にします。',
+  'Disabled by local-only privacy policy. Logs stay on this device.':
+      'ローカル限定のプライバシーポリシーにより無効です。ログはこのデバイスに保持されます。',
+  'Edit Antigravity Registration': 'Antigravity の登録情報を編集',
+  'Google / Antigravity Accounts': 'Google／Antigravity アカウント',
+  'History Sharing Mode': '履歴の共有モード',
+  'If needed, allow Alera on the selected gateway port for the trusted private subnet only.':
+      '必要に応じて、信頼済みのプライベートサブネットからのみ、選択したゲートウェイポートへの Alera のアクセスを許可してください。',
+  'Keep account logins separate. Share native conversation history only between accounts of the same Agent on this host.':
+      'アカウントのログインは分離したままにします。ネイティブ会話履歴は、このホスト上の同じ Agent のアカウント間でのみ共有します。',
+  'Keep copy buttons visible below recognized code blocks, including Claude Code.':
+      'Claude Code を含む認識済みコードブロックの下にコピーボタンを表示し続けます。',
+  'LAN Address': 'LAN アドレス',
+  'Private Cloud': 'プライベートクラウド',
+  'Register additional account labels. Independent Google login requires a verified OS-isolated credential backend; registration alone cannot switch accounts.': '追加のアカウントラベルを登録します。独立した Google ログインには検証済みの OS 分離型認証情報バックエンドが必要です。登録だけではアカウントを切り替えられません。',
+  'Register alera-workbench for new Managed Codex and Claude sessions.':
+      '新しい管理対象 Codex および Claude セッションに alera-workbench を登録します。',
+  'Registered accounts appear as unavailable until verified. No Google credentials are copied or changed.':
+      '登録したアカウントは検証されるまで利用不可と表示されます。Google の認証情報はコピーも変更もされません。',
+  'Remove Antigravity Registration': 'Antigravity の登録を削除',
+  'Select the local IPv4 address that your phone can reach.':
+      'スマートフォンからアクセスできるローカル IPv4 アドレスを選択します。',
+  'Send completed model replies to Codex, Claude or Pi. Off by default; existing summaries are retained when disabled. Original replies stay in history.': '完了したモデルの応答を Codex、Claude、または Pi に送信します。既定では無効です。無効化しても既存の要約は保持され、元の応答は履歴に残ります。',
+  'Show Agent Task Summaries in Sidebar': 'サイドバーに Agent タスクの要約を表示',
+  'Show the overall task goal and latest Agent report in expanded multiline sidebar rows. Off by default; the right Agent Context panel stays available.': '展開された複数行のサイドバーにタスク全体の目標と最新の Agent レポートを表示します。既定では無効です。右側の Agent Context パネルは引き続き利用できます。',
+  'TLS Security': 'TLS セキュリティ',
+  'Test Summary Model': '要約モデルをテスト',
+  'The host generates a private TLS identity. The pairing QR includes its certificate fingerprint.':
+      'ホストがプライベート TLS ID を生成します。ペアリング用 QR コードには証明書のフィンガープリントが含まれます。',
+  'e.g. work': '例：work',
+
   // Settings navigation and application.
   'Workspaces': 'ワークスペース',
   'Workspace Directory': 'ワークスペースのディレクトリ',
@@ -236,9 +279,11 @@ const Map<String, String> _japaneseSettingsExtra = <String, String>{
   'MCP unavailable': 'MCP 利用不可',
   'Built-in Alera MCP': '内蔵 Alera MCP',
   'Register alera-workbench for new Managed Codex and Claude sessions. Existing sessions must be restarted; other providers are not supported.': '新規 Managed Codex と Claude セッションに alera-workbench を登録します。既存セッションは再起動が必要です。他の Agent は未対応です。',
-  'Unavailable: connect to an updated Runtime Host.': '利用不可：新しい Runtime Host に接続してください。',
+  'Unavailable: connect to an updated Runtime Host.':
+      '利用不可：新しい Runtime Host に接続してください。',
   'MCP connection diagnostics': 'MCP 接続診断',
-  'Inspect the last checked Host connection and available MCP tools.': '直近の Host 接続状態と利用可能な MCP ツールを確認します。',
+  'Inspect the last checked Host connection and available MCP tools.':
+      '直近の Host 接続状態と利用可能な MCP ツールを確認します。',
   'Refresh MCP diagnostics': 'MCP 診断を更新',
   'MCP diagnostics unavailable': 'MCP 診断は利用できません',
   'Last Host snapshot': '直近の Host スナップショット',

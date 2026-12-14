@@ -147,6 +147,32 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
         },
   );
 
+  Future<WorkspaceTabRecord> openMarkdownViewerTabBeside({
+    required Workspace workspace,
+    required String relativePath,
+    String? fragment,
+    String? originTabId,
+    bool preview = false,
+  }) => _openReplaceableTabBeside(
+    workspace: workspace,
+    preview: preview,
+    originTabId: originTabId,
+    createTab:
+        ({
+          required workspaceId,
+          required preview,
+          replacePreviewTabId,
+          reuseTabIds,
+        }) => _host.workspaceTabService.openOrCreateMarkdownViewerTab(
+          workspaceId: workspaceId,
+          relativePath: relativePath,
+          fragment: fragment,
+          preview: preview,
+          replacePreviewTabId: replacePreviewTabId,
+          reuseTabIds: reuseTabIds,
+        ),
+  );
+
   /// Text navigation needs an editor even for Markdown matches.
   Future<WorkspaceTabRecord> openEditorTabBeside({
     required Workspace workspace,

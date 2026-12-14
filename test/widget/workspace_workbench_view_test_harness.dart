@@ -5,7 +5,27 @@ const String _workspaceId = 'workspace-1';
 // These presentation tests do not start the native runtime. Keep the real
 // editor watcher lifecycle wired, with a deterministic event-free backend.
 class _WorkbenchWidgetFileService extends WorkspaceFileService {
+  _WorkbenchWidgetFileService({this.fileContent});
+  final String? fileContent;
   int _nextWatcher = 0;
+
+  @override
+  Future<workspace_native.WorkspaceTextFile> readTextFile({
+    required String workspacePath,
+    required String relativePath,
+  }) async {
+    if (fileContent == null)
+      return super.readTextFile(
+        workspacePath: workspacePath,
+        relativePath: relativePath,
+      );
+    return workspace_native.WorkspaceTextFile(
+      content: fileContent!,
+      contentToken: 'test-token',
+      modifiedMillis: 0,
+      size: .from(fileContent!.length),
+    );
+  }
 
   @override
   Future<workspace_native.WorkspaceExplorerWatcherHandle> startExplorerWatcher({
@@ -60,6 +80,9 @@ Future<void> _pumpWorkbenchView(
   FakeGitBackend? gitBackend,
   WorkspaceFolderOpener? workspaceFolderOpener,
   bool twoRowTabs = false,
+  String? fileContent,
+  OpenWorkbenchFileBesideCallback? onOpenFileBeside,
+  TargetPlatform platform = TargetPlatform.windows,
 }) async {
   final openExternalTerminal = externalTerminalTabs == null
       ? null
@@ -70,7 +93,7 @@ Future<void> _pumpWorkbenchView(
     ProviderScope(
       overrides: [
         workspaceFileServiceProvider.overrideWith(
-          (ref) => _WorkbenchWidgetFileService(),
+          (ref) => _WorkbenchWidgetFileService(fileContent: fileContent),
         ),
         if (mcpHost != null)
           runtimeHostClientProvider.overrideWithValue(mcpHost),
@@ -91,6 +114,7 @@ Future<void> _pumpWorkbenchView(
           ),
       ],
       child: MaterialApp(
+        theme: ThemeData(platform: platform),
         locale: locale,
         supportedLocales: locale == null
             ? const <Locale>[Locale('en')]
@@ -159,6 +183,7 @@ Future<void> _pumpWorkbenchView(
                 onOpenExternalTerminal: openExternalTerminal,
                 onOpenEditor: (_) async {},
                 onOpenMermanPreview: (_) async {},
+                onOpenFileBeside: onOpenFileBeside,
                 onMoveTab:
                     ({
                       required String tabId,

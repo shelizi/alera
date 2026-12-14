@@ -198,11 +198,13 @@ class WorkspaceTabService._(
   Future<WorkspaceTabRecord> openOrCreateMermanPreviewTab({
     required String workspaceId,
     required String relativePath,
+    Set<String>? reuseTabIds,
   }) async {
     final normalizedPath = _normalizeRelativePath(relativePath);
     final existing = await _repository.listWorkspaceTabs(workspaceId);
     for (final tab in existing) {
-      if (tab.kind == WorkspaceTabKind.editor &&
+      if ((reuseTabIds == null || reuseTabIds.contains(tab.id)) &&
+          tab.kind == WorkspaceTabKind.editor &&
           tab.isMermanPreview &&
           tab.payload[workspaceTabFilePathPayloadKey] == normalizedPath) {
         return tab;

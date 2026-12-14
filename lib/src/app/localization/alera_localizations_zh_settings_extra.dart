@@ -1,6 +1,53 @@
 part of 'alera_localizations.dart';
 
 const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
+  // Recent account, work report and gateway settings.
+  'AI Assist Agent Work Reports': 'AI 輔助 Agent 工作報告',
+  'Accounts remain separate by default. Choose Sync All or Sync by Group to explicitly share history with other accounts of the same Agent.':
+      '帳號預設保持獨立。選擇「全部同步」或「依群組同步」，才會與同一 Agent 的其他帳號共享歷程。',
+  'Additional Google Accounts': '其他 Google 帳號',
+  'Agent History Sync': 'Agent 歷程同步',
+  'Antigravity Default': 'Antigravity 預設帳號',
+  'Auto-Summarize Agent Work Reports': '自動摘要 Agent 工作報告',
+  'Claude Default': 'Claude 預設帳號',
+  'Codex Default': 'Codex 預設帳號',
+  'Configure automatic work report summaries, provider, model and instructions.':
+      '設定自動工作報告摘要、供應商、模型及指示。',
+  'Configure your own server and enable its encrypted mobile relay.':
+      '設定自己的伺服器並啟用加密行動中繼。',
+  'Disabled by local-only privacy policy. Logs stay on this device.':
+      '依僅限本機的隱私政策停用。Log 會保留在此裝置。',
+  'Edit Antigravity Registration': '編輯 Antigravity 註冊資料',
+  'Google / Antigravity Accounts': 'Google／Antigravity 帳號',
+  'History Sharing Mode': '歷程共享模式',
+  'If needed, allow Alera on the selected gateway port for the trusted private subnet only.':
+      '如有需要，僅允許受信任的私人子網路透過所選閘道連接埠存取 Alera。',
+  'Keep account logins separate. Share native conversation history only between accounts of the same Agent on this host.':
+      '保持各帳號登入獨立，僅在此 Host 上同一 Agent 的帳號間共享原生對話歷程。',
+  'Keep copy buttons visible below recognized code blocks, including Claude Code.':
+      '讓已辨識程式碼區塊下方的複製按鈕保持可見，包括 Claude Code。',
+  'LAN Address': '區域網路位址',
+  'Private Cloud': '私有雲',
+  'Register additional account labels. Independent Google login requires a verified OS-isolated credential backend; registration alone cannot switch accounts.':
+      '註冊其他帳號標籤。獨立 Google 登入需要經驗證且由作業系統隔離的憑證後端；僅註冊標籤無法切換帳號。',
+  'Register alera-workbench for new Managed Codex and Claude sessions.':
+      '為新的受管理 Codex 與 Claude 工作階段註冊 alera-workbench。',
+  'Registered accounts appear as unavailable until verified. No Google credentials are copied or changed.':
+      '已註冊帳號在驗證前會顯示為無法使用。不會複製或變更任何 Google 憑證。',
+  'Remove Antigravity Registration': '移除 Antigravity 註冊資料',
+  'Select the local IPv4 address that your phone can reach.':
+      '選擇手機可連線的本機 IPv4 位址。',
+  'Send completed model replies to Codex, Claude or Pi. Off by default; existing summaries are retained when disabled. Original replies stay in history.':
+      '將已完成的模型回覆傳送至 Codex、Claude 或 Pi。預設關閉；停用時保留既有摘要，原始回覆仍保留於歷程。',
+  'Show Agent Task Summaries in Sidebar': '在側欄顯示 Agent 任務摘要',
+  'Show the overall task goal and latest Agent report in expanded multiline sidebar rows. Off by default; the right Agent Context panel stays available.':
+      '在展開的多行側欄列顯示整體任務目標及最新 Agent 報告。預設關閉；右側 Agent Context 面板仍可使用。',
+  'TLS Security': 'TLS 安全性',
+  'Test Summary Model': '測試摘要模型',
+  'The host generates a private TLS identity. The pairing QR includes its certificate fingerprint.':
+      'Host 會產生私有 TLS 身分憑證，配對 QR Code 包含其憑證指紋。',
+  'e.g. work': '例如：work',
+
   // Settings navigation and application.
   'Workspaces': '工作區',
   'Workspace Directory': '工作區目錄',
@@ -236,9 +283,11 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
   'MCP unavailable': 'MCP 無法使用',
   'Built-in Alera MCP': '內建 Alera MCP',
   'Register alera-workbench for new Managed Codex and Claude sessions. Existing sessions must be restarted; other providers are not supported.': '為新啟動的 Managed Codex 與 Claude 註冊 alera-workbench。既有工作階段需重新啟動；其他 Agent 尚不支援。',
-  'Unavailable: connect to an updated Runtime Host.': '無法使用：請連線至新版 Runtime Host。',
+  'Unavailable: connect to an updated Runtime Host.':
+      '無法使用：請連線至新版 Runtime Host。',
   'MCP connection diagnostics': 'MCP 連線診斷',
-  'Inspect the last checked Host connection and available MCP tools.': '檢查最近一次 Host 連線狀態及可用 MCP 工具。',
+  'Inspect the last checked Host connection and available MCP tools.':
+      '檢查最近一次 Host 連線狀態及可用 MCP 工具。',
   'Refresh MCP diagnostics': '重新整理 MCP 診斷',
   'MCP diagnostics unavailable': 'MCP 診斷無法使用',
   'Last Host snapshot': '最近一次 Host 快照',

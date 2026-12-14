@@ -107,6 +107,36 @@ extension _AleraShellPageBodyContent on _AleraShellPageBodyState {
                   targetGroupId: targetGroupId,
                 );
               },
+          onOpenFileBeside:
+              ({
+                required relativePath,
+                required originTabId,
+                required kind,
+                fragment,
+              }) async {
+                switch (kind) {
+                  case WorkbenchBesideFileKind.editor:
+                    await controller.openEditorTabBeside(
+                      workspace: workspace,
+                      relativePath: relativePath,
+                      originTabId: originTabId,
+                    );
+                  case WorkbenchBesideFileKind.markdown:
+                    await controller.openMarkdownViewerTabBeside(
+                      workspace: workspace,
+                      relativePath: relativePath,
+                      originTabId: originTabId,
+                      fragment: fragment,
+                    );
+                  case WorkbenchBesideFileKind.merman:
+                    await controller.openMermanPreviewTab(
+                      workspace: workspace,
+                      relativePath: relativePath,
+                      beside: true,
+                      originTabId: originTabId,
+                    );
+                }
+              },
           onKeepPreviewTab: (tabId) {
             unawaited(controller.keepPreviewTab(tabId));
           },

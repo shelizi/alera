@@ -387,6 +387,84 @@ void _registerWorkbenchControllerLifecycleTests() {
     );
   });
 
+  test(
+    'beside Markdown preserves source tab and destination fragment',
+    () async {
+      await _controller.bootstrap();
+      final workspace = await _selectMainWorkspace(_controller, _harness);
+      final source = await _controller.openMarkdownViewerTab(
+        workspace: workspace,
+        relativePath: 'docs/readme.md',
+        fragment: 'intro',
+      );
+      final origin = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(source.id)!;
+      final other = await _controller.openMarkdownViewerTabBeside(
+        workspace: workspace,
+        relativePath: 'docs/readme.md',
+        fragment: 'details',
+        originTabId: source.id,
+      );
+      final target = _controller.state
+          .layoutFor(workspace.id)!
+          .groupIdForTab(other.id)!;
+      expect(other.id, isNot(source.id));
+      expect(target, isNot(origin));
+      expect(other.markdownFragment, 'details');
+      final reopened = await _controller.openMarkdownViewerTabBeside(
+        workspace: workspace,
+        relativePath: 'docs/readme.md',
+        fragment: 'another',
+        originTabId: source.id,
+      );
+      expect(reopened.id, other.id);
+      expect(reopened.markdownFragment, 'another');
+      expect(
+        _controller.state
+            .tabsFor(workspace.id)
+            .singleWhere((tab) => tab.id == source.id)
+            .markdownFragment,
+        'intro',
+      );
+    },
+  );
+
+  test('beside Mermaid preview is scoped to the destination pane', () async {
+    await _controller.bootstrap();
+    final workspace = await _selectMainWorkspace(_controller, _harness);
+    final source = await _controller.openMermanPreviewTab(
+      workspace: workspace,
+      relativePath: 'docs/diagram.mmd',
+    );
+    final origin = _controller.state
+        .layoutFor(workspace.id)!
+        .groupIdForTab(source.id)!;
+    final other = await _controller.openMermanPreviewTab(
+      workspace: workspace,
+      relativePath: 'docs/diagram.mmd',
+      beside: true,
+      originTabId: source.id,
+    );
+    expect(other.id, isNot(source.id));
+    expect(other.isMermanPreview, isTrue);
+    expect(
+      _controller.state.layoutFor(workspace.id)!.groupIdForTab(other.id),
+      isNot(origin),
+    );
+    final reused = await _controller.openMermanPreviewTab(
+      workspace: workspace,
+      relativePath: 'docs/diagram.mmd',
+      beside: true,
+      originTabId: source.id,
+    );
+    expect(reused.id, other.id);
+    expect(
+      _controller.state.layoutFor(workspace.id)!.groupIdForTab(source.id),
+      origin,
+    );
+  });
+
   test('opens markdown viewer tabs in the active group', () async {
     await _controller.bootstrap();
     final workspace = await _selectMainWorkspace(_controller, _harness);
