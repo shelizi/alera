@@ -394,6 +394,15 @@ async fn acp_live_management_compat_acceptance() {
 }
 
 #[tokio::test]
+#[ignore = "uses installed Grok account; isolated read-only production catalog, no real Host"]
+async fn acp_live_grok_management_catalog_acceptance() {
+    assert!(
+        live_prompt_mcp_acceptance(&[ManagementProvider::Grok], true, false).await,
+        "Grok did not complete the isolated management catalog query"
+    );
+}
+
+#[tokio::test]
 #[ignore = "diagnoses Devin permission metadata in an isolated read-only fixture; denies every request"]
 async fn acp_live_devin_permission_diagnostic() {
     let _ = live_prompt_mcp_acceptance(&[ManagementProvider::Devin], true, false).await;

@@ -11,7 +11,7 @@ final class _PiAgentHookAdapter extends _AgentHookAdapter {
     String eventName,
     String? toolName,
     AgentStatusEntry? previous,
-  ) => _normalizePiState(eventName);
+  ) => _normalizePiState(event, eventName);
 
   @override
   bool isNewTurn(String eventName) => _isPiNewTurn(eventName);
@@ -25,8 +25,13 @@ final class _PiAgentHookAdapter extends _AgentHookAdapter {
   }
 }
 
-AgentStatusState? _normalizePiState(String eventName) {
+AgentStatusState? _normalizePiState(AgentHookEvent event, String eventName) {
   return switch (eventName) {
+    'session_start' || 'ui_prompt_end' || 'model_select' =>
+      event.payload['inputReady'] == true
+          ? AgentStatusState.done
+          : AgentStatusState.working,
+    'ui_prompt_start' => AgentStatusState.waiting,
     'before_agent_start' ||
     'agent_start' ||
     'tool_call' ||
@@ -34,7 +39,11 @@ AgentStatusState? _normalizePiState(String eventName) {
     'tool_execution_end' ||
     'message_end' ||
     'agent_end' => AgentStatusState.working,
-    'agent_settled' || 'session_shutdown' => AgentStatusState.done,
+    'agent_settled' =>
+      event.payload['waitingForInput'] == true
+          ? AgentStatusState.waiting
+          : AgentStatusState.done,
+    'session_shutdown' => AgentStatusState.done,
     _ => null,
   };
 }

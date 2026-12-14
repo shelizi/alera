@@ -164,7 +164,7 @@ impl RuntimeStore {
         // Preserve that exact evidence without synthesizing task completion.
         let recovered_writer_ack = previous == "applying"
             && status == "delivered"
-            && old["action"]["kind"] == "agentMessage"
+            && matches!(old["action"]["kind"].as_str(), Some("agentMessage" | "terminalInput"))
             && receipt["result"]["ptyWriteCompleted"] == true
             && receipt["result"]["agentCompleted"] == false;
         if !transition(&previous, status) && !recovered_writer_ack {

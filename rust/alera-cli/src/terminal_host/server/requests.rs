@@ -1847,7 +1847,7 @@ pub(super) fn terminal_session_id_from_tab(tab: &WorkspaceTabRecord) -> Option<S
         .map(str::to_string)
 }
 
-fn terminal_read_window(
+pub(super) fn terminal_read_window(
     base_cursor: u64,
     end_cursor: u64,
     cursor: Option<u64>,

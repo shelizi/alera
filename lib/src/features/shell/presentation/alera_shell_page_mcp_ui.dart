@@ -741,6 +741,20 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
         visible.activeWorkspaceTab?.id != tabId) {
       throw const _McpUiFailure('not_visible');
     }
+    final workspace = visible.activeWorkspace;
+    final tab = visible.activeWorkspaceTab;
+    if (workspace != null && tab != null &&
+        tab.kind == WorkspaceTabKind.terminal) {
+      // Selecting a tab is not the same as granting its view keyboard focus.
+      // Use the same runtime focus port as an explicit sidebar selection.
+      // The existing PTY remains alive; no input or command is injected.
+      ref.read(terminalRuntimeFocusProvider).requestFocus(
+        workspace: workspace,
+        tab: tab,
+      );
+      // The renderer defers its focus request to the next post-frame callback.
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
   }
 
   ({int? line, int? column}) _mcpFilePosition(Map<String, Object?> arguments) {

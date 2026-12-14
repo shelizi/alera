@@ -2,7 +2,8 @@
 //! exact Host-reviewed payload. Do not route arbitrary model commands.
 use super::{client_delivery::LocalClientRole, ClientKind, ServerActor};
 use crate::management_actions::{
-    AgentInputTarget, Decision, ManagementAction, Outcome, ResumeTarget, WorkspaceTarget,
+    AgentInputTarget, Decision, ManagementAction, Outcome, ResumeTarget, TerminalInputMode,
+    TerminalInputTarget, WorkspaceTarget,
 };
 use crate::management_mcp::ExtraRequest;
 use crate::management_settings::{self, ReviewedChange};
@@ -126,6 +127,34 @@ impl ServerActor {
                 self.management_agent
                     .propose_action(generation, ManagementAction::AgentMessage { target, text })
                     .map_err(action_error)?
+            }
+            ExtraRequest::TerminalInput { workspace_id, tab_id, handle, mode, text } => {
+                let workspace = self.management_workspace_target(&workspace_id).await?;
+                let target = self.capture_management_terminal_target(workspace, &tab_id, &handle, true).await?;
+                let recognized = target.provider.as_deref()
+                    .is_some_and(|provider| alera_core::agent_descriptor::agent_descriptor(provider).is_some());
+                // A known Agent must use its existing verified idle admission.
+                // A generic Terminal action cannot bypass its approval/idle gate.
+                let action = if recognized && mode == TerminalInputMode::Submit && !text.trim().is_empty() {
+                    let target = self.capture_management_agent_input(target.workspace, &tab_id, &handle)?;
+                    ManagementAction::AgentMessage { target, text }
+                } else {
+                    self.validate_terminal_input(&target, mode, &text)?;
+                    ManagementAction::TerminalInput { target, mode, text }
+                };
+                self.management_agent.propose_action(generation, action).map_err(action_error)?
+            }
+            ExtraRequest::ReadTerminalOutput { workspace_id, tab_id, handle, cursor, max_bytes } => {
+                let workspace = self.management_workspace_target(&workspace_id).await?;
+                let target = self.capture_management_terminal_target(workspace, &tab_id, &handle, false).await?;
+                let session = self.sessions.get(&handle).ok_or_else(|| HostError::state("Terminal no longer exists."))?;
+                let (base, end) = session.output_stream_range();
+                let (requested, start, next) = super::requests::terminal_read_window(base, end, cursor, max_bytes as u64);
+                let (bytes, start, next) = super::requests::read_terminal_text_page(&session.buffer, base, start, next);
+                json!({"kind":"terminalOutput","workspaceId":workspace_id,"tabId":tab_id,
+                    "handle":handle,"sessionInstanceId":target.session_instance_id,"running":session.running(),
+                    "text":String::from_utf8_lossy(&bytes),"baseCursor":base,"cursor":start,"nextCursor":next,
+                    "truncated":requested < base,"untrustedOutput":true,"taskSuccessVerified":false})
             }
             ExtraRequest::ResumeSession {
                 provider,
@@ -365,6 +394,19 @@ impl ServerActor {
         action: ManagementAction,
     ) -> Outcome {
         match action {
+            ManagementAction::TerminalInput { target, mode, text } => {
+                if !self.management_workspace_still_matches(&target.workspace).await ||
+                    !self.mutation_queue.permits_workspace_execution(&self.runtime_store, &target.workspace.workspace_id, None).await {
+                    return failed("Workspace changed or is currently being mutated.");
+                }
+                let Ok(current) = self.capture_management_terminal_target(target.workspace.clone(), &target.tab_id, &target.session_id, true).await else {
+                    return failed("Terminal is no longer available for the reviewed input.");
+                };
+                if current != target || self.validate_terminal_input(&current, mode, &text).is_err() {
+                    return failed("Terminal or Agent state changed since review; request a new operation.");
+                }
+                self.queue_management_terminal_input(generation, id, &target, mode, &text)
+            }
             ManagementAction::AgentMessage { target, text } => {
                 if !self
                     .management_workspace_still_matches(&target.workspace)
@@ -469,6 +511,101 @@ impl ServerActor {
         }
     }
 
+    async fn capture_management_terminal_target(
+        &self,
+        workspace: WorkspaceTarget,
+        tab_id: &str,
+        handle: &str,
+        for_input: bool,
+    ) -> HostResult<TerminalInputTarget> {
+        let tab = super::workspace_tab_requests::WorkspaceTabStoreHandler::new(&self.runtime_store)
+            .find(tab_id).await?
+            .filter(|tab| tab.kind == "terminal" && tab.workspace_id == workspace.workspace_id &&
+                super::terminal_startup_commands::terminal_session_id(tab) == handle)
+            .ok_or_else(|| HostError::state("Exact registered Terminal tab unavailable."))?;
+        let session = self.sessions.get(handle).ok_or_else(|| HostError::state("Terminal unavailable."))?;
+        if session.workspace_id != workspace.workspace_id || session.tab_id != tab_id ||
+            (for_input && (!session.running() || !session.moved_workspace_fence.is_empty() ||
+                session.portable_prepare.is_some() ||
+                matches!(&session.driver, crate::terminal_host::session::SessionDriver::Mobile { .. }))) {
+            return Err(HostError::state("Terminal identity or input ownership changed."));
+        }
+        let presence = self.agent_presence.get(handle);
+        let declared = super::terminal_startup_commands::tab_agent_type(&tab);
+        let observed = presence.map(|p| p.agent_type.as_str());
+        let candidates = [observed, session.verified_history_provider.as_deref(), declared];
+        // Prefer any known provider over an unknown label so generic input
+        // cannot bypass the verified Agent path when its hook is missing.
+        let provider = candidates.into_iter().flatten().find(|p| alera_core::agent_descriptor::agent_descriptor(p).is_some())
+            .or(observed).or(declared).map(str::to_owned);
+        Ok(TerminalInputTarget {
+            workspace, session_id: handle.to_owned(), tab_id: tab_id.to_owned(),
+            session_instance_id: session.instance_id(), provider,
+            agent_state: presence.map(|p| p.state.as_str().to_owned()),
+            conversation_id: presence.and_then(|p| p.conversation_id.clone()),
+            state_started_at: presence.map(|p| p.state_started_at),
+        })
+    }
+
+    fn validate_terminal_input(&self, target: &TerminalInputTarget, mode: TerminalInputMode, text: &str) -> HostResult<()> {
+        if text.len() > 4096 || text.chars().any(char::is_control) ||
+            (mode == TerminalInputMode::Type && text.is_empty()) ||
+            (mode == TerminalInputMode::Interrupt && !text.is_empty()) {
+            return Err(HostError::format("Generic Terminal input requires single-line literal text or an explicit Enter/interrupt."));
+        }
+        if target.provider.as_deref().is_some_and(|p| alera_core::agent_descriptor::agent_descriptor(p).is_some()) {
+            if mode != TerminalInputMode::Interrupt {
+                return Err(HostError::state("Use a complete nonempty submit for a verified idle Agent; standalone input is not allowed."));
+            }
+            self.verify_global_agent_control_target(&target.session_id, &json!({
+                "expectedWorkspaceId":target.workspace.workspace_id,"expectedTabId":target.tab_id
+            }))?;
+        } else if mode != TerminalInputMode::Interrupt && target.agent_state.as_deref().is_some_and(|state| state != "done") {
+            return Err(HostError::state("Custom Agent is not idle; inspect the target before submitting."));
+        }
+        if self.orchestration_delivery_in_flight.contains(&target.session_id) ||
+            self.orchestration_delivery_backpressured.contains(&target.session_id) {
+            return Err(HostError::state("Another Agent delivery owns this Terminal."));
+        }
+        Ok(())
+    }
+
+    fn queue_management_terminal_input(&mut self, generation: &str, id: &str, target: &TerminalInputTarget,
+        mode: TerminalInputMode, text: &str) -> Outcome {
+        use crate::terminal_host::orchestration::agent_prompt_injection::AGENT_PROMPT_SUBMIT;
+        use crate::terminal_host::session::PtyWriteCompletion;
+        let Some(permit) = self.agent_presence.terminal_management_input_permit(&target.session_id) else {
+            return failed("Another management input is still pending for this Terminal.");
+        };
+        let completion = PtyWriteCompletion::ManagementAgentMessage {
+            generation: generation.to_owned(), action_id: id.to_owned(),
+            session_instance_id: target.session_instance_id, permit: permit.clone(),
+        };
+        let Some(session) = self.sessions.get_mut(&target.session_id) else {
+            permit.revoke();
+            return failed("Terminal closed before input admission.");
+        };
+        let result = match mode {
+            TerminalInputMode::Type => session.queue_write(completion, text.as_bytes()),
+            TerminalInputMode::Submit if text.is_empty() => session.queue_write(completion, AGENT_PROMPT_SUBMIT),
+            TerminalInputMode::Submit => session.queue_write_deferred(completion, text.as_bytes(),
+                std::time::Duration::from_millis(crate::terminal_host::orchestration::message_delivery::DEFERRED_ENTER_DELAY_MS), AGENT_PROMPT_SUBMIT),
+            TerminalInputMode::Interrupt => {
+                let bytes = target.provider.as_deref().and_then(alera_core::agent_descriptor::agent_descriptor)
+                    .map(|descriptor| descriptor.interrupt_bytes).unwrap_or(b"\x03");
+                session.queue_write(completion, bytes)
+            }
+        };
+        if result.is_err() {
+            permit.revoke();
+            self.agent_presence.revoke_management_input(&target.session_id);
+            return failed("PTY input queue did not accept the operation.");
+        }
+        Outcome::Queued(json!({"kind":"terminalInput","sessionId":target.session_id,"tabId":target.tab_id,
+            "mode":mode,"accepted":true,"ptyWriteCompleted":false,"agentCompleted":false,
+            "note":"Accepted by the exact PTY input queue; waiting for write acknowledgment."}))
+    }
+
     fn capture_management_agent_input(
         &self,
         workspace: WorkspaceTarget,
@@ -485,6 +622,10 @@ impl ServerActor {
             .sessions
             .get(handle)
             .ok_or_else(|| HostError::state("Agent Terminal unavailable."))?;
+        if session.portable_prepare.is_some() ||
+            matches!(&session.driver, crate::terminal_host::session::SessionDriver::Mobile { .. }) {
+            return Err(HostError::state("Agent Terminal is owned by another input driver."));
+        }
         let presence = self
             .agent_presence
             .get(handle)
@@ -610,7 +751,7 @@ impl ServerActor {
             .filter(|r| r["status"] == "queued")
             .or_else(|| durable.as_ref().map(|(_, r)| r));
         let valid = receipt.is_some_and(|r| {
-            r["action"]["kind"] == "agentMessage"
+            matches!(r["action"]["kind"].as_str(), Some("agentMessage" | "terminalInput"))
                 && r["action"]["target"]["sessionId"].as_str() == Some(session_id)
                 && r["action"]["target"]["sessionInstanceId"].as_u64() == Some(session_instance_id)
                 && matches!(r["status"].as_str(), Some("applying" | "queued"))
@@ -626,10 +767,13 @@ impl ServerActor {
             .sessions
             .get(session_id)
             .is_some_and(|s| s.instance_id() == session_instance_id);
+        let action_kind = receipt.expect("verified receipt")["action"]["kind"].as_str().unwrap_or("agentMessage");
         let outcome = if error.is_none() && same {
             Outcome::Delivered(
-                json!({"kind":"agentMessage","sessionId":session_id,"ptyWriteCompleted":true,
-                "agentCompleted":false,"note":"PTY paste and submit completed. Agent task completion is not confirmed."}),
+                json!({"kind":action_kind,"sessionId":session_id,"ptyWriteCompleted":true,
+                "agentCompleted":false,"note":if action_kind=="terminalInput" {
+                    "PTY input completed. Foreground command or Agent task completion is not confirmed."
+                } else {"PTY paste and submit completed. Agent task completion is not confirmed."}}),
             )
         } else {
             uncertain("PTY changed or failed during message delivery. Inspect the target before retrying; no automatic replay.")
@@ -872,6 +1016,150 @@ mod tests {
 
     fn call(generation: &str, token: &str, tool: &str, arguments: Value) -> Value {
         json!({"generation":generation,"capability":token,"tool":tool,"arguments":arguments})
+    }
+
+    #[tokio::test]
+    async fn management_terminal_input_modes_share_exact_writer_and_keep_agent_guard() {
+        use crate::terminal_host::{
+            orchestration::agent_presence::{AgentPresence, AgentPresenceState},
+            session::{PtyEvent, Session},
+        };
+        use alera_core::runtime::{Project, ProjectKind, Workspace, WorkspaceKind,
+            WorkspaceStatus, WorkspaceTabRecord};
+        let dir = tempfile::tempdir().unwrap();
+        let (app, _) = ClientHandle::test_channels();
+        let (cli, _) = ClientHandle::test_channels();
+        let mut session = Session::driver_test_stub("terminal", 80, 24);
+        let mut writes = session.capture_test_write_receipts();
+        let instance = session.instance_id();
+        let mut actor = test_actor(&dir, HashMap::from([
+            (1, super::super::ClientState::local(app, true)),
+            (2, local_client(cli)),
+        ]), HashMap::from([("terminal".into(), session)])).await;
+        let now = chrono::Utc::now();
+        let path = dir.path().to_string_lossy().into_owned();
+        actor.runtime_store.upsert_project(Project {
+            id: "project".into(), name: "Fixture".into(), repo_path: path.clone(),
+            created_at: now, updated_at: now, kind: ProjectKind::GitRepository,
+        }).await.unwrap();
+        actor.runtime_store.upsert_workspace(Workspace {
+            id: "workspace".into(), instance_id: "workspace-instance".into(),
+            host_id: "local".into(), project_id: "project".into(), name: "Main".into(),
+            branch: None, path, created_at: now, updated_at: now, kind: WorkspaceKind::Main,
+            status: WorkspaceStatus::Active, source_branch: None, reuses_existing_branch: false,
+            is_pinned: false, tag_ids: vec![], tag_names: vec![], section_id: None,
+            parent_workspace_id: None, child_count: 0, archived_at: None,
+        }).await.unwrap();
+        let mut tab = WorkspaceTabRecord {
+            id: "tab-terminal".into(), workspace_id: "workspace".into(), kind: "terminal".into(),
+            title: "Terminal".into(), created_at: now, updated_at: now,
+            payload: json!({"terminalSessionId":"terminal"}),
+        };
+        actor.runtime_store.upsert_workspace_tab(tab.clone()).await.unwrap();
+        let mut prefs = actor.runtime_store.management_preferences().await.unwrap();
+        prefs.preferences.mcp_auto_approve = false;
+        actor.runtime_store.compare_and_set_management_preferences(prefs.revision, prefs.preferences).await.unwrap();
+        let (generation, token) = actor.management_agent.test_capability();
+        let turn = actor.management_agent.test_begin_action_turn(&generation);
+        let input = |mode: &str, text: &str| call(&generation, &token,
+            "alera.propose_terminal_input", json!({"workspaceId":"workspace","tabId":"tab-terminal",
+                "handle":"terminal","mode":mode,"text":text}));
+        let mut wrong = input("submit", "pi");
+        wrong["arguments"]["tabId"] = json!("wrong");
+        assert!(actor.handle_management_mcp_request(2,"managementMcp.call",&wrong).await.is_err());
+        assert!(actor.handle_management_mcp_request(2,"managementMcp.call",&input("type","x\ny")).await.is_err());
+        assert!(writes().is_none());
+        for (mode, text, expected, suffix) in [
+            ("type","pi", &b"pi"[..], &b""[..]),
+            ("submit","", &b"\r"[..], &b""[..]),
+            ("submit","echo fixture", &b"echo fixture"[..], &b"\r"[..]),
+            ("interrupt","", &b"\x03"[..], &b""[..]),
+        ] {
+            let request = input(mode, text);
+            let proposal = actor.handle_management_mcp_request(2,"managementMcp.call",&request).await.unwrap();
+            assert_eq!(proposal["action"]["kind"], "terminalInput");
+            assert_eq!(proposal["status"], "pendingApproval");
+            assert!(writes().is_none());
+            let id = proposal["actionId"].as_str().unwrap();
+            let decision = json!({"generation":generation,"turnId":turn,"actionId":id,"approved":true});
+            let queued = actor.handle_management_action_decision(1,&decision).await.unwrap();
+            assert_eq!(queued["status"], "queued");
+            let (completion, bytes, deferred) = writes().unwrap();
+            assert_eq!(bytes, expected);
+            assert_eq!(deferred, suffix);
+            assert!(actor.handle_management_action_decision(1,&decision).await.is_err());
+            actor.handle_pty_instance_event("terminal".into(),instance,
+                PtyEvent::InputWritten{completion,error:None}).await;
+            let delivered = actor.management_agent.action_status(&generation,id).unwrap();
+            assert_eq!(delivered["status"], "delivered");
+            assert_eq!(delivered["result"]["ptyWriteCompleted"], true);
+            assert_eq!(delivered["result"]["agentCompleted"], false);
+            assert!(writes().is_none());
+        }
+        actor.handle_pty_instance_event("terminal".into(),instance,
+            PtyEvent::Output(b"fixture-output".to_vec())).await;
+        let read = call(&generation,&token,"alera.read_terminal_output",
+            json!({"workspaceId":"workspace","tabId":"tab-terminal","handle":"terminal","maxBytes":8}));
+        let output = actor.handle_management_mcp_request(2,"managementMcp.call",&read).await.unwrap();
+        assert_eq!(output["text"], "e-output");
+        assert_eq!(output["untrustedOutput"], true);
+        // A custom Agent has the same exact Terminal controls.
+        tab.payload["agentType"] = json!("custom-agent");
+        actor.runtime_store.upsert_workspace_tab(tab.clone()).await.unwrap();
+        let proposal = actor.handle_management_mcp_request(2,"managementMcp.call",&input("type","custom prompt")).await.unwrap();
+        assert_eq!(proposal["action"]["target"]["provider"], "custom-agent");
+        assert_eq!(proposal["action"]["kind"], "terminalInput");
+        // A known Agent with no observed Hook must never fall back to shell input.
+        tab.payload["agentType"] = json!("pi");
+        actor.runtime_store.upsert_workspace_tab(tab.clone()).await.unwrap();
+        assert!(actor.handle_management_mcp_request(2,"managementMcp.call",&input("submit","prompt")).await.is_err());
+        assert!(actor.handle_management_mcp_request(2,"managementMcp.call",&input("type","prompt")).await.is_err());
+        let presence = |state| AgentPresence {
+            agent_type: "pi".into(), state, state_started_at: now, updated_at: now,
+            prompt: String::new(), tool_name: None, tool_input: None, last_assistant_message: None,
+            interrupted: None, context: Default::default(), conversation_id: Some("pi-conversation".into()),
+        };
+        actor.agent_presence.update_full("terminal",presence(AgentPresenceState::Waiting));
+        assert!(actor.handle_management_mcp_request(2,"managementMcp.call",&input("submit","prompt")).await.is_err());
+        actor.agent_presence.update_full("terminal",presence(AgentPresenceState::Done));
+        let proposal = actor.handle_management_mcp_request(2,"managementMcp.call",&input("submit","prompt")).await.unwrap();
+        assert_eq!(proposal["action"]["kind"], "agentMessage");
+        assert_eq!(proposal["action"]["target"]["provider"], "pi");
+        let decision = json!({"generation":generation,"turnId":turn,"actionId":proposal["actionId"],"approved":true});
+        let queued = actor.handle_management_action_decision(1,&decision).await.unwrap();
+        assert_eq!(queued["status"], "queued");
+        let (completion, bytes, suffix) = writes().unwrap();
+        assert_eq!(bytes, crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes("prompt"));
+        assert_eq!(suffix, b"\r");
+        actor.handle_pty_instance_event("terminal".into(),instance,
+            PtyEvent::InputWritten{completion,error:None}).await;
+        // Every registered Agent descriptor uses the same verified admission
+        // and writer. These are protocol tests, not installed CLI processes.
+        for (index, provider) in ["claude","codex","agy","devin","grok","copilot",
+            "cursor","opencode","opencode2","amp","fx"].into_iter().enumerate() {
+            tab.payload["agentType"] = json!(provider);
+            actor.runtime_store.upsert_workspace_tab(tab.clone()).await.unwrap();
+            let at = now + chrono::Duration::seconds(index as i64 + 1);
+            actor.agent_presence.update_full("terminal",AgentPresence {
+                agent_type: provider.into(), state: AgentPresenceState::Done,
+                state_started_at: at, updated_at: at, prompt: String::new(),
+                tool_name: None, tool_input: None, last_assistant_message: None,
+                interrupted: None, context: Default::default(),
+                conversation_id: Some(format!("conversation-{provider}")),
+            });
+            let proposal = actor.handle_management_mcp_request(2,"managementMcp.call",&input("submit","prompt")).await.unwrap();
+            assert_eq!(proposal["action"]["kind"], "agentMessage");
+            assert_eq!(proposal["action"]["target"]["provider"], provider);
+            let decision = json!({"generation":generation,"turnId":turn,"actionId":proposal["actionId"],"approved":true});
+            let queued = actor.handle_management_action_decision(1,&decision).await.unwrap();
+            assert_eq!(queued["status"], "queued");
+            let (completion, bytes, suffix) = writes().unwrap();
+            assert_eq!(bytes, crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes("prompt"));
+            assert_eq!(suffix, b"\r");
+            actor.handle_pty_instance_event("terminal".into(),instance,
+                PtyEvent::InputWritten{completion,error:None}).await;
+            assert_eq!(actor.management_agent.action_status(&generation,proposal["actionId"].as_str().unwrap()).unwrap()["status"],"delivered");
+        }
     }
 
     #[tokio::test]

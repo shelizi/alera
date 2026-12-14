@@ -241,13 +241,26 @@ impl AgentPresenceRegistry {
         &mut self,
         handle: &str,
     ) -> Option<ManagementInputPermit> {
-        if !self.mobile_steer_available(handle) {
+        if !self.mobile_steer_available(handle)
+            || self.management_input_permits.get(handle).is_some_and(ManagementInputPermit::is_valid) {
             return None;
         }
         self.revoke_management_input(handle);
         let permit = ManagementInputPermit::new();
         self.management_input_permits
             .insert(handle.to_owned(), permit.clone());
+        Some(permit)
+    }
+
+    /// Generic Terminal input shares the revocable writer permit; never
+    /// replace an admitted write while its acknowledgment is outstanding.
+    pub(crate) fn terminal_management_input_permit(&mut self, handle: &str) -> Option<ManagementInputPermit> {
+        if self.management_input_permits.get(handle).is_some_and(ManagementInputPermit::is_valid) {
+            return None;
+        }
+        self.revoke_management_input(handle);
+        let permit = ManagementInputPermit::new();
+        self.management_input_permits.insert(handle.to_owned(), permit.clone());
         Some(permit)
     }
 

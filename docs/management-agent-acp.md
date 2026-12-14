@@ -151,6 +151,39 @@ Settings and reviewed actions:
   may remain in the target; never automatically clear or submit them.
   This fences observed Host events, not an external Agent state change
   that has not been reported to the Host.
+- alera.propose_terminal_input is the shared input entry point for an exact
+  registered workspace, terminal tab and live PTY handle. For an ordinary
+  shell or custom Agent it accepts bounded single-line literal text, explicit
+  Enter (with or without text), or the Host-selected interrupt. A recognized
+  Agent's nonempty submit routes to the existing verified idle Agent message
+  action; known Agents cannot use raw partial typing or a standalone Enter
+  to bypass their idle/approval gate. A recognized Agent interrupt requires
+  verified provider identity and the captured observed state.
+  The Host revalidates the workspace, persisted tab, PTY instance, input
+  ownership and any observed Agent state before admitting the operation.
+  Transferred terminals, mobile-owned drivers, conflicting deliveries and
+  replaced PTYs are refused. Generic input shares the revocable writer and
+  immutable management action receipt; direct/manual approval follows the
+  existing Management preference. No arbitrary escape sequences, implicit
+  multiline shell execution or automatic retry are accepted. A custom
+  process without a Hook has no verified idle state: inspect its output
+  before typing. Delivery is not command or Agent task success.
+- alera.read_terminal_output reads a bounded UTF-8 cursor page from the exact
+  registered live Terminal, including ordinary shells and custom Agents. It
+  returns untrusted text and cursor/instance metadata, never claims task
+  success, and does not claim the Terminal input driver.
+- Pi's managed status extension reports explicit initial input readiness
+  only with an interactive terminal, a configured model, an idle run and no
+  queued messages. A blocking extension UI prompt reports waiting; normal
+  input admission resumes only on a subsequent ready observation. Older
+  hooks without readiness evidence do not mark a new session idle.
+  Classic and the Rust Host share these normalization rules. The isolated
+  Windows conformance exercises the actual Pi 1.10.0 TUI, production status
+  extension, first verified agentMessage, exact loopback model request,
+  settled Hook, a timed real UI confirmation that refuses both a Prompt and
+  standalone Enter while waiting and recovers after cancellation, and
+  return to the original shell. A local deterministic
+  model fixture does not establish production account or provider health.
 - alera.search_agent_sessions searches existing bounded Claude/Codex
   history through the local FTS index (up to 20 matches; optional project,
   worktree, provider and account filters). Desktop users must explicitly

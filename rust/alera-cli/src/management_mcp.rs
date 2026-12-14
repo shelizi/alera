@@ -170,6 +170,20 @@ pub(crate) enum ExtraRequest {
         handle: String,
         text: String,
     },
+    TerminalInput {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+        mode: crate::management_actions::TerminalInputMode,
+        text: String,
+    },
+    ReadTerminalOutput {
+        workspace_id: String,
+        tab_id: String,
+        handle: String,
+        cursor: Option<u64>,
+        max_bytes: usize,
+    },
     ResumeSession {
         provider: String,
         account_id: String,
@@ -211,6 +225,12 @@ fn extra_catalog() -> Vec<Value> {
         schema("alera.propose_agent_message","Send an exact text instruction to a verified idle Agent conversation in a running Terminal. Direct mode applies automatically; manual mode returns a pending proposal. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["workspaceId","tabId","handle","text"],false),
+        schema("alera.propose_terminal_input","Input to an exact running Terminal or custom Agent. For ordinary/custom terminals, use type for single-line literal text without Enter, submit for single-line text followed by Enter (or explicit empty Enter), and interrupt for the Host-selected interrupt. For recognized Agents, use a complete nonempty submit through the verified idle prompt path or verified interrupt; standalone type/Enter cannot bypass approval prompts. Direct/manual mode follows existing Management preferences. Inspect the exact receipt; no automatic replay.",
+            json!({"workspaceId":string(),"tabId":string(),"handle":string(),"mode":{"type":"string","enum":["type","submit","interrupt"]},"text":{"type":"string","maxLength":4096}}),
+            &["workspaceId","tabId","handle","mode"],false),
+        schema("alera.read_terminal_output","Read bounded untrusted live scrollback for an exact registered Terminal, including ordinary shells and custom Agents. Output is not proof of task completion.",
+            json!({"workspaceId":string(),"tabId":string(),"handle":string(),"cursor":{"type":"integer","minimum":0},"maxBytes":{"type":"integer","minimum":1,"maximum":8192}}),
+            &["workspaceId","tabId","handle"],true),
         schema("alera.propose_resume_session","Resume an exact original Claude or Codex native conversation using a configured matching Agent profile and account. Native source verification is required. Direct mode applies automatically; manual mode returns a pending proposal. No initial prompt is injected.",
             json!({"provider":{"type":"string","enum":["claude","codex"]},"accountId":account_key(),"projectId":string(),
                 "workspaceId":string(),"profileId":string(),"providerSessionId":{"type":"string","format":"uuid"}}),
@@ -239,6 +259,8 @@ impl ExtraRequest {
             "alera.propose_settings" => &["changes"],
             "alera.propose_open_terminal" => &["workspaceId"],
             "alera.propose_agent_message" => &["workspaceId", "tabId", "handle", "text"],
+            "alera.propose_terminal_input" => &["workspaceId", "tabId", "handle", "mode", "text"],
+            "alera.read_terminal_output" => &["workspaceId", "tabId", "handle", "cursor", "maxBytes"],
             "alera.propose_resume_session" => &[
                 "provider",
                 "accountId",
@@ -370,6 +392,42 @@ impl ExtraRequest {
                     text,
                 }
             }
+            "alera.propose_terminal_input" => {
+                use crate::management_actions::TerminalInputMode;
+                let mode = match args.get("mode").and_then(Value::as_str) {
+                    Some("type") => TerminalInputMode::Type,
+                    Some("submit") => TerminalInputMode::Submit,
+                    Some("interrupt") => TerminalInputMode::Interrupt,
+                    _ => return Err("Invalid terminal input mode"),
+                };
+                let text = match args.get("text") {
+                    None => "",
+                    Some(value) => value.as_str().ok_or("Expected terminal input text")?,
+                };
+                if text.len() > 4096
+                    || text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                    || (mode == TerminalInputMode::Type && text.is_empty())
+                    || (mode == TerminalInputMode::Interrupt && !text.is_empty()) {
+                    return Err("Invalid terminal input text or mode");
+                }
+                Self::TerminalInput {
+                    workspace_id: required("workspaceId")?,
+                    tab_id: required("tabId")?,
+                    handle: required("handle")?,
+                    mode,
+                    text: text.to_owned(),
+                }
+            }
+            "alera.read_terminal_output" => Self::ReadTerminalOutput {
+                workspace_id: required("workspaceId")?,
+                tab_id: required("tabId")?,
+                handle: required("handle")?,
+                cursor: args.get("cursor").map(|v| v.as_u64().ok_or("Invalid terminal cursor")).transpose()?,
+                max_bytes: match args.get("maxBytes") {
+                    None => 4096,
+                    Some(value) => value.as_u64().filter(|n| (1..=8192).contains(n)).ok_or("Invalid terminal output limit")? as usize,
+                },
+            },
             "alera.propose_resume_session" => {
                 let provider = required("provider")?;
                 if !matches!(provider.as_str(), "claude" | "codex") {
@@ -746,7 +804,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 32);
+        assert_eq!(tools.len(), 34);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             if name.starts_with("alera.propose_") {

@@ -6,7 +6,15 @@ function endpointPath() {
   return `${process.env.ALERA_RUNTIME_DIR}/agent-hooks/${suffix}`
 }
 
-async function post(eventName, payload = {}) {
+let delivery = Promise.resolve()
+function post(eventName, payload = {}) {
+  // Pi's UI-prompt notifications are not awaited by the emitter. Keep
+  // their observed order relative to turn and session events.
+  delivery = delivery.then(() => send(eventName, payload)).catch(() => {})
+  return delivery
+}
+
+async function send(eventName, payload = {}) {
   const fs = await import('node:fs')
   const path = endpointPath()
   if (path && fs.existsSync(path)) {
@@ -44,8 +52,28 @@ function assistantText(message) {
   return message.content.filter((part) => part?.type === 'text').map((part) => part.text ?? '').join('')
 }
 
+function inputReady(ctx) {
+  return process.stdin.isTTY === true && ctx?.hasUI === true && !!ctx?.model &&
+    ctx?.isIdle?.() === true && ctx?.hasPendingMessages?.() === false
+}
+
 export default function (pi) {
-  pi.on('session_start', (_event, ctx) => post('session_start', { sessionId: ctx?.sessionManager?.getSessionId?.() }))
+  let waitingForInput = false
+  const identity = ctx => ({ sessionId: ctx?.sessionManager?.getSessionId?.() })
+  const readiness = ctx => ({ ...identity(ctx), inputReady: !waitingForInput && inputReady(ctx) })
+  pi.on('session_start', (_event, ctx) => {
+    waitingForInput = false
+    return post('session_start', readiness(ctx))
+  })
+  pi.on('ui_prompt_start', (_event, ctx) => {
+    waitingForInput = true
+    return post('ui_prompt_start', identity(ctx))
+  })
+  pi.on('ui_prompt_end', (_event, ctx) => {
+    waitingForInput = false
+    return post('ui_prompt_end', readiness(ctx))
+  })
+  pi.on('model_select', (_event, ctx) => post('model_select', readiness(ctx)))
   pi.on('before_agent_start', (event, ctx) => post('before_agent_start', { prompt: event?.prompt ?? '', sessionId: ctx?.sessionManager?.getSessionId?.() }))
   pi.on('agent_start', () => post('agent_start'))
   pi.on('tool_execution_start', (event) => post('tool_execution_start', { tool_name: event?.toolName, tool_input: event?.args }))
@@ -56,6 +84,6 @@ export default function (pi) {
     if (text) return post('message_end', { role: 'assistant', text })
   })
   pi.on('agent_end', () => post('agent_end'))
-  pi.on('agent_settled', () => post('agent_settled'))
+  pi.on('agent_settled', (event, ctx) => post('agent_settled', { ...identity(ctx), waitingForInput, aborted: event?.aborted === true }))
   pi.on('session_shutdown', (_event, ctx) => post('session_shutdown', { sessionId: ctx?.sessionManager?.getSessionId?.() }))
 }

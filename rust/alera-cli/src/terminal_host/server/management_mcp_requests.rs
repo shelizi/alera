@@ -156,7 +156,7 @@ mod tests {
             .handle_management_mcp_request(1, "managementMcp.catalog", &proof)
             .await
             .unwrap();
-        assert_eq!(catalog["tools"].as_array().unwrap().len(), 32);
+        assert_eq!(catalog["tools"].as_array().unwrap().len(), 34);
         let mut call = proof.clone();
         call["tool"] = json!("alera.list_projects");
         call["arguments"] = json!({});

@@ -11,6 +11,8 @@ use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 mod worktree_removal;
 #[path = "management_history_native_windows.rs"]
 mod management_history;
+#[path = "management_input_native_windows.rs"]
+mod management_input;
 
 fn own_creation() -> u64 {
     let (mut creation, mut exit, mut kernel, mut user) = (

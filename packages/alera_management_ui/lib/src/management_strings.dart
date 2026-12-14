@@ -1,5 +1,10 @@
 // Generated from l10n/management_strings.json; keep the catalogs in sync.
 const managementStrings = <String, List<String>>{
+  'Review Terminal input': ['檢視終端機輸入', '检查终端输入', 'ターミナル入力を確認'],
+  'Type text without Enter': ['輸入文字（不送出）', '输入文字（不提交）', 'Enter を押さずに入力'],
+  'Submit with Enter': ['按 Enter 送出', '按 Enter 提交', 'Enter で送信'],
+  'Interrupt Terminal': ['中斷終端機', '中断终端', 'ターミナルを中断'],
+  'terminalInput': ['終端機輸入', '终端输入', 'ターミナル入力'],
   'Use Alera MCP directly': [
     '直接使用 Alera MCP',
     '直接使用 Alera MCP',

@@ -225,6 +225,19 @@ fn review_text(value: &Value) -> Option<String> {
     (text.len() <= 64 * 1024 && !value.is_null()).then_some(text)
 }
 
+fn terminal_input_review_complete(action: &Value) -> bool {
+    let target = &action["target"];
+    let Some(text) = action["text"].as_str() else { return false; };
+    let mode = action["mode"].as_str();
+    text.len() <= 4096 && !text.chars().any(char::is_control)
+        && matches!(mode, Some("type" | "submit" | "interrupt"))
+        && (mode != Some("type") || !text.is_empty())
+        && (mode != Some("interrupt") || text.is_empty())
+        && target["sessionId"].is_string() && target["tabId"].is_string()
+        && target["sessionInstanceId"].is_u64()
+        && target["workspace"]["name"].is_string() && target["workspace"]["path"].is_string()
+}
+
 fn markdown_inline(value: &MarkdownInline) -> gpui::StyledText {
     gpui::StyledText::new(value.text.clone()).with_highlights(value.spans.iter().map(
         |(range, style)| {
@@ -2268,10 +2281,11 @@ impl NativeManagementPanel {
                 let status = field(item, "status");
                 let known = matches!(
                     item["action"]["kind"].as_str(),
-                    Some("settings" | "openTerminal" | "resumeSession" | "agentMessage")
+                    Some("settings" | "openTerminal" | "resumeSession" | "agentMessage" | "terminalInput")
                 );
                 let details = review_text(&item["action"]);
-                let can_approve = known && details.is_some();
+                let can_approve = known && details.is_some()
+                    && (item["action"]["kind"] != "terminalInput" || terminal_input_review_complete(&item["action"]));
                 let mut card = div()
                     .rounded_md()
                     .bg(rgb(ELEVATED))

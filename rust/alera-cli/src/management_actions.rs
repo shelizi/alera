@@ -78,6 +78,28 @@ pub(crate) struct AgentInputTarget {
     pub state_started_at: chrono::DateTime<chrono::Utc>,
 }
 
+/// Exact live Terminal identity with any observed Agent state.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TerminalInputTarget {
+    pub workspace: WorkspaceTarget,
+    pub session_id: String,
+    pub tab_id: String,
+    pub session_instance_id: u64,
+    pub provider: Option<String>,
+    pub agent_state: Option<String>,
+    pub conversation_id: Option<String>,
+    pub state_started_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TerminalInputMode {
+    Type,
+    Submit,
+    Interrupt,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(
     tag = "kind",
@@ -96,6 +118,11 @@ pub(crate) enum ManagementAction {
     },
     AgentMessage {
         target: AgentInputTarget,
+        text: String,
+    },
+    TerminalInput {
+        target: TerminalInputTarget,
+        mode: TerminalInputMode,
         text: String,
     },
 }
@@ -295,7 +322,7 @@ impl ActionBook {
         let valid = match &outcome {
             Outcome::Queued(_) => {
                 e.phase == Phase::Applying
-                    && matches!(&e.action, ManagementAction::AgentMessage { .. })
+                    && matches!(&e.action, ManagementAction::AgentMessage { .. } | ManagementAction::TerminalInput { .. })
             }
             Outcome::Delivered(_) => e.phase == Phase::Queued,
             Outcome::Uncertain(_) => matches!(e.phase, Phase::Applying | Phase::Queued),

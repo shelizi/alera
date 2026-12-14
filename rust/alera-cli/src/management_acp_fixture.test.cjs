@@ -37,7 +37,7 @@ test('normal negotiated handshake, listing and exact tool result',()=>{
 });
 test('production-catalog mode allows only exact synthetic terminal lookup',()=>{
   const schema={type:'object',properties:{limit:{type:'integer'}},additionalProperties:false};
-  const tools=[{name:'alera_list_terminals',inputSchema:schema,parameters:schema},...Array.from({length:31},(_,i)=>({name:'other_'+i,inputSchema:{type:'object'}}))];
+  const tools=[{name:'alera_list_terminals',inputSchema:schema,parameters:schema},...Array.from({length:33},(_,i)=>({name:'other_'+i,inputSchema:{type:'object'}}))];
   const r=run([initialize(),ready,list(),request(3,'tools/call',{name:'other_0',arguments:{}}),request(4,'tools/call',{name:'alera_list_terminals',arguments:{}}),request(5,'tools/call',{name:'alera_list_terminals',arguments:{limit:1}})],{tools});
   assert.equal(r.status,0);
   assert.deepEqual(r.rows[1].result.tools,tools);

@@ -18,8 +18,9 @@ if (catalogFile) {
     const raw = fs.readFileSync(catalogFile, 'utf8');
     if (Buffer.byteLength(raw) > 64 * 1024) process.exit(2);
     catalog = JSON.parse(raw);
-    if (!Array.isArray(catalog?.tools) || catalog.tools.length !== (isolatedAlias ? 1 : 32)) process.exit(2);
+    if (!Array.isArray(catalog?.tools) || (isolatedAlias ? catalog.tools.length !== 1 : catalog.tools.length < 1 || catalog.tools.length > 256)) process.exit(2);
     const names = catalog.tools.map(t => t.name);
+    if (names.some(n => typeof n !== 'string' || !n) || new Set(names).size !== names.length) process.exit(2);
     const matches = names.filter(n => isolatedAlias ? n === isolatedAlias : n === 'alera_list_terminals' || n === 'alera.list_terminals');
     if (matches.length !== 1) process.exit(2);
     allowedName = matches[0];

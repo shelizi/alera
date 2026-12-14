@@ -50,6 +50,8 @@ class Fixture {
   bool configChangePending = false;
   String? configChangeError;
   ManagementJson? action;
+  List<Object?>? actionRows;
+  List<Object?>? permissionRows;
   ManagementJson? permission;
   bool receiptArchive = false;
   List<ManagementJson> savedReceipts = [];
@@ -106,6 +108,12 @@ class Fixture {
       state['phase'] = 'running';
       state['turnId'] = turn;
       state['permissions'] = [permission!];
+    }
+    if (actionRows != null) state['actions'] = actionRows;
+    if (permissionRows != null) {
+      state['phase'] = 'running';
+      state['turnId'] = turn;
+      state['permissions'] = permissionRows;
     }
     if (stopped) {
       state['phase'] = 'stopped';
@@ -288,9 +296,11 @@ class Fixture {
 
 Widget panel(
   Fixture f, {
-  required ManagementJson policy,
+  required ManagementJson? policy,
+  ManagementSessionMemory? memory,
   bool connected = true,
   bool expanded = false,
+  double? width,
   double scale = 1.0,
   Locale locale = const Locale('en'),
 }) => MaterialApp(
@@ -301,11 +311,11 @@ Widget panel(
       child: Scaffold(
         body: Center(
           child: SizedBox(
-            width: expanded ? 900 : 400,
+            width: width ?? (expanded ? 900 : 400),
             height: expanded ? 720 : 520,
             child: ManagementAgentPanel(
               client: f.client,
-              memory: f.memory,
+              memory: memory ?? f.memory,
               mobileAccess: policy,
               connected: connected,
               expanded: expanded,
@@ -330,6 +340,247 @@ Future<void> disposePanel(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'terminal input review shows exact mode and text without a gray panel',
+    (tester) async {
+      final f = Fixture()
+        ..includeSavedMessage = true
+        ..action = {
+          'actionId': 'terminal-action',
+          'turnId': turn,
+          'status': 'pendingApproval',
+          'expiresInSeconds': 30,
+          'action': {
+            'kind': 'terminalInput',
+            'mode': 'submit',
+            'text': 'pi',
+            'target': {
+              'workspace': {'name': 'Fixture', 'path': 'fixture'},
+              'sessionId': 'pty',
+              'tabId': 'tab',
+              'sessionInstanceId': 42,
+            },
+          },
+        };
+      await tester.pumpWidget(panel(f, policy: null));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Jump to latest message'));
+      await settle(tester);
+      expect(find.text('Review Terminal input'), findsOneWidget);
+      expect(find.text('Submit with Enter'), findsOneWidget);
+      expect(find.text('pi'), findsOneWidget);
+      expect(find.byType(ErrorWidget), findsNothing);
+      final approve = find.widgetWithText(FilledButton, 'Approve');
+      expect(tester.widget<FilledButton>(approve).onPressed, isNotNull);
+      await tester.ensureVisible(approve);
+      await tester.tap(approve);
+      await settle(tester);
+      final decision = f.requests
+          .where((r) => r.$1.endsWith('.actionDecision'))
+          .single
+          .$2;
+      expect(decision['actionId'], 'terminal-action');
+      expect(decision['approved'], true);
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+
+  testWidgets(
+    'reopening with retained Runtime actions and refreshing malformed rows preserves the conversation',
+    (tester) async {
+      final f = Fixture()
+        ..includeSavedMessage = true
+        ..action = {
+          'actionId': 'terminal-action',
+          'turnId': turn,
+          'status': 'applied',
+          'action': {
+            'kind': 'openTerminal',
+            'workspace': {'name': 'Fixture', 'path': 'fixture'},
+          },
+        };
+      await tester.pumpWidget(panel(f, policy: null));
+      await settle(tester);
+      final input = find.byKey(
+        const ValueKey('management-agent-input-$session'),
+      );
+      await tester.enterText(input, 'Keep the draft');
+      await disposePanel(tester);
+      // Reopen the UI against the same running Host, not a cleared ledger.
+      await tester.pumpWidget(panel(f, policy: null));
+      await settle(tester);
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(find.text('Keep the draft'), findsOneWidget);
+      expect(find.byTooltip('Refresh'), findsOneWidget);
+      expect(find.text('Open Terminal'), findsOneWidget);
+      f.actionRows = [
+        null,
+        f.action,
+        {'status': 'pendingApproval'},
+      ];
+      f.permissionRows = [
+        null,
+        {'key': 17},
+      ];
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(input, findsOneWidget);
+      expect(find.text('Keep the draft'), findsOneWidget);
+      expect(find.byTooltip('Refresh'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Approve'), findsNothing);
+      // A corrected snapshot replaces only the offending rows.
+      f.actionRows = null;
+      f.permissionRows = null;
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Open Terminal'), findsOneWidget);
+      expect(find.text('Keep the draft'), findsOneWidget);
+      expect(
+        find.text('Unsupported action. Update the client before approving.'),
+        findsNothing,
+      );
+      expect(find.byType(ErrorWidget), findsNothing);
+      await disposePanel(tester);
+      // A newly launched Classic app has a fresh UI cache while the Runtime
+      // still has the completed action and durable conversation history.
+      await tester.pumpWidget(
+        panel(f, policy: null, memory: ManagementSessionMemory()),
+      );
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(find.text('Open Terminal'), findsOneWidget);
+      expect(input, findsOneWidget);
+      expect(find.byTooltip('Refresh'), findsOneWidget);
+      await disposePanel(tester);
+    },
+  );
+
+  testWidgets(
+    'terminal and settings action receipts do not replace the desktop panel with an error',
+    (tester) async {
+      final f = Fixture()
+        ..includeSavedMessage = true
+        ..toolEvents.add({
+          'kind': 'userPrompt',
+          'text': 'Open Terminal and enter pi',
+        });
+      await tester.pumpWidget(panel(f, policy: null));
+      await settle(tester);
+      final input = find.byKey(
+        const ValueKey('management-agent-input-$session'),
+      );
+      expect(input, findsOneWidget);
+      await tester.enterText(input, 'Keep this draft');
+      final workspace = {
+        'workspaceId': 'workspace',
+        'instanceId': 'instance',
+        'projectId': 'project',
+        'hostId': 'host',
+        'name': 'Fixture',
+        'path': 'fixture',
+      };
+      for (final state in ['applying', 'applied']) {
+        f.action = {
+          'actionId': 'terminal-action',
+          'turnId': turn,
+          'status': state,
+          'authorizationSource': 'automaticMcp',
+          'requiresDesktopApproval': false,
+          'action': {'kind': 'openTerminal', 'workspace': workspace},
+          'result': {'message': 'Terminal created'},
+        };
+        await tester.tap(find.byTooltip('Refresh'));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ErrorWidget), findsNothing);
+        expect(find.text('Keep this draft'), findsOneWidget);
+        expect(input, findsOneWidget);
+        await tester.tap(find.byTooltip('Jump to latest message'));
+        await settle(tester);
+        expect(find.text('Open Terminal'), findsOneWidget);
+        expect(find.text('Fixture · fixture'), findsOneWidget);
+      }
+      f.action = {
+        'actionId': 'settings-action',
+        'turnId': turn,
+        'status': 'applied',
+        'action': {
+          'kind': 'settings',
+          'changes': [
+            {'path': 'editor.tabSize', 'expectedValue': 2, 'value': 4},
+          ],
+        },
+      };
+      await tester.tap(find.byTooltip('Refresh'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Jump to latest message'));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(find.text('Review settings changes'), findsOneWidget);
+      expect(find.text('Keep this draft'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Approve'), findsNothing);
+      await disposePanel(tester);
+    },
+  );
+
+  testWidgets(
+    'desktop compact header merges session and live status while history stays accessible',
+    (tester) async {
+      final f = Fixture()
+        ..toolEvents.addAll([
+          {'kind': 'userPrompt', 'text': 'Switch to another tab'},
+          {'kind': 'promptFinished', 'stopReason': 'end_turn'},
+        ]);
+      await tester.pumpWidget(panel(f, policy: null));
+      await settle(tester);
+      final selector = find.byKey(const Key('management-session-selector'));
+      final phase = find.text('Ready');
+      expect(selector, findsOneWidget);
+      expect(phase, findsOneWidget);
+      expect(
+        (tester.getCenter(selector).dy - tester.getCenter(phase).dy).abs(),
+        lessThan(8),
+      );
+      expect(find.byTooltip('New session (default Agent)'), findsOneWidget);
+      expect(find.byTooltip('Jump to latest message'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Stop'), findsOneWidget);
+      expect(find.text('Switch to another tab'), findsOneWidget);
+      final status = find.textContaining('Turn:');
+      expect(status, findsOneWidget);
+      final statusRow = find
+          .ancestor(
+            of: status,
+            matching: find.byWidgetPredicate(
+              (w) => w is Container && w.key.toString().contains('history-'),
+            ),
+          )
+          .first;
+      expect(tester.getSize(statusRow).height, lessThan(40));
+      await tester.tap(selector);
+      await settle(tester);
+      expect(find.text('Daily management · 1 pending'), findsOneWidget);
+      await tester.tap(selector);
+      await settle(tester);
+      expect(find.text('Switch to another tab'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(panel(f, policy: null, width: 320));
+      await settle(tester);
+      expect(find.text('Claude Code · Ready'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(panel(f, policy: null, scale: 1.3));
+      await settle(tester);
+      expect(find.text('Claude Code · Ready'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+
   testWidgets('Pi Agent is selectable only from the Host provider list', (
     tester,
   ) async {
