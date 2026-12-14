@@ -1,4 +1,4 @@
-//! Read-only hosted reviews scoped to the registered workspace's Git origin.
+//! Hosted reviews scoped to the registered workspace's Git origin.
 use super::*;
 use alera_core::runtime::WorkspaceStatus;
 use serde::Deserialize;
@@ -12,6 +12,9 @@ pub(super) async fn read_content(store: &RuntimeStore, payload: &Value) -> HostR
 }
 pub(super) async fn write_comment(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     content::write_comment(store, payload).await
+}
+pub(super) async fn read_comment_page(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    content::read_comment_page(store, payload).await
 }
 
 const LIMIT: usize = 30;

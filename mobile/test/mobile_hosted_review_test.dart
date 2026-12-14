@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_actions.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_pager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -153,6 +154,7 @@ final class _Client implements MobileHostedReviewClient {
 
 void main() {
   commentActionTests();
+  pagingTests();
   test(
     'hosted review receipts reject different workspace, repo, number and URL',
     () {
@@ -323,6 +325,7 @@ void main() {
     var support = false;
     var contentSupport = false;
     var writeSupport = false;
+    var pagingSupport = false;
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
       sockets.add(socket);
@@ -338,11 +341,21 @@ void main() {
               if (contentSupport)
                 mobileWorkspaceGitHostedReviewContentCapability,
               if (writeSupport) mobileWorkspaceGitHostedReviewCommentCapability,
+              if (pagingSupport) mobileWorkspaceGitHostedReviewPagingCapability,
             ],
           };
         } else if (type == 'mobile.workspaceGit.hostedReviews') {
           requests.add(payload!);
           result = payload.containsKey('number') ? detail() : list();
+        } else if (type == 'mobile.workspaceGit.hostedReviewCommentPage') {
+          requests.add(payload!);
+          result = pageReceipt(
+            category: MobileHostedReviewCommentCategory.values.byName(
+              payload['category'] as String,
+            ),
+            page: payload['page'] as int,
+            items: [pagedComment('conversation', 31)],
+          );
         } else if (type == 'mobile.workspaceGit.hostedReviewComment') {
           requests.add(payload!);
           result = commentReceipt(payload);
@@ -429,6 +442,34 @@ void main() {
     expect(writer.supportsWorkspaceGitHostedReviewComment, true);
     final posted = await writer.submitHostedReviewComment(submission);
     expect(posted.body, 'Loopback only');
+    await expectLater(
+      writer.hostedReviewCommentPage(
+        modernSnapshot,
+        modernReview,
+        .conversation,
+        2,
+      ),
+      throwsUnsupportedError,
+    );
+    pagingSupport = true;
+    final pager = await connect();
+    expect(pager.supportsWorkspaceGitHostedReviewPaging, true);
+    await expectLater(
+      pager.hostedReviewCommentPage(
+        modernSnapshot,
+        modernReview,
+        .conversation,
+        1,
+      ),
+      throwsFormatException,
+    );
+    final page = await pager.hostedReviewCommentPage(
+      modernSnapshot,
+      modernReview,
+      .conversation,
+      2,
+    );
+    expect(page.items.single.id, '31');
     expect(requests, [
       {'workspaceId': 'ws'},
       {'workspaceId': 'ws', 'expectedRepository': 'owner/repo', 'number': 7},
@@ -443,6 +484,15 @@ void main() {
         'kind': 'comparison',
       },
       submission.toJson(),
+      {
+        'workspaceId': 'ws',
+        'expectedRepository': 'owner/repo',
+        'number': 7,
+        'baseSha': 'b' * 40,
+        'headSha': 'a' * 40,
+        'category': 'conversation',
+        'page': 2,
+      },
     ]);
   });
 }
@@ -691,4 +741,328 @@ void commentActionTests() {
     expect(find.text('New Comment'), findsNothing);
     expect(find.text('Reply'), findsNothing);
   });
+}
+
+Map<String, Object?> pageReceipt({
+  required MobileHostedReviewCommentCategory category,
+  required int page,
+  required List<Map<String, Object?>> items,
+}) => {
+  'workspaceId': 'ws',
+  'repository': 'owner/repo',
+  'number': 7,
+  'baseSha': 'b' * 40,
+  'headSha': 'a' * 40,
+  'category': category.name,
+  'page': page,
+  'items': items,
+  'hasMore': items.length == 30 && page < mobileHostedReviewMaximumPage,
+  'capped': items.length == 30 && page == mobileHostedReviewMaximumPage,
+};
+
+Map<String, Object?> pagedComment(
+  String kind,
+  int id, {
+  String? parent,
+  String? body,
+  String time = '2026-12-15T00:00:00Z',
+}) => {
+  'id': '$id',
+  'kind': kind,
+  'body': body ?? 'Paged comment $id',
+  'author': 'fixture-user',
+  'createdAt': time,
+  'bodyTruncated': false,
+  'path': kind == 'inline' ? 'src/a.txt' : null,
+  'line': kind == 'inline' ? 9 : null,
+  'originalLine': null,
+  'replyTo': parent,
+  'state': kind == 'review' ? 'COMMENTED' : null,
+};
+
+final class _PagingClient extends _Client
+    implements MobileHostedReviewCommentPageClient {
+  _PagingClient({this.paging = true});
+  final bool paging;
+  final calls = <(MobileHostedReviewCommentCategory, int)>[];
+  bool failInline = false;
+  Completer<MobileHostedReviewCommentPage>? delayed;
+
+  @override
+  bool get supportsWorkspaceGitHostedReviewPaging => paging;
+
+  @override
+  Future<MobileHostedReviewContent> hostedReviewContent(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+    MobileHostedReviewContentKind kind,
+  ) async {
+    final receipt = contentReceipt(kind);
+    if (kind == .comments) {
+      final groups = receipt['content']! as Map<String, Object?>;
+      groups['conversation'] = {
+        'limited': true,
+        'items': [
+          for (var id = 1; id <= 30; id++) pagedComment('conversation', id),
+        ],
+      };
+      groups['inline'] = {
+        'limited': true,
+        'items': [for (var id = 1; id <= 30; id++) pagedComment('inline', id)],
+      };
+    }
+    return MobileHostedReviewContent.parse(
+      receipt,
+      snapshot: snapshot,
+      review: review,
+      kind: kind,
+    );
+  }
+
+  @override
+  Future<MobileHostedReviewCommentPage> hostedReviewCommentPage(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+    MobileHostedReviewCommentCategory category,
+    int page,
+  ) async {
+    calls.add((category, page));
+    if (category == .inline && failInline) {
+      throw StateError('fixture inline failure');
+    }
+    if (delayed case final value?) return value.future;
+    final items = category == .conversation
+        ? [
+            pagedComment('conversation', 30, body: 'Updated overlap'),
+            pagedComment('conversation', 31),
+          ]
+        : [pagedComment('inline', 31, parent: '1', body: 'Later thread reply')];
+    return MobileHostedReviewCommentPage.parse(
+      pageReceipt(category: category, page: page, items: items),
+      snapshot: snapshot,
+      review: review,
+      category: category,
+      page: page,
+    );
+  }
+}
+
+void pagingTests() {
+  test(
+    'page receipt binds category, number and commits, enforces page limits',
+    () {
+      final snapshot = MobileHostedReviewList.parse(list(), 'ws');
+      final review = snapshot.reviews.single;
+      final raw = pageReceipt(
+        category: .conversation,
+        page: 2,
+        items: [pagedComment('conversation', 31)],
+      );
+      MobileHostedReviewCommentPage parse(Map<String, Object?> value) =>
+          MobileHostedReviewCommentPage.parse(
+            value,
+            snapshot: snapshot,
+            review: review,
+            category: .conversation,
+            page: 2,
+          );
+      expect(parse(raw).items.single.id, '31');
+      for (final invalid in [
+        {...raw, 'category': 'inline'},
+        {...raw, 'page': 3},
+        {...raw, 'headSha': 'c' * 40},
+        {...raw, 'hasMore': true},
+        {
+          ...raw,
+          'items': [
+            pagedComment('conversation', 31),
+            pagedComment('conversation', 31),
+          ],
+        },
+      ]) {
+        expect(() => parse(invalid), throwsFormatException);
+      }
+      final capped = pageReceipt(
+        category: .conversation,
+        page: 50,
+        items: [
+          for (var id = 1; id <= 30; id++) pagedComment('conversation', id),
+        ],
+      );
+      expect(
+        MobileHostedReviewCommentPage.parse(
+          capped,
+          snapshot: snapshot,
+          review: review,
+          category: .conversation,
+          page: 50,
+        ).capped,
+        true,
+      );
+    },
+  );
+
+  test('independent category pages retain successful results and deduplicate overlaps', () async {
+    final snapshot = MobileHostedReviewList.parse(list(), 'ws');
+    final review = snapshot.reviews.single;
+    final client = _PagingClient()..failInline = true;
+    final initial = await client.hostedReviewContent(
+      snapshot,
+      review,
+      .comments,
+    );
+    final pager = MobileHostedReviewCommentPager(
+      client: client,
+      snapshot: snapshot,
+      review: review,
+      initial: initial,
+    );
+    final errors = <Object>[];
+    void onError(Object error, StackTrace stack) => errors.add(error);
+    await pager.loadMore(null, onError: onError);
+    expect(client.calls, [
+      (MobileHostedReviewCommentCategory.conversation, 2),
+      (MobileHostedReviewCommentCategory.inline, 2),
+    ]);
+    expect(errors.length, 1);
+    expect(
+      pager.comments.where((row) => row.kind == 'conversation').length,
+      31,
+    );
+    expect(
+      pager.comments
+          .singleWhere((row) => row.kind == 'conversation' && row.id == '30')
+          .body,
+      'Updated overlap',
+    );
+    expect(pager.hasMore(.conversation), false);
+    expect(pager.failed, {MobileHostedReviewCommentCategory.inline});
+    expect(pager.nextPage(.inline), 2);
+    client.failInline = false;
+    await pager.loadMore(null, onError: onError);
+    expect(client.calls.last, (MobileHostedReviewCommentCategory.inline, 2));
+    expect(pager.hasMore(null), false);
+    expect(pager.failed, isEmpty);
+    final grouped = groupHostedReviewThreads(pager.comments);
+    expect(grouped.first.id, '1');
+    expect(grouped[1].body, 'Later thread reply');
+    expect(grouped.length, 31);
+  });
+
+  test('pager blocks duplicate concurrent loads and keeps separate owners isolated', () async {
+    final snapshot = MobileHostedReviewList.parse(list(), 'ws');
+    final review = snapshot.reviews.single;
+    final client = _PagingClient();
+    final initial = await client.hostedReviewContent(
+      snapshot,
+      review,
+      .comments,
+    );
+    final owner = MobileHostedReviewCommentPager(
+      client: client,
+      snapshot: snapshot,
+      review: review,
+      initial: initial,
+    );
+    final pending = Completer<MobileHostedReviewCommentPage>();
+    client.delayed = pending;
+    final loading = owner.loadMore(
+      .conversation,
+      onError: (error, stack) => fail('$error'),
+    );
+    expect(owner.busy, true);
+    await owner.loadMore(
+      .conversation,
+      onError: (error, stack) => fail('$error'),
+    );
+    expect(client.calls.length, 1);
+    final refreshed = MobileHostedReviewCommentPager(
+      client: client,
+      snapshot: snapshot,
+      review: review,
+      initial: initial,
+    );
+    pending.complete(
+      MobileHostedReviewCommentPage.parse(
+        pageReceipt(
+          category: .conversation,
+          page: 2,
+          items: [pagedComment('conversation', 31)],
+        ),
+        snapshot: snapshot,
+        review: review,
+        category: .conversation,
+        page: 2,
+      ),
+    );
+    await loading;
+    expect(
+      owner.comments.any((row) => row.kind == 'conversation' && row.id == '31'),
+      true,
+    );
+    expect(refreshed.comments.any((row) => row.id == '31'), false);
+  });
+
+  testWidgets(
+    'filter comments, load another page, group inline replies, refresh',
+    (tester) async {
+      final client = _PagingClient();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MobileHostedReviewBrowser(client: client, workspaceId: 'ws'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#7 Review title'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review Comments'));
+      await tester.pumpAndSettle();
+      expect(find.text('60 Loaded Comments'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Conversation'));
+      await tester.pumpAndSettle();
+      expect(find.text('30 Loaded Comments'), findsOneWidget);
+      await tester.tap(find.text('Load More Comments'));
+      await tester.pumpAndSettle();
+      expect(client.calls.single, (
+        MobileHostedReviewCommentCategory.conversation,
+        2,
+      ));
+      expect(find.text('31 Loaded Comments'), findsOneWidget);
+      expect(find.text('Load More Comments'), findsNothing);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Inline'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load More Comments'));
+      await tester.pumpAndSettle();
+      expect(client.calls.last, (MobileHostedReviewCommentCategory.inline, 2));
+      expect(find.text('31 Loaded Comments'), findsOneWidget);
+      expect(find.text('Later thread reply'), findsOneWidget);
+      await tester.tap(find.byTooltip('Refresh Pull Requests'));
+      await tester.pumpAndSettle();
+      expect(find.text('30 Loaded Comments'), findsOneWidget);
+      expect(find.text('Load More Comments'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'old Host discloses first page limit and sends no paging request',
+    (tester) async {
+      final client = _PagingClient(paging: false);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MobileHostedReviewBrowser(client: client, workspaceId: 'ws'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#7 Review title'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review Comments'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Update the Host to load more'),
+        findsOneWidget,
+      );
+      expect(find.text('Load More Comments'), findsNothing);
+      expect(client.calls, isEmpty);
+    },
+  );
 }

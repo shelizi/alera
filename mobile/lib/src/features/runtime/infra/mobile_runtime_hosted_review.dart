@@ -1,7 +1,10 @@
 part of 'mobile_runtime_client.dart';
 
 mixin MobileRuntimeHostedReviewRequests
-    implements MobileHostedReviewClient, MobileHostedReviewCommentClient {
+    implements
+        MobileHostedReviewClient,
+        MobileHostedReviewCommentClient,
+        MobileHostedReviewCommentPageClient {
   Set<String> get runtimeCapabilities;
   Future<Map<String, Object?>> requestMap(
     String type, [
@@ -110,5 +113,53 @@ mixin MobileRuntimeHostedReviewRequests
       const Duration(seconds: 90),
     );
     return submission.parseReceipt(result);
+  }
+
+  @override
+  bool get supportsWorkspaceGitHostedReviewPaging =>
+      supportsWorkspaceGitHostedReviewContent &&
+      runtimeCapabilities.contains(
+        mobileWorkspaceGitHostedReviewPagingCapability,
+      );
+
+  @override
+  Future<MobileHostedReviewCommentPage> hostedReviewCommentPage(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+    MobileHostedReviewCommentCategory category,
+    int page,
+  ) async {
+    if (!supportsWorkspaceGitHostedReviewPaging) {
+      throw UnsupportedError('Update the Host for comment pagination.');
+    }
+    if (page < 2 ||
+        page > mobileHostedReviewMaximumPage ||
+        review.baseSha == null ||
+        (review.number != snapshot.linkedNumber &&
+            !snapshot.reviews.any((entry) => entry.number == review.number)) ||
+        review.url !=
+            'https://github.com/${snapshot.repository}/pull/${review.number}') {
+      throw const FormatException('Refresh the selected pull request.');
+    }
+    final result = await requestMap(
+      'mobile.workspaceGit.hostedReviewCommentPage',
+      {
+        'workspaceId': snapshot.workspaceId,
+        'expectedRepository': snapshot.repository,
+        'number': review.number,
+        'baseSha': review.baseSha,
+        'headSha': review.headSha,
+        'category': category.name,
+        'page': page,
+      },
+      const Duration(seconds: 90),
+    );
+    return MobileHostedReviewCommentPage.parse(
+      result,
+      snapshot: snapshot,
+      review: review,
+      category: category,
+      page: page,
+    );
   }
 }

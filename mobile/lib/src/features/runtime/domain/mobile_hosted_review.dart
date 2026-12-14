@@ -302,12 +302,14 @@ final class MobileHostedReviewContent {
     required this.kind,
     required this.limited,
     this.comments = const [],
+    this.moreCommentCategories = const {},
     this.files = const [],
     this.mergeBaseSha,
   });
   final MobileHostedReviewContentKind kind;
   final bool limited;
   final List<MobileHostedReviewComment> comments;
+  final Set<MobileHostedReviewCommentCategory> moreCommentCategories;
   final List<MobileHostedReviewFile> files;
   final String? mergeBaseSha;
 
@@ -340,7 +342,7 @@ final class MobileHostedReviewContent {
         mergeBaseSha: mergeBase,
       );
     }
-    var limited = false;
+    final more = <MobileHostedReviewCommentCategory>{};
     final comments = <MobileHostedReviewComment>[];
     for (final (key, category) in const [
       ('conversation', 'conversation'),
@@ -354,14 +356,17 @@ final class MobileHostedReviewContent {
           .map((row) => MobileHostedReviewComment.parse(row, category))
           .toList();
       if (rows.map((row) => row.id).toSet().length != rows.length) _invalid();
-      limited = _bool(group['limited']) || limited;
+      if (_bool(group['limited'])) {
+        more.add(MobileHostedReviewCommentCategory.values.byName(category));
+      }
       comments.addAll(rows);
     }
     comments.sort((a, b) => a.createdAt.compareTo(b.createdAt));
     return MobileHostedReviewContent._(
       kind: kind,
-      limited: limited,
+      limited: more.isNotEmpty,
       comments: List.unmodifiable(comments),
+      moreCommentCategories: Set.unmodifiable(more),
     );
   }
 }
@@ -435,5 +440,87 @@ abstract interface class MobileHostedReviewCommentClient {
   bool get supportsWorkspaceGitHostedReviewComment;
   Future<MobileHostedReviewComment> submitHostedReviewComment(
     MobileHostedReviewCommentSubmission submission,
+  );
+}
+
+const mobileWorkspaceGitHostedReviewPagingCapability =
+    'mobileWorkspaceGitHostedReviewPagingV1';
+const mobileHostedReviewMaximumPage = 50;
+
+enum MobileHostedReviewCommentCategory {
+  conversation,
+  review,
+  inline;
+
+  String get label => switch (this) {
+    conversation => 'Conversation',
+    review => 'Reviews',
+    inline => 'Inline',
+  };
+}
+
+final class MobileHostedReviewCommentPage {
+  const MobileHostedReviewCommentPage._({
+    required this.category,
+    required this.page,
+    required this.items,
+    required this.hasMore,
+    required this.capped,
+  });
+  final MobileHostedReviewCommentCategory category;
+  final int page;
+  final List<MobileHostedReviewComment> items;
+  final bool hasMore, capped;
+
+  factory MobileHostedReviewCommentPage.parse(
+    Map<String, Object?> value, {
+    required MobileHostedReviewList snapshot,
+    required MobileHostedReview review,
+    required MobileHostedReviewCommentCategory category,
+    required int page,
+  }) {
+    if (page < 2 ||
+        page > mobileHostedReviewMaximumPage ||
+        review.baseSha == null ||
+        value['workspaceId'] != snapshot.workspaceId ||
+        value['repository'] != snapshot.repository ||
+        value['number'] != review.number ||
+        value['baseSha'] != review.baseSha ||
+        value['headSha'] != review.headSha ||
+        value['category'] != category.name ||
+        value['page'] != page) {
+      _invalid();
+    }
+    final raw = value['items'];
+    if (raw is! List || raw.length > 30) _invalid();
+    final items = raw
+        .map((row) => MobileHostedReviewComment.parse(row, category.name))
+        .toList();
+    if (items.map((row) => row.id).toSet().length != items.length) _invalid();
+    final hasMore = _bool(value['hasMore']);
+    final capped = _bool(value['capped']);
+    if (hasMore !=
+            (items.length == 30 && page < mobileHostedReviewMaximumPage) ||
+        capped !=
+            (items.length == 30 && page == mobileHostedReviewMaximumPage)) {
+      _invalid();
+    }
+    return MobileHostedReviewCommentPage._(
+      category: category,
+      page: page,
+      items: List.unmodifiable(items),
+      hasMore: hasMore,
+      capped: capped,
+    );
+  }
+}
+
+abstract interface class MobileHostedReviewCommentPageClient {
+  bool get supportsWorkspaceGitHostedReviewPaging;
+  Future<MobileHostedReviewCommentPage> hostedReviewCommentPage(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+    MobileHostedReviewCommentCategory category,
+    int page,
   );
 }

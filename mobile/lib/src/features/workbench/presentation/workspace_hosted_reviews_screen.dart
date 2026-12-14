@@ -3,6 +3,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_actions.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_pager.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_hosted_review_comment_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -65,6 +66,9 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   MobileHostedReviewContentKind? _contentKind;
   int? _selectedFile;
   MobileHostedReviewCommentActions? _commentActions;
+  MobileHostedReviewCommentPager? _commentPager;
+  MobileHostedReviewCommentCategory? _commentFilter;
+  int _contentGeneration = 0;
   bool _composingComment = false;
   bool get _commentBusy =>
       _composingComment || (_commentActions?.busy ?? false);
@@ -117,6 +121,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       _contentKind = kind;
       _selectedFile = null;
       if (kind == .comments) {
+        _commentFilter = null;
         final client = widget.client;
         final port = client is MobileHostedReviewCommentClient
             ? client as MobileHostedReviewCommentClient
@@ -144,17 +149,50 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
     MobileHostedReview review,
     MobileHostedReviewContentKind kind,
   ) async {
+    final generation = ++_contentGeneration;
+    _commentPager = null;
     final owner = _commentActions;
     final wasUnconfirmed = owner?.unconfirmedDraft != null;
+    final snapshot = _selectedList!;
     final value = await _logged(
-      widget.client.hostedReviewContent(_selectedList!, review, kind),
+      widget.client.hostedReviewContent(snapshot, review, kind),
     );
+    if (!mounted || generation != _contentGeneration) return value;
+    final client = widget.client;
+    if (kind == .comments && client is MobileHostedReviewCommentPageClient) {
+      final port = client as MobileHostedReviewCommentPageClient;
+      if (port.supportsWorkspaceGitHostedReviewPaging) {
+        _commentPager = MobileHostedReviewCommentPager(
+          client: port,
+          snapshot: snapshot,
+          review: review,
+          initial: value,
+        );
+      }
+    }
     if (kind == .comments &&
         wasUnconfirmed &&
         identical(owner, _commentActions)) {
       owner?.discussionRefreshed();
     }
     return value;
+  }
+
+  Future<void> _loadMoreComments() async {
+    final pager = _commentPager;
+    if (pager == null || pager.busy || _commentBusy) return;
+    final future = pager.loadMore(
+      _commentFilter,
+      onError: (error, stack) {
+        _logger.warning('Hosted review page failed', error.runtimeType, stack);
+      },
+    );
+    setState(() {});
+    try {
+      await future;
+    } finally {
+      if (mounted && identical(pager, _commentPager)) setState(() {});
+    }
   }
 
   Future<void> _composeComment({MobileHostedReviewComment? parent}) async {
@@ -220,6 +258,9 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
     }
     if (_content != null) {
       setState(() {
+        _contentGeneration++;
+        _commentPager = null;
+        _commentFilter = null;
         _content = null;
         _contentKind = null;
         _contentReview = null;
@@ -515,7 +556,15 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       );
     }
     final actions = _commentActions;
-    final comments = actions?.mergeVisible(value.comments) ?? value.comments;
+    final pager = _commentPager;
+    final remote = pager?.comments ?? value.comments;
+    final all = actions?.mergeVisible(remote) ?? remote;
+    final filter = _commentFilter;
+    final comments = filter == .inline
+        ? groupHostedReviewThreads(all)
+        : all
+              .where((item) => filter == null || item.kind == filter.name)
+              .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -550,17 +599,61 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
               ],
             ),
           ),
-        if (value.limited)
-          const Padding(
-            padding: AleraTokens.contentPadding,
-            child: Text(
-              'Showing the first 30 entries of each comment category.',
-            ),
+        Padding(
+          padding: AleraTokens.contentPadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: AleraTokens.space8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('All'),
+                    selected: filter == null,
+                    onSelected: (_) => setState(() => _commentFilter = null),
+                  ),
+                  for (final category
+                      in MobileHostedReviewCommentCategory.values)
+                    ChoiceChip(
+                      label: Text(category.label),
+                      selected: filter == category,
+                      onSelected: (_) =>
+                          setState(() => _commentFilter = category),
+                    ),
+                ],
+              ),
+              Text('${comments.length} Loaded Comments'),
+              if (pager == null && value.limited)
+                const Text(
+                  'Showing the first 30 entries of each comment category. Update the Host to load more.',
+                ),
+              if (pager?.capped == true)
+                const Text(
+                  'Reached the 1,500-entry limit for a comment category.',
+                ),
+              if (pager?.failed.isNotEmpty == true)
+                Text(
+                  'Some comment pages could not be loaded: ${pager!.failed.map((category) => category.label).join(", ")}. Retry to continue.',
+                ),
+              if (pager?.hasMore(filter) == true)
+                OutlinedButton.icon(
+                  onPressed: pager!.busy || _commentBusy
+                      ? null
+                      : _loadMoreComments,
+                  icon: const Icon(Icons.expand_more),
+                  label: Text(
+                    pager.busy ? 'Loading Comments…' : 'Load More Comments',
+                  ),
+                ),
+            ],
           ),
+        ),
+        if (pager?.busy == true) const LinearProgressIndicator(),
         Expanded(
           child: comments.isEmpty
               ? const Center(child: Text('No review comments reported.'))
               : ListView.builder(
+                  key: ValueKey(filter),
                   padding: AleraTokens.contentPadding,
                   itemCount: comments.length,
                   itemBuilder: (context, index) {
@@ -571,6 +664,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                       _ => 'Inline Comment',
                     };
                     return Card(
+                      key: ValueKey((comment.kind, comment.id)),
                       child: Padding(
                         padding: AleraTokens.contentPadding,
                         child: Column(
@@ -591,6 +685,9 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                             if (comment.line == null &&
                                 comment.originalLine != null)
                               Text('Original line: ${comment.originalLine}'),
+                            if (comment.kind == 'inline' &&
+                                comment.replyTo == null)
+                              Text('Thread #${comment.id}'),
                             if (comment.replyTo case final parent?)
                               Text('Reply to #$parent'),
                             const SizedBox(height: AleraTokens.space8),

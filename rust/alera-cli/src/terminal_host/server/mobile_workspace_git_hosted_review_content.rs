@@ -3,6 +3,11 @@ use super::*;
 
 #[path = "mobile_workspace_git_hosted_review_actions.rs"]
 mod actions;
+#[path = "mobile_workspace_git_hosted_review_paging.rs"]
+mod paging;
+pub(super) async fn read_comment_page(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    paging::read(store, payload).await
+}
 pub(super) async fn write_comment(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     actions::write(store, payload).await
 }
