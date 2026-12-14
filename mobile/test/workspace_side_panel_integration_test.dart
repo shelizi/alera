@@ -49,6 +49,8 @@ class _PanelHost extends FakeTerminalClient implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceGitPartialStage => false;
   @override
+  bool get supportsWorkspaceGitHostedReview => false;
+  @override
   bool get supportsWorkspaceContentSearch => true;
   @override
   bool get supportsWorkspaceTextEdit => true;

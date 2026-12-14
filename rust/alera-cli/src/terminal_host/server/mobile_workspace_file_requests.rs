@@ -86,6 +86,8 @@ mod mobile_workspace_git_file_compare;
 mod mobile_workspace_git_blame;
 #[path = "mobile_workspace_git_discard.rs"]
 mod mobile_workspace_git_discard;
+#[path = "mobile_workspace_git_hosted_reviews.rs"]
+mod mobile_workspace_git_hosted_reviews;
 #[path = "mobile_workspace_git_partial_stage.rs"]
 mod mobile_workspace_git_partial_stage;
 #[path = "mobile_workspace_git_ignore.rs"]
@@ -517,6 +519,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch => {
             update_mobile_workspace_git_stage_batch(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitHostedReviews => {
+            mobile_workspace_git_hosted_reviews::read(&runtime_store, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitPartialStageReview | MobileWorkspaceFileOperation::WorkspaceGitPartialStageApply => {
             mobile_workspace_git_partial_stage::handle(client_id, &runtime_store, operation, payload).await

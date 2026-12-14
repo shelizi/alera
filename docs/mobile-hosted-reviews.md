@@ -1,0 +1,7 @@
+# Mobile hosted review browsing
+
+Source Control exposes Pull Requests only when the paired Host advertises `mobileWorkspaceGitHostedReviewV1`. The initial read-only implementation supports the exact registered workspace's github.com origin over ordinary HTTPS or SSH. Other providers, GitHub Enterprise, and non-origin remote selection remain unsupported. The Host uses the existing GitHub CLI authentication; no credential or executable argument is provided by the phone.
+
+The Host lists up to 30 open pull requests, marks same-repository current-branch reviews, and surfaces a previously linked review only if its stored provider, number and URL match the origin. The phone opens a selected or linked number to read its current title, author, branch range, mergeability, description and up to 100 CI checks. Forks are distinguished from same-repository branches. A bounded response, fixed 25-second command timeout, three concurrent read slots, strict repository validation and connection-scoped presentation prevent unbounded reads and stale cross-Host responses. Missing CLI, network/authentication failure and unsupported origins are errors rather than empty lists.
+
+The mobile client verifies the workspace, canonical repository, selected number, URL and head SHA. A changed repository or workspace is rejected. The list and detail query do not modify the repository, linked-review persistence, pull request, or CI state. Review comments, pinned PR diff, GitLab/Azure DevOps and review mutations remain follow-up parity work.

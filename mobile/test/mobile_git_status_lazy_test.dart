@@ -23,6 +23,8 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceGitPartialStage => false;
   @override
+  bool get supportsWorkspaceGitHostedReview => false;
+  @override
   bool get supportsWorkspaceGitStage => true;
   @override
   bool get supportsWorkspaceGitBatch => true;

@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigati
 import 'package:alera_mobile/src/features/runtime/domain/mobile_language_navigation.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_committed_ai_review.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_partial_stage.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_hosted_review.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_integration.dart';
@@ -78,6 +79,7 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_desktop_navigati
 export 'package:alera_mobile/src/features/runtime/domain/mobile_language_navigation.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_committed_ai_review.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_git_partial_stage.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_hosted_review.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_scope.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_history.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_nested_git_integration.dart';
@@ -103,6 +105,7 @@ part 'mobile_runtime_desktop_navigation.dart';
 part 'mobile_runtime_language_navigation.dart';
 part 'mobile_runtime_committed_ai_review.dart';
 part 'mobile_runtime_git_partial_stage.dart';
+part 'mobile_runtime_hosted_review.dart';
 part 'mobile_runtime_nested_git.dart';
 
 final class const MobileRuntimeConflictException({
@@ -135,6 +138,7 @@ class MobileRuntimeClient._(
         MobileRuntimeLanguageNavigationRequests,
         MobileRuntimeCommittedAiReviewRequests,
         MobileRuntimeGitPartialStageRequests,
+        MobileRuntimeHostedReviewRequests,
         MobileRuntimeNestedGitRequests
     implements
         MobileTerminalClient,

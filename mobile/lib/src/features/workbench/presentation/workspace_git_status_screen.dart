@@ -14,6 +14,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_checkout_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_commit_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_sync_screen.dart';
@@ -1088,6 +1089,14 @@ class _WorkspaceGitStatusScreenState
             if(!_selecting && !_busy && source?.supportsWorkingTreeReadingDiff==true)
               MobileWorkingTreeReadingDiffMenu(hostId:widget.hostId,workspaceId:widget.workspaceId,
                 relativePath:null,area:null),
+            if (source?.supportsWorkspaceGitHostedReview == true && !_selecting)
+              IconButton(
+                tooltip: 'Pull Requests',
+                icon: const Icon(Icons.merge_type),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => WorkspaceHostedReviewsScreen(hostId: widget.hostId, workspaceId: widget.workspaceId),
+                )),
+              ),
             if (canHistory && !_selecting)
               IconButton(
                 tooltip: 'Commit History',

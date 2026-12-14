@@ -256,6 +256,7 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitScopeRecoveryApply,
     WorkspaceGitStage,
     WorkspaceGitStageBatch,
+    WorkspaceGitHostedReviews,
     WorkspaceGitPartialStageReview,
     WorkspaceGitPartialStageApply,
     WorkspaceGitBranchList,
@@ -757,6 +758,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.stageBatch" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStageBatch),
+        ),
+        "mobile.workspaceGit.hostedReviews" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitHostedReviews),
         ),
         "mobile.workspaceGit.partialStageReview" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitPartialStageReview),

@@ -1,0 +1,52 @@
+part of 'mobile_runtime_client.dart';
+
+mixin MobileRuntimeHostedReviewRequests implements MobileHostedReviewClient {
+  Set<String> get runtimeCapabilities;
+  Future<Map<String, Object?>> requestMap(
+    String type, [
+    Map<String, Object?> payload = const {},
+    Duration? timeout,
+  ]);
+
+  @override
+  bool get supportsWorkspaceGitHostedReview =>
+      runtimeCapabilities.contains(mobileWorkspaceGitHostedReviewCapability);
+
+  void _requireHostedReview() {
+    if (!supportsWorkspaceGitHostedReview) {
+      throw UnsupportedError('Update the Host for hosted reviews.');
+    }
+  }
+
+  @override
+  Future<MobileHostedReviewList> hostedReviews(String workspaceId) async {
+    _requireHostedReview();
+    final result = await requestMap('mobile.workspaceGit.hostedReviews', {
+      'workspaceId': workspaceId,
+    }, const Duration(seconds: 35));
+    return MobileHostedReviewList.parse(result, workspaceId);
+  }
+
+  @override
+  Future<MobileHostedReviewDetail> hostedReviewDetail(
+    MobileHostedReviewList snapshot,
+    int number,
+  ) async {
+    _requireHostedReview();
+    if (number != snapshot.linkedNumber &&
+        !snapshot.reviews.any((review) => review.number == number)) {
+      throw const FormatException('Select a listed or linked review.');
+    }
+    final result = await requestMap('mobile.workspaceGit.hostedReviews', {
+      'workspaceId': snapshot.workspaceId,
+      'expectedRepository': snapshot.repository,
+      'number': number,
+    }, const Duration(seconds: 35));
+    return MobileHostedReviewDetail.parse(
+      result,
+      workspaceId: snapshot.workspaceId,
+      repository: snapshot.repository,
+      number: number,
+    );
+  }
+}
