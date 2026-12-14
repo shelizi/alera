@@ -1,0 +1,46 @@
+# Management-only TLS gateway. Separate process, listener and certificate.
+# The host publishes 8444 ONLY to loopback. Do not add a public port here.
+{
+	admin off
+	persist_config off
+	auto_https off
+	servers {
+		protocols h1 h2
+		max_header_size 16KiB
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 30s
+		}
+	}
+}
+
+https://:8444 {
+	tls /run/secrets/alera-admin-tls/cert.pem /run/secrets/alera-admin-tls/key.pem
+	# An unmatched hostname must be rejected explicitly, rather than receiving
+	# Caddy's default empty successful response. The backend also validates the
+	# exact authority including the externally published port.
+	@wrongHost not host {$ALERA_WEB_ADMIN_DOMAIN}
+	handle @wrongHost {
+		respond 403
+	}
+	# Allow only the explicitly reviewed management assets and API routes.
+	@management path / /app.css /app.js /sw.js /manifest.webmanifest /icon.svg /icon-192.png /icon-512.png /api/login /api/logout /api/status /api/history /api/accounts /api/accounts/*/devices /api/accounts/*/policy /api/accounts/*/password /api/accounts/*/revoke /api/accounts/*/device-revoke /api/backups /api/backups/action /api/settings /api/audit /api/database /api/database/preflight /api/maintenance /api/maintenance/cancel
+	handle @management {
+		request_body {
+			max_size 16384
+		}
+		header -Server
+		header Strict-Transport-Security "max-age=86400"
+		reverse_proxy 127.0.0.1:6770 {
+			# Preserve original Host and Origin for the Rust auth guard.
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 120s
+			}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

@@ -129,7 +129,10 @@ pub(super) fn inventory_from_env(source: &Path) -> anyhow::Result<serde_json::Va
     let Some(root) = super::optional_value("ALERA_SQLITE_BACKUP_DIR")? else {
         return Ok(serde_json::json!({"configured":false,"snapshots":[]}));
     };
-    inventory(source, Path::new(&root), Policy::from_env()?)
+    let mut value = inventory(source, Path::new(&root), Policy::from_env()?)?;
+    value["enabled"] =
+        serde_json::json!(super::settings::number("ALERA_SQLITE_BACKUP_ENABLED")? == 1);
+    Ok(value)
 }
 
 fn inventory(source: &Path, root: &Path, policy: Policy) -> anyhow::Result<serde_json::Value> {
@@ -172,6 +175,16 @@ fn inventory(source: &Path, root: &Path, policy: Policy) -> anyhow::Result<serde
         "maxBytes":policy.max_bytes,
         "snapshots":rows,
     }))
+}
+
+pub(super) fn resolve_snapshot(source: &Path, id: &str) -> anyhow::Result<PathBuf> {
+    ensure!(snapshot_time(id).is_some(), "invalid snapshot identifier");
+    let root = super::optional_value("ALERA_SQLITE_BACKUP_DIR")?
+        .context("scheduled backup directory not configured")?;
+    let (_, managed) = managed_directory(source, Path::new(&root))?;
+    validate_private_directory(&managed)?;
+    let snapshot = completed(&managed.join(id))?.context("snapshot not found or incomplete")?;
+    Ok(snapshot.directory.join(DATABASE))
 }
 
 fn list_snapshots(managed: &Path) -> anyhow::Result<Vec<Snapshot>> {
@@ -242,6 +255,9 @@ fn completed(directory: &Path) -> anyhow::Result<Option<Snapshot>> {
 
 impl Schedule {
     pub(super) fn from_env(source: &Path) -> anyhow::Result<Option<Self>> {
+        if super::settings::number("ALERA_SQLITE_BACKUP_ENABLED")? == 0 {
+            return Ok(None);
+        }
         let Some(root) = super::optional_value("ALERA_SQLITE_BACKUP_DIR")? else {
             return Ok(None);
         };

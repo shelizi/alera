@@ -68,8 +68,19 @@ pub(crate) async fn add<R: CredentialRepository>(
 ) -> anyhow::Result<Uuid> {
     let login =
         normalize_login(login).ok_or_else(|| anyhow::anyhow!("invalid local login email"))?;
+    let (salt, hash) = derive_new(password).await?;
+    let account = Uuid::new_v4();
+    store.insert(account, &login, &salt, &hash).await?;
+    Ok(account)
+}
+
+pub(crate) async fn derive_new(password: String) -> anyhow::Result<([u8; 32], [u8; 32])> {
     ensure!(valid_password(&password), "password must have at least 12 characters and at most 1024 UTF-8 bytes; no control characters");
-    let (salt, hash) = tokio::task::spawn_blocking(move || {
+    let permit = KDF_SLOTS
+        .try_acquire()
+        .map_err(|_| anyhow::anyhow!("credential service busy"))?;
+    Ok(tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let mut salt = [0u8; 32];
         UnwrapErr(SysRng).fill_bytes(&mut salt);
         let mut hash = [0u8; 32];
@@ -82,10 +93,7 @@ pub(crate) async fn add<R: CredentialRepository>(
         );
         (salt, hash)
     })
-    .await?;
-    let account = Uuid::new_v4();
-    store.insert(account, &login, &salt, &hash).await?;
-    Ok(account)
+    .await?)
 }
 
 pub(crate) async fn has_live_accounts<R: CredentialRepository>(store: &R) -> anyhow::Result<bool> {

@@ -129,7 +129,46 @@ pub(crate) struct LivePeers {
     pub(crate) byte_limit: usize,
 }
 
+pub(crate) fn presence_key(account: Uuid, kind: &str, id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(b"alera-private-presence-v1\0");
+    hash.update(account.as_bytes());
+    hash.update(kind.as_bytes());
+    hash.update([0]);
+    hash.update(id.as_bytes());
+    hex::encode(hash.finalize())
+}
+
 impl MobileRelay {
+    // Hashed identity references only; never keys, grants or payloads.
+    pub(crate) fn presence_keys(&self) -> Result<Vec<String>, RelayError> {
+        let state = self.0.state.lock().map_err(|_| RelayError::Busy)?;
+        let live = |peer: &Peer| peer.live() && matches!(*peer.life.borrow(), Status::Live(_));
+        let mut keys = Vec::new();
+        for group in state.groups.values() {
+            if !live(&group.runtime) {
+                continue;
+            }
+            let peers = std::iter::once(&group.runtime)
+                .chain(group.mobiles.values().filter(|peer| live(peer)));
+            for peer in peers {
+                let identity = &peer.identity;
+                keys.push(presence_key(
+                    identity.account,
+                    match identity.role {
+                        Role::Runtime => "runtime",
+                        Role::Mobile => "mobile",
+                    },
+                    &identity.client,
+                ));
+            }
+        }
+        keys.sort_unstable();
+        keys.dedup();
+        Ok(keys)
+    }
+
     pub(crate) fn new() -> Self {
         Self(Arc::new(Inner {
             state: Mutex::new(State::default()),

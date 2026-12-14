@@ -47,6 +47,14 @@ mod diagnostics_overview;
 mod resource_health;
 #[path = "private_backup_health.rs"]
 mod backup_health;
+#[path = "private_web_admin.rs"]
+mod web_admin;
+#[path = "private_settings.rs"]
+mod settings;
+#[path = "private_offline_fence.rs"]
+mod offline_fence;
+#[path = "private_maintenance_jobs.rs"]
+mod maintenance_jobs;
 use storage::PrivateStore;
 
 const HELP: &str = "alera-cloud private init
@@ -57,6 +65,12 @@ alera-cloud private dashboard <new-html-path>
 alera-cloud private watch (local live terminal)
 alera-cloud private backups
 alera-cloud private manage (local interactive terminal)
+alera-cloud private web-admin (separate operator HTTP listener)
+alera-cloud private maintenance-init (initialize opt-in offline fence)
+alera-cloud private maintenance-status (observational fence status)
+alera-cloud private maintenance-job-status (durable job state, including offline)
+alera-cloud private maintenance-run <job-uuid> confirm-offline-backed-up
+alera-cloud private maintenance-review <job-uuid> confirm-reviewed
 alera-cloud private account-add <email> <google|github> <provider-subject>
 alera-cloud private local-account-add <email> (password from stdin)
 alera-cloud private account-link <account-uuid> <google|github> <provider-subject>
@@ -124,6 +138,9 @@ fn secret_from_sources(
 }
 
 fn optional_value(name: &str) -> anyhow::Result<Option<String>> {
+    if let Some(value) = settings::startup_value(name) {
+        return Ok(Some(value));
+    }
     match env::var(name) {
         Ok(value) => Ok(Some(value).filter(|value| !value.is_empty())),
         Err(env::VarError::NotPresent) => Ok(None),
@@ -257,7 +274,8 @@ async fn serve<S: PrivateStore>(
         &configured_secret("ALERA_SIGNING_SEED_B64URL")?
             .context("ALERA_SIGNING_SEED_B64URL or its _FILE is required")?,
     )?);
-    let tokens = TokenService::new(signer, issuer, "alera-cloud".into());
+    let tokens = TokenService::new(signer, issuer, "alera-cloud".into())
+        .with_private_access_lifetime(settings::number("ALERA_PRIVATE_ACCESS_TOKEN_SECONDS")? as i64)?;
     let mut providers: Vec<Arc<dyn OAuthProvider>> = Vec::new();
     for (kind, id, secret) in [
         (
@@ -298,7 +316,8 @@ async fn serve<S: PrivateStore>(
         Some("local") => true,
         Some(_) => bail!("ALERA_PRIVATE_PROXY_SOURCE must be direct or local"),
     };
-    let monitor = crate::mcp_websocket::RelayMonitor::new(64);
+    let monitor = crate::mcp_websocket::RelayMonitor::new(settings::number("ALERA_PRIVATE_SOCKET_LIMIT")? as usize)
+        .with_idle_limit(Duration::from_secs(settings::number("ALERA_PRIVATE_IDLE_SECONDS")?));
     let app = store.router(
         tokens,
         OAuthProviderRegistry::new(providers),
@@ -317,7 +336,7 @@ async fn serve<S: PrivateStore>(
     let backup_task = backup_schedule.map(backup_schedule::Schedule::spawn);
     tracing::info!(address=%listener.local_addr()?, storage=store.driver().as_str(), "Alera private server listening");
     let listener =
-        crate::private_listener::BoundedListener::new(listener, crate::private_listener::TCP_LIMIT);
+        crate::private_listener::BoundedListener::new(listener, settings::number("ALERA_PRIVATE_TCP_LIMIT")? as usize);
     let result = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<crate::private_listener::PrivatePeer>(),
@@ -449,6 +468,38 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     }
     let selection = StartupSelection::from_env(true)?;
     selection.require_supported()?;
+    settings::startup()?;
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["maintenance-job-status"] => {
+            let report = match maintenance_jobs::Queue::from_env()? {
+                Some(queue) => queue.status()?,
+                None => json!({"enabled":false,"job":null}),
+            };
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+        ["maintenance-run", id, "confirm-offline-backed-up"] => {
+            let queue = maintenance_jobs::Queue::from_env()?.context("maintenance fence required")?;
+            let report = queue.run(selection.driver, account_id(id)?).await?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+        ["maintenance-review", id, "confirm-reviewed"] => {
+            let queue = maintenance_jobs::Queue::from_env()?.context("maintenance fence required")?;
+            let report = queue.review(account_id(id)?)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+        [command, ..] if matches!(*command,"maintenance-run"|"maintenance-review"|"maintenance-job-status") => {
+            bail!("invalid maintenance command or confirmation; see private help");
+        }
+        _ => {}
+    }
+    if matches!(args.as_slice(), [command] if command == "maintenance-init" || command == "maintenance-status") {
+        let report=if args[0]=="maintenance-init" { offline_fence::initialize()? } else { offline_fence::status()? };
+        println!("{}",serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["history"] => {
             let report = live_diagnostics::history_from_env(selection.driver, chrono::Utc::now().timestamp());
@@ -463,6 +514,9 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
         ["watch"] => return diagnostics_overview::watch(selection.driver).await,
         _ => {}
     }
+    // Hold this guard until the command finishes and its store closes.
+    let exclusive = matches!(args.first().map(String::as_str), Some("migrate-from-sqlite" | "migrate-from-postgres" | "restore-sqlite"));
+    let _maintenance_guard = offline_fence::acquire(exclusive)?;
     if matches!(args.as_slice(), [command] if command == "status" || command == "backups") {
         let report = read_only_report(selection.driver, &args[0]).await?;
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -608,6 +662,8 @@ async fn run_with_store<S: PrivateStore>(
         serve(store.clone(), schedule).await
     } else if matches!(args,[command] if command=="manage") {
         admin_console::run(&store).await
+    } else if matches!(args,[command] if command=="web-admin") {
+        web_admin::serve(store.clone()).await
     } else {
         admin(&store, args).await.and_then(|value| {
             println!("{}", serde_json::to_string_pretty(&value)?);

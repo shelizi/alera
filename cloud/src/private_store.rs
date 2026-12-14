@@ -78,7 +78,9 @@ pub(super) async fn sqlite_overview(
 }
 
 #[async_trait]
-pub(super) trait PrivateStore: CredentialRepository + Clone + Send + Sync + 'static {
+pub(super) trait PrivateStore:
+    CredentialRepository + super::migration::MigrationSource + Clone + Send + Sync + 'static
+{
     fn driver(&self) -> DatabaseDriver;
     async fn overview(&self, now: i64) -> anyhow::Result<Overview>;
     async fn set_reviewed_policy(
@@ -97,6 +99,18 @@ pub(super) trait PrivateStore: CredentialRepository + Clone + Send + Sync + 'sta
     ) -> anyhow::Result<()>;
     async fn link(&self, account: Uuid, provider: &str, subject: &str) -> anyhow::Result<()>;
     async fn accounts(&self) -> anyhow::Result<Vec<AccountRow>>;
+    async fn local_accounts(&self) -> anyhow::Result<Vec<String>>;
+    async fn reset_local_password(
+        &self,
+        account: Uuid,
+        salt: &[u8],
+        hash: &[u8],
+    ) -> anyhow::Result<()>;
+    async fn device_login_counts(
+        &self,
+        account: Uuid,
+        now: i64,
+    ) -> anyhow::Result<Vec<(String, String, i64)>>;
     async fn devices(&self, account: Uuid) -> anyhow::Result<Vec<DeviceRow>>;
     async fn set_device_policy(
         &self,
@@ -164,6 +178,38 @@ fn reviewed_policy(
 
 #[async_trait]
 impl PrivateStore for SqliteStore {
+    async fn local_accounts(&self) -> anyhow::Result<Vec<String>> {
+        Ok(
+            sqlx::query_scalar("SELECT account_id FROM local_credentials")
+                .fetch_all(self.pool())
+                .await?,
+        )
+    }
+    async fn reset_local_password(
+        &self,
+        account: Uuid,
+        salt: &[u8],
+        hash: &[u8],
+    ) -> anyhow::Result<()> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let now = chrono::Utc::now().timestamp();
+        let updated=sqlx::query("UPDATE local_credentials SET salt=?,password_hash=? WHERE account_id=? AND EXISTS(SELECT 1 FROM accounts WHERE id=local_credentials.account_id AND revoked_at IS NULL)")
+            .bind(salt).bind(hash).bind(account.to_string()).execute(&mut *tx).await?;
+        anyhow::ensure!(
+            updated.rows_affected() == 1,
+            "active local credential not found"
+        );
+        sqlx::query("UPDATE refresh_token_families SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL").bind(now).bind(account.to_string()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    async fn device_login_counts(
+        &self,
+        account: Uuid,
+        now: i64,
+    ) -> anyhow::Result<Vec<(String, String, i64)>> {
+        Ok(sqlx::query_as("SELECT f.client_kind,f.client_id,COUNT(*) FROM refresh_token_families f JOIN accounts a ON a.id=f.account_id JOIN relay_devices d ON d.account_id=f.account_id AND d.kind=f.client_kind AND d.id=f.client_id WHERE f.account_id=? AND a.revoked_at IS NULL AND d.revoked_at IS NULL AND f.revoked_at IS NULL AND f.absolute_expires_at>? AND EXISTS(SELECT 1 FROM refresh_tokens t WHERE t.family_id=f.id AND t.used_at IS NULL AND t.inactivity_expires_at>?) GROUP BY f.client_kind,f.client_id").bind(account.to_string()).bind(now).bind(now).fetch_all(self.pool()).await?)
+    }
     fn driver(&self) -> DatabaseDriver {
         DatabaseDriver::Sqlite
     }
@@ -293,6 +339,38 @@ impl PrivateStore for SqliteStore {
 
 #[async_trait]
 impl PrivateStore for PrivatePostgresStore {
+    async fn local_accounts(&self) -> anyhow::Result<Vec<String>> {
+        Ok(
+            sqlx::query_scalar("SELECT account_id FROM local_credentials")
+                .fetch_all(self.pool())
+                .await?,
+        )
+    }
+    async fn reset_local_password(
+        &self,
+        account: Uuid,
+        salt: &[u8],
+        hash: &[u8],
+    ) -> anyhow::Result<()> {
+        let mut tx = self.write().await?;
+        let now = chrono::Utc::now().timestamp();
+        let updated=sqlx::query("UPDATE local_credentials SET salt=$1,password_hash=$2 WHERE account_id=$3 AND EXISTS(SELECT 1 FROM accounts WHERE id=local_credentials.account_id AND revoked_at IS NULL)")
+            .bind(salt).bind(hash).bind(account.to_string()).execute(&mut *tx).await?;
+        anyhow::ensure!(
+            updated.rows_affected() == 1,
+            "active local credential not found"
+        );
+        sqlx::query("UPDATE refresh_token_families SET revoked_at=$1 WHERE account_id=$2 AND revoked_at IS NULL").bind(now).bind(account.to_string()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    async fn device_login_counts(
+        &self,
+        account: Uuid,
+        now: i64,
+    ) -> anyhow::Result<Vec<(String, String, i64)>> {
+        Ok(sqlx::query_as("SELECT f.client_kind,f.client_id,COUNT(*) FROM refresh_token_families f JOIN accounts a ON a.id=f.account_id JOIN relay_devices d ON d.account_id=f.account_id AND d.kind=f.client_kind AND d.id=f.client_id WHERE f.account_id=$1 AND a.revoked_at IS NULL AND d.revoked_at IS NULL AND f.revoked_at IS NULL AND f.absolute_expires_at>$2 AND EXISTS(SELECT 1 FROM refresh_tokens t WHERE t.family_id=f.id AND t.used_at IS NULL AND t.inactivity_expires_at>$2) GROUP BY f.client_kind,f.client_id").bind(account.to_string()).bind(now).fetch_all(self.pool()).await?)
+    }
     fn driver(&self) -> DatabaseDriver {
         DatabaseDriver::Postgres
     }

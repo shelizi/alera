@@ -1,0 +1,168 @@
+# Opt-in Web Admin for SQLite. Also use private.admin.postgres.yml with the
+# existing private.postgres.yml for PostgreSQL. Requires Compose v2.24.4+.
+# The management HTTPS port is always published on the host loopback only.
+# Do not publish 6770 or attach this namespace to an untrusted network.
+x-admin-settings: &admin-settings
+  ALERA_WEB_ADMIN_STATE_DIR: /var/lib/alera-admin
+  ALERA_PRIVATE_MAINTENANCE_FENCE: "${ALERA_PRIVATE_MAINTENANCE_FENCE:-0}"
+  ALERA_PRIVATE_DIAGNOSTICS_DIR: /var/lib/alera-diagnostics
+  ALERA_PRIVATE_HISTORY_SAMPLES: "${ALERA_PRIVATE_HISTORY_SAMPLES:-1440}"
+  ALERA_PRIVATE_TCP_LIMIT: "${ALERA_PRIVATE_TCP_LIMIT:-128}"
+  ALERA_PRIVATE_SOCKET_LIMIT: "${ALERA_PRIVATE_SOCKET_LIMIT:-64}"
+  ALERA_PRIVATE_IDLE_SECONDS: "${ALERA_PRIVATE_IDLE_SECONDS:-40}"
+  ALERA_PRIVATE_ACCESS_TOKEN_SECONDS: "${ALERA_PRIVATE_ACCESS_TOKEN_SECONDS:-900}"
+  ALERA_PRIVATE_ALERT_SOCKET_PERCENT: "${ALERA_PRIVATE_ALERT_SOCKET_PERCENT:-80}"
+  ALERA_PRIVATE_ALERT_QUEUE_PERCENT: "${ALERA_PRIVATE_ALERT_QUEUE_PERCENT:-80}"
+  ALERA_PRIVATE_ALERT_REJECTED_PER_MINUTE: "${ALERA_PRIVATE_ALERT_REJECTED_PER_MINUTE:-10}"
+  ALERA_PRIVATE_ALERT_WRITE_FAILURES_PER_MINUTE: "${ALERA_PRIVATE_ALERT_WRITE_FAILURES_PER_MINUTE:-3}"
+  ALERA_PRIVATE_ALERT_RENEWAL_FAILURES_PER_MINUTE: "${ALERA_PRIVATE_ALERT_RENEWAL_FAILURES_PER_MINUTE:-3}"
+  ALERA_PRIVATE_ALERT_CPU_PERCENT: "${ALERA_PRIVATE_ALERT_CPU_PERCENT:-200}"
+  ALERA_PRIVATE_ALERT_RESIDENT_MIB: "${ALERA_PRIVATE_ALERT_RESIDENT_MIB:-512}"
+  ALERA_PRIVATE_ALERT_DISK_FREE_MIB: "${ALERA_PRIVATE_ALERT_DISK_FREE_MIB:-512}"
+  ALERA_SQLITE_BACKUP_ENABLED: "${ALERA_SQLITE_BACKUP_ENABLED:-1}"
+  ALERA_SQLITE_BACKUP_INTERVAL_HOURS: "${ALERA_SQLITE_BACKUP_INTERVAL_HOURS:-24}"
+  ALERA_SQLITE_BACKUP_KEEP: "${ALERA_SQLITE_BACKUP_KEEP:-7}"
+  ALERA_SQLITE_BACKUP_MAX_AGE_DAYS: "${ALERA_SQLITE_BACKUP_MAX_AGE_DAYS:-30}"
+  ALERA_SQLITE_BACKUP_MAX_MIB: "${ALERA_SQLITE_BACKUP_MAX_MIB:-2048}"
+  ALERA_SQLITE_BACKUP_DIR: /var/lib/alera-backups
+
+services:
+  cloud:
+    environment:
+      <<: *admin-settings
+    volumes:
+      - type: bind
+        source: ./private-admin-state
+        target: /var/lib/alera-admin
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./private-diagnostics
+        target: /var/lib/alera-diagnostics
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./private-backups
+        target: /var/lib/alera-backups
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${ALERA_WEB_ADMIN_HTTPS_PORT:-18443}:8444/tcp"
+
+  web-admin:
+    image: alera-cloud-private:local
+    # Use exactly the same build as cloud; do not run a separate migration.
+    pull_policy: never
+    command: ["private", "web-admin"]
+    network_mode: "service:cloud"
+    depends_on:
+      cloud:
+        condition: service_healthy
+        restart: true
+    user: "65532:65532"
+    init: true
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 20s
+    mem_limit: 256m
+    pids_limit: 64
+    environment:
+      <<: *admin-settings
+      ALERA_DEPLOYMENT_MODE: private
+      DATABASE_DRIVER: sqlite
+      ALERA_SQLITE_PATH: /var/lib/alera-cloud/private.sqlite
+      ALERA_BIND: "127.0.0.1:6769"
+      ALERA_WEB_ADMIN_BIND: "127.0.0.1:6770"
+      ALERA_WEB_ADMIN_ORIGIN: "https://${ALERA_WEB_ADMIN_DOMAIN:?set the management hostname}:${ALERA_WEB_ADMIN_HTTPS_PORT:-18443}"
+      ALERA_WEB_ADMIN_AUTHORITY: "${ALERA_WEB_ADMIN_DOMAIN:?set the management hostname}:${ALERA_WEB_ADMIN_HTTPS_PORT:-18443}"
+      ALERA_WEB_ADMIN_KEY_FILE: /run/secrets/alera-admin/operator-key
+      ALERA_WEB_ADMIN_TARGET_POSTGRES_URL_FILE: "${ALERA_WEB_ADMIN_TARGET_POSTGRES_URL_FILE:-}"
+      TOKIO_WORKER_THREADS: "2"
+      RUST_LOG: alera_cloud=info
+    volumes:
+      - private-db:/var/lib/alera-cloud
+      - type: bind
+        source: ./private-admin-state
+        target: /var/lib/alera-admin
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./private-admin-secrets
+        target: /run/secrets/alera-admin
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./private-diagnostics
+        target: /var/lib/alera-diagnostics
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./private-backups
+        target: /var/lib/alera-backups
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 3 -H \"Host: $$ALERA_WEB_ADMIN_AUTHORITY\" http://127.0.0.1:6770/ >/dev/null"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  admin-proxy:
+    image: alera-cloud-private-proxy:local
+    pull_policy: never
+    network_mode: "service:cloud"
+    depends_on:
+      cloud:
+        condition: service_healthy
+        restart: true
+      web-admin:
+        condition: service_healthy
+        restart: true
+    user: "65532:65532"
+    entrypoint: ["caddy"]
+    command: ["run", "--config", "/etc/caddy/Caddyfile.admin", "--adapter", "caddyfile"]
+    init: true
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 20s
+    mem_limit: 128m
+    pids_limit: 64
+    environment:
+      GOMAXPROCS: "2"
+      ALERA_WEB_ADMIN_DOMAIN: "${ALERA_WEB_ADMIN_DOMAIN:?set the management hostname}"
+    volumes:
+      - type: bind
+        source: ./private-admin-tls
+        target: /run/secrets/alera-admin-tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - private-admin-caddy-data:/data
+      - private-admin-caddy-config:/config
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  private-admin-caddy-data:
+  private-admin-caddy-config:

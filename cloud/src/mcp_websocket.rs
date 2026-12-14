@@ -78,6 +78,7 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
 
 #[derive(Clone)]
 struct RelayState {
+    idle_limit: Duration,
     relay: McpRelay,
     mobile: MobileRelay,
     authorizer: Arc<dyn RuntimeAuthorizer>,
@@ -92,6 +93,7 @@ struct RelayState {
 
 #[derive(Clone)]
 pub(crate) struct RelayMonitor {
+    idle_limit: Duration,
     mobile: MobileRelay,
     admission: Arc<Mutex<()>>,
     sockets: Arc<Semaphore>,
@@ -112,12 +114,23 @@ pub(crate) struct RelayObservation {
 impl RelayMonitor {
     pub(crate) fn new(socket_limit: usize) -> Self {
         Self {
+            idle_limit: IDLE_LIMIT,
             mobile: MobileRelay::new(),
             admission: Arc::new(Mutex::new(())),
             sockets: Arc::new(Semaphore::new(socket_limit)),
             socket_limit,
             metrics: Arc::new(Metrics::new()),
         }
+    }
+
+    pub(crate) fn with_idle_limit(mut self, idle_limit: Duration) -> Self {
+        self.idle_limit = idle_limit;
+        self
+    }
+
+    pub(crate) fn presence_keys(&self) -> Result<Vec<String>, RelayError> {
+        let _guard = self.admission.lock().map_err(|_| RelayError::Busy)?;
+        self.mobile.presence_keys()
     }
 
     pub(crate) fn observe(&self) -> Result<RelayObservation, RelayError> {
@@ -160,6 +173,7 @@ pub(crate) fn router_with_monitor(
     Router::new()
         .route("/v1/relay/{runtime_id}", get(upgrade))
         .with_state(RelayState {
+            idle_limit: monitor.idle_limit,
             relay,
             mobile: monitor.mobile,
             authorizer,
@@ -405,7 +419,7 @@ async fn serve(
                 if current != Ok(policy) { break 4003; }
             }
             _ = heartbeat.tick() => {
-                if last_received.elapsed() >= IDLE_LIMIT { reason = Some(Disconnect::IdleTimeout); break 1013; }
+                if last_received.elapsed() >= state.idle_limit { reason = Some(Disconnect::IdleTimeout); break 1013; }
                 if !send(&mut socket,&mut guard,Message::Ping(Vec::new().into()),&state.metrics).await { reason = Some(Disconnect::WriteFailed); break 1013; }
             }
             packet = peer.next_frame() => {

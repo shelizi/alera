@@ -25,6 +25,7 @@ mod history;
 
 const DIRECTORY: &str = "alera-live-v1";
 const RECORD: &str = "live.json";
+const PRESENCE: &str = "presence.json";
 const LOCK: &str = "owner.lock";
 const INTERVAL: Duration = Duration::from_secs(5);
 const MAX_AGE: i64 = 15;
@@ -76,6 +77,15 @@ impl Scope {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Presence {
+    scope: Scope,
+    instance_id: Uuid,
+    observed_at: i64,
+    keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Record {
     version: u32,
     scope: Scope,
@@ -117,7 +127,7 @@ pub(super) fn private_directory(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn regular_file(path: &Path) -> anyhow::Result<()> {
+pub(super) fn regular_file(path: &Path) -> anyhow::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     ensure!(
         ordinary(&metadata) && metadata.is_file(),
@@ -271,6 +281,49 @@ pub(super) fn history_from_env(driver: DatabaseDriver, now: i64) -> Value {
     result.unwrap_or_else(|_: anyhow::Error| history::unavailable("unavailable"))
 }
 
+pub(super) fn presence_from_env(driver: DatabaseDriver, now: i64) -> Option<Vec<String>> {
+    let read = || -> anyhow::Result<Vec<String>> {
+        super::settings::root()?.context("operator presence is disabled")?;
+        let root = super::optional_value("ALERA_PRIVATE_DIAGNOSTICS_DIR")?
+            .context("diagnostics disabled")?;
+        let bind = super::optional_value("ALERA_BIND")?
+            .unwrap_or_else(|| "127.0.0.1:6769".into())
+            .parse()?;
+        let scope = Scope::from_env(driver, bind)?;
+        let root = Path::new(&root);
+        private_directory(root)?;
+        let managed = root.join(DIRECTORY);
+        private_directory(&managed)?;
+        let record = read_record(&managed.join(RECORD))?;
+        ensure!(
+            record.scope == scope
+                && record.running
+                && record.relay.is_some()
+                && (0..=MAX_AGE).contains(&now.saturating_sub(record.observed_at)),
+            "presence unavailable"
+        );
+        let file = managed.join(PRESENCE);
+        regular_file(&file)?;
+        let mut bytes = Vec::new();
+        File::open(file)?.take(65537).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() <= 65536, "presence too large");
+        let presence: Presence = serde_json::from_slice(&bytes)?;
+        ensure!(
+            presence.scope == scope
+                && presence.instance_id == record.instance_id
+                && presence.observed_at == record.observed_at
+                && presence.keys.len() <= 256
+                && presence
+                    .keys
+                    .iter()
+                    .all(|key| key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())),
+            "presence mismatch"
+        );
+        Ok(presence.keys)
+    };
+    read().ok()
+}
+
 pub(super) struct Writer {
     managed: PathBuf,
     scope: Scope,
@@ -279,6 +332,7 @@ pub(super) struct Writer {
     history_policy: Option<history::Policy>,
     resources: Option<Mutex<resource_health::Sampler>>,
     backup_health: Option<backup_health::Tracker>,
+    presence_enabled: bool,
 }
 
 impl Writer {
@@ -296,6 +350,7 @@ impl Writer {
         };
         let mut writer = Self::new(Path::new(&root), Scope::from_env(driver, bind)?)?;
         writer.history_policy = policy;
+        writer.presence_enabled = super::settings::root()?.is_some();
         writer.resources = Some(Mutex::new(resource_health::Sampler::from_env(
             driver,
             writer.managed.clone(),
@@ -346,6 +401,7 @@ impl Writer {
             history_policy: None,
             resources: None,
             backup_health: None,
+            presence_enabled: false,
         };
         writer.check_destination()?;
         Ok(writer)
@@ -406,6 +462,29 @@ impl Writer {
         Ok(())
     }
 
+    fn publish_presence(&self, now: i64, keys: Vec<String>) -> anyhow::Result<()> {
+        ensure!(keys.len() <= 256, "presence observation exceeds capacity");
+        private_directory(&self.managed)?;
+        let dest = self.managed.join(PRESENCE);
+        match fs::symlink_metadata(&dest) {
+            Ok(_) => regular_file(&dest)?,
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        };
+        let presence = Presence {
+            scope: self.scope.clone(),
+            instance_id: self.instance_id,
+            observed_at: now,
+            keys,
+        };
+        let mut temp = tempfile::NamedTempFile::new_in(&self.managed)?;
+        serde_json::to_writer(&mut temp, &presence)?;
+        temp.write_all(b"\n")?;
+        temp.as_file().sync_all()?;
+        temp.persist(dest).map_err(|e| e.error)?;
+        Ok(())
+    }
+
     pub(super) fn with_backup_health(mut self, tracker: Option<backup_health::Tracker>) -> Self {
         self.backup_health = tracker;
         self
@@ -426,6 +505,11 @@ impl Writer {
                 }
                 let writer = writer.clone();
                 let mut observation = monitor.observe().ok();
+                let presence = if writer.presence_enabled && observation.is_some() {
+                    monitor.presence_keys().ok()
+                } else {
+                    None
+                };
                 if let Some(sample) = observation
                     .as_mut()
                     .and_then(|observation| observation.transport.as_mut())
@@ -455,6 +539,11 @@ impl Writer {
                         .map(backup_health::Tracker::snapshot);
                     let now = chrono::Utc::now().timestamp();
                     writer.publish_with_health(now, true, observation, resources, backup)?;
+                    if let Some(keys) = presence {
+                        if writer.publish_presence(now, keys).is_err() {
+                            tracing::warn!("unable to publish operator device presence");
+                        }
+                    }
                     if let Some((policy, relay)) = historical {
                         if history::publish_with_health(
                             &writer, policy, now, relay, resources, backup,

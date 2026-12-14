@@ -4,6 +4,9 @@
 private-secrets/
 private-backups/
 private-diagnostics/
+private-admin-state/
+private-admin-secrets/
+private-admin-tls/
 *.sqlite
 *.sqlite-*
 *.sqlite3

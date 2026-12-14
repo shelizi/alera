@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#14213d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Alera Relay 管理後台</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="/icon.svg" alt="" width="40" height="40"><div><strong>Alera Relay</strong><small>自架伺服器管理後台</small></div></div>
+  <div class="header-actions"><button id="install" class="secondary" hidden>安裝 App</button><button id="logout" class="secondary" hidden>登出</button></div>
+</header>
+<main>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section id="login-panel" class="login-card panel" hidden>
+    <h1>管理員登入</h1>
+    <p class="muted">使用伺服器管理金鑰登入。一般 Alera 帳號無管理權限。</p>
+    <form id="login-form" method="post" action="/api/login">
+      <label for="operator-key">管理金鑰</label>
+      <input id="operator-key" type="password" required minlength="64" maxlength="64" autocomplete="current-password" spellcheck="false">
+      <button type="submit">登入</button>
+    </form>
+    <p class="muted">管理工作階段有效期限為 30 分鐘。</p>
+  </section>
+  <section id="app" hidden>
+    <nav aria-label="管理功能" id="nav">
+      <button data-page="overview" aria-current="page">總覽</button>
+      <button data-page="accounts">帳號與裝置</button>
+      <button data-page="history">監控歷史</button>
+      <button data-page="backups">備份</button>
+      <button data-page="database">資料庫</button>
+      <button data-page="settings">設定</button>
+      <button data-page="security">安全與稽核</button>
+    </nav>
+    <div class="page-heading"><h1 id="page-title">總覽</h1><button id="refresh" class="secondary">重新整理</button></div>
+    <div id="content" aria-live="polite"></div>
+    <p id="updated" class="muted"></p>
+  </section>
+</main>
+<footer>管理資料不會儲存至離線快取。非本機連線須透過 HTTPS 管理入口。</footer>
+<noscript>管理後台需要 JavaScript。請啟用後重新載入。</noscript>
+</body>
+</html>

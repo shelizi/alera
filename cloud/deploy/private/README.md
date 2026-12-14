@@ -347,6 +347,390 @@ staged MCP policy read/full for normal remote access.
 
 ## Local operator console
 
+### Optional Web Admin (RWD / PWA)
+
+The separate, opt-in `alera-cloud private web-admin` command serves a responsive
+operator console with an installable PWA manifest, PNG icons and a network-only
+service worker. It uses the existing private operator repository and does not
+mount administration routes on the public Relay listener. It is not started by
+`private serve`. Use the same binary, database, and diagnostic configuration as
+the Relay service. Start the two processes under trusted operator supervision.
+
+Web Admin includes live status, account/device management, reviewed Relay/MCP
+policy changes, history and alerts, database preflight, backup/restore controls,
+server settings, and an operation audit trail. Status/history refresh every ten
+seconds while visible. Local account creation and password reset use the same
+private password service as the CLI. Reset revokes existing login families in
+the same transaction. Account/device revocation is irreversible; password reset
+does not change an external OAuth provider password. All clients must keep their
+device enrollment and approval requirements.
+
+#### Persistent management state and server settings
+
+Provision a private local directory (0700 on Unix; restricted operator ACL on
+Windows) and set `ALERA_WEB_ADMIN_STATE_DIR` to its absolute path in both Relay
+and Web Admin. Do not place it on an untrusted share, sync directory, or public
+web root. The processes must refer to the same private database. Web Admin
+holds an exclusive owner lock; only one writer may use the directory. Without
+this setting, audit is in-memory only, and persistent settings and manual backup
+actions are unavailable.
+
+The settings page validates and atomically stores a revisioned numeric-only
+configuration in `settings.json`. Only the displayed allowlist can be changed.
+Configured values override environment defaults when each private process starts.
+An outdated revision or invalid bounds are rejected. Restart both processes
+under local operator supervision; the web page does not issue OS commands or
+restart services. The startup values shown in the UI belong to Web Admin, not an
+independent readback of the running Relay. Use the same environment in both.
+The allowlist covers TCP and Relay socket capacity, WebSocket idle limit,
+access-token lifetime (60–900 seconds), history and alert thresholds, and SQLite
+backup enable/interval/retention limits. Relay grants and refresh-token lifetime
+policies are unchanged. A shortened access-token lifetime can invalidate older
+longer-lived access tokens. Enabling scheduled backups requires an existing
+`ALERA_SQLITE_BACKUP_DIR`; enabling retained history requires
+`ALERA_PRIVATE_DIAGNOSTICS_DIR`.
+
+When the same protected diagnostics directory and management state are configured
+in both processes, the device page shows the most recent actual Relay socket
+observation. A separate protected file contains only hashed device identity
+references, never keys, payloads or grant credentials. It is scoped to the live
+diagnostic instance, is not included in history, and is treated as unavailable
+after a stop, mismatch or stale observation. Login-family counts are displayed
+separately; they are not evidence of an active socket.
+
+#### Manual backups, restore candidates and audit
+
+With SQLite and persistent management state configured, the backup page can
+create a verified online SQLite snapshot, verify a completed manual/scheduled
+snapshot, and restore it to a **new** candidate file. Snapshots are selected by
+server-generated identifiers; arbitrary browser-supplied paths are rejected.
+Manual snapshots are kept in `manual-backups/`, separate from scheduled
+retention. The manual snapshot and restore candidate counts are bounded to 64
+each. Monitor free space and archive unneeded files locally. Scheduled retention
+only prunes its own verified snapshots. Restored candidates are stored under
+`restore-candidates/restore-<candidateId>.sqlite`, with sessions/grants removed
+and device approvals disabled. The original live database remains unchanged.
+For actual cutover, stop Relay and Web Admin and all other writers, back up the
+current database, and point both services to the verified candidate using the
+normal deployment configuration. Restart and reauthenticate/reapprove devices.
+Do not blindly revert if the new database has accepted additional writes.
+
+The security page reads the latest 500 audit events. Persistent mode appends
+attempts and results to `audit.jsonl`, with operation type, time, event ID,
+account UUID where available, and HTTP result. It never logs request bodies,
+passwords, cookies, tokens, keys or connection URLs. An attempt without a result
+is an unknown outcome, not proof of failure. A 16 MiB file limit prevents
+unbounded growth; stop Web Admin and archive the file locally before the limit
+is reached. If a mutation's initial audit record cannot be persisted, that
+mutation is refused. Logout is always permitted. Rate-limited login attempts
+are not appended to the audit file. Do not treat this as tamper-proof external
+compliance storage; keep OS-level access restricted and archive separately.
+
+#### Isolated real-browser acceptance
+
+Build the private Cloud executable and install the test-only Python packages
+`playwright` (with Chromium available) and `websocket-client` on the development
+host. From the repository root, run:
+
+```sh
+python tool/testing/private_web_admin_smoke.py /path/to/alera-cloud
+python tool/testing/private_web_admin_smoke.py /path/to/alera-cloud --postgres-container
+```
+
+The first command starts both binaries on random loopback ports with a temporary
+SQLite database and generated fixture credentials. It checks seven responsive
+views at 1280, 768, 390 and 360 pixels, actual mobile-width account/settings/
+backup actions, settings after restarting the services, live socket presence,
+persistent audit and PWA offline behavior. The second command requires a local
+WSLC or Docker engine with the cached `postgres:17-alpine` image and creates a
+disposable PostgreSQL container bound to loopback. It checks the PostgreSQL
+management path and isolated cross-driver migration. These are development
+acceptance tests; they do not install the PWA on physical phones or validate a
+production HTTPS reverse proxy. No existing deployment is used.
+
+Create a separate high-entropy operator key (64 hexadecimal characters generated
+from 32 cryptographically random bytes). Keep the file outside Git and readable
+only by the operator account. For example, on Unix, in a private directory:
+
+```sh
+umask 077
+set -C
+openssl rand -hex 32 > web-admin.key
+export ALERA_WEB_ADMIN_KEY_FILE="$PWD/web-admin.key"
+export ALERA_WEB_ADMIN_BIND=127.0.0.1:6770
+export ALERA_WEB_ADMIN_ORIGIN=http://127.0.0.1:6770
+alera-cloud private web-admin
+```
+
+Open `http://127.0.0.1:6770/` on the server and enter the key locally. On Windows,
+use an equivalent cryptographically random file with a restricted ACL. Never put
+the key in a URL, environment value, command argument, shell transcript, or
+repository. There is no default key. Stop/restart the Web Admin process to rotate
+the key and invalidate every session.
+
+For phone access and PWA installation, configure a **separate** HTTPS management
+origin (e.g. `https://admin.example.test`) and set
+`ALERA_WEB_ADMIN_ORIGIN` to that exact origin. The listener always binds to
+loopback. Use a trusted reverse proxy that preserves Host and terminates HTTPS,
+restrict access at the proxy/firewall to the management network or VPN, and never
+mount the management origin under the public Relay origin or proxy public traffic
+to it. A minimal Caddy site on the same host is:
+
+```caddyfile
+admin.example.test {
+    reverse_proxy 127.0.0.1:6770
+}
+```
+
+The example requires a real hostname/certificate and separate network access
+controls before remote use. Do not open the listener on a public interface. The
+existing Compose service does not automatically start Web Admin. To deploy it
+as separate containers with a dedicated TLS gateway, use the optional overlay
+described below.
+
+#### Optional Docker Compose Web Admin gateway
+
+The overlay `docker-compose.private.admin.yml` starts two additional services,
+`web-admin` (the same private Cloud image, separate command) and `admin-proxy`
+(the same Caddy image, separate TLS listener). Both share the Relay network
+namespace but have independent secret mounts. The existing public proxy keeps
+its Relay API allowlist; it cannot forward management routes. The management
+proxy only forwards reviewed management routes to loopback port 6770. Neither
+Rust listener is published. By default only the host loopback HTTPS port 18443
+is published for management. Use Docker Engine 28+ and Compose v2.24.4+.
+
+From `cloud/`, prepare separate directories on local storage. On ordinary Linux
+Docker without UID remapping, the service UID is 65532; adjust mapped UID/GID
+for other engines. Do not reuse or reset an existing directory or key.
+
+```sh
+sudo install -d -m 0700 -o 65532 -g 65532 \
+  private-admin-state private-admin-secrets private-admin-tls \
+  private-diagnostics private-backups
+# Create a NEW operator key only if it does not already exist.
+sudo -u '#65532' sh -c 'umask 077; set -C; openssl rand -hex 32 > private-admin-secrets/operator-key'
+```
+
+Provision a certificate chain at `private-admin-tls/cert.pem` and matching key
+at `private-admin-tls/key.pem`, readable only by the admin proxy's UID. The
+certificate must cover the separate management DNS hostname and be trusted by
+the client devices. Mount the certificate and key only into the management
+proxy. Set `ALERA_WEB_ADMIN_DOMAIN` (hostname without scheme/port) and
+`ALERA_WEB_ADMIN_HTTPS_PORT` (default 18443; choose a non-standard high port)
+in `.env.private`. Do not use the public Relay hostname. These files, all
+management state and local database files are excluded from Git and Docker
+build contexts. Rotate certificates by replacing the protected files and
+recreating the admin proxy; rotate the operator key by restarting Web Admin.
+
+Initialize the private database first using the existing instructions, and
+provision an initial local account (or configure a supported OAuth provider)
+before starting Relay. The management overlay does not bypass this startup
+authentication prerequisite. Build
+both images and opt in explicitly:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml \
+  -f docker-compose.private.admin.yml build cloud proxy
+docker compose --env-file .env.private -f docker-compose.private.yml \
+  -f docker-compose.private.admin.yml up -d
+```
+
+Open `https://<management-hostname>:18443/` (use the selected port). For local
+access, resolve the hostname to 127.0.0.1 on the management host. For remote
+access, use an authorized VPN/SSH tunnel or a separately restricted VPN-bound
+reverse proxy that preserves the original Host and Origin, validates the
+upstream TLS certificate and uses the exact configured external origin. Never
+publish port 6770, forward the management paths on the public Relay origin,
+disable TLS verification, or attach the shared network namespace to an untrusted
+network. The loopback publishing restriction alone is not a replacement for
+host/network access controls. The trusted hostname/port must be reachable by
+the phone for Add to Home Screen. A locally generated QA certificate is not a
+production certificate.
+
+For standalone public Relay HTTPS or the forwarded-source mode, add the
+corresponding existing proxy overlay **before** `private.admin.yml`; the
+standalone overlay replaces the base ports, then the admin overlay appends its
+loopback publication. The admin overlay already configures diagnostics and
+SQLite backup directories and settings, so the separate diagnostics/backup
+overlays are unnecessary. For PostgreSQL, apply both existing driver and new
+admin driver overlays in this order:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml \
+  -f docker-compose.private.postgres.yml -f docker-compose.private.admin.yml \
+  -f docker-compose.private.admin.postgres.yml up -d --build
+```
+
+PostgreSQL remains an externally provisioned private database, and SQLite
+backup actions are disabled. Only its connection URL file is additionally
+mounted into Web Admin; the Relay signing seed is not. Shared settings are
+read-only to Relay and writable to Web Admin. The diagnostics and scheduled
+backup directories are writable to Relay and read-only to Web Admin. Restart
+the two services together (and recreate their dependent proxies when replacing
+the network namespace) after saving settings. Database cutover still requires
+the offline procedure. No Docker socket, host shell or arbitrary filesystem
+access is mounted into Web Admin.
+
+To opt in to migration preflight, supply the container absolute path of an
+operator-provisioned target. In SQLite mode set
+`ALERA_WEB_ADMIN_TARGET_POSTGRES_URL_FILE` to a protected target connection
+file under `/run/secrets/alera-admin/`. In PostgreSQL mode set
+`ALERA_WEB_ADMIN_TARGET_SQLITE_PATH` to a distinct initialized empty SQLite
+database in a protected writable directory, for example
+`/var/lib/alera-admin/empty-target.sqlite`. Read-only SQLite connections may
+still need WAL shared-memory sidecars; do not place the alternate target in
+the old read-only SQLite volume. Never point at an occupied database.
+
+#### Cooperative offline maintenance fence
+
+Opt in with `ALERA_PRIVATE_MAINTENANCE_FENCE=1` for all participating private
+Relay, Web Admin and CLI processes, using the same local filesystem directory
+`ALERA_WEB_ADMIN_STATE_DIR` and the same lock inode. Stop older processes before
+enabling this feature. Run `alera-cloud private maintenance-init` once from an
+operator process with writable access to that directory (for Compose, use the
+web-admin service with `run --rm --no-deps` and command `private maintenance-init`).
+This creates `maintenance.lock` without replacing an existing inode. Relay only
+needs read access to the lock. Missing or invalid lock state prevents participating
+processes from opening the database. Do not remove, replace, copy over or
+synchronize the lock file.
+
+Servers and ordinary database CLI operations take shared OS file locks. Both
+directions of offline migration (including dry-run) and offline SQLite restore
+require the exclusive lock before opening databases. A cooperating server still
+running means the offline command fails without writing its target. An exclusive
+operation also prevents a cooperating server from restarting mid-operation.
+`private maintenance-status` reports whether an exclusive lock could be acquired
+at that instant, not a reservation. The Web Admin database page shows whether
+the fence is enabled.
+
+This is a cooperative safeguard, not a distributed lock or proof that every
+external SQL client, old binary, or separate deployment is offline. Stop all
+other writers, back up both sides, and follow the existing offline confirmation
+workflow. Use only a local filesystem with working interprocess file locking;
+do not use an untrusted or synchronized share. The feature defaults to off for
+backward compatibility. Automatic process shutdown/restart and driver cutover
+are not performed by the Web Admin listener.
+
+#### Durable offline maintenance jobs
+
+With the cooperative fence initialized and enabled, the Database page allows
+one current offline job to be queued. Migration requests must pass a fresh
+read-only preflight, and restoration requests select a completed backup by
+its server-issued ID. Requests and cancellation are authenticated and audited.
+The queue records the current job ID, source/target drivers, configuration
+binding, timestamps, stage and sanitized report in the protected state
+directory. It does not accept a database URL, path or shell command from the
+browser. The current terminal job can be replaced only by an explicitly
+confirmed new request acknowledging its ID. Archive records and outputs offline
+if long-term maintenance history is needed.
+
+Before execution, stop both services and all other database writers, confirm
+the configured source and distinct empty destination, back up both databases
+and deployment settings (PostgreSQL backup remains operator-managed), and use
+the same environment and mounted paths as Web Admin:
+
+```sh
+alera-cloud private maintenance-job-status
+alera-cloud private maintenance-run <job-uuid> confirm-offline-backed-up
+```
+
+The runner takes the exclusive maintenance fence and a single-job lock before
+opening databases, validates the stored configuration binding and persists
+progress before each phase. SQLite sources receive a verified additional
+snapshot under `maintenance-output/source-<job-uuid>.sqlite`. A restore writes
+only a new verified `maintenance-output/restore-<job-uuid>.sqlite`; migration
+performs the transactional dry-run and then the real migration. No active
+database path, deployment configuration, or service process is switched by
+this command. Keep the source offline until a separately verified cutover;
+the `prepared` state means data is ready, not that a cutover succeeded. If the
+old source is reopened for writes, reconcile the difference before cutover.
+While the management service is stopped, check persisted progress with
+`maintenance-job-status`; after restart the authenticated web page shows it.
+
+Failures and interrupted nonterminal stages require offline inspection of the
+original and destination. Never assume rollback after a crash near commit.
+After an operator has independently reviewed the actual databases and resolved
+any ambiguous outcome, acknowledge the job without replaying its operation:
+
+```sh
+alera-cloud private maintenance-review <job-uuid> confirm-reviewed
+```
+
+Only queued jobs may run or be cancelled. Review does not delete, repair or
+rollback any database; it permits a new explicit request. The runner does not
+automatically resume jobs or supervise Docker/systemd, and never accesses a
+Docker socket. This is a supervised offline workflow, not live database
+switching. Archive maintenance outputs locally; the output directory is
+bounded and no automatic pruning is performed.
+
+Linux Compose must be validated with `docker compose ... config` on the
+deployment host. On Windows WSLC, which lacks Compose and full rootfs/security
+flags, run the equivalent isolated container acceptance using freshly built
+images:
+
+```sh
+python tool/testing/private_web_admin_container_smoke.py <cloud-image> <proxy-image>
+python tool/testing/private_web_admin_container_smoke.py <cloud-image> <proxy-image> --postgres
+```
+
+This uses a temporary CA, separate named volumes, random loopback ports, real
+Caddy TLS and Chromium, and removes its own test containers and volumes. It
+does not change the user's OS trust store or existing deployment.
+
+The operator key is distinct from ordinary Alera account credentials. Sessions
+are random, stored only as hashes in memory, expire after 30 minutes, and use
+HttpOnly / SameSite=Strict cookies (Secure and __Host- prefix for HTTPS).
+Login attempts are globally bounded. The server checks the exact Host, custom
+API header and mutation Origin, limits bodies and connections, and uses strict
+content-security and no-store headers. Device changes preserve the existing
+atomic reviewed-key/previous-policy check; full MCP needs explicit confirmation,
+and phones cannot acquire MCP permissions. No arbitrary shell, environment,
+filesystem or database management endpoint is exposed. The PWA requires network
+access; offline displays only a generic disconnected page, with no cached admin
+data, session tokens or queued writes. Use browser Add to Home Screen on iOS or
+the supported install action on Chromium. Actual device installation should be
+verified on the chosen HTTPS management origin before release.
+
+#### Database management and read-only migration preflight
+
+The Database page reports the database actually opened by Web Admin and offers
+the opposite private driver. It does not infer or change the running Relay's
+configuration. To make a cross-driver destination available, provision an
+initialized, dedicated, empty database using the current binary, then set the
+appropriate optional Web Admin process setting:
+
+| Current database | Target | Setting |
+| --- | --- | --- |
+| SQLite | PostgreSQL | `ALERA_WEB_ADMIN_TARGET_POSTGRES_URL_FILE` (absolute path to a protected connection URL file) |
+| PostgreSQL | SQLite | `ALERA_WEB_ADMIN_TARGET_SQLITE_PATH` (absolute path to an initialized SQLite file) |
+
+Do not supply a PostgreSQL URL directly in `ALERA_WEB_ADMIN_TARGET_POSTGRES_URL`.
+Target locations are provisioned by a local operator; the authenticated browser
+can select only the alternate driver, not send a DSN, password, filesystem path
+or SQL. No location or database error is returned to the browser. Restart Web
+Admin after changing these settings; this does not restart or switch Relay.
+
+Preflight uses a consistent read snapshot of the existing management database,
+counts the persistent and discarded temporary rows using the same table list
+as offline migration, and checks the target's exact migration ledger and all
+relevant tables for emptiness. The target opens without creating or upgrading
+the database, and PostgreSQL target queries use read-only transactions. A
+missing, inaccessible, dirty, older, future or occupied target cannot pass.
+Only one preflight may execute at a time, with a 15-second deadline for each
+side. The report is an observational snapshot, not proof that the destination
+is writable, that it will accept all migrated rows, or that no writer exists.
+Neither side is modified. Preflight is deliberately different from the CLI
+dry-run, which inserts and verifies rows in a transaction before rolling back.
+
+After preflight, follow [Offline database migration](#offline-database-migration)
+with both Relay and Web Admin stopped, back up both databases, re-run the real
+dry-run, confirm migration, and update both service configurations together.
+Use the same source origin and signing identity. Clients must sign in again.
+Keep the old database and configuration offline until validation is complete.
+Do not directly revert to the old database after the new database has accepted
+new writes; reconcile the difference first. Executing migrations, changing
+the deployment driver, and restoring backups from the browser remain disabled.
+
 Use `alera-cloud private manage` in an interactive terminal on the trusted
 server. The console provides a status summary, account/device selection,
 registered key fingerprints, device Relay/MCP policy updates, account and

@@ -1,0 +1,30 @@
+# Apply after private.admin.yml AND private.postgres.yml.
+# PostgreSQL remains operator-managed; no database container is added.
+services:
+  cloud:
+    environment:
+      ALERA_SQLITE_BACKUP_DIR: ""
+    volumes:
+      # No active SQLite backup volume is required by PostgreSQL.
+      - type: bind
+        source: ./private-backups
+        target: /var/lib/alera-backups
+        read_only: true
+        bind:
+          create_host_path: false
+  web-admin:
+    environment:
+      DATABASE_DRIVER: postgres
+      ALERA_SQLITE_PATH: ""
+      DATABASE_URL_FILE: /run/secrets/alera-db/postgres-url
+      ALERA_SQLITE_BACKUP_DIR: ""
+      ALERA_WEB_ADMIN_TARGET_POSTGRES_URL_FILE: ""
+      ALERA_WEB_ADMIN_TARGET_SQLITE_PATH: "${ALERA_WEB_ADMIN_TARGET_SQLITE_PATH:-}"
+    volumes:
+      - private-db:/var/lib/alera-cloud:ro
+      - type: bind
+        source: ./private-secrets/postgres-url
+        target: /run/secrets/alera-db/postgres-url
+        read_only: true
+        bind:
+          create_host_path: false
