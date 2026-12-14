@@ -5,6 +5,9 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_location.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_content_location_view.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -180,6 +183,7 @@ const path = 'docs/agent-capability-matrix.md';
 
 Future<void> _mount(WidgetTester tester, _Client client, {
   String filePath = path,
+  int? reviewLine,
   ValueNotifier<_Client>? connection,
 }) async {
   tester.view.physicalSize = const Size(320, 640);
@@ -198,6 +202,7 @@ Future<void> _mount(WidgetTester tester, _Client client, {
           hostId: 'host',
           workspaceId: 'workspace',
           relativePath: filePath,
+          initialReviewLine: reviewLine,
         ),
       ),
     ),
@@ -221,6 +226,87 @@ Future<void> _chooseCopyDestination(WidgetTester tester) async {
 }
 
 void main() {
+  test('review line selection preserves CRLF, blank lines and UTF-16 offsets', () {
+    const preview = MobileWorkspaceTextPreview(
+      relativePath: 'src/a.txt', text: '😀\r\n\r\nlast\n', isText: true,
+      totalBytes: 13, truncated: false, mimeType: 'text/plain',
+    );
+    expect(locateMobileWorkspaceReviewLine(preview, 1), const TextSelection(baseOffset: 0, extentOffset: 2));
+    expect(locateMobileWorkspaceReviewLine(preview, 2), const TextSelection.collapsed(offset: 4));
+    expect(locateMobileWorkspaceReviewLine(preview, 3), const TextSelection(baseOffset: 6, extentOffset: 10));
+    expect(locateMobileWorkspaceReviewLine(preview, 4), const TextSelection.collapsed(offset: 11));
+    expect(locateMobileWorkspaceReviewLine(preview, 5), isNull);
+    expect(locateMobileWorkspaceReviewLine(preview, 0), isNull);
+    const truncated = MobileWorkspaceTextPreview(
+      relativePath: 'src/a.txt', text: 'partial', isText: true,
+      totalBytes: 100, truncated: true, mimeType: 'text/plain',
+    );
+    expect(locateMobileWorkspaceReviewLine(truncated, 1), isNull);
+  });
+
+  testWidgets('review location edit passes the precise current-line selection', (tester) async {
+    TextSelection? selected;
+    const preview = MobileWorkspaceTextPreview(
+      relativePath: 'src/a.txt', text: 'first\nsecond\nthird', isText: true,
+      totalBytes: 18, truncated: false, mimeType: 'text/plain',
+    );
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+      MobileWorkspaceContentLocationView.reviewLine(
+        preview: preview, reviewLine: 2, openFile: () {},
+        editSelection: (value) => selected = value,
+      ),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit at review line'));
+    expect(selected, const TextSelection(baseOffset: 6, extentOffset: 12));
+  });
+
+
+  testWidgets('PR comment jumps to the current file line, not a search match', (
+    tester,
+  ) async {
+    final client = _Client()..writable = false;
+    await _mount(tester, client, reviewLine: 3);
+    expect(find.text('Current file · Line 3'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('workspace-review-located-line')),
+      findsOneWidget,
+    );
+    expect(find.text('Readable body.'), findsOneWidget);
+    expect(
+      find.textContaining('content may differ from the PR revision'),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Edit at review line'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Open full file'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('workspace-review-located-line')),
+      findsNothing,
+    );
+    expect(client.reads, 1);
+  });
+
+  testWidgets('missing review line does not navigate to a nearby line', (
+    tester,
+  ) async {
+    final client = _Client()..writable = false;
+    await _mount(tester, client, reviewLine: 100);
+    expect(
+      find.textContaining('The review line is unavailable'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('workspace-review-located-line')),
+      findsNothing,
+    );
+    await tester.tap(find.text('Open current file'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The review line is unavailable'), findsNothing);
+    expect(client.reads, 1);
+  });
+
   test('regular source digest is optional for legacy Hosts but strictly validated', () {
     final response = <String, Object?>{
       'workspaceId': 'workspace',

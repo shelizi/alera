@@ -55,6 +55,8 @@ class const WorkspaceFileViewerScreen({
   required final String workspaceId,
   required final String relativePath,
   final MobileWorkspaceContentHit? contentHit,
+  final int? initialReviewLine,
+  final MobileRuntimeClient? expectedClient,
   final bool embedded = false,
   final MobileWorkspaceTextPreview? initialPreview,
   final bool markdownTab = false,
@@ -83,7 +85,10 @@ class _WorkspaceFileViewerScreenState
 
   MobileRuntimeClient? _currentSource() {
     final state = ref.read(hostConnectionControllerProvider(widget.hostId));
-    return state is AsyncData && !state.isLoading ? state.value : null;
+    final client = state is AsyncData && !state.isLoading ? state.value : null;
+    return widget.expectedClient == null || identical(client, widget.expectedClient)
+        ? client
+        : null;
   }
 
   bool _isCurrent(int generation, Object? source) =>
@@ -108,7 +113,8 @@ class _WorkspaceFileViewerScreenState
   bool _savingCopy = false;
   late bool _shortcutPending =
       widget.initialShortcut != null && !widget.embedded;
-  late bool _showContentLocation = widget.contentHit != null;
+  late bool _showContentLocation =
+      widget.contentHit != null || widget.initialReviewLine != null;
 
   @override
   void initState() {
@@ -697,7 +703,7 @@ class _WorkspaceFileViewerScreenState
           ),
         ),
       );
-      if (chosen == null || !current() || !validName(chosen)) return;
+      if (!mounted || chosen == null || !current() || !validName(chosen)) return;
       final folder = await Navigator.of(context).push<String>(
         MaterialPageRoute<String>(
           builder: (_) => WorkspaceDirectoryPickerScreen(
@@ -748,6 +754,7 @@ class _WorkspaceFileViewerScreenState
       if (review == null && !source.supportsWorkspaceTextCreate) {
         throw UnsupportedError('Update the paired Host to copy reviewed text.');
       }
+      if (!mounted || !current()) return;
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
@@ -812,14 +819,14 @@ class _WorkspaceFileViewerScreenState
           },
         );
       }
-      if (current()) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Copied $destination')),
         );
       }
     } on Object catch (error, trace) {
       _logger.warning('Preview copy not confirmed', error, trace);
-      if (current()) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(attempted
               ? 'Copy not confirmed. Refresh before retrying.'
@@ -871,6 +878,7 @@ class _WorkspaceFileViewerScreenState
           originalText: preview.text,
           originalSha256: preview.originalSha256!,
           initialSelection: selection,
+          expectedClient: widget.expectedClient,
           onSaved: () => savedDuringEdit = true,
         ),
       ),
@@ -1316,6 +1324,18 @@ class _WorkspaceFileViewerScreenState
                     return MobileWorkspaceContentLocationView(
                       preview: preview,
                       hit: widget.contentHit!,
+                      openFile: () =>
+                          setState(() => _showContentLocation = false),
+                      editSelection: canEdit && writable && !_actionsDisabled
+                          ? (selection) => _edit(preview, selection: selection)
+                          : null,
+                    );
+                  }
+                  if (_showContentLocation && widget.initialReviewLine != null) {
+                    return MobileWorkspaceContentLocationView.reviewLine(
+                      key: ObjectKey(preview),
+                      preview: preview,
+                      reviewLine: widget.initialReviewLine!,
                       openFile: () =>
                           setState(() => _showContentLocation = false),
                       editSelection: canEdit && writable && !_actionsDisabled

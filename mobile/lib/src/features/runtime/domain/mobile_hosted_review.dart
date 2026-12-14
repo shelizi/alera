@@ -238,6 +238,31 @@ final class MobileHostedReviewComment {
   final String? path, replyTo, state;
   final int? line, originalLine;
 
+  /// A repository-relative current-file location, not an immutable review hunk.
+  /// Never interpret an outdated original line as a current working-tree line.
+  ({String relativePath, int? line})? get currentFileLocation {
+    final value = path;
+    if (kind != 'inline' ||
+        value == null ||
+        value.isEmpty ||
+        value.length > 4096 ||
+        value.contains('\\') ||
+        value.contains(':') ||
+        value.codeUnits.any((unit) => unit < 32 || unit == 127) ||
+        value
+            .split('/')
+            .any(
+              (part) =>
+                  part.isEmpty ||
+                  part == '.' ||
+                  part == '..' ||
+                  const {'.git', '.hg', '.svn'}.contains(part.toLowerCase()),
+            )) {
+      return null;
+    }
+    return (relativePath: value, line: line != null && line! > 0 ? line : null);
+  }
+
   factory MobileHostedReviewComment.parse(Object? value, String kind) {
     final row = _object(value);
     if (row['kind'] != kind) _invalid();

@@ -155,6 +155,7 @@ final class _Client implements MobileHostedReviewClient {
 void main() {
   commentActionTests();
   pagingTests();
+  commentLocationTests();
   test(
     'hosted review receipts reject different workspace, repo, number and URL',
     () {
@@ -1063,6 +1064,72 @@ void pagingTests() {
       );
       expect(find.text('Load More Comments'), findsNothing);
       expect(client.calls, isEmpty);
+    },
+  );
+}
+
+void commentLocationTests() {
+  test('review locations accept only safe workspace paths and current line numbers', () {
+    MobileHostedReviewComment item(String path, {int? line = 9}) =>
+        MobileHostedReviewComment.parse({
+          ...pagedComment('inline', 7),
+          'path': path,
+          'line': line,
+          'originalLine': 10,
+        }, 'inline');
+    expect(item('src/a.txt').currentFileLocation, (
+      relativePath: 'src/a.txt',
+      line: 9,
+    ));
+    expect(item('src/a.txt', line: null).currentFileLocation, (
+      relativePath: 'src/a.txt',
+      line: null,
+    ));
+    for (final path in [
+      '../secret',
+      '/etc/passwd',
+      r'C:\tmp\secret',
+      'src/.git/config',
+      'src/../secret',
+      'src//a',
+      'src/./a',
+      'src/\u0001a',
+    ]) {
+      expect(item(path).currentFileLocation, isNull, reason: path);
+    }
+    expect(
+      MobileHostedReviewComment.parse(
+        pagedComment('conversation', 7),
+        'conversation',
+      ).currentFileLocation,
+      isNull,
+    );
+  });
+
+  testWidgets(
+    'open inline comment uses its current working-file path and line',
+    (tester) async {
+      final opened = <({String relativePath, int? line})>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MobileHostedReviewBrowser(
+            client: _Client(),
+            workspaceId: 'ws',
+            onOpenCommentLocation: (location) async => opened.add(location),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#7 Review title'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review Comments'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Inline'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open Comment Location'));
+      await tester.pumpAndSettle();
+      expect(opened.single, (relativePath: 'src/a.txt', line: 9));
+      expect(tester.takeException(), isNull);
     },
   );
 }

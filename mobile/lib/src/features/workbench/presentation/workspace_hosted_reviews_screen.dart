@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patc
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_actions.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_pager.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_hosted_review_comment_dialog.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -38,6 +39,46 @@ class const WorkspaceHostedReviewsScreen({
       key: ObjectKey(client),
       client: client,
       workspaceId: workspaceId,
+      onOpenCommentLocation: client.supportsCodexWorkspaceFiles
+          ? (location) async {
+              if (!context.mounted ||
+                  !identical(
+                    ref.read(hostConnectionControllerProvider(hostId)).value,
+                    client,
+                  )) {
+                return;
+              }
+              await Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => Consumer(
+                    builder: (context, ref, _) {
+                      final connection = ref.watch(
+                        hostConnectionControllerProvider(hostId),
+                      );
+                      if (connection.isLoading ||
+                          !identical(connection.asData?.value, client)) {
+                        return Scaffold(
+                          appBar: AppBar(title: const Text('Review Location')),
+                          body: const Center(
+                            child: Text(
+                              'Host connection changed. Return to the pull request.',
+                            ),
+                          ),
+                        );
+                      }
+                      return WorkspaceFileViewerScreen(
+                        hostId: hostId,
+                        workspaceId: workspaceId,
+                        relativePath: location.relativePath,
+                        initialReviewLine: location.line,
+                      expectedClient: client,
+                      );
+                    },
+                  ),
+                ),
+              );
+            }
+          : null,
     );
   }
 }
@@ -48,7 +89,10 @@ class MobileHostedReviewBrowser extends StatefulWidget {
     super.key,
     required this.client,
     required this.workspaceId,
+    this.onOpenCommentLocation,
   });
+  final Future<void> Function(({String relativePath, int? line}) location)?
+  onOpenCommentLocation;
   final MobileHostedReviewClient client;
   final String workspaceId;
   @override
@@ -685,6 +729,42 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                             if (comment.line == null &&
                                 comment.originalLine != null)
                               Text('Original line: ${comment.originalLine}'),
+                            if (comment.currentFileLocation
+                                case final location?)
+                              if (widget.onOpenCommentLocation != null)
+                                TextButton.icon(
+                                  onPressed: _commentBusy
+                                      ? null
+                                      : () async {
+                                          try {
+                                            await widget.onOpenCommentLocation!(
+                                              location,
+                                            );
+                                          } on Object catch (error, stack) {
+                                            _logger.warning(
+                                              'Could not open review location',
+                                              error.runtimeType,
+                                              stack,
+                                            );
+                                            if (context.mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        'Could not open review location.',
+                                                      ),
+                                                    ),
+                                                  );
+                                            }
+                                          }
+                                        },
+                                  icon: const Icon(Icons.open_in_new),
+                                  label: Text(
+                                    location.line == null
+                                        ? 'Open Comment File'
+                                        : 'Open Comment Location',
+                                  ),
+                                ),
                             if (comment.kind == 'inline' &&
                                 comment.replyTo == null)
                               Text('Thread #${comment.id}'),
