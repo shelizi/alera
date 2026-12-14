@@ -1,6 +1,7 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -57,6 +58,10 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   Future<MobileHostedReviewDetail>? _detail;
   MobileHostedReviewList? _selectedList;
   int? _selectedNumber;
+  Future<MobileHostedReviewContent>? _content;
+  MobileHostedReview? _contentReview;
+  MobileHostedReviewContentKind? _contentKind;
+  int? _selectedFile;
 
   Future<T> _logged<T>(Future<T> future) async {
     try {
@@ -75,7 +80,16 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
 
   void _refresh() {
     setState(() {
-      if (_selectedList case final snapshot?) {
+      if (_contentKind case final kind?) {
+        _selectedFile = null;
+        _content = _logged(
+          widget.client.hostedReviewContent(
+            _selectedList!,
+            _contentReview!,
+            kind,
+          ),
+        );
+      } else if (_selectedList case final snapshot?) {
         _detail = _logged(
           widget.client.hostedReviewDetail(snapshot, _selectedNumber!),
         );
@@ -93,6 +107,36 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
     });
   }
 
+  void _openContent(
+    MobileHostedReview review,
+    MobileHostedReviewContentKind kind,
+  ) {
+    setState(() {
+      _contentReview = review;
+      _contentKind = kind;
+      _selectedFile = null;
+      _content = _logged(
+        widget.client.hostedReviewContent(_selectedList!, review, kind),
+      );
+    });
+  }
+
+  void _back() {
+    if (_selectedFile != null) {
+      setState(() => _selectedFile = null);
+      return;
+    }
+    if (_content != null) {
+      setState(() {
+        _content = null;
+        _contentKind = null;
+        _contentReview = null;
+      });
+      return;
+    }
+    _backToList();
+  }
+
   void _backToList() {
     setState(() {
       _selectedList = null;
@@ -105,13 +149,17 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   Widget build(BuildContext context) => PopScope(
     canPop: _detail == null,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && _detail != null) _backToList();
+      if (!didPop && _detail != null) _back();
     },
     child: Scaffold(
       appBar: AppBar(
-        leading: _detail == null ? null : BackButton(onPressed: _backToList),
+        leading: _detail == null ? null : BackButton(onPressed: _back),
         title: Text(
-          _selectedNumber == null
+          _contentKind == .comments
+              ? 'Review Comments'
+              : _contentKind == .comparison
+              ? 'PR Comparison'
+              : _selectedNumber == null
               ? 'Pull Requests'
               : 'Pull Request #$_selectedNumber',
         ),
@@ -124,7 +172,13 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
         ],
       ),
       body: SafeArea(
-        child: _detail != null
+        child: _content != null
+            ? FutureBuilder<MobileHostedReviewContent>(
+                future: _content,
+                builder: (context, snapshot) =>
+                    _result(snapshot, (value) => _contentView(context, value)),
+              )
+            : _detail != null
             ? FutureBuilder<MobileHostedReviewDetail>(
                 future: _detail,
                 builder: (context, snapshot) => _result(
@@ -235,6 +289,25 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
         Text('Mergeability: ${_label(review.mergeable)}'),
         const SizedBox(height: AleraTokens.space8),
         SelectableText(review.url),
+        if (widget.client.supportsWorkspaceGitHostedReviewContent &&
+            review.baseSha != null)
+          Wrap(
+            spacing: AleraTokens.space8,
+            runSpacing: AleraTokens.space8,
+            children: [
+              if (review.state == 'open' || review.state == 'draft')
+                OutlinedButton.icon(
+                  onPressed: () => _openContent(review, .comparison),
+                  icon: const Icon(Icons.difference_outlined),
+                  label: const Text('Changed Files'),
+                ),
+              OutlinedButton.icon(
+                onPressed: () => _openContent(review, .comments),
+                icon: const Icon(Icons.comment_outlined),
+                label: const Text('Review Comments'),
+              ),
+            ],
+          ),
         const Divider(),
         Text('Description', style: Theme.of(context).textTheme.titleMedium),
         SelectableText(value.body.isEmpty ? 'No description.' : value.body),
@@ -250,6 +323,165 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
             title: Text(check.name),
             subtitle: Text(_label(check.displayState)),
           ),
+      ],
+    );
+  }
+
+  Widget _contentView(BuildContext context, MobileHostedReviewContent value) {
+    final selected = _selectedFile;
+    if (selected != null && selected < value.files.length) {
+      final file = value.files[selected];
+      final patch = file.patch;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: AleraTokens.contentPadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(file.path, style: Theme.of(context).textTheme.titleMedium),
+                if (file.previousPath case final previous?)
+                  Text('Previously: $previous'),
+                Text(
+                  '${_label(file.status)} · +${file.additions} / -${file.deletions}',
+                ),
+                const Text(
+                  'GitHub patch preview. The provider may omit content.',
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: patch == null
+                ? Center(
+                    child: Text(
+                      file.truncated
+                          ? 'Patch preview exceeds the response budget.'
+                          : 'No patch supplied by GitHub (binary or omitted content).',
+                    ),
+                  )
+                : MobileGitPatchView(
+                    key: ValueKey(file.path),
+                    patch: patch,
+                    truncated: file.truncated,
+                    referenceOnly: true,
+                  ),
+          ),
+        ],
+      );
+    }
+    if (value.kind == .comparison) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: AleraTokens.contentPadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${value.files.length} Changed Files',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                Text('Merge base: ${value.mergeBaseSha!.substring(0, 12)}'),
+                const Text(
+                  'Fixed-commit comparison preview. GitHub may omit or truncate patches.',
+                ),
+                if (value.limited) const Text('Showing up to 300 files.'),
+              ],
+            ),
+          ),
+          Expanded(
+            child: value.files.isEmpty
+                ? const Center(child: Text('No changed files reported.'))
+                : ListView.builder(
+                    itemCount: value.files.length,
+                    itemBuilder: (context, index) {
+                      final file = value.files[index];
+                      return ListTile(
+                        leading: const Icon(Icons.description_outlined),
+                        title: Text(file.path),
+                        subtitle: Text(
+                          [
+                            _label(file.status),
+                            '+${file.additions} / -${file.deletions}',
+                            if (file.previousPath case final previous?)
+                              'From $previous',
+                            if (file.patch == null) 'No Patch',
+                            if (file.truncated) 'Limited',
+                          ].join(' · '),
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => setState(() => _selectedFile = index),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (value.limited)
+          const Padding(
+            padding: AleraTokens.contentPadding,
+            child: Text(
+              'Showing the first 30 entries of each comment category.',
+            ),
+          ),
+        Expanded(
+          child: value.comments.isEmpty
+              ? const Center(child: Text('No review comments reported.'))
+              : ListView.builder(
+                  padding: AleraTokens.contentPadding,
+                  itemCount: value.comments.length,
+                  itemBuilder: (context, index) {
+                    final comment = value.comments[index];
+                    final label = switch (comment.kind) {
+                      'conversation' => 'Conversation',
+                      'review' => 'Review Summary',
+                      _ => 'Inline Comment',
+                    };
+                    return Card(
+                      child: Padding(
+                        padding: AleraTokens.contentPadding,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '$label · ${comment.author.isEmpty ? "Unknown Author" : comment.author}',
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            if (comment.createdAt.isNotEmpty)
+                              Text(comment.createdAt),
+                            if (comment.state case final state?)
+                              Text(_label(state)),
+                            if (comment.path case final path?)
+                              Text(
+                                '$path${comment.line == null ? "" : ":${comment.line}"}',
+                              ),
+                            if (comment.line == null &&
+                                comment.originalLine != null)
+                              Text('Original line: ${comment.originalLine}'),
+                            if (comment.replyTo case final parent?)
+                              Text('Reply to #$parent'),
+                            const SizedBox(height: AleraTokens.space8),
+                            SelectableText(
+                              comment.body.isEmpty
+                                  ? 'No comment body.'
+                                  : comment.body,
+                            ),
+                            if (comment.bodyTruncated)
+                              const Text('Comment truncated.'),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
       ],
     );
   }

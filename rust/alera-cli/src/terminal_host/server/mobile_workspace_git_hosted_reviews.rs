@@ -5,11 +5,17 @@ use serde::Deserialize;
 use std::{process::Stdio, time::Duration};
 use tokio::io::AsyncReadExt;
 
+#[path = "mobile_workspace_git_hosted_review_content.rs"]
+mod content;
+pub(super) async fn read_content(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    content::read(store, payload).await
+}
+
 const LIMIT: usize = 30;
 const CHECK_LIMIT: usize = 100;
 const OUTPUT_LIMIT: u64 = 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(25);
-const FIELDS: &str = "number,title,state,isDraft,url,author,baseRefName,headRefName,headRefOid,mergeable,isCrossRepository";
+const FIELDS: &str = "number,title,state,isDraft,url,author,baseRefName,headRefName,headRefOid,baseRefOid,mergeable,isCrossRepository";
 static READ_GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
 
 #[derive(Deserialize)]
@@ -132,6 +138,7 @@ fn review(value: &Value, repository: &str, detail: bool) -> HostResult<Value> {
         "author": author, "baseBranch": bounded_text(&value["baseRefName"], 1024)?,
         "headBranch": bounded_text(&value["headRefName"], 1024)?,
         "headSha": sha(&value["headRefOid"])?,
+        "baseSha": sha(&value["baseRefOid"])?,
         "sameRepository": !value["isCrossRepository"].as_bool().ok_or_else(malformed)?,
         "mergeable": match value["mergeable"].as_str() { Some("MERGEABLE") => "mergeable", Some("CONFLICTING") => "conflicting", _ => "unknown" },
     });
@@ -175,28 +182,39 @@ fn review(value: &Value, repository: &str, detail: bool) -> HostResult<Value> {
 }
 
 async fn query(scope: &Scope, number: Option<u64>) -> HostResult<Value> {
-    let _permit = READ_GATE
-        .try_acquire()
-        .map_err(|_| HostError::state("Hosted review reads are busy. Try again."))?;
-    let mut command = alera_core::child_process::windowless_async_command("gh");
-    command.arg("pr");
+    let mut args = vec!["pr".to_owned()];
     if let Some(number) = number {
-        command.args(["view", &number.to_string()]);
+        args.extend(["view".to_owned(), number.to_string()]);
     } else {
-        command.args(["list", "--state", "open", "--limit", &LIMIT.to_string()]);
+        args.extend([
+            "list".to_owned(),
+            "--state".into(),
+            "open".into(),
+            "--limit".into(),
+            LIMIT.to_string(),
+        ]);
     }
     let fields = if number.is_some() {
         format!("{FIELDS},body,statusCheckRollup")
     } else {
         FIELDS.to_owned()
     };
+    args.extend([
+        "--repo".to_owned(),
+        format!("github.com/{}", scope.repository),
+        "--json".into(),
+        fields,
+    ]);
+    run_gh_json(scope, args).await
+}
+
+async fn run_gh_json(scope: &Scope, args: Vec<String>) -> HostResult<Value> {
+    let _permit = READ_GATE
+        .try_acquire()
+        .map_err(|_| HostError::state("Hosted review reads are busy. Try again."))?;
+    let mut command = alera_core::child_process::windowless_async_command("gh");
     command
-        .args([
-            "--repo",
-            &format!("github.com/{}", scope.repository),
-            "--json",
-            &fields,
-        ])
+        .args(args)
         .current_dir(&scope.root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -344,7 +362,7 @@ mod tests {
     fn fixture() -> Value {
         json!({"number":7,"url":"https://github.com/owner/repo/pull/7","state":"OPEN","isDraft":true,
             "title":"Review","author":{"login":"author"},"baseRefName":"main","headRefName":"feature",
-            "headRefOid":"a".repeat(40),"mergeable":"MERGEABLE","isCrossRepository":false,"body":"Details",
+            "headRefOid":"a".repeat(40),"baseRefOid":"b".repeat(40),"mergeable":"MERGEABLE","isCrossRepository":false,"body":"Details",
             "statusCheckRollup":[{"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"SUCCESS"},
                 {"__typename":"StatusContext","context":"test","state":"PENDING"}]})
     }

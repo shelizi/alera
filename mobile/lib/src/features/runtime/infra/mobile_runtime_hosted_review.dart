@@ -49,4 +49,43 @@ mixin MobileRuntimeHostedReviewRequests implements MobileHostedReviewClient {
       number: number,
     );
   }
+
+  @override
+  bool get supportsWorkspaceGitHostedReviewContent =>
+      supportsWorkspaceGitHostedReview &&
+      runtimeCapabilities.contains(
+        mobileWorkspaceGitHostedReviewContentCapability,
+      );
+
+  @override
+  Future<MobileHostedReviewContent> hostedReviewContent(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+    MobileHostedReviewContentKind kind,
+  ) async {
+    if (!supportsWorkspaceGitHostedReviewContent) {
+      throw UnsupportedError('Update the Host for review content.');
+    }
+    if (review.baseSha == null ||
+        (review.number != snapshot.linkedNumber &&
+            !snapshot.reviews.any((entry) => entry.number == review.number)) ||
+        review.url !=
+            'https://github.com/${snapshot.repository}/pull/${review.number}') {
+      throw const FormatException('Refresh the selected pull request.');
+    }
+    final result = await requestMap('mobile.workspaceGit.hostedReviewContent', {
+      'workspaceId': snapshot.workspaceId,
+      'expectedRepository': snapshot.repository,
+      'number': review.number,
+      'baseSha': review.baseSha,
+      'headSha': review.headSha,
+      'kind': kind.name,
+    }, const Duration(seconds: 90));
+    return MobileHostedReviewContent.parse(
+      result,
+      snapshot: snapshot,
+      review: review,
+      kind: kind,
+    );
+  }
 }

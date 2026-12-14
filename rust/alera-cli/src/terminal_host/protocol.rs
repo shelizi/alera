@@ -142,6 +142,7 @@ pub const RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY: &str = "mobileWorkspaceTextM
 pub const RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY: &str = "mobileWorkspaceGitStageV1";
 pub const RUNTIME_HOST_MOBILE_GIT_PARTIAL_STAGE_CAPABILITY: &str = "mobileWorkspaceGitPartialStageV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CONTENT_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewContentV1";
 pub const RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY: &str = "mobileWorkspaceGitCommitV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY: &str = "mobileWorkspaceGitSyncV1";
 pub const RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY: &str = "mobileWorkspaceGitBatchV1";

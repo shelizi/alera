@@ -45,9 +45,11 @@ final class MobileHostedReview {
     this.headSha,
     this.mergeable,
     this.sameRepository,
+    this.baseSha,
   );
   final int number;
   final bool sameRepository;
+  final String? baseSha;
   final String url,
       title,
       state,
@@ -80,6 +82,7 @@ final class MobileHostedReview {
       sha,
       mergeable,
       _bool(row['sameRepository']),
+      _optionalSha(row['baseSha']),
     );
   }
 }
@@ -179,9 +182,184 @@ final class MobileHostedReviewDetail {
 
 abstract interface class MobileHostedReviewClient {
   bool get supportsWorkspaceGitHostedReview;
+  bool get supportsWorkspaceGitHostedReviewContent;
+  Future<MobileHostedReviewContent> hostedReviewContent(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+    MobileHostedReviewContentKind kind,
+  );
   Future<MobileHostedReviewList> hostedReviews(String workspaceId);
   Future<MobileHostedReviewDetail> hostedReviewDetail(
     MobileHostedReviewList snapshot,
     int number,
   );
+}
+
+/// Additional, independently negotiated read-only review content.
+const mobileWorkspaceGitHostedReviewContentCapability =
+    'mobileWorkspaceGitHostedReviewContentV1';
+
+enum MobileHostedReviewContentKind { comments, comparison }
+
+String? _optionalString(Object? value, int max) =>
+    value == null ? null : _string(value, max);
+
+String? _optionalSha(Object? value) {
+  if (value == null) return null;
+  final sha = _string(value, 40);
+  if (!RegExp(r'^[0-9a-f]{40}$').hasMatch(sha)) _invalid();
+  return sha;
+}
+
+String _id(Object? value) {
+  final id = _string(value, 20);
+  if (!RegExp(r'^[1-9][0-9]{0,19}$').hasMatch(id)) _invalid();
+  return id;
+}
+
+final class MobileHostedReviewComment {
+  const MobileHostedReviewComment._({
+    required this.id,
+    required this.kind,
+    required this.body,
+    required this.author,
+    required this.createdAt,
+    required this.bodyTruncated,
+    this.path,
+    this.line,
+    this.originalLine,
+    this.replyTo,
+    this.state,
+  });
+  final String id, kind, body, author, createdAt;
+  final bool bodyTruncated;
+  final String? path, replyTo, state;
+  final int? line, originalLine;
+
+  factory MobileHostedReviewComment.parse(Object? value, String kind) {
+    final row = _object(value);
+    if (row['kind'] != kind) _invalid();
+    final path = _optionalString(row['path'], 4096);
+    if ((kind == 'inline') != (path != null && path.isNotEmpty)) _invalid();
+    return MobileHostedReviewComment._(
+      id: _id(row['id']),
+      kind: kind,
+      body: _string(row['body'], 8192),
+      author: _string(row['author'], 256),
+      createdAt: _string(row['createdAt'], 64),
+      bodyTruncated: _bool(row['bodyTruncated']),
+      path: path,
+      line: row['line'] == null ? null : _number(row['line']),
+      originalLine: row['originalLine'] == null
+          ? null
+          : _number(row['originalLine']),
+      replyTo: row['replyTo'] == null ? null : _id(row['replyTo']),
+      state: _optionalString(row['state'], 64),
+    );
+  }
+}
+
+final class MobileHostedReviewFile {
+  const MobileHostedReviewFile._(
+    this.path,
+    this.previousPath,
+    this.status,
+    this.additions,
+    this.deletions,
+    this.patch,
+    this.truncated,
+  );
+  final String path, status;
+  final String? previousPath, patch;
+  final int additions, deletions;
+  final bool truncated;
+
+  factory MobileHostedReviewFile.parse(Object? value) {
+    final row = _object(value);
+    final path = _string(row['path'], 4096);
+    if (path.isEmpty) _invalid();
+    int count(Object? value) {
+      if (value is! int || value < 0 || value > 2147483647) _invalid();
+      return value;
+    }
+
+    return MobileHostedReviewFile._(
+      path,
+      _optionalString(row['previousPath'], 4096),
+      _string(row['status'], 32),
+      count(row['additions']),
+      count(row['deletions']),
+      _optionalString(row['patch'], 48 * 1024),
+      _bool(row['truncated']),
+    );
+  }
+}
+
+final class MobileHostedReviewContent {
+  const MobileHostedReviewContent._({
+    required this.kind,
+    required this.limited,
+    this.comments = const [],
+    this.files = const [],
+    this.mergeBaseSha,
+  });
+  final MobileHostedReviewContentKind kind;
+  final bool limited;
+  final List<MobileHostedReviewComment> comments;
+  final List<MobileHostedReviewFile> files;
+  final String? mergeBaseSha;
+
+  factory MobileHostedReviewContent.parse(
+    Map<String, Object?> value, {
+    required MobileHostedReviewList snapshot,
+    required MobileHostedReview review,
+    required MobileHostedReviewContentKind kind,
+  }) {
+    if (review.baseSha == null ||
+        value['workspaceId'] != snapshot.workspaceId ||
+        value['repository'] != snapshot.repository ||
+        value['number'] != review.number ||
+        value['baseSha'] != review.baseSha ||
+        value['headSha'] != review.headSha ||
+        value['kind'] != kind.name) {
+      _invalid();
+    }
+    final raw = _object(value['content']);
+    if (kind == .comparison) {
+      final files = raw['files'];
+      final mergeBase = _optionalSha(raw['mergeBaseSha']);
+      if (files is! List || files.length > 300 || mergeBase == null) _invalid();
+      final rows = files.map(MobileHostedReviewFile.parse).toList();
+      if (rows.map((f) => f.path).toSet().length != rows.length) _invalid();
+      return MobileHostedReviewContent._(
+        kind: kind,
+        limited: _bool(raw['limited']),
+        files: List.unmodifiable(rows),
+        mergeBaseSha: mergeBase,
+      );
+    }
+    var limited = false;
+    final comments = <MobileHostedReviewComment>[];
+    for (final (key, category) in const [
+      ('conversation', 'conversation'),
+      ('reviews', 'review'),
+      ('inline', 'inline'),
+    ]) {
+      final group = _object(raw[key]);
+      final items = group['items'];
+      if (items is! List || items.length > 30) _invalid();
+      final rows = items
+          .map((row) => MobileHostedReviewComment.parse(row, category))
+          .toList();
+      if (rows.map((row) => row.id).toSet().length != rows.length) _invalid();
+      limited = _bool(group['limited']) || limited;
+      comments.addAll(rows);
+    }
+    comments.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return MobileHostedReviewContent._(
+      kind: kind,
+      limited: limited,
+      comments: List.unmodifiable(comments),
+    );
+  }
 }

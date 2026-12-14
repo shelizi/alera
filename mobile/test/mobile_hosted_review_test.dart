@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,6 +16,7 @@ Map<String, Object?> row() => {
   'headBranch': 'feature',
   'baseBranch': 'main',
   'headSha': 'a' * 40,
+  'baseSha': 'b' * 40,
   'mergeable': 'mergeable',
   'sameRepository': true,
 };
@@ -41,7 +43,95 @@ Map<String, Object?> detail() => {
   },
 };
 
+Map<String, Object?> contentReceipt(MobileHostedReviewContentKind kind) => {
+  'workspaceId': 'ws',
+  'repository': 'owner/repo',
+  'number': 7,
+  'baseSha': 'b' * 40,
+  'headSha': 'a' * 40,
+  'kind': kind.name,
+  'content': kind == .comparison
+      ? {
+          'mergeBaseSha': 'c' * 40,
+          'limited': false,
+          'files': [
+            {
+              'path': 'src/a.txt',
+              'previousPath': null,
+              'status': 'modified',
+              'additions': 1,
+              'deletions': 1,
+              'patch': '@@ -1 +1 @@\n-old\n+new\n',
+              'truncated': false,
+            },
+            {
+              'path': 'image.png',
+              'previousPath': null,
+              'status': 'added',
+              'additions': 0,
+              'deletions': 0,
+              'patch': null,
+              'truncated': false,
+            },
+          ],
+        }
+      : {
+          'conversation': {
+            'items': [
+              {
+                'id': '1',
+                'kind': 'conversation',
+                'body': 'Looks good',
+                'author': 'reviewer',
+                'createdAt': '2026-12-14T01:00:00Z',
+                'bodyTruncated': false,
+                'path': null,
+                'line': null,
+                'originalLine': null,
+                'replyTo': null,
+                'state': null,
+              },
+            ],
+            'limited': false,
+          },
+          'reviews': {'items': [], 'limited': false},
+          'inline': {
+            'items': [
+              {
+                'id': '2',
+                'kind': 'inline',
+                'body': 'Please check this line',
+                'author': 'reviewer',
+                'createdAt': '2026-12-14T02:00:00Z',
+                'bodyTruncated': false,
+                'path': 'src/a.txt',
+                'line': 9,
+                'originalLine': 10,
+                'replyTo': '1',
+                'state': null,
+              },
+            ],
+            'limited': false,
+          },
+        },
+};
+
 final class _Client implements MobileHostedReviewClient {
+  _Client({this.contentSupported = true});
+  final bool contentSupported;
+  @override
+  bool get supportsWorkspaceGitHostedReviewContent => contentSupported;
+  @override
+  Future<MobileHostedReviewContent> hostedReviewContent(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+    MobileHostedReviewContentKind kind,
+  ) async => MobileHostedReviewContent.parse(
+    contentReceipt(kind),
+    snapshot: snapshot,
+    review: review,
+    kind: kind,
+  );
   @override
   bool get supportsWorkspaceGitHostedReview => true;
   @override
@@ -126,11 +216,109 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('#7 Review title'), findsOneWidget);
   });
+  test('content receipt rejects stale base/head and different category', () {
+    final snapshot = MobileHostedReviewList.parse(list(), 'ws');
+    final review = snapshot.reviews.single;
+    final content = MobileHostedReviewContent.parse(
+      contentReceipt(.comparison),
+      snapshot: snapshot,
+      review: review,
+      kind: .comparison,
+    );
+    expect(content.files.first.patch, contains('+new'));
+    expect(content.files.last.patch, isNull);
+    expect(content.mergeBaseSha, 'c' * 40);
+    for (final key in [
+      'baseSha',
+      'headSha',
+      'repository',
+      'workspaceId',
+      'number',
+      'kind',
+    ]) {
+      final bad = contentReceipt(.comparison)..[key] = 'invalid';
+      expect(
+        () => MobileHostedReviewContent.parse(
+          bad,
+          snapshot: snapshot,
+          review: review,
+          kind: .comparison,
+        ),
+        throwsFormatException,
+      );
+    }
+    final comments = MobileHostedReviewContent.parse(
+      contentReceipt(.comments),
+      snapshot: snapshot,
+      review: review,
+      kind: .comments,
+    ).comments;
+    expect(comments.last.replyTo, '1');
+    expect(comments.last.line, 9);
+  });
+
+  testWidgets('review content browses files and comments and navigates back', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MobileHostedReviewBrowser(client: _Client(), workspaceId: 'ws'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#7 Review title'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Changed Files'));
+    await tester.pumpAndSettle();
+    expect(find.text('src/a.txt'), findsOneWidget);
+    await tester.tap(find.text('src/a.txt'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileGitPatchView), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('image.png'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No patch supplied by GitHub (binary or omitted content).'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review Comments'));
+    await tester.pumpAndSettle();
+    expect(find.text('Looks good'), findsOneWidget);
+    expect(find.text('Please check this line'), findsOneWidget);
+    expect(find.text('src/a.txt:9'), findsOneWidget);
+    expect(find.text('Reply to #1'), findsOneWidget);
+  });
+
+  testWidgets('old Host keeps PR details but hides content actions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MobileHostedReviewBrowser(
+          client: _Client(contentSupported: false),
+          workspaceId: 'ws',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#7 Review title'));
+    await tester.pumpAndSettle();
+    expect(find.text('Review description'), findsOneWidget);
+    expect(find.text('Changed Files'), findsNothing);
+    expect(find.text('Review Comments'), findsNothing);
+  });
+
   test('loopback Host capability and exact review requests', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final sockets = <WebSocket>[], clients = <MobileRuntimeClient>[];
     final requests = <Map<String, Object?>>[];
     var support = false;
+    var contentSupport = false;
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
       sockets.add(socket);
@@ -143,11 +331,20 @@ void main() {
           result = {
             'runtimeCapabilities': [
               if (support) mobileWorkspaceGitHostedReviewCapability,
+              if (contentSupport)
+                mobileWorkspaceGitHostedReviewContentCapability,
             ],
           };
         } else if (type == 'mobile.workspaceGit.hostedReviews') {
           requests.add(payload!);
           result = payload.containsKey('number') ? detail() : list();
+        } else if (type == 'mobile.workspaceGit.hostedReviewContent') {
+          requests.add(payload!);
+          result = contentReceipt(
+            MobileHostedReviewContentKind.values.byName(
+              payload['kind'] as String,
+            ),
+          );
         }
         if (message['id'] != null && socket.readyState == WebSocket.open) {
           socket.add(
@@ -189,9 +386,38 @@ void main() {
     );
     final result = await client.hostedReviewDetail(snapshot, 7);
     expect(result.review.number, 7);
+    expect(client.supportsWorkspaceGitHostedReviewContent, false);
+    await expectLater(
+      client.hostedReviewContent(snapshot, result.review, .comparison),
+      throwsUnsupportedError,
+    );
+    contentSupport = true;
+    final modern = await connect();
+    expect(modern.supportsWorkspaceGitHostedReviewContent, true);
+    final modernSnapshot = await modern.hostedReviews('ws');
+    final modernReview = (await modern.hostedReviewDetail(
+      modernSnapshot,
+      7,
+    )).review;
+    final files = await modern.hostedReviewContent(
+      modernSnapshot,
+      modernReview,
+      .comparison,
+    );
+    expect(files.files.length, 2);
     expect(requests, [
       {'workspaceId': 'ws'},
       {'workspaceId': 'ws', 'expectedRepository': 'owner/repo', 'number': 7},
+      {'workspaceId': 'ws'},
+      {'workspaceId': 'ws', 'expectedRepository': 'owner/repo', 'number': 7},
+      {
+        'workspaceId': 'ws',
+        'expectedRepository': 'owner/repo',
+        'number': 7,
+        'baseSha': 'b' * 40,
+        'headSha': 'a' * 40,
+        'kind': 'comparison',
+      },
     ]);
   });
 }

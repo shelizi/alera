@@ -520,6 +520,9 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch => {
             update_mobile_workspace_git_stage_batch(&runtime_store, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceGitHostedReviewContent => {
+            mobile_workspace_git_hosted_reviews::read_content(&runtime_store, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceGitHostedReviews => {
             mobile_workspace_git_hosted_reviews::read(&runtime_store, payload).await
         }
