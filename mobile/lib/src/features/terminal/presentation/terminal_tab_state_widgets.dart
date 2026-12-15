@@ -16,14 +16,14 @@ class const _OutputEndedBanner({
           children: <Widget>[
             const Icon(Icons.link_off, size: AleraTokens.spaceLg),
             const SizedBox(width: AleraTokens.spaceSm),
-            Text(
+            MobileText(
               'Terminal output stopped',
               style: Theme.of(context).textTheme.labelSmall,
             ),
             const Spacer(),
             TextButton(
               onPressed: () => unawaited(onReconnect()),
-              child: const Text('Reconnect'),
+              child: const MobileText('Reconnect'),
             ),
           ],
         ),
@@ -47,7 +47,7 @@ class const _DirectModeBanner() extends StatelessWidget {
             const Icon(Icons.bolt, size: AleraTokens.spaceLg),
             const SizedBox(width: AleraTokens.spaceSm),
             Expanded(
-              child: Text(
+              child: MobileText(
                 'Keys go directly to the terminal',
                 style: Theme.of(context).textTheme.labelSmall,
                 maxLines: 2,
@@ -72,7 +72,7 @@ class const _TerminalRestoreState({
         child: Column(
           mainAxisSize: .min,
           children: <Widget>[
-            Text(
+            MobileText(
               'Restoring terminal',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
@@ -108,7 +108,7 @@ class const _CachedTerminalPreview({
               const Icon(Icons.history, size: 16),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
+                child: MobileText(
                   pendingSwipe
                       ? 'Cached preview · switching terminal'
                       : 'Cached preview · verifying terminal',
@@ -204,11 +204,11 @@ class _SessionLoadingState extends State<_SessionLoading> {
         children: <Widget>[
           const CircularProgressIndicator(),
           const SizedBox(height: AleraTokens.spaceMd),
-          Text(label, style: Theme.of(context).textTheme.bodyMedium),
+          MobileText(label, style: Theme.of(context).textTheme.bodyMedium),
           if (elapsed >= 3) ...<Widget>[
             const SizedBox(height: AleraTokens.spaceSm),
             Text(
-              'Elapsed: ${elapsed}s',
+              mobileText(context, 'Elapsed: {seconds}s', {'seconds': elapsed}),
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: AleraTokens.foregroundMuted),
             ),
@@ -238,7 +238,7 @@ class const _SessionError({
               color: Theme.of(context).colorScheme.error,
             ),
             const SizedBox(height: AleraTokens.spaceLg),
-            Text(
+            MobileText(
               'Terminal unavailable',
               style: Theme.of(context).textTheme.titleLarge,
             ),
@@ -257,13 +257,13 @@ class const _SessionError({
                 FilledButton.icon(
                   onPressed: () => unawaited(onReconnect()),
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Reconnect'),
+                  label: const MobileText('Reconnect'),
                 ),
                 if (onRestart case final restart?)
                   OutlinedButton.icon(
                     onPressed: () => unawaited(restart()),
                     icon: const Icon(Icons.restart_alt),
-                    label: const Text('Restart Terminal'),
+                    label: const MobileText('Restart Terminal'),
                   ),
               ],
             ),

@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -211,10 +213,10 @@ class _MobileAgentHistoryScreenState
         _query.text.trim().runes.length <= 256;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Agent History'),
+        title: const MobileText('Agent History'),
         actions: [
           IconButton(
-            tooltip: 'Refresh history search',
+            tooltip: mobileText(context, 'Refresh history search'),
             onPressed: canSearch ? _search : null,
             icon: const Icon(Icons.refresh),
           ),
@@ -236,12 +238,18 @@ class _MobileAgentHistoryScreenState
                       onSubmitted: (_) => _search(),
                       onChanged: (_) => setState(_invalidate),
                       decoration: InputDecoration(
-                        hintText: 'Search indexed session previews',
+                        hintText: mobileText(
+                          context,
+                          'Search indexed session previews',
+                        ),
                         prefixIcon: const Icon(Icons.search),
                         suffixIcon: _query.text.isEmpty
                             ? null
                             : IconButton(
-                                tooltip: 'Clear history query',
+                                tooltip: mobileText(
+                                  context,
+                                  'Clear history query',
+                                ),
                                 icon: const Icon(Icons.clear),
                                 onPressed: () => setState(() {
                                   _query.clear();
@@ -253,18 +261,18 @@ class _MobileAgentHistoryScreenState
                     const SizedBox(height: 8),
                     FilledButton(
                       onPressed: canSearch ? _search : null,
-                      child: const Text('Search history'),
+                      child: const MobileText('Search history'),
                     ),
                     const SizedBox(height: 8),
                     AleraDropdownField<String>(
                       value: _workspaceId ?? '',
-                      labelText: 'Workspace',
-                      hintText: 'All workspaces',
+                      labelText: mobileText(context, 'Workspace'),
+                      hintText: mobileText(context, 'All workspaces'),
                       filterable: true,
                       entries: [
-                        const AleraDropdownFieldEntry(
+                        AleraDropdownFieldEntry(
                           value: '',
-                          label: 'All workspaces',
+                          label: mobileText(context, 'All workspaces'),
                         ),
                         for (final workspace in catalog)
                           AleraDropdownFieldEntry(
@@ -275,7 +283,7 @@ class _MobileAgentHistoryScreenState
                             !names.containsKey(_workspaceId))
                           AleraDropdownFieldEntry(
                             value: _workspaceId!,
-                            label: 'Previous workspace',
+                            label: mobileText(context, 'Previous workspace'),
                             enabled: false,
                           ),
                       ],
@@ -287,11 +295,11 @@ class _MobileAgentHistoryScreenState
                     const SizedBox(height: 8),
                     AleraDropdownField<String>(
                       value: _provider,
-                      labelText: 'Provider',
-                      entries: const [
+                      labelText: mobileText(context, 'Provider'),
+                      entries: [
                         AleraDropdownFieldEntry(
                           value: '',
-                          label: 'All providers',
+                          label: mobileText(context, 'All providers'),
                         ),
                         AleraDropdownFieldEntry(value: 'codex', label: 'Codex'),
                         AleraDropdownFieldEntry(
@@ -308,11 +316,14 @@ class _MobileAgentHistoryScreenState
                       const SizedBox(height: 8),
                       AleraDropdownField<_HistoryAccount?>(
                         value: _account,
-                        labelText: 'Source account (returned matches)',
+                        labelText: mobileText(
+                          context,
+                          'Source account (returned matches)',
+                        ),
                         entries: [
-                          const AleraDropdownFieldEntry(
+                          AleraDropdownFieldEntry(
                             value: null,
-                            label: 'All source accounts',
+                            label: mobileText(context, 'All source accounts'),
                           ),
                           for (final account in accounts)
                             AleraDropdownFieldEntry(
@@ -327,12 +338,20 @@ class _MobileAgentHistoryScreenState
                     if (_busy) const LinearProgressIndicator(),
                     if (_error != null) Text(_error!),
                     if (_result != null && result == null)
-                      const Text('Host connection changed. Search again.'),
+                      const MobileText(
+                        'Host connection changed. Search again.',
+                      ),
                     if (result != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Text(
-                          '${visible.length} of ${result.items.length} matches${result.scanTruncated ? ' · bounded scan; more sessions may exist' : ''}',
+                          mobileText(context, '{visible} of {total} matches', {
+                                'visible': visible.length,
+                                'total': result.items.length,
+                              }) +
+                              (result.scanTruncated
+                                  ? ' · ${mobileText(context, 'bounded scan; more sessions may exist')}'
+                                  : ''),
                         ),
                       ),
                   ],
@@ -379,7 +398,11 @@ class _MobileAgentHistoryScreenState
                     ),
                     trailing: recovery
                         ? IconButton(
-                            tooltip: 'Locate or recover ${hit.title}',
+                            tooltip: mobileText(
+                              context,
+                              'Locate or recover {title}',
+                              {'title': hit.title},
+                            ),
                             icon: const Icon(Icons.restore),
                             onPressed: () => _open(hit, recover: true),
                           )
@@ -534,14 +557,15 @@ class _MobileHistoryPreviewScreenState
     try {
       await Clipboard.setData(ClipboardData(text: message.text));
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Message copied')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: MobileText('Message copied')));
       }
     } on Object {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Could not copy message')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: MobileText('Could not copy message')),
+        );
       }
     }
   }
@@ -556,12 +580,15 @@ class _MobileHistoryPreviewScreenState
             children: [
               Expanded(
                 child: Text(
-                  message.role == 'user' ? 'You' : 'Assistant',
+                  mobileText(
+                    context,
+                    message.role == 'user' ? 'You' : 'Assistant',
+                  ),
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
               IconButton(
-                tooltip: 'Copy message',
+                tooltip: mobileText(context, 'Copy message'),
                 icon: const Icon(Icons.copy),
                 onPressed: () => _copy(message),
               ),
@@ -606,10 +633,13 @@ class _MobileHistoryPreviewScreenState
         : const <MobileHistoryMessage>[];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Historical messages'),
+        title: const MobileText('Historical messages'),
         actions: [
           IconButton(
-            tooltip: _finding ? 'Close message search' : 'Find in messages',
+            tooltip: mobileText(
+              context,
+              _finding ? 'Close message search' : 'Find in messages',
+            ),
             icon: Icon(_finding ? Icons.close : Icons.search),
             onPressed: !connected || _loading
                 ? null
@@ -621,13 +651,13 @@ class _MobileHistoryPreviewScreenState
                   }),
           ),
           IconButton(
-            tooltip: 'Reload messages',
+            tooltip: mobileText(context, 'Reload messages'),
             icon: const Icon(Icons.refresh),
             onPressed: _loading ? null : () => _load(null),
           ),
           if (supportsRecovery)
             IconButton(
-              tooltip: 'Locate or recover session',
+              tooltip: mobileText(context, 'Locate or recover session'),
               icon: const Icon(Icons.restore),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -655,12 +685,14 @@ class _MobileHistoryPreviewScreenState
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     Text(
-                      '${widget.hit.source.provider} · ${widget.hit.source.accountLabel} · Read only',
+                      '${widget.hit.source.provider} · ${widget.hit.source.accountLabel} · ${mobileText(context, 'Read only')}',
                     ),
                     if (_loading) const LinearProgressIndicator(),
                     if (_error != null) Text(_error!),
                     if (!connected && !_loading && _error == null)
-                      const Text('Host connection changed. Reload messages.'),
+                      const MobileText(
+                        'Host connection changed. Reload messages.',
+                      ),
                     if (connected) ...[
                       if (_finding) ...[
                         TextField(
@@ -669,8 +701,11 @@ class _MobileHistoryPreviewScreenState
                           onSubmitted: (_) =>
                               FocusManager.instance.primaryFocus?.unfocus(),
                           onChanged: (_) => setState(_resetMatch),
-                          decoration: const InputDecoration(
-                            hintText: 'Search loaded messages',
+                          decoration: InputDecoration(
+                            hintText: mobileText(
+                              context,
+                              'Search loaded messages',
+                            ),
                             prefixIcon: Icon(Icons.search),
                           ),
                         ),
@@ -679,7 +714,7 @@ class _MobileHistoryPreviewScreenState
                           children: [
                             for (final role in _HistoryRole.values)
                               ChoiceChip(
-                                label: Text(switch (role) {
+                                label: MobileText(switch (role) {
                                   _HistoryRole.all => 'All',
                                   _HistoryRole.user => 'You',
                                   _HistoryRole.assistant => 'Assistant',
@@ -695,7 +730,10 @@ class _MobileHistoryPreviewScreenState
                         Row(
                           children: [
                             IconButton(
-                              tooltip: 'Previous message match',
+                              tooltip: mobileText(
+                                context,
+                                'Previous message match',
+                              ),
                               icon: const Icon(Icons.chevron_left),
                               onPressed: selectedIndex > 0
                                   ? () => setState(
@@ -707,13 +745,23 @@ class _MobileHistoryPreviewScreenState
                             Expanded(
                               child: Text(
                                 selectedIndex < 0
-                                    ? 'No loaded matches'
-                                    : 'Match ${selectedIndex + 1} / ${matches.length}',
+                                    ? mobileText(context, 'No loaded matches')
+                                    : mobileText(
+                                        context,
+                                        'Match {index} / {total}',
+                                        {
+                                          'index': selectedIndex + 1,
+                                          'total': matches.length,
+                                        },
+                                      ),
                                 textAlign: TextAlign.center,
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Next message match',
+                              tooltip: mobileText(
+                                context,
+                                'Next message match',
+                              ),
                               icon: const Icon(Icons.chevron_right),
                               onPressed:
                                   selectedIndex >= 0 &&
@@ -727,7 +775,11 @@ class _MobileHistoryPreviewScreenState
                           ],
                         ),
                         Text(
-                          'Search covers ${_messages.length} loaded messages only.',
+                          mobileText(
+                            context,
+                            'Search covers {count} loaded messages only.',
+                            {'count': _messages.length},
+                          ),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -735,11 +787,11 @@ class _MobileHistoryPreviewScreenState
                           _messages.length < _maxRetainedMessages)
                         TextButton(
                           onPressed: _loading ? null : () => _load(_nextBefore),
-                          child: const Text('Load older messages'),
+                          child: const MobileText('Load older messages'),
                         ),
                       if (_nextBefore != null &&
                           _messages.length >= _maxRetainedMessages)
-                        const Text(
+                        const MobileText(
                           'Reached the mobile preview limit of 300 messages.',
                         ),
                     ],

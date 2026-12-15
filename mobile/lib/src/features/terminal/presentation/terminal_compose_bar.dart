@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -151,18 +153,18 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
         confirmed = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: const Text('Previous send not confirmed'),
-            content: const Text(
+            title: const MobileText('Previous send not confirmed'),
+            content: const MobileText(
               'The previous input may already have reached the terminal. Check the output before sending again.',
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Send again'),
+                child: const MobileText('Send again'),
               ),
             ],
           ),
@@ -191,12 +193,12 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
           children: <Widget>[
             ListTile(
               leading: const Icon(Icons.keyboard_return),
-              title: const Text('Send With Enter'),
+              title: const MobileText('Send With Enter'),
               onTap: () => Navigator.of(context).pop(true),
             ),
             ListTile(
               leading: const Icon(Icons.text_fields),
-              title: const Text('Send Without Enter'),
+              title: const MobileText('Send Without Enter'),
               onTap: () => Navigator.of(context).pop(false),
             ),
           ],
@@ -260,7 +262,7 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
         GestureDetector(
           onLongPress: _hasText && _canSend ? _sendOptions : null,
           child: IconButton.filled(
-            tooltip: _draft.sending ? 'Sending' : 'Send',
+            tooltip: mobileText(context, _draft.sending ? 'Sending' : 'Send'),
             onPressed: _canSend ? () => _send(withEnter: true) : null,
             // Fills the whole tap target so the circle is exactly as tall as
             // the field beside it, instead of a 40dp glyph floating in 48dp.
@@ -297,7 +299,7 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
             if (_draft.unconfirmed)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
+                child: MobileText(
                   'Send not confirmed · review terminal',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -343,7 +345,7 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
                             width: AleraTokens.space32,
                             height: AleraTokens.minTapTarget,
                             child: IconButton(
-                              tooltip: 'Add Attachment',
+                              tooltip: mobileText(context, 'Add Attachment'),
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
                                 minWidth: AleraTokens.space32,
@@ -389,8 +391,8 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
                               // the app's inputDecorationTheme sets `filled` and its own
                               // enabled/focused borders, which would paint a second boxed
                               // card inside the one above.
-                              decoration: const InputDecoration(
-                                hintText: 'Type a command',
+                              decoration: InputDecoration(
+                                hintText: mobileText(context, 'Type a command'),
                                 filled: false,
                                 isCollapsed: true,
                                 contentPadding: EdgeInsets.zero,

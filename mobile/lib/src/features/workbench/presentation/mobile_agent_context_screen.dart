@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -177,11 +179,16 @@ class _MobileAgentContextScreenState
       final approved = await showDialog<bool>(
         context: context,
         builder: (_) => AleraConfirmDialog(
-          title: overall
-              ? 'Generate overall summary'
-              : 'Generate report summary',
-          message: 'Use the Host configured AI Assist model to summarize this retained Agent report? This may use your provider quota.',
-          confirmLabel: 'Generate',
+          title: mobileText(
+            context,
+            overall ? 'Generate overall summary' : 'Generate report summary',
+          ),
+          message: mobileText(
+            context,
+            'Use the Host configured AI Assist model to summarize this retained Agent report? This may use your provider quota.',
+          ),
+          confirmLabel: mobileText(context, 'Generate'),
+          cancelLabel: mobileText(context, 'Cancel'),
         ),
       );
       if (!mounted || approved != true) return;
@@ -253,19 +260,19 @@ class _MobileAgentContextScreenState
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          '${widget.title} · Context',
+          mobileText(context, '{title} · Context', {'title': widget.title}),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
           if (!_legacy)
             IconButton(
-              tooltip: 'Refresh Agent Context',
+              tooltip: mobileText(context, 'Refresh Agent Context'),
               onPressed: _loading ? null : _refresh,
               icon: const Icon(Icons.refresh),
             ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
+            child: const MobileText('Close'),
           ),
         ],
       ),
@@ -292,7 +299,7 @@ class _MobileAgentContextScreenState
                   if (_legacy)
                     const Padding(
                       padding: EdgeInsets.only(bottom: AleraTokens.space12),
-                      child: Text(
+                      child: MobileText(
                         'Live snapshot · Host checkpoint and summary actions are unavailable.',
                       ),
                     ),
@@ -304,7 +311,10 @@ class _MobileAgentContextScreenState
                       child: Text(_notice!),
                     ),
                   if (snapshot?.jobs.isNotEmpty == true)
-                    Text('${snapshot!.jobs.length} summary jobs pending'),
+                    MobileText(
+                      '{count} summary jobs pending',
+                      values: {'count': snapshot!.jobs.length},
+                    ),
                   if (overview != null) ...[
                     if (overview.initialGoal.isNotEmpty)
                       _section('Initial goal', overview.initialGoal)
@@ -329,7 +339,7 @@ class _MobileAgentContextScreenState
                           onPressed: busy
                               ? null
                               : () => _summarize(overall: true),
-                          label: Text(
+                          label: MobileText(
                             overview.overallSummary == null
                                 ? 'Generate overall summary'
                                 : 'Regenerate overall summary',
@@ -338,7 +348,7 @@ class _MobileAgentContextScreenState
                       ),
                     if (overview.timeline.isNotEmpty) ...[
                       const SizedBox(height: AleraTokens.space16),
-                      Text(
+                      MobileText(
                         'Recent milestones',
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
@@ -347,7 +357,7 @@ class _MobileAgentContextScreenState
                           key: ValueKey(
                             'milestone-${event.kind}-${event.at}-$index',
                           ),
-                          title: Text(
+                          title: MobileText(
                             event.kind == 'report'
                                 ? 'Report'
                                 : event.kind == 'goal'
@@ -412,7 +422,7 @@ class _MobileAgentContextScreenState
                           presence == null ||
                           (presence.prompt.isEmpty &&
                               (presence.lastAssistantMessage ?? '').isEmpty)))
-                    const Text('No Agent Context reported.'),
+                    const MobileText('No Agent Context reported.'),
                 ],
               ),
             ),

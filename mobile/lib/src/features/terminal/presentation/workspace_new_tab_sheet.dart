@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:flutter/material.dart';
 
@@ -108,7 +109,7 @@ class _NewTabSheetState extends State<_NewTabSheet> {
 
   Widget _heading(String title) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-    child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+    child: MobileText(title, style: Theme.of(context).textTheme.titleSmall),
   );
 
   Widget _agentTile(MobileAgentTerminalChoice agent) => ListTile(
@@ -126,16 +127,22 @@ class _NewTabSheetState extends State<_NewTabSheet> {
     child: Row(
       children: [
         Expanded(
-          child: Text('New Tab', style: Theme.of(context).textTheme.titleLarge),
+          child: MobileText(
+            'New Tab',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
         ),
         if (!pending) ...[
           IconButton(
-            tooltip: _searching ? 'Close Agent search' : 'Search Agents',
+            tooltip: mobileText(
+              context,
+              _searching ? 'Close Agent search' : 'Search Agents',
+            ),
             icon: Icon(_searching ? Icons.close : Icons.search),
             onPressed: _toggleSearch,
           ),
           IconButton(
-            tooltip: 'Refresh Agent list',
+            tooltip: mobileText(context, 'Refresh Agent list'),
             icon: const Icon(Icons.refresh),
             onPressed: loading ? null : _refresh,
           ),
@@ -155,32 +162,36 @@ class _NewTabSheetState extends State<_NewTabSheet> {
             dimension: 20,
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
-          title: Text('Checking Host Agents…'),
+          title: MobileText('Checking Host Agents…'),
         ),
       ];
     }
     if (snapshot.hasError) {
-      return const [ListTile(title: Text('Could not load Host Agents'))];
+      return const [ListTile(title: MobileText('Could not load Host Agents'))];
     }
     final catalog = snapshot.data;
     if (catalog == null) {
       return const [
         ListTile(
           leading: Icon(Icons.info_outline),
-          title: Text('Update the Host for Agent tabs'),
+          title: MobileText('Update the Host for Agent tabs'),
         ),
       ];
     }
     final installed = catalog.installed.where(_matches).toList();
     final profiles = catalog.profiles.where(_matches).toList();
     if (_query.isNotEmpty && installed.isEmpty && profiles.isEmpty) {
-      return const [ListTile(title: Text('No matching Agents or Profiles'))];
+      return const [
+        ListTile(title: MobileText('No matching Agents or Profiles')),
+      ];
     }
     return [
       if (_query.isEmpty || installed.isNotEmpty) ...[
         _heading('Installed Agents'),
         if (catalog.installed.isEmpty)
-          const ListTile(title: Text('No Agent CLIs detected on this Host')),
+          const ListTile(
+            title: MobileText('No Agent CLIs detected on this Host'),
+          ),
         for (final agent in installed) _agentTile(agent),
       ],
       if (profiles.isNotEmpty) ...[
@@ -194,8 +205,11 @@ class _NewTabSheetState extends State<_NewTabSheet> {
   List<Widget> _pendingItems(MobileAgentTerminalChoice pending) => [
     ListTile(
       leading: const Icon(Icons.info_outline),
-      title: Text('Pending Agent: ${pending.name}'),
-      subtitle: const Text(
+      title: MobileText(
+        'Pending Agent: {name}',
+        values: {'name': pending.name},
+      ),
+      subtitle: const MobileText(
         'The Host may already have opened this tab. Check the original request before starting another.',
       ),
     ),
@@ -208,14 +222,14 @@ class _NewTabSheetState extends State<_NewTabSheet> {
               dimension: 20,
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
-            title: Text('Checking original Agent tab…'),
+            title: MobileText('Checking original Agent tab…'),
           );
         }
         if (receipt.hasData) {
           return ListTile(
             leading: const Icon(Icons.open_in_new),
-            title: const Text('Open existing Agent tab'),
-            subtitle: const Text(
+            title: const MobileText('Open existing Agent tab'),
+            subtitle: const MobileText(
               'Confirmed by the Host. No new Agent will be launched.',
             ),
             onTap: () => _choose(MobileNewTabAction.recover),
@@ -224,18 +238,18 @@ class _NewTabSheetState extends State<_NewTabSheet> {
         return Column(
           children: [
             ListTile(
-              title: Text(
+              title: MobileText(
                 receipt.hasError
                     ? 'Could not check original Agent tab'
                     : 'No confirmed Agent tab found',
               ),
-              subtitle: const Text(
+              subtitle: const MobileText(
                 'A missing receipt does not prove the Agent was never opened.',
               ),
               trailing: widget.loadReceipt == null
                   ? null
                   : IconButton(
-                      tooltip: 'Check Agent receipt again',
+                      tooltip: mobileText(context, 'Check Agent receipt again'),
                       icon: const Icon(Icons.refresh),
                       onPressed: () {
                         final next = Future.sync(widget.loadReceipt!);
@@ -247,7 +261,7 @@ class _NewTabSheetState extends State<_NewTabSheet> {
             ),
             ListTile(
               leading: const Icon(Icons.refresh),
-              title: const Text('Retry Agent open'),
+              title: const MobileText('Retry Agent open'),
               onTap: () => _choose(MobileNewTabAction.retry),
             ),
           ],
@@ -256,7 +270,7 @@ class _NewTabSheetState extends State<_NewTabSheet> {
     ),
     ListTile(
       leading: const Icon(Icons.close),
-      title: const Text('Discard pending request'),
+      title: const MobileText('Discard pending request'),
       onTap: () => _choose(MobileNewTabAction.discard),
     ),
   ];
@@ -289,10 +303,13 @@ class _NewTabSheetState extends State<_NewTabSheet> {
                     key: const ValueKey('new-tab-agent-search'),
                     controller: _queryController,
                     autofocus: true,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       isDense: true,
-                      hintText: 'Search Agents or Profiles',
-                      prefixIcon: Icon(Icons.search),
+                      hintText: mobileText(
+                        context,
+                        'Search Agents or Profiles',
+                      ),
+                      prefixIcon: const Icon(Icons.search),
                     ),
                     onChanged: (value) =>
                         setState(() => _query = value.trim().toLowerCase()),
@@ -308,7 +325,7 @@ class _NewTabSheetState extends State<_NewTabSheet> {
                       : [
                           ListTile(
                             leading: const Icon(Icons.terminal),
-                            title: const Text('New Terminal'),
+                            title: const MobileText('New Terminal'),
                             onTap: () => _choose(MobileNewTabAction.terminal),
                           ),
                           const Divider(),

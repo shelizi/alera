@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_controller.dart';
 import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_settings_controller.dart';
 import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_state.dart';
@@ -77,7 +78,7 @@ class _TerminalDraftEditorScreenState
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Attachment could not be added')),
+          const SnackBar(content: MobileText('Attachment could not be added')),
         );
       }
     } finally {
@@ -103,22 +104,22 @@ class _TerminalDraftEditorScreenState
         final action = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Use sent input'),
-            content: const Text(
+            title: const MobileText('Use sent input'),
+            content: const MobileText(
               'Your current draft is not empty. Replace it or insert the history at the cursor? Nothing will be sent.',
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Insert'),
+                child: const MobileText('Insert'),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Replace'),
+                child: const MobileText('Replace'),
               ),
             ],
           ),
@@ -164,14 +165,14 @@ class _TerminalDraftEditorScreenState
     return PopScope(
       canPop: !busy,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Edit terminal draft')),
+        appBar: AppBar(title: const MobileText('Edit terminal draft')),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
+                MobileText(
                   'Changes stay in this tab. Return to the terminal to send.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
@@ -190,8 +191,11 @@ class _TerminalDraftEditorScreenState
                     enableSuggestions: true,
                     textInputAction: TextInputAction.newline,
                     style: const TextStyle(fontFamily: 'monospace'),
-                    decoration: const InputDecoration(
-                      hintText: 'Type a long command or prompt',
+                    decoration: InputDecoration(
+                      hintText: mobileText(
+                        context,
+                        'Type a long command or prompt',
+                      ),
                       alignLabelWithHint: true,
                     ),
                   ),
@@ -207,7 +211,7 @@ class _TerminalDraftEditorScreenState
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       IconButton(
-                        tooltip: 'Sent history',
+                        tooltip: mobileText(context, 'Sent history'),
                         icon: const Icon(Icons.history),
                         onPressed: busy ? null : _history,
                         constraints: const BoxConstraints(
@@ -217,7 +221,7 @@ class _TerminalDraftEditorScreenState
                       ),
                       if (widget.onPickAttachments != null)
                         IconButton(
-                          tooltip: 'Add Attachment',
+                          tooltip: mobileText(context, 'Add Attachment'),
                           icon: _attaching
                               ? const SizedBox.square(
                                   dimension: 20,
@@ -247,7 +251,9 @@ class _TerminalDraftEditorScreenState
                           ),
                         ),
                       Text(
-                        '${_controller.text.length} chars',
+                        mobileText(context, '{count} chars', {
+                          'count': _controller.text.length,
+                        }),
                         style: Theme.of(context).textTheme.labelSmall,
                       ),
                       FilledButton(
@@ -257,7 +263,7 @@ class _TerminalDraftEditorScreenState
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(80, 48),
                         ),
-                        child: const Text('Done'),
+                        child: const MobileText('Done'),
                       ),
                     ],
                   ),

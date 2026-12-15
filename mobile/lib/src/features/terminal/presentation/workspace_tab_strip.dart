@@ -156,7 +156,7 @@ class const _NewTabButton({
   @override
   Widget build(BuildContext context) {
     return IconButton(
-      tooltip: 'New Tab',
+      tooltip: mobileText(context, 'New Tab'),
       onPressed: creating || readOnly ? null : onPressed,
       icon: creating
           ? const SizedBox.square(
@@ -225,9 +225,9 @@ class const _TabChip({
             mainAxisSize: .min,
             children: [
               if (tab.isPinned) ...[
-                const Tooltip(
-                  message: 'Pinned Tab',
-                  child: Icon(Icons.push_pin, size: AleraTokens.iconSm),
+                Tooltip(
+                  message: mobileText(context, 'Pinned Tab'),
+                  child: const Icon(Icons.push_pin, size: AleraTokens.iconSm),
                 ),
                 const SizedBox(width: AleraTokens.space4),
               ],
@@ -241,9 +241,9 @@ class const _TabChip({
               ),
               if (tab.payload['agentTitleStatus'] == 'generating') ...[
                 const SizedBox(width: AleraTokens.space4),
-                const Tooltip(
-                  message: 'Generating title...',
-                  child: Icon(
+                Tooltip(
+                  message: mobileText(context, 'Generating title...'),
+                  child: const Icon(
                     Icons.hourglass_top,
                     size: AleraTokens.iconSm,
                     color: AleraTokens.foregroundMuted,
@@ -261,7 +261,7 @@ class const _TabChip({
         onDeleted: !readOnly && tab.isTerminal && selected
             ? () => onClose(tab)
             : null,
-        deleteButtonTooltipMessage: 'Close Tab',
+        deleteButtonTooltipMessage: mobileText(context, 'Close Tab'),
       ),
     );
   }
@@ -288,7 +288,7 @@ class const _WorkspaceTabsVerifying({
           const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
           Padding(
             padding: AleraTokens.contentPadding,
-            child: Text(
+            child: MobileText(
               'Checking workspace tabs…',
               key: const ValueKey('workspace-tabs-verifying'),
               style: Theme.of(context).textTheme.labelSmall,
@@ -305,7 +305,7 @@ class const _WorkspaceTabsVerifying({
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        MobileText(
                           'Cached terminal preview · read-only',
                           style: Theme.of(context).textTheme.labelSmall,
                         ),
@@ -373,7 +373,7 @@ class const _EmptyTabs({
             ),
             if (targetUnavailable) ...<Widget>[
               const SizedBox(height: AleraTokens.space8),
-              Text(
+              MobileText(
                 'Choose another terminal above.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -382,7 +382,7 @@ class const _EmptyTabs({
             FilledButton.icon(
               onPressed: creating ? null : onNewTab,
               icon: const Icon(Icons.add),
-              label: const Text('New Tab'),
+              label: const MobileText('New Tab'),
             ),
           ],
         ),

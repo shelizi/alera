@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -41,7 +43,7 @@ class const TerminalAccessoryBar({
               SizedBox.square(
                 dimension: AleraTokens.minTapTarget,
                 child: IconButton(
-                  tooltip: 'Expand composer',
+                  tooltip: mobileText(context, 'Expand composer'),
                   icon: const Icon(Icons.open_in_full),
                   onPressed: onExpandComposer,
                 ),
@@ -54,7 +56,7 @@ class const TerminalAccessoryBar({
                 child: SizedBox.square(
                   dimension: AleraTokens.minTapTarget,
                   child: IconButton(
-                    tooltip: 'More terminal keys',
+                    tooltip: mobileText(context, 'More terminal keys'),
                     icon: const Icon(Icons.keyboard_command_key),
                     onPressed: enabled ? onMoreKeys : null,
                   ),

@@ -27,4 +27,12 @@ The catalog now has 443 source templates (253 added). Coverage tests also inspec
 
 The catalog now contains 820 source templates (377 added in this slice); literal-call and placeholder checks cover eleven additional presentation files. Some specialized Git, LSP/editor, nested repository, confirmation and error surfaces are not yet fully migrated.
 
-Remaining migration: Terminal/Agent controls outside Management UI, workspace tabs and specialized Git/editor/file workflows, pairing flows, account and Host settings subpages, updater, remaining dialogs, tooltips and error display. Continue to expand the coverage guard. No Host protocol change is necessary.
+## Fourth slice: terminal, Agent and workspace tabs
+
+- Main terminal composer, draft editor, sent-input history, output search, shortcut controls and connection/restore states. Workspace tab creation, navigator, strip, side-panel navigation, pending Agent request safeguards and tab actions/close confirmations.
+- Agent dashboard main controls and actions, launch dialog, history search and historical message viewer, and Context summary controls. Provider names, tab titles, terminal output, commands and conversation messages remain unchanged.
+- Locale-switch widget tests preserve attached terminal identity, raw draft and selection without writes or extra attaches, and loaded historical conversation/query without extra search/read requests.
+
+The catalog now contains 1,135 source templates (315 added); literal-call coverage extends to 19 additional presentation files. Specialized terminal display/key settings, Agent recovery/batch tools and some error/status strings still need migration. No Host protocol change is necessary.
+
+Remaining migration: pairing/account/Host settings/updater, specialized terminal/Agent/Git/editor/file workflows and remaining dialogs, tooltips and errors. Expand the coverage guard and perform device acceptance before claiming complete localization.

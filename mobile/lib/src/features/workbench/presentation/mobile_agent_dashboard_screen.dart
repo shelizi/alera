@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
@@ -190,18 +191,24 @@ class _MobileAgentDashboardScreenState
           : null,
     );
     Widget empty({bool column = false}) => AleraEmptyState(
-      title: all.isEmpty
-          ? 'No running agents'
-          : column
-          ? 'No agents in this status'
-          : _needsYou
-          ? 'No matching agents need you'
-          : 'No matching agents',
-      message: all.isEmpty
-          ? 'Open an agent terminal on the host.'
-          : column
-          ? 'Select another status.'
-          : 'Change the filter or search.',
+      title: mobileText(
+        context,
+        all.isEmpty
+            ? 'No running agents'
+            : column
+            ? 'No agents in this status'
+            : _needsYou
+            ? 'No matching agents need you'
+            : 'No matching agents',
+      ),
+      message: mobileText(
+        context,
+        all.isEmpty
+            ? 'Open an agent terminal on the host.'
+            : column
+            ? 'Select another status.'
+            : 'Change the filter or search.',
+      ),
     );
     Widget header(
       MobileAgentDashboardGroup group, {
@@ -217,15 +224,20 @@ class _MobileAgentDashboardScreenState
         children: [
           Expanded(
             child: Text(
-              '${_groupLabel(group.kind)} · ${group.entries.length}',
+              '${mobileText(context, _groupLabel(group.kind))} · ${group.entries.length}',
               style: Theme.of(context).textTheme.titleSmall,
             ),
           ),
           if (collapse)
             IconButton(
               visualDensity: VisualDensity.compact,
-              tooltip:
-                  '${_collapsed.contains(group.kind) ? "Expand" : "Collapse"} ${_groupLabel(group.kind)}',
+              tooltip: mobileText(
+                context,
+                _collapsed.contains(group.kind)
+                    ? 'Expand {group}'
+                    : 'Collapse {group}',
+                {'group': mobileText(context, _groupLabel(group.kind))},
+              ),
               icon: Icon(
                 _collapsed.contains(group.kind)
                     ? Icons.expand_more
@@ -260,7 +272,10 @@ class _MobileAgentDashboardScreenState
                   if (row is MobileAgentDashboardEntry)
                     MobileListLabel(title: row.workspace.name)
                   else if (row is MobileAgentDashboardGroup)
-                    MobileListLabel(title: _groupLabel(row.kind), header: true),
+                    MobileListLabel(
+                      title: mobileText(context, _groupLabel(row.kind)),
+                      header: true,
+                    ),
               ],
         builder: (scroll) => RefreshIndicator(
           onRefresh: refresh,
@@ -327,7 +342,7 @@ class _MobileAgentDashboardScreenState
               child: Row(
                 children: [
                   IconButton(
-                    tooltip: 'Previous agent status',
+                    tooltip: mobileText(context, 'Previous agent status'),
                     onPressed: _column.index == 0
                         ? null
                         : () => setState(
@@ -346,7 +361,7 @@ class _MobileAgentDashboardScreenState
                           DropdownMenuItem(
                             value: group.kind,
                             child: Text(
-                              '${_groupLabel(group.kind)} · ${group.entries.length}',
+                              '${mobileText(context, _groupLabel(group.kind))} · ${group.entries.length}',
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -357,7 +372,7 @@ class _MobileAgentDashboardScreenState
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Next agent status',
+                    tooltip: mobileText(context, 'Next agent status'),
                     onPressed:
                         _column.index ==
                             WorkspaceAgentGroupKind.values.length - 1
@@ -390,7 +405,10 @@ class _MobileAgentDashboardScreenState
                 visualDensity: VisualDensity.compact,
                 showCheckmark: false,
                 selected: _needsYou,
-                label: Text('Needs You ($needsReviewCount)'),
+                label: MobileText(
+                  'Needs You ({count})',
+                  values: {'count': needsReviewCount},
+                ),
                 onSelected: (selected) => setState(() {
                   _needsYou = selected;
                   _collapsed.clear();
@@ -410,12 +428,18 @@ class _MobileAgentDashboardScreenState
                   visualDensity: VisualDensity.compact,
                   showCheckmark: false,
                   selected: _showHidden,
-                  label: Text('Hidden (${_view.hiddenCount})'),
+                  label: MobileText(
+                    'Hidden ({count})',
+                    values: {'count': _view.hiddenCount},
+                  ),
                   onSelected: (selected) =>
                       setState(() => _showHidden = selected),
                 ),
               IconButton(
-                tooltip: _board ? 'Grouped list' : 'Status board',
+                tooltip: mobileText(
+                  context,
+                  _board ? 'Grouped list' : 'Status board',
+                ),
                 icon: Icon(
                   _board
                       ? Icons.view_list_outlined
@@ -434,7 +458,7 @@ class _MobileAgentDashboardScreenState
                 }),
               ),
               IconButton(
-                tooltip: 'Manage agents',
+                tooltip: mobileText(context, 'Manage agents'),
                 icon: const Icon(Icons.checklist),
                 onPressed: _managing || _mutating || _opening || all.isEmpty
                     ? null
@@ -486,7 +510,12 @@ class _MobileAgentDashboardScreenState
       _logger.warning('Could not open dashboard agent.', error, stackTrace);
       if (messenger.mounted) {
         messenger.showSnackBar(
-          SnackBar(content: Text('Could not open agent: $error')),
+          SnackBar(
+            content: MobileText(
+              'Could not open agent: {error}',
+              values: {'error': error},
+            ),
+          ),
         );
       }
     } finally {
@@ -502,10 +531,14 @@ class _MobileAgentDashboardScreenState
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (_) => AleraConfirmDialog(
-          title: 'Close Agent Terminal',
-          message:
-              'Stop ${entry.agentName} in ${entry.workspace.name} and close its terminal? Unsaved terminal work may be lost.',
-          confirmLabel: 'Close Terminal',
+          title: mobileText(context, 'Close Agent Terminal'),
+          message: mobileText(
+            context,
+            'Stop {agent} in {workspace} and close its terminal? Unsaved terminal work may be lost.',
+            {'agent': entry.agentName, 'workspace': entry.workspace.name},
+          ),
+          confirmLabel: mobileText(context, 'Close Terminal'),
+          cancelLabel: mobileText(context, 'Cancel'),
           destructive: true,
         ),
       );
@@ -528,14 +561,19 @@ class _MobileAgentDashboardScreenState
       }
       if (messenger.mounted) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Agent terminal closed')),
+          const SnackBar(content: MobileText('Agent terminal closed')),
         );
       }
     } on Object catch (error, stackTrace) {
       _logger.warning('Could not close dashboard agent.', error, stackTrace);
       if (messenger.mounted) {
         messenger.showSnackBar(
-          SnackBar(content: Text('Could not close agent: $error')),
+          SnackBar(
+            content: MobileText(
+              'Could not close agent: {error}',
+              values: {'error': error},
+            ),
+          ),
         );
       }
     } finally {
@@ -551,10 +589,14 @@ class _MobileAgentDashboardScreenState
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (_) => AleraConfirmDialog(
-          title: 'Interrupt Agent',
-          message:
-              'Interrupt the current task of ${entry.agentName} in ${entry.workspace.name}? The Terminal stays open.',
-          confirmLabel: 'Interrupt',
+          title: mobileText(context, 'Interrupt Agent'),
+          message: mobileText(
+            context,
+            'Interrupt the current task of {agent} in {workspace}? The Terminal stays open.',
+            {'agent': entry.agentName, 'workspace': entry.workspace.name},
+          ),
+          confirmLabel: mobileText(context, 'Interrupt'),
+          cancelLabel: mobileText(context, 'Cancel'),
         ),
       );
       if (confirmed != true || !mounted) return;
@@ -569,7 +611,7 @@ class _MobileAgentDashboardScreenState
       if (messenger.mounted) {
         messenger.showSnackBar(
           const SnackBar(
-            content: Text('Interrupt sent. Waiting for Agent status.'),
+            content: MobileText('Interrupt sent. Waiting for Agent status.'),
           ),
         );
       }
@@ -581,7 +623,12 @@ class _MobileAgentDashboardScreenState
       );
       if (messenger.mounted) {
         messenger.showSnackBar(
-          SnackBar(content: Text('Interrupt not confirmed: $error')),
+          SnackBar(
+            content: MobileText(
+              'Interrupt not confirmed: {error}',
+              values: {'error': error},
+            ),
+          ),
         );
       }
     } finally {
@@ -631,7 +678,9 @@ class _MobileAgentDashboardScreenState
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              'Agent started: ${agentDisplayName(launch.agentType)}',
+              mobileText(context, 'Agent started: {name}', {
+                'name': agentDisplayName(launch.agentType),
+              }),
             ),
           ),
         );
@@ -643,7 +692,12 @@ class _MobileAgentDashboardScreenState
       }
       if (messenger.mounted) {
         messenger.showSnackBar(
-          SnackBar(content: Text('Could not confirm launch: $error')),
+          SnackBar(
+            content: MobileText(
+              'Could not confirm launch: {error}',
+              values: {'error': error},
+            ),
+          ),
         );
       }
     } finally {
@@ -655,10 +709,14 @@ class _MobileAgentDashboardScreenState
     if (_mutating || _pendingLaunch == null) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => const AleraConfirmDialog(
-        title: 'Discard pending launch?',
-        message: 'The Host may already have started the agent. Refresh and check its terminals before starting another. This only discards the retry request.',
-        confirmLabel: 'Discard',
+      builder: (_) => AleraConfirmDialog(
+        title: mobileText(context, 'Discard pending launch?'),
+        message: mobileText(
+          context,
+          'The Host may already have started the agent. Refresh and check its terminals before starting another. This only discards the retry request.',
+        ),
+        confirmLabel: mobileText(context, 'Discard'),
+        cancelLabel: mobileText(context, 'Cancel'),
         destructive: true,
       ),
     );
@@ -691,7 +749,7 @@ class _MobileAgentDashboardScreenState
       if (messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(
-            content: Text(
+            content: MobileText(
               entry.isPinned ? 'Agent unpinned' : 'Agent pinned on Host',
             ),
           ),
@@ -706,7 +764,7 @@ class _MobileAgentDashboardScreenState
       if (messenger.mounted) {
         messenger.showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'Pin not confirmed. Refresh before changing it again.',
             ),
           ),
@@ -734,7 +792,7 @@ class _MobileAgentDashboardScreenState
         context: context,
         builder: (context) => StatefulBuilder(
           builder: (context, update) => AlertDialog(
-            title: const Text('Steer Agent'),
+            title: const MobileText('Steer Agent'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -759,14 +817,17 @@ class _MobileAgentDashboardScreenState
                     autofocus: true,
                     minLines: 3,
                     maxLines: 8,
-                    decoration: const InputDecoration(
-                      labelText: 'Instruction',
-                      helperText: 'Up to 4 KiB of plain text',
+                    decoration: InputDecoration(
+                      labelText: mobileText(context, 'Instruction'),
+                      helperText: mobileText(
+                        context,
+                        'Up to 4 KiB of plain text',
+                      ),
                     ),
                     onChanged: (text) => update(() => draft = text),
                   ),
                   const SizedBox(height: AleraTokens.space8),
-                  const Text(
+                  const MobileText(
                     'Send to this idle conversation without opening its Terminal.',
                   ),
                 ],
@@ -775,13 +836,13 @@ class _MobileAgentDashboardScreenState
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 onPressed: isValidMobileAgentInstruction(draft)
                     ? () => Navigator.pop(context, draft)
                     : null,
-                child: const Text('Send instruction'),
+                child: const MobileText('Send instruction'),
               ),
             ],
           ),
@@ -809,7 +870,7 @@ class _MobileAgentDashboardScreenState
       if (messenger.mounted) {
         messenger.showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'Host acknowledged instruction. Check the Agent status.',
             ),
           ),
@@ -824,7 +885,7 @@ class _MobileAgentDashboardScreenState
       if (messenger.mounted) {
         messenger.showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'Instruction not confirmed. Inspect the Agent before sending again.',
             ),
           ),
@@ -903,12 +964,12 @@ class _MobileAgentDashboardScreenState
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Agent Dashboard'),
+        title: const MobileText('Agent Dashboard'),
         actions: [
           if (client is MobileAgentHistoryClient &&
               (client as MobileAgentHistoryClient).supportsAgentHistory)
             IconButton(
-              tooltip: 'Agent History',
+              tooltip: mobileText(context, 'Agent History'),
               icon: const Icon(Icons.history),
               onPressed: _mutating
                   ? null
@@ -920,7 +981,7 @@ class _MobileAgentDashboardScreenState
                     ),
             ),
           IconButton(
-            tooltip: 'Find Existing Tab',
+            tooltip: mobileText(context, 'Find Existing Tab'),
             onPressed: _mutating
                 ? null
                 : widget.onFindExistingTab ??
@@ -933,14 +994,14 @@ class _MobileAgentDashboardScreenState
             icon: const Icon(Icons.search),
           ),
           IconButton(
-            tooltip: 'New Agent',
+            tooltip: mobileText(context, 'New Agent'),
             onPressed: canLaunch && !_mutating && _pendingLaunch == null
                 ? () => _launchAgent(data)
                 : null,
             icon: const Icon(Icons.add),
           ),
           IconButton(
-            tooltip: 'Refresh agents',
+            tooltip: mobileText(context, 'Refresh agents'),
             onPressed: snapshot.isLoading ? null : refresh,
             icon: const Icon(AleraIcons.refresh),
           ),
@@ -952,7 +1013,7 @@ class _MobileAgentDashboardScreenState
             if (_mutating) const LinearProgressIndicator(),
             if (_pendingLaunch != null)
               MaterialBanner(
-                content: const Text(
+                content: const MobileText(
                   'Launch not yet confirmed. Retry the same request or discard it after checking the Host.',
                 ),
                 actions: [
@@ -960,11 +1021,11 @@ class _MobileAgentDashboardScreenState
                     onPressed: _mutating || !canLaunch
                         ? null
                         : () => _launchAgent(data),
-                    child: const Text('Retry'),
+                    child: const MobileText('Retry'),
                   ),
                   TextButton(
                     onPressed: _mutating ? null : _discardPendingLaunch,
-                    child: const Text('Discard'),
+                    child: const MobileText('Discard'),
                   ),
                 ],
               ),
@@ -972,19 +1033,22 @@ class _MobileAgentDashboardScreenState
               padding: const EdgeInsets.all(AleraTokens.space12),
               child: AleraSearchField(
                 controller: _query,
-                hintText: 'Search agents, projects, workspaces',
+                hintText: mobileText(
+                  context,
+                  'Search agents, projects, workspaces',
+                ),
                 dense: true,
               ),
             ),
             Expanded(
               child: snapshot.hasError
                   ? AleraEmptyState(
-                      title: 'Dashboard unavailable',
+                      title: mobileText(context, 'Dashboard unavailable'),
                       message: snapshot.error.toString(),
                       icon: AleraIcons.cloudOff,
                       action: FilledButton(
                         onPressed: refresh,
-                        child: const Text('Retry'),
+                        child: const MobileText('Retry'),
                       ),
                     )
                   : showList
@@ -1121,9 +1185,10 @@ class const _AgentDashboardTile({
                 AgentRunStateIndicator(status: presence),
                 if (onPin != null || entry.isPinned)
                   IconButton(
-                    tooltip: entry.isPinned
-                        ? 'Unpin Agent'
-                        : 'Pin Agent to top',
+                    tooltip: mobileText(
+                      context,
+                      entry.isPinned ? 'Unpin Agent' : 'Pin Agent to top',
+                    ),
                     icon: Icon(
                       entry.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
                       size: 18,
@@ -1137,7 +1202,7 @@ class const _AgentDashboardTile({
                     onPressed: onPin,
                   ),
                 PopupMenuButton<String>(
-                  tooltip: 'Agent actions',
+                  tooltip: mobileText(context, 'Agent actions'),
                   onSelected: (action) {
                     switch (action) {
                       case 'open':
@@ -1157,32 +1222,34 @@ class const _AgentDashboardTile({
                   itemBuilder: (_) => [
                     const PopupMenuItem(
                       value: 'open',
-                      child: Text('Open Terminal'),
+                      child: MobileText('Open Terminal'),
                     ),
                     const PopupMenuItem(
                       value: 'context',
-                      child: Text('View Context'),
+                      child: MobileText('View Context'),
                     ),
                     if (onRead != null)
                       PopupMenuItem(
                         value: 'read',
-                        child: Text(unread ? 'Mark as read' : 'Mark as unread'),
+                        child: MobileText(
+                          unread ? 'Mark as read' : 'Mark as unread',
+                        ),
                       ),
                     PopupMenuItem(
                       value: 'hide',
-                      child: Text(
+                      child: MobileText(
                         hidden ? 'Show card' : 'Hide card (keeps running)',
                       ),
                     ),
                     if (onInterrupt != null)
                       const PopupMenuItem(
                         value: 'interrupt',
-                        child: Text('Interrupt Agent'),
+                        child: MobileText('Interrupt Agent'),
                       ),
                     PopupMenuItem(
                       value: 'close',
                       enabled: onClose != null,
-                      child: const Text('Close Terminal'),
+                      child: const MobileText('Close Terminal'),
                     ),
                   ],
                 ),
@@ -1196,13 +1263,14 @@ class const _AgentDashboardTile({
                   if (onRead != null || hidden)
                     Text(
                       [
-                        if (onRead != null) unread ? 'Unread' : 'Read',
-                        if (hidden) 'Hidden',
+                        if (onRead != null)
+                          mobileText(context, unread ? 'Unread' : 'Read'),
+                        if (hidden) mobileText(context, 'Hidden'),
                       ].join(' · '),
                       style: Theme.of(context).textTheme.labelSmall,
                     ),
                   if (entry.needsReview)
-                    Text(
+                    MobileText(
                       'Needs review',
                       style: Theme.of(context).textTheme.labelSmall,
                     ),
@@ -1228,12 +1296,12 @@ class const _AgentDashboardTile({
                       TextButton.icon(
                         onPressed: onContext,
                         icon: const Icon(Icons.subject, size: 18),
-                        label: const Text('Context'),
+                        label: const MobileText('Context'),
                       ),
                       if (showSteer)
                         TextButton.icon(
                           icon: const Icon(Icons.edit_note, size: 18),
-                          label: const Text('Steer'),
+                          label: const MobileText('Steer'),
                           onPressed: onSteer,
                         ),
                       if (hasDetails)
@@ -1245,10 +1313,14 @@ class const _AgentDashboardTile({
                           ),
                           label: Text(
                             expanded
-                                ? 'Collapse details'
+                                ? mobileText(context, 'Collapse details')
                                 : timeline.isEmpty
-                                ? 'Expand details'
-                                : 'Details · Timeline (${timeline.length})',
+                                ? mobileText(context, 'Expand details')
+                                : mobileText(
+                                    context,
+                                    'Details · Timeline ({count})',
+                                    {'count': timeline.length},
+                                  ),
                           ),
                           onPressed: onExpand,
                         ),

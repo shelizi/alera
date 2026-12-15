@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
@@ -41,7 +42,7 @@ Future<DashboardAgentLaunchRequest?> showDashboardAgentLaunchDialog(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, update) => AlertDialog(
-        title: const Text('New Agent'),
+        title: const MobileText('New Agent'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: .min,
@@ -49,7 +50,7 @@ Future<DashboardAgentLaunchRequest?> showDashboardAgentLaunchDialog(
             children: [
               AleraDropdownField<String>(
                 value: workspaceId,
-                labelText: 'Workspace',
+                labelText: mobileText(context, 'Workspace'),
                 hintText: 'Select Workspace',
                 filterable: true,
                 filterHintText: 'Search Workspaces',
@@ -66,8 +67,8 @@ Future<DashboardAgentLaunchRequest?> showDashboardAgentLaunchDialog(
               const SizedBox(height: AleraTokens.space16),
               AleraDropdownField<String>(
                 value: profileId,
-                labelText: 'Agent Profile',
-                hintText: 'Select Agent Profile',
+                labelText: mobileText(context, 'Agent Profile'),
+                hintText: mobileText(context, 'Select Agent Profile'),
                 filterable: true,
                 entries: [
                   for (final profile in profiles)
@@ -82,7 +83,9 @@ Future<DashboardAgentLaunchRequest?> showDashboardAgentLaunchDialog(
               TextField(
                 minLines: 3,
                 maxLines: 8,
-                decoration: const InputDecoration(labelText: 'Initial Prompt'),
+                decoration: InputDecoration(
+                  labelText: mobileText(context, 'Initial Prompt'),
+                ),
                 onChanged: (value) => update(() => prompt = value),
               ),
             ],
@@ -91,7 +94,7 @@ Future<DashboardAgentLaunchRequest?> showDashboardAgentLaunchDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed:
@@ -106,7 +109,7 @@ Future<DashboardAgentLaunchRequest?> showDashboardAgentLaunchDialog(
                       prompt: prompt,
                     ),
                   ),
-            child: const Text('Launch'),
+            child: const MobileText('Launch'),
           ),
         ],
       ),
