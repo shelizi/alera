@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_editor_theme/alera_editor_theme.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_editor_theme_controller.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_theme.dart';
@@ -24,13 +25,13 @@ class _MobileEditorThemeTileState extends ConsumerState<MobileEditorThemeTile> {
       final next = await showDialog<String>(
         context: context,
         builder: (context) => SimpleDialog(
-          title: const Text('Editor Theme'),
+          title: const MobileText('Editor Theme'),
           children: [
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, mobileEditorSystemTheme),
               child: Row(
                 children: [
-                  const Expanded(child: Text('System (adaptive)')),
+                  const Expanded(child: MobileText('System (adaptive)')),
                   if (selected == mobileEditorSystemTheme)
                     const Icon(Icons.check),
                 ],
@@ -58,7 +59,7 @@ class _MobileEditorThemeTileState extends ConsumerState<MobileEditorThemeTile> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not save editor theme. Try again.'),
+            content: MobileText('Could not save editor theme. Try again.'),
           ),
         );
       }
@@ -73,15 +74,19 @@ class _MobileEditorThemeTileState extends ConsumerState<MobileEditorThemeTile> {
     final selected = prefs.value;
     return ListTile(
       leading: const Icon(Icons.palette_outlined),
-      title: const Text('Editor Theme'),
+      title: const MobileText('Editor Theme'),
       subtitle: Text(
         selected == mobileEditorSystemTheme
-            ? 'System (adaptive)'
-            : selected ?? (prefs.hasError ? 'Settings unavailable' : 'Loading'),
+            ? mobileText(context, 'System (adaptive)')
+            : selected ??
+                  mobileText(
+                    context,
+                    prefs.hasError ? 'Settings unavailable' : 'Loading',
+                  ),
       ),
       trailing: prefs.hasError
           ? IconButton(
-              tooltip: 'Retry editor theme',
+              tooltip: mobileText(context, 'Retry editor theme'),
               icon: const Icon(Icons.refresh),
               onPressed: () =>
                   ref.invalidate(mobileEditorThemeControllerProvider),

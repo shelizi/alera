@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_editor_tab_size_controller.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_tab_size.dart';
@@ -29,7 +30,9 @@ class _MobileEditorSettingsTileState
           .warning('Could not save editor preferences', error, stack);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not save Tab Size. Try again.')),
+          const SnackBar(
+            content: MobileText('Could not save Tab Size. Try again.'),
+          ),
         );
       }
     } finally {
@@ -43,11 +46,11 @@ class _MobileEditorSettingsTileState
     final value = settings.value;
     return ListTile(
       leading: const Icon(Icons.format_indent_increase),
-      title: const Text('Tab Size'),
-      subtitle: const Text('Editor indentation on this phone'),
+      title: const MobileText('Tab Size'),
+      subtitle: const MobileText('Editor indentation on this phone'),
       trailing: settings.hasError
           ? IconButton(
-              tooltip: 'Retry editor preferences',
+              tooltip: mobileText(context, 'Retry editor preferences'),
               onPressed: () =>
                   ref.invalidate(mobileEditorTabSizeControllerProvider),
               icon: const Icon(Icons.refresh),
@@ -56,7 +59,7 @@ class _MobileEditorSettingsTileState
               width: 112,
               child: AleraDropdownField<int>(
                 value: value,
-                hintText: 'Loading',
+                hintText: mobileText(context, 'Loading'),
                 enabled: value != null && !_saving,
                 entries: [
                   for (
@@ -64,7 +67,12 @@ class _MobileEditorSettingsTileState
                     size <= maxMobileEditorTabSize;
                     size++
                   )
-                    AleraDropdownFieldEntry(value: size, label: '$size spaces'),
+                    AleraDropdownFieldEntry(
+                      value: size,
+                      label: mobileText(context, '{size} spaces', {
+                        'size': size,
+                      }),
+                    ),
                 ],
                 onChanged: _save,
               ),

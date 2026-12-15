@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:convert';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -46,7 +48,7 @@ class _MobileHostedReviewCommentDialogState
           !value.text.contains('\u0000');
       final parent = widget.parent;
       return AlertDialog(
-        title: Text(
+        title: MobileText(
           parent == null ? 'New Review Comment' : 'Reply to Review Comment',
         ),
         content: SizedBox(
@@ -62,7 +64,10 @@ class _MobileHostedReviewCommentDialogState
                 ),
                 if (parent != null) ...[
                   const SizedBox(height: AleraTokens.space8),
-                  Text('Reply to #${parent.id} · ${parent.author}'),
+                  MobileText(
+                    'Reply to #{id} · {author}',
+                    values: {'id': parent.id, 'author': parent.author},
+                  ),
                   if (parent.path != null) Text(parent.path!),
                   Text(
                     parent.body,
@@ -79,12 +84,16 @@ class _MobileHostedReviewCommentDialogState
                   maxLines: 7,
                   maxLength: 8192,
                   decoration: InputDecoration(
-                    labelText: 'Comment',
-                    counterText: '$bytes / 8192 bytes',
-                    errorText: bytes > 8192 ? 'Comment is too large.' : null,
+                    labelText: mobileText(context, 'Comment'),
+                    counterText: mobileText(context, '{bytes} / 8192 bytes', {
+                      'bytes': bytes,
+                    }),
+                    errorText: bytes > 8192
+                        ? mobileText(context, 'Comment is too large.')
+                        : null,
                   ),
                 ),
-                const Text(
+                const MobileText(
                   'This sends a real comment to the selected pull request.',
                 ),
               ],
@@ -94,11 +103,11 @@ class _MobileHostedReviewCommentDialogState
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: valid ? () => Navigator.pop(context, value.text) : null,
-            child: Text(parent == null ? 'Send Comment' : 'Send Reply'),
+            child: MobileText(parent == null ? 'Send Comment' : 'Send Reply'),
           ),
         ],
       );

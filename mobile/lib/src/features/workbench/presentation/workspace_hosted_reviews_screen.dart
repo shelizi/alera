@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -31,9 +33,9 @@ class const WorkspaceHostedReviewsScreen({
         client == null ||
         !client.supportsWorkspaceGitHostedReview) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Pull Requests')),
+        appBar: AppBar(title: const MobileText('Pull Requests')),
         body: Center(
-          child: Text(
+          child: MobileText(
             connection.isLoading
                 ? 'Connecting to Host…'
                 : 'Hosted reviews require a connected, updated Host.',
@@ -66,9 +68,11 @@ class const WorkspaceHostedReviewsScreen({
                 if (connection.isLoading ||
                     !identical(connection.asData?.value, client)) {
                   return Scaffold(
-                    appBar: AppBar(title: const Text('Pull Request Diff')),
+                    appBar: AppBar(
+                      title: const MobileText('Pull Request Diff'),
+                    ),
                     body: const Center(
-                      child: Text(
+                      child: MobileText(
                         'Host connection changed. Open the saved workspace tab again.',
                       ),
                     ),
@@ -104,9 +108,11 @@ class const WorkspaceHostedReviewsScreen({
                       if (connection.isLoading ||
                           !identical(connection.asData?.value, client)) {
                         return Scaffold(
-                          appBar: AppBar(title: const Text('Review Location')),
+                          appBar: AppBar(
+                            title: const MobileText('Review Location'),
+                          ),
                           body: const Center(
-                            child: Text(
+                            child: MobileText(
                               'Host connection changed. Return to the pull request.',
                             ),
                           ),
@@ -225,11 +231,11 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
         int? selected;
         return StatefulBuilder(
           builder: (context, setDialogState) => AlertDialog(
-            title: const Text('Link Existing Pull Request'),
+            title: const MobileText('Link Existing Pull Request'),
             content: TextField(
               autofocus: true,
               decoration: InputDecoration(
-                labelText: 'PR number or URL',
+                labelText: mobileText(context, 'PR number or URL'),
                 helperText: snapshot.repository,
               ),
               onChanged: (input) => setDialogState(() {
@@ -242,13 +248,13 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 onPressed: selected == null
                     ? null
                     : () => Navigator.pop(context, selected),
-                child: const Text('Link'),
+                child: const MobileText('Link'),
               ),
             ],
           ),
@@ -271,20 +277,23 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       final approved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(dismiss ? 'Unlink Pull Request' : 'Link Pull Request'),
-          content: Text(
+          title: MobileText(
+            dismiss ? 'Unlink Pull Request' : 'Link Pull Request',
+          ),
+          content: MobileText(
             dismiss
-                ? 'Unlink #$number from this workspace? The pull request stays open on GitHub.'
-                : 'Link #$number to this workspace? This replaces any previous link.',
+                ? 'Unlink #{number} from this workspace? The pull request stays open on GitHub.'
+                : 'Link #{number} to this workspace? This replaces any previous link.',
+            values: {'number': number},
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: Text(dismiss ? 'Unlink' : 'Link'),
+              child: MobileText(dismiss ? 'Unlink' : 'Link'),
             ),
           ],
         ),
@@ -307,7 +316,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       if (messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(
-            content: Text(
+            content: MobileText(
               dismiss ? 'Pull request unlinked' : 'Pull request linked',
             ),
           ),
@@ -324,7 +333,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
         if (messenger.mounted) {
           messenger.showSnackBar(
             const SnackBar(
-              content: Text(
+              content: MobileText(
                 'Binding not confirmed. Refresh pull requests before trying again.',
               ),
             ),
@@ -336,7 +345,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
     }
   }
 
-  Widget _bindingNotice() => const Text(
+  Widget _bindingNotice() => const MobileText(
     'Pull request binding changed. Refresh the list before linking or unlinking.',
   );
 
@@ -374,7 +383,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       if (mounted && messenger.mounted) {
         messenger.showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'Native diff not confirmed. Refresh the review or check the workspace tabs before retrying.',
             ),
           ),
@@ -567,7 +576,9 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       if (mounted && messenger.mounted) {
         messenger.showSnackBar(
           const SnackBar(
-            content: Text('Task update not confirmed. Refresh the discussion.'),
+            content: MobileText(
+              'Task update not confirmed. Refresh the discussion.',
+            ),
           ),
         );
       }
@@ -605,8 +616,12 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       if (messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(
-            content: Text(
-              'Comment submitted to ${actions.snapshot.repository} #${actions.review.number}',
+            content: MobileText(
+              'Comment submitted to {repository} #{number}',
+              values: {
+                'repository': actions.snapshot.repository,
+                'number': actions.review.number,
+              },
             ),
           ),
         );
@@ -620,7 +635,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       if (messenger.mounted) {
         messenger.showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'Comment delivery not confirmed. Refresh the discussion before submitting again.',
             ),
           ),
@@ -671,18 +686,19 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
     child: Scaffold(
       appBar: AppBar(
         leading: _detail == null ? null : BackButton(onPressed: _back),
-        title: Text(
+        title: MobileText(
           _contentKind == .comments
               ? 'Review Comments'
               : _contentKind == .comparison
               ? 'PR Comparison'
               : _selectedNumber == null
               ? 'Pull Requests'
-              : 'Pull Request #$_selectedNumber',
+              : 'Pull Request #{number}',
+          values: {'number': _selectedNumber},
         ),
         actions: [
           IconButton(
-            tooltip: 'Refresh Pull Requests',
+            tooltip: mobileText(context, 'Refresh Pull Requests'),
             onPressed: _commentBusy ? null : _refresh,
             icon: const Icon(Icons.refresh),
           ),
@@ -722,14 +738,18 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                'Hosted review unavailable. ${snapshot.error}',
+              MobileText(
+                'Hosted review unavailable. {error}',
+                values: {'error': snapshot.error},
                 textAlign: TextAlign.center,
                 maxLines: 5,
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: AleraTokens.space12),
-              OutlinedButton(onPressed: _refresh, child: const Text('Retry')),
+              OutlinedButton(
+                onPressed: _refresh,
+                child: const MobileText('Retry'),
+              ),
             ],
           ),
         ),
@@ -737,7 +757,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
     }
     final value = snapshot.data;
     return value == null
-        ? const Center(child: Text('No hosted review response.'))
+        ? const Center(child: MobileText('No hosted review response.'))
         : content(value);
   }
 
@@ -762,7 +782,8 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       padding: AleraTokens.contentPadding,
       children: [
         Text(value.repository, style: Theme.of(context).textTheme.titleMedium),
-        if (value.branch case final branch?) Text('Current branch: $branch'),
+        if (value.branch case final branch?)
+          MobileText('Current branch: {branch}', values: {'branch': branch}),
         if (_bindingStale) _bindingNotice(),
         if (_bindingPort != null && value.bindingKnown)
           OutlinedButton.icon(
@@ -770,30 +791,40 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                 ? () => _linkExisting(value)
                 : null,
             icon: const Icon(Icons.link),
-            label: const Text('Link Existing Pull Request'),
+            label: const MobileText('Link Existing Pull Request'),
           ),
         if (value.detectedNumber case final detected?)
           if (!reviews.any((r) => r.number == detected))
             ListTile(
               leading: const Icon(Icons.merge_type),
-              title: Text('Current Branch Pull Request #$detected'),
+              title: MobileText(
+                'Current Branch Pull Request #{number}',
+                values: {'number': detected},
+              ),
               onTap: () => _open(value, detected),
             ),
         if (value.dismissedNumber case final dismissed?)
           if (!reviews.any((r) => r.number == dismissed))
             ListTile(
-              title: Text('Dismissed Pull Request #$dismissed'),
+              title: MobileText(
+                'Dismissed Pull Request #{number}',
+                values: {'number': dismissed},
+              ),
               onTap: () => _open(value, dismissed),
             ),
-        if (value.limited) const Text('Showing up to 30 open pull requests.'),
+        if (value.limited)
+          const MobileText('Showing up to 30 open pull requests.'),
         if (linked != null && !reviews.any((r) => r.number == linked))
           ListTile(
             leading: const Icon(Icons.link),
-            title: Text('Linked Pull Request #$linked'),
+            title: MobileText(
+              'Linked Pull Request #{number}',
+              values: {'number': linked},
+            ),
             onTap: () => _open(value, linked),
           ),
         if (reviews.isEmpty)
-          const ListTile(title: Text('No open pull requests.')),
+          const ListTile(title: MobileText('No open pull requests.')),
         for (final review in reviews)
           ListTile(
             leading: Icon(
@@ -802,14 +833,15 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
             title: Text('#${review.number} ${review.title}'),
             subtitle: Text(
               [
-                _label(review.state),
-                if (review.number == linked) 'Linked',
-                if (review.number == value.detectedNumber) 'Auto-detected',
+                _label(context, review.state),
+                if (review.number == linked) mobileText(context, 'Linked'),
+                if (review.number == value.detectedNumber)
+                  mobileText(context, 'Auto-detected'),
                 if (review.number == value.dismissedNumber)
-                  'Dismissed for Workspace',
+                  mobileText(context, 'Dismissed for Workspace'),
                 if (review.sameRepository && review.headBranch == value.branch)
-                  'Current Branch',
-                if (!review.sameRepository) 'Fork',
+                  mobileText(context, 'Current Branch'),
+                if (!review.sameRepository) mobileText(context, 'Fork'),
                 '${review.headBranch} → ${review.baseBranch}',
               ].join(' · '),
             ),
@@ -826,10 +858,14 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       padding: AleraTokens.contentPadding,
       children: [
         Text(review.title, style: Theme.of(context).textTheme.titleLarge),
-        Text('#${review.number} · ${_label(review.state)}'),
-        if (review.author.isNotEmpty) Text('Author: ${review.author}'),
+        Text('#${review.number} · ${_label(context, review.state)}'),
+        if (review.author.isNotEmpty)
+          MobileText('Author: {author}', values: {'author': review.author}),
         Text('${review.headBranch} → ${review.baseBranch}'),
-        Text('Mergeability: ${_label(review.mergeable)}'),
+        MobileText(
+          'Mergeability: {state}',
+          values: {'state': _label(context, review.mergeable)},
+        ),
         const SizedBox(height: AleraTokens.space8),
         SelectableText(review.url),
         if (_bindingStale) _bindingNotice(),
@@ -848,7 +884,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                     ? Icons.link_off
                     : Icons.link,
               ),
-              label: Text(
+              label: MobileText(
                 snapshot.activeNumber == review.number
                     ? 'Unlink Pull Request'
                     : 'Link Pull Request',
@@ -873,7 +909,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.difference_outlined),
-                  label: Text(
+                  label: MobileText(
                     _openingNativeDiff
                         ? 'Opening Native Diff…'
                         : 'Open Native Diff',
@@ -886,7 +922,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                       ? null
                       : () => _openContent(review, .comparison),
                   icon: const Icon(Icons.difference_outlined),
-                  label: const Text('Changed Files'),
+                  label: const MobileText('Changed Files'),
                 ),
               if (widget.client.supportsWorkspaceGitHostedReviewContent)
                 OutlinedButton.icon(
@@ -894,24 +930,32 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                       ? null
                       : () => _openContent(review, .comments),
                   icon: const Icon(Icons.comment_outlined),
-                  label: const Text('Review Comments'),
+                  label: const MobileText('Review Comments'),
                 ),
             ],
           ),
         const Divider(),
-        Text('Description', style: Theme.of(context).textTheme.titleMedium),
-        SelectableText(value.body.isEmpty ? 'No description.' : value.body),
-        if (value.bodyTruncated) const Text('Description truncated.'),
+        MobileText(
+          'Description',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        SelectableText(
+          value.body.isEmpty
+              ? mobileText(context, 'No description.')
+              : value.body,
+        ),
+        if (value.bodyTruncated) const MobileText('Description truncated.'),
         const Divider(),
-        Text('CI Checks', style: Theme.of(context).textTheme.titleMedium),
+        MobileText('CI Checks', style: Theme.of(context).textTheme.titleMedium),
         if (value.checks.isEmpty)
-          const ListTile(title: Text('No CI checks reported.')),
-        if (value.checksTruncated) const Text('Showing up to 100 checks.'),
+          const ListTile(title: MobileText('No CI checks reported.')),
+        if (value.checksTruncated)
+          const MobileText('Showing up to 100 checks.'),
         for (final check in value.checks)
           ListTile(
             leading: Icon(_checkIcon(check.displayState)),
             title: Text(check.name),
-            subtitle: Text(_label(check.displayState)),
+            subtitle: Text(_label(context, check.displayState)),
           ),
       ],
     );
@@ -932,11 +976,11 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
               children: [
                 Text(file.path, style: Theme.of(context).textTheme.titleMedium),
                 if (file.previousPath case final previous?)
-                  Text('Previously: $previous'),
+                  MobileText('Previously: {path}', values: {'path': previous}),
                 Text(
-                  '${_label(file.status)} · +${file.additions} / -${file.deletions}',
+                  '${_label(context, file.status)} · +${file.additions} / -${file.deletions}',
                 ),
-                const Text(
+                const MobileText(
                   'GitHub patch preview. The provider may omit content.',
                 ),
               ],
@@ -945,7 +989,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
           Expanded(
             child: patch == null
                 ? Center(
-                    child: Text(
+                    child: MobileText(
                       file.truncated
                           ? 'Patch preview exceeds the response budget.'
                           : 'No patch supplied by GitHub (binary or omitted content).',
@@ -970,21 +1014,25 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${value.files.length} Changed Files',
+                MobileText(
+                  '{count} Changed Files',
+                  values: {'count': value.files.length},
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
-                Text('Merge base: ${value.mergeBaseSha!.substring(0, 12)}'),
-                const Text(
+                MobileText(
+                  'Merge base: {sha}',
+                  values: {'sha': value.mergeBaseSha!.substring(0, 12)},
+                ),
+                const MobileText(
                   'Fixed-commit comparison preview. GitHub may omit or truncate patches.',
                 ),
-                if (value.limited) const Text('Showing up to 300 files.'),
+                if (value.limited) const MobileText('Showing up to 300 files.'),
               ],
             ),
           ),
           Expanded(
             child: value.files.isEmpty
-                ? const Center(child: Text('No changed files reported.'))
+                ? const Center(child: MobileText('No changed files reported.'))
                 : ListView.builder(
                     itemCount: value.files.length,
                     itemBuilder: (context, index) {
@@ -994,12 +1042,15 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                         title: Text(file.path),
                         subtitle: Text(
                           [
-                            _label(file.status),
+                            _label(context, file.status),
                             '+${file.additions} / -${file.deletions}',
                             if (file.previousPath case final previous?)
-                              'From $previous',
-                            if (file.patch == null) 'No Patch',
-                            if (file.truncated) 'Limited',
+                              mobileText(context, 'From {path}', {
+                                'path': previous,
+                              }),
+                            if (file.patch == null)
+                              mobileText(context, 'No Patch'),
+                            if (file.truncated) mobileText(context, 'Limited'),
                           ].join(' · '),
                         ),
                         trailing: const Icon(Icons.chevron_right),
@@ -1034,7 +1085,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                   ? () => _composeComment()
                   : null,
               icon: const Icon(Icons.add_comment_outlined),
-              label: const Text('New Comment'),
+              label: const MobileText('New Comment'),
             ),
           ),
         if (actions?.busy == true || taskActions?.busy == true)
@@ -1042,7 +1093,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
         if (taskActions?.needsRefresh == true)
           Padding(
             padding: AleraTokens.contentPadding,
-            child: Text(
+            child: MobileText(
               'Task update not confirmed. Refresh the discussion before changing tasks.',
             ),
           ),
@@ -1050,8 +1101,8 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
           Padding(
             padding: AleraTokens.contentPadding,
             child: ExpansionTile(
-              title: const Text('Comment delivery not confirmed'),
-              subtitle: const Text(
+              title: const MobileText('Comment delivery not confirmed'),
+              subtitle: const MobileText(
                 'Refresh and inspect the discussion before sending again.',
               ),
               children: [
@@ -1060,7 +1111,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                   onPressed: actions!.canAcknowledge
                       ? () => setState(actions.acknowledgeUnconfirmed)
                       : null,
-                  child: const Text('I Checked the Discussion'),
+                  child: const MobileText('I Checked the Discussion'),
                 ),
               ],
             ),
@@ -1074,32 +1125,40 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                 spacing: AleraTokens.space8,
                 children: [
                   ChoiceChip(
-                    label: const Text('All'),
+                    label: const MobileText('All'),
                     selected: filter == null,
                     onSelected: (_) => setState(() => _commentFilter = null),
                   ),
                   for (final category
                       in MobileHostedReviewCommentCategory.values)
                     ChoiceChip(
-                      label: Text(category.label),
+                      label: MobileText(category.label),
                       selected: filter == category,
                       onSelected: (_) =>
                           setState(() => _commentFilter = category),
                     ),
                 ],
               ),
-              Text('${comments.length} Loaded Comments'),
+              MobileText(
+                '{count} Loaded Comments',
+                values: {'count': comments.length},
+              ),
               if (pager == null && value.limited)
-                const Text(
+                const MobileText(
                   'Showing the first 30 entries of each comment category. Update the Host to load more.',
                 ),
               if (pager?.capped == true)
-                const Text(
+                const MobileText(
                   'Reached the 1,500-entry limit for a comment category.',
                 ),
               if (pager?.failed.isNotEmpty == true)
-                Text(
-                  'Some comment pages could not be loaded: ${pager!.failed.map((category) => category.label).join(", ")}. Retry to continue.',
+                MobileText(
+                  'Some comment pages could not be loaded: {categories}. Retry to continue.',
+                  values: {
+                    'categories': pager!.failed
+                        .map((category) => mobileText(context, category.label))
+                        .join(', '),
+                  },
                 ),
               if (pager?.hasMore(filter) == true)
                 OutlinedButton.icon(
@@ -1107,7 +1166,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                       ? null
                       : _loadMoreComments,
                   icon: const Icon(Icons.expand_more),
-                  label: Text(
+                  label: MobileText(
                     pager.busy ? 'Loading Comments…' : 'Load More Comments',
                   ),
                 ),
@@ -1117,7 +1176,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
         if (pager?.busy == true) const LinearProgressIndicator(),
         Expanded(
           child: comments.isEmpty
-              ? const Center(child: Text('No review comments reported.'))
+              ? const Center(child: MobileText('No review comments reported.'))
               : ListView.builder(
                   key: ValueKey(filter),
                   padding: AleraTokens.contentPadding,
@@ -1137,20 +1196,23 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '$label · ${comment.author.isEmpty ? "Unknown Author" : comment.author}',
+                              '${mobileText(context, label)} · ${comment.author.isEmpty ? mobileText(context, "Unknown Author") : comment.author}',
                               style: Theme.of(context).textTheme.titleSmall,
                             ),
                             if (comment.createdAt.isNotEmpty)
                               Text(comment.createdAt),
                             if (comment.state case final state?)
-                              Text(_label(state)),
+                              Text(_label(context, state)),
                             if (comment.path case final path?)
                               Text(
                                 '$path${comment.line == null ? "" : ":${comment.line}"}',
                               ),
                             if (comment.line == null &&
                                 comment.originalLine != null)
-                              Text('Original line: ${comment.originalLine}'),
+                              MobileText(
+                                'Original line: {line}',
+                                values: {'line': comment.originalLine},
+                              ),
                             if (comment.currentFileLocation
                                 case final location?)
                               if (widget.onOpenCommentLocation != null)
@@ -1172,7 +1234,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                                               ScaffoldMessenger.of(context)
                                                   .showSnackBar(
                                                     const SnackBar(
-                                                      content: Text(
+                                                      content: MobileText(
                                                         'Could not open review location.',
                                                       ),
                                                     ),
@@ -1181,7 +1243,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                                           }
                                         },
                                   icon: const Icon(Icons.open_in_new),
-                                  label: Text(
+                                  label: MobileText(
                                     location.line == null
                                         ? 'Open Comment File'
                                         : 'Open Comment Location',
@@ -1189,9 +1251,15 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                                 ),
                             if (comment.kind == 'inline' &&
                                 comment.replyTo == null)
-                              Text('Thread #${comment.id}'),
+                              MobileText(
+                                'Thread #{id}',
+                                values: {'id': comment.id},
+                              ),
                             if (comment.replyTo case final parent?)
-                              Text('Reply to #$parent'),
+                              MobileText(
+                                'Reply to #{id}',
+                                values: {'id': parent},
+                              ),
                             const SizedBox(height: AleraTokens.space8),
                             MobileHostedReviewTaskBody(
                               body: comment.body,
@@ -1205,7 +1273,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                                   : null,
                             ),
                             if (comment.bodyTruncated)
-                              const Text('Comment truncated.'),
+                              const MobileText('Comment truncated.'),
                             if (actions != null &&
                                 comment.kind == 'inline' &&
                                 comment.replyTo == null)
@@ -1214,7 +1282,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                                     ? () => _composeComment(parent: comment)
                                     : null,
                                 icon: const Icon(Icons.reply),
-                                label: const Text('Reply'),
+                                label: const MobileText('Reply'),
                               ),
                           ],
                         ),
@@ -1227,11 +1295,14 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
     );
   }
 
-  static String _label(String value) => value
-      .split('_')
-      .where((word) => word.isNotEmpty)
-      .map((word) => word[0].toUpperCase() + word.substring(1).toLowerCase())
-      .join(' ');
+  static String _label(BuildContext context, String value) => mobileText(
+    context,
+    value
+        .split('_')
+        .where((word) => word.isNotEmpty)
+        .map((word) => word[0].toUpperCase() + word.substring(1).toLowerCase())
+        .join(' '),
+  );
   static IconData _checkIcon(String state) => switch (state) {
     'SUCCESS' => Icons.check_circle_outline,
     'FAILURE' ||

@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/review_comment_task_list.dart';
 import 'package:flutter/material.dart';
 
@@ -20,7 +21,9 @@ class MobileHostedReviewTaskBody extends StatelessWidget {
         ? const <ReviewCommentTaskListItem>[]
         : findReviewCommentTaskListItems(body);
     if (items.isEmpty) {
-      return SelectableText(body.isEmpty ? 'No comment body.' : body);
+      return SelectableText(
+        body.isEmpty ? mobileText(context, 'No comment body.') : body,
+      );
     }
     final children = <Widget>[];
     var cursor = 0;

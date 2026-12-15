@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -155,6 +158,33 @@ final class _Client implements MobileHostedReviewClient {
 }
 
 void main() {
+  testWidgets('PR UI localizes without changing provider content', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh', 'TW'),
+        supportedLocales: mobileSupportedLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: MobileHostedReviewBrowser(client: _Client(), workspaceId: 'ws'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pull Request'), findsOneWidget);
+    expect(find.text('#7 Review title'), findsOneWidget);
+    await tester.tap(find.text('#7 Review title'));
+    await tester.pumpAndSettle();
+    expect(find.text('審查留言'), findsOneWidget);
+    expect(find.text('作者：contributor'), findsOneWidget);
+    expect(find.text('feature → main'), findsOneWidget);
+    expect(find.text('Review description'), findsOneWidget);
+    await tester.tap(find.text('審查留言'));
+    await tester.pumpAndSettle();
+    expect(find.text('Looks good'), findsOneWidget);
+    expect(find.text('全部'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   commentActionTests();
   pagingTests();
   nativeDiffTests();

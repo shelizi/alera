@@ -1,0 +1,256 @@
+import 'dart:io';
+
+import 'package:alera_mobile/src/app/alera_mobile_app.dart';
+import 'package:alera_mobile/src/app/localization/mobile_language_controller.dart';
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+import 'package:alera_mobile/src/app/localization/mobile_strings.dart';
+import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
+import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
+import 'package:alera_mobile/src/features/settings/presentation/mobile_language_tile.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+import 'support/memory_cloud_account_repository.dart';
+import 'support/memory_host_repository.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+  });
+
+  test('Classic language resolution supports script before region and English fallback', () {
+    const system = MobileAppLanguage.system;
+    final cases = <Locale?, Locale>{
+      null: const Locale('en'),
+      const Locale('fr', 'FR'): const Locale('en'),
+      const Locale('zh'): const Locale('zh', 'TW'),
+      const Locale('zh', 'HK'): const Locale('zh', 'TW'),
+      const Locale('zh', 'CN'): const Locale('zh', 'CN'),
+      const Locale('zh', 'SG'): const Locale('zh', 'CN'),
+      const Locale.fromSubtags(
+        languageCode: 'zh',
+        scriptCode: 'Hans',
+        countryCode: 'TW',
+      ): const Locale(
+        'zh',
+        'CN',
+      ),
+      const Locale.fromSubtags(
+        languageCode: 'zh',
+        scriptCode: 'Hant',
+        countryCode: 'CN',
+      ): const Locale(
+        'zh',
+        'TW',
+      ),
+      const Locale('ja'): const Locale('ja', 'JP'),
+    };
+    for (final entry in cases.entries) {
+      expect(
+        resolveMobileLocale(system, entry.key),
+        entry.value,
+        reason: '${entry.key}',
+      );
+    }
+    for (final language in MobileAppLanguage.values.where(
+      (value) => value != system,
+    )) {
+      expect(
+        resolveMobileLocale(language, const Locale('fr')),
+        language.explicitLocale,
+      );
+    }
+  });
+
+  test('all four language catalogs have non-empty strings and matching placeholders', () {
+    final placeholder = RegExp(r'\{([a-zA-Z][a-zA-Z0-9]*)\}');
+    List<String> names(String value) =>
+        placeholder.allMatches(value).map((m) => m.group(1)!).toList()..sort();
+    expect(mobileStrings.length, greaterThan(150));
+    for (final entry in mobileStrings.entries) {
+      expect(entry.value, hasLength(3), reason: entry.key);
+      for (final value in entry.value) {
+        expect(value.trim(), isNotEmpty, reason: entry.key);
+        expect(names(value), names(entry.key), reason: entry.key);
+      }
+      expect(translateMobile(const Locale('en'), entry.key), entry.key);
+    }
+    expect(
+      translateMobile(const Locale('zh', 'TW'), 'Author: {author}', {
+        'author': '{state}',
+      }),
+      '作者：{state}',
+    );
+    expect(
+      translateMobile(const Locale('ja'), 'unmigrated literal'),
+      'unmigrated literal',
+    );
+  });
+
+  test('localized literal calls in migrated screens are present in the catalog', () {
+    final files = [
+      'lib/src/features/hosts/presentation/host_list_screen.dart',
+      'lib/src/features/settings/presentation/app_settings_screen.dart',
+      'lib/src/features/settings/presentation/mobile_language_tile.dart',
+      'lib/src/features/settings/presentation/mobile_editor_settings_tile.dart',
+      'lib/src/features/settings/presentation/mobile_editor_theme_tile.dart',
+      'lib/src/features/settings/presentation/mobile_editor_autosave_tile.dart',
+      'lib/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart',
+      'lib/src/features/workbench/presentation/mobile_hosted_review_comment_dialog.dart',
+      'lib/src/features/workbench/presentation/mobile_hosted_review_task_body.dart',
+    ];
+    final call = RegExp(
+      r"MobileText\(\s*'([^']+)'|mobileText\(\s*context,\s*'([^']+)'",
+    );
+    for (final file in files) {
+      for (final match in call.allMatches(File(file).readAsStringSync())) {
+        final key = match.group(1) ?? match.group(2)!;
+        expect(mobileStrings.containsKey(key), isTrue, reason: '$file: $key');
+      }
+    }
+  });
+
+  test('device language persists through repository recreation; invalid values follow system', () async {
+    final prefs = SharedPreferencesAsync();
+    final store = DeviceMobileLanguagePreferences(prefs);
+    expect(await store.load(), MobileAppLanguage.system);
+    for (final language in MobileAppLanguage.values) {
+      await store.save(language);
+      expect(await prefs.getString(mobileLanguagePreferenceKey), language.name);
+      expect(
+        await DeviceMobileLanguagePreferences(SharedPreferencesAsync()).load(),
+        language,
+      );
+    }
+    await prefs.setString(mobileLanguagePreferenceKey, 'unsupported-language');
+    expect(await store.load(), MobileAppLanguage.system);
+  });
+
+  testWidgets(
+    'real App settings change language in place and keep the same navigator',
+    (tester) async {
+      final dispatcher = tester.binding.platformDispatcher;
+      dispatcher.localeTestValue = const Locale('en');
+      addTearDown(dispatcher.clearLocaleTestValue);
+      final repository = MemoryHostRepository();
+      final cloud = MemoryCloudAccountRepository();
+      Future<void> mount() async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              hostRepositoryProvider.overrideWithValue(repository),
+              cloudAccountRepositoryProvider.overrideWithValue(cloud),
+            ],
+            child: const AleraMobileApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await mount();
+      expect(find.text('No paired hosts'), findsOneWidget);
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('App Language'), findsOneWidget);
+      final navigator = Navigator.of(
+        tester.element(find.byType(MobileLanguageTile)),
+      );
+      await tester.tap(find.text('App Language'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('繁體中文'));
+      await tester.pumpAndSettle();
+      expect(find.text('介面語言'), findsOneWidget);
+      expect(find.text('設定'), findsOneWidget);
+      final tileContext = tester.element(find.byType(MobileLanguageTile));
+      expect(Localizations.localeOf(tileContext), const Locale('zh', 'TW'));
+      expect(Navigator.of(tileContext), same(navigator));
+      expect(
+        await SharedPreferencesAsync().getString(mobileLanguagePreferenceKey),
+        'traditionalChinese',
+      );
+      await tester.tap(find.text('介面語言'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('日本語'));
+      await tester.pumpAndSettle();
+      expect(find.text('表示言語'), findsOneWidget);
+      expect(
+        Localizations.localeOf(tester.element(find.byType(MobileLanguageTile))),
+        const Locale('ja', 'JP'),
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      await mount();
+      expect(find.text('ペアリング済みホストがありません'), findsOneWidget);
+      await tester.tap(find.byTooltip('設定'));
+      await tester.pumpAndSettle();
+      expect(find.text('表示言語'), findsOneWidget);
+      await tester.tap(find.text('表示言語'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('システムに従う'));
+      await tester.pumpAndSettle();
+      expect(find.text('App Language'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'language save failure keeps previous locale; shared management follows app locale',
+    (tester) async {
+      final store = _FailingStore();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            mobileLanguagePreferencesProvider.overrideWithValue(store),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              final language =
+                  ref.watch(mobileLanguageControllerProvider).value ??
+                  MobileAppLanguage.english;
+              return MaterialApp(
+                supportedLocales: mobileSupportedLocales,
+                localizationsDelegates: GlobalMaterialLocalizations.delegates,
+                locale: language.explicitLocale,
+                home: const Scaffold(
+                  body: Column(
+                    children: [MobileLanguageTile(), ManagementText('Cancel')],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('取消'), findsOneWidget);
+      await tester.tap(find.text('介面語言'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('日本語'));
+      await tester.pumpAndSettle();
+      expect(find.text('介面語言'), findsOneWidget);
+      expect(find.text('無法儲存語言設定，請再試一次。'), findsOneWidget);
+      expect(store.attempts, 1);
+    },
+  );
+}
+
+final class _FailingStore implements MobileLanguagePreferences {
+  int attempts = 0;
+  @override
+  Future<MobileAppLanguage> load() async =>
+      MobileAppLanguage.traditionalChinese;
+  @override
+  Future<void> save(MobileAppLanguage language) async {
+    attempts++;
+    throw StateError('Fixture write failure');
+  }
+}

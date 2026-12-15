@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_editor_autosave_controller.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_autosave_prefs.dart';
@@ -30,7 +31,7 @@ class _MobileEditorAutosaveTileState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not save autosave settings. Try again.'),
+            content: MobileText('Could not save autosave settings. Try again.'),
           ),
         );
       }
@@ -45,11 +46,13 @@ class _MobileEditorAutosaveTileState
     final prefs = state.value;
     if (prefs == null) {
       return ListTile(
-        title: const Text('Autosave'),
-        subtitle: Text(state.hasError ? 'Settings unavailable' : 'Loading'),
+        title: const MobileText('Autosave'),
+        subtitle: MobileText(
+          state.hasError ? 'Settings unavailable' : 'Loading',
+        ),
         trailing: state.hasError
             ? IconButton(
-                tooltip: 'Retry autosave preferences',
+                tooltip: mobileText(context, 'Retry autosave preferences'),
                 onPressed: () =>
                     ref.invalidate(mobileEditorAutosaveControllerProvider),
                 icon: const Icon(Icons.refresh),
@@ -60,8 +63,8 @@ class _MobileEditorAutosaveTileState
     return Column(
       children: [
         SwitchListTile(
-          title: const Text('Autosave'),
-          subtitle: const Text(
+          title: const MobileText('Autosave'),
+          subtitle: const MobileText(
             'Save idle edits to the paired Host, with conflict protection. Off by default.',
           ),
           value: prefs.enabled,
@@ -70,8 +73,8 @@ class _MobileEditorAutosaveTileState
               : (enabled) => _save(prefs.copyWith(enabled: enabled)),
         ),
         ListTile(
-          title: const Text('Autosave Delay'),
-          subtitle: const Text('Idle seconds before saving'),
+          title: const MobileText('Autosave Delay'),
+          subtitle: const MobileText('Idle seconds before saving'),
           trailing: SizedBox(
             width: 112,
             child: AleraDropdownField<int>(

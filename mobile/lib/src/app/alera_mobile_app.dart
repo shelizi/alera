@@ -1,4 +1,7 @@
 import 'package:alera_mobile/src/app/app_navigation.dart';
+import 'package:alera_mobile/src/app/localization/mobile_language_controller.dart';
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:alera_mobile/src/app/edge_back_navigation.dart';
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/features/hosts/presentation/host_list_screen.dart';
@@ -22,7 +25,15 @@ class const AleraMobileApp({super.key}) extends ConsumerWidget {
         routePushIntent(ref, next);
       });
     });
+    final language =
+        ref.watch(mobileLanguageControllerProvider).value ??
+        MobileAppLanguage.system;
     return MaterialApp(
+      locale: language.explicitLocale,
+      supportedLocales: mobileSupportedLocales,
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      localeListResolutionCallback: (locales, _) =>
+          resolveMobileLocale(language, locales?.firstOrNull),
       navigatorKey: aleraNavigatorKey,
       navigatorObservers: [aleraRouteObserver],
       builder: (context, child) => AleraEdgeBackNavigation(
