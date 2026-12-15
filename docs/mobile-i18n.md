@@ -35,4 +35,10 @@ The catalog now contains 820 source templates (377 added in this slice); literal
 
 The catalog now contains 1,135 source templates (315 added); literal-call coverage extends to 19 additional presentation files. Specialized terminal display/key settings, Agent recovery/batch tools and some error/status strings still need migration. No Host protocol change is necessary.
 
-Remaining migration: pairing/account/Host settings/updater, specialized terminal/Agent/Git/editor/file workflows and remaining dialogs, tooltips and errors. Expand the coverage guard and perform device acceptance before claiming complete localization.
+## Fifth slice: pairing, accounts, Host settings and updater
+
+- Pairing scanner/manual offer/confirmation/failure states, countdown and device name; account sign-in/enrollment/removal, notification categories, cloud origin editor and validation; Host rename, dashboard, workspace directory, archive policy, default Agent profile, status hooks, CLI/skill tools and restart confirmations; update prompt and download actions.
+- Preserve original pairing JSON, Host and device names, account identifiers, URLs, provider data and raw diagnostic details. Locale changes do not submit a pairing request, persist an edited cloud origin or open a download. Existing connection and mutation paths remain unchanged.
+- Catalog now contains 1270 source templates (135 added). Literal-call checks cover 14 more presentation files and escaped apostrophes. Regression: 63 tests passed; targeted Dart analysis: 19 files, no issues.
+
+Remaining migration: specialized terminal display/key settings, Agent recovery/batch, Git/editor/file workflows, quota/AI dictation/configuration sync/diagnostics and other remaining dialogs, tooltips and raw error/status text (including force-restart busy details). Device acceptance and broader translation inventory remain necessary before claiming complete localization.

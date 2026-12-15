@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -36,16 +38,18 @@ class _PairingConfirmCardState extends State<PairingConfirmCard> {
     super.dispose();
   }
 
-  String get _expiryLabel {
+  String _expiryLabel(BuildContext context) {
     final remaining = widget.offer.expiresAt.toUtc().difference(
       DateTime.now().toUtc(),
     );
     if (remaining.isNegative) {
-      return 'Offer expired';
+      return mobileText(context, 'Offer expired');
     }
     final minutes = remaining.inMinutes;
     final seconds = remaining.inSeconds.remainder(60);
-    return 'Expires in $minutes:${seconds.toString().padLeft(2, '0')}';
+    return mobileText(context, 'Expires in {time}', {
+      'time': '$minutes:${seconds.toString().padLeft(2, '0')}',
+    });
   }
 
   @override
@@ -112,7 +116,7 @@ class _PairingConfirmCardState extends State<PairingConfirmCard> {
                     ),
                     const SizedBox(width: AleraTokens.spaceSm),
                     Text(
-                      _expiryLabel,
+                      _expiryLabel(context),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: expired
                             ? Theme.of(context).colorScheme.error
@@ -129,9 +133,12 @@ class _PairingConfirmCardState extends State<PairingConfirmCard> {
         TextField(
           controller: _deviceName,
           enabled: !widget.pairing,
-          decoration: const InputDecoration(
-            labelText: 'Device Name (Optional)',
-            helperText: 'How this phone appears on the runtime host',
+          decoration: InputDecoration(
+            labelText: mobileText(context, 'Device Name (Optional)'),
+            helperText: mobileText(
+              context,
+              'How this phone appears on the runtime host',
+            ),
           ),
         ),
         const SizedBox(height: AleraTokens.spaceLg),
@@ -150,12 +157,12 @@ class _PairingConfirmCardState extends State<PairingConfirmCard> {
                   ),
                 )
               : const Icon(Icons.link),
-          label: Text(widget.pairing ? 'Pairing' : 'Pair'),
+          label: MobileText(widget.pairing ? 'Pairing' : 'Pair'),
         ),
         const SizedBox(height: AleraTokens.spaceSm),
         TextButton(
           onPressed: widget.pairing ? null : widget.onScanAgain,
-          child: const Text('Scan Again'),
+          child: const MobileText('Scan Again'),
         ),
       ],
     );

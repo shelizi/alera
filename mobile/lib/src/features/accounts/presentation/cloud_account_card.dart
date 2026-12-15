@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -69,11 +71,11 @@ class const CloudAccountCard({
                       const <PopupMenuEntry<CloudAccountAction>>[
                         PopupMenuItem<CloudAccountAction>(
                           value: .refresh,
-                          child: Text('Refresh Account'),
+                          child: MobileText('Refresh Account'),
                         ),
                         PopupMenuItem<CloudAccountAction>(
                           value: .remove,
-                          child: Text('Remove From This Phone'),
+                          child: MobileText('Remove From This Phone'),
                         ),
                       ],
                 ),
@@ -84,7 +86,7 @@ class const CloudAccountCard({
           if (entries.isEmpty)
             Padding(
               padding: const EdgeInsets.all(AleraTokens.space16),
-              child: Text(
+              child: MobileText(
                 'No enrolled runtimes',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -213,7 +215,8 @@ class const _RuntimeNotificationRow({
                     crossAxisAlignment: .start,
                     children: <Widget>[
                       Text(
-                        host?.effectiveName ?? 'Unpaired runtime',
+                        host?.effectiveName ??
+                            mobileText(context, 'Unpaired runtime'),
                         style: Theme.of(context).textTheme.titleSmall,
                         maxLines: 1,
                         overflow: .ellipsis,
@@ -242,7 +245,7 @@ class const _RuntimeNotificationRow({
               runSpacing: AleraTokens.space6,
               children: <Widget>[
                 FilterChip(
-                  label: const Text('Attention'),
+                  label: const MobileText('Attention'),
                   selected: preferences.attention,
                   onSelected: preferences.enabled
                       ? (value) {
@@ -251,7 +254,7 @@ class const _RuntimeNotificationRow({
                       : null,
                 ),
                 FilterChip(
-                  label: const Text('Done'),
+                  label: const MobileText('Done'),
                   selected: preferences.done,
                   onSelected: preferences.enabled
                       ? (value) {
@@ -260,7 +263,7 @@ class const _RuntimeNotificationRow({
                       : null,
                 ),
                 FilterChip(
-                  label: const Text('Terminal Exit'),
+                  label: const MobileText('Terminal Exit'),
                   selected: preferences.terminalExit,
                   onSelected: preferences.enabled
                       ? (value) {

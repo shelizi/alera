@@ -188,13 +188,29 @@ void main() {
       'lib/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart',
       'lib/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart',
       'lib/src/features/workbench/presentation/mobile_agent_history_screen.dart',
+      'lib/src/features/hosts/presentation/pair_host_screen.dart',
+      'lib/src/features/hosts/presentation/pairing/pairing_confirm_card.dart',
+      'lib/src/features/hosts/presentation/pairing/pairing_manual_entry_sheet.dart',
+      'lib/src/features/hosts/presentation/pairing/pairing_scanner_view.dart',
+      'lib/src/features/hosts/presentation/rename_host_dialog.dart',
+      'lib/src/features/accounts/presentation/accounts_screen.dart',
+      'lib/src/features/accounts/presentation/cloud_account_card.dart',
+      'lib/src/features/accounts/presentation/cloud_server_dialog.dart',
+      'lib/src/features/updater/presentation/mobile_update_prompt.dart',
+      'lib/src/features/settings/presentation/host_settings_screen.dart',
+      'lib/src/features/settings/presentation/host_general_parity_tiles.dart',
+      'lib/src/features/settings/presentation/host_agent_tools_section.dart',
+      'lib/src/features/runtime/presentation/host_dashboard_screen.dart',
+      'lib/src/design_system/forms/alera_rename_dialog.dart',
     ];
     final call = RegExp(
-      r"MobileText\(\s*'([^']+)'|mobileText\(\s*context,\s*'([^']+)'",
+      r"MobileText\(\s*'((?:\\.|[^'\\])+)'|mobileText\(\s*context,\s*'((?:\\.|[^'\\])+)'",
     );
     for (final file in files) {
       for (final match in call.allMatches(File(file).readAsStringSync())) {
-        final key = (match.group(1) ?? match.group(2)!).replaceAll(r'\n', '\n');
+        final key = (match.group(1) ?? match.group(2)!)
+            .replaceAll(r'\n', '\n')
+            .replaceAll(r"\'", "'");
         expect(mobileStrings.containsKey(key), isTrue, reason: '$file: $key');
       }
     }

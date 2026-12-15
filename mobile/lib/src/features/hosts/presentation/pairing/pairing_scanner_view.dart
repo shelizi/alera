@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -82,7 +83,7 @@ class _PairingScannerViewState extends State<PairingScannerView> {
                   ),
                   borderRadius: BorderRadius.circular(AleraTokens.radiusSm),
                 ),
-                child: Text(
+                child: MobileText(
                   'Point the camera at the pairing QR',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
@@ -99,7 +100,7 @@ class _PairingScannerViewState extends State<PairingScannerView> {
                 mainAxisSize: .min,
                 children: <Widget>[
                   IconButton.filledTonal(
-                    tooltip: 'Toggle Torch',
+                    tooltip: mobileText(context, 'Toggle Torch'),
                     onPressed: _controller.toggleTorch,
                     icon: const Icon(Icons.flashlight_on_outlined),
                   ),
@@ -107,7 +108,7 @@ class _PairingScannerViewState extends State<PairingScannerView> {
                   FilledButton.tonalIcon(
                     onPressed: widget.onEnterManually,
                     icon: const Icon(Icons.keyboard_outlined),
-                    label: const Text('Enter Code Manually'),
+                    label: const MobileText('Enter Code Manually'),
                   ),
                 ],
               ),
@@ -137,12 +138,12 @@ class const _ScannerUnavailable({required final VoidCallback onEnterManually})
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
               const SizedBox(height: AleraTokens.spaceLg),
-              Text(
+              MobileText(
                 'Camera unavailable',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: AleraTokens.spaceSm),
-              Text(
+              MobileText(
                 'Allow camera access or paste the pairing offer instead.',
                 textAlign: .center,
                 style: Theme.of(context).textTheme.bodyMedium,
@@ -151,7 +152,7 @@ class const _ScannerUnavailable({required final VoidCallback onEnterManually})
               FilledButton.icon(
                 onPressed: onEnterManually,
                 icon: const Icon(Icons.keyboard_outlined),
-                label: const Text('Enter Code Manually'),
+                label: const MobileText('Enter Code Manually'),
               ),
             ],
           ),

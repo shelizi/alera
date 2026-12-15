@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -36,7 +38,7 @@ class const HostDashboardScreen({
         title: Text(currentHost.effectiveName),
         actions: <Widget>[
           IconButton(
-            tooltip: 'Rename Host',
+            tooltip: mobileText(context, 'Rename Host'),
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => showRenameHostDialog(context, ref, currentHost),
           ),
@@ -113,11 +115,17 @@ class const _StatusCard({
                   color: Theme.of(context).colorScheme.primary,
                 ),
                 const SizedBox(width: AleraTokens.spaceSm),
-                Text('Host', style: Theme.of(context).textTheme.titleMedium),
+                MobileText(
+                  'Host',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ],
             ),
             const SizedBox(height: AleraTokens.spaceMd),
-            _KeyValue(label: 'Connection', value: 'Online'),
+            _KeyValue(
+              label: 'Connection',
+              value: mobileText(context, 'Online'),
+            ),
             _KeyValue(label: 'Endpoint', value: host.endpoint),
             _KeyValue(label: 'Runtime ID', value: host.runtimeId),
             _KeyValue(label: 'Device ID', value: host.deviceId),
@@ -149,7 +157,7 @@ class const _ProjectsCard({
                   color: Theme.of(context).colorScheme.primary,
                 ),
                 const SizedBox(width: AleraTokens.spaceSm),
-                Text(
+                MobileText(
                   'Projects',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
@@ -157,7 +165,7 @@ class const _ProjectsCard({
                 IconButton(
                   onPressed: onOpen,
                   icon: const Icon(Icons.arrow_forward),
-                  tooltip: 'Open Projects',
+                  tooltip: mobileText(context, 'Open Projects'),
                 ),
               ],
             ),
@@ -218,7 +226,7 @@ class const _WorkspacesCard({required final List<WorkspaceSummary> workspaces})
                   color: Theme.of(context).colorScheme.primary,
                 ),
                 const SizedBox(width: AleraTokens.spaceSm),
-                Text(
+                MobileText(
                   'Workspaces',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
@@ -267,16 +275,16 @@ class const _AutomationsCard({required final VoidCallback onOpen})
               child: Column(
                 crossAxisAlignment: .start,
                 children: <Widget>[
-                  Text('Automations'),
+                  MobileText('Automations'),
                   SizedBox(height: AleraTokens.space2),
-                  Text('View schedules and start approved runs.'),
+                  MobileText('View schedules and start approved runs.'),
                 ],
               ),
             ),
             IconButton(
               onPressed: onOpen,
               icon: const Icon(Icons.arrow_forward),
-              tooltip: 'Open Automations',
+              tooltip: mobileText(context, 'Open Automations'),
             ),
           ],
         ),
@@ -303,7 +311,7 @@ class const _ErrorState({
               color: Theme.of(context).colorScheme.error,
             ),
             const SizedBox(height: AleraTokens.spaceLg),
-            Text(
+            MobileText(
               'Connection failed',
               style: Theme.of(context).textTheme.titleLarge,
             ),
@@ -317,7 +325,7 @@ class const _ErrorState({
             FilledButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
+              label: const MobileText('Retry'),
             ),
           ],
         ),
@@ -329,7 +337,7 @@ class const _ErrorState({
 class const _MutedText(final String text) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Text(text, style: Theme.of(context).textTheme.bodySmall);
+    return MobileText(text, style: Theme.of(context).textTheme.bodySmall);
   }
 }
 
@@ -345,7 +353,10 @@ class const _KeyValue({
         children: <Widget>[
           SizedBox(
             width: AleraTokens.keyColumnWidth,
-            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+            child: MobileText(
+              label,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
           Expanded(
             child: Text(

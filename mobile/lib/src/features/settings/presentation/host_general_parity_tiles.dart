@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:flutter/material.dart';
@@ -19,8 +20,12 @@ class HostAutoArchiveTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListTile(
     leading: const Icon(Icons.archive_outlined),
-    title: const Text('Auto-Archive After Inactivity'),
-    subtitle: Text(days == 0 ? 'Disabled' : '$days days'),
+    title: const MobileText('Auto-Archive After Inactivity'),
+    subtitle: Text(
+      days == 0
+          ? mobileText(context, 'Disabled')
+          : mobileText(context, '{count} days', {'count': days}),
+    ),
     trailing: const Icon(Icons.chevron_right),
     enabled: enabled,
     onTap: !enabled
@@ -57,7 +62,7 @@ class _ArchiveDaysDialogState extends State<_ArchiveDaysDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Auto-Archive After Inactivity'),
+    title: const MobileText('Auto-Archive After Inactivity'),
     content: SingleChildScrollView(
       child: Form(
         key: _form,
@@ -65,18 +70,20 @@ class _ArchiveDaysDialogState extends State<_ArchiveDaysDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            const MobileText(
               'Days without activity before a workspace moves to Archived. Set 0 to disable automatic archiving.',
             ),
             const SizedBox(height: AleraTokens.space12),
             TextFormField(
               controller: _input,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Days (0–365)'),
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Days (0–365)'),
+              ),
               validator: (value) {
                 final days = int.tryParse(value?.trim() ?? '');
                 return days == null || days < 0 || days > 365
-                    ? 'Enter a whole number from 0 to 365.'
+                    ? mobileText(context, 'Enter a whole number from 0 to 365.')
                     : null;
               },
             ),
@@ -87,7 +94,7 @@ class _ArchiveDaysDialogState extends State<_ArchiveDaysDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: const MobileText('Cancel'),
       ),
       FilledButton(
         onPressed: () {
@@ -95,7 +102,7 @@ class _ArchiveDaysDialogState extends State<_ArchiveDaysDialog> {
             Navigator.of(context).pop(int.parse(_input.text.trim()));
           }
         },
-        child: const Text('Save'),
+        child: const MobileText('Save'),
       ),
     ],
   );
@@ -132,8 +139,10 @@ class HostDefaultAgentProfileTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListTile(
     leading: const Icon(Icons.smart_toy_outlined),
-    title: const Text('Default Agent Profile'),
-    subtitle: Text(profileId == null ? 'No default' : 'Configured on Host'),
+    title: const MobileText('Default Agent Profile'),
+    subtitle: MobileText(
+      profileId == null ? 'No default' : 'Configured on Host',
+    ),
     trailing: const Icon(Icons.chevron_right),
     enabled: enabled,
     onTap: !enabled
@@ -143,7 +152,7 @@ class HostDefaultAgentProfileTile extends StatelessWidget {
             final choice = await showDialog<_ProfileChoice>(
               context: context,
               builder: (_) => AlertDialog(
-                title: const Text('Default Agent Profile'),
+                title: const MobileText('Default Agent Profile'),
                 content: SizedBox(
                   width: 320,
                   height: MediaQuery.sizeOf(context).height * 0.4,
@@ -152,7 +161,7 @@ class HostDefaultAgentProfileTile extends StatelessWidget {
                     builder: (context, snapshot) {
                       if (snapshot.hasError) {
                         return const Center(
-                          child: Text(
+                          child: MobileText(
                             'Could not load Agent Profiles. Close and retry.',
                           ),
                         );
@@ -166,12 +175,12 @@ class HostDefaultAgentProfileTile extends StatelessWidget {
                           if (profileId != null &&
                               !items.any((item) => item.id == profileId))
                             const ListTile(
-                              title: Text(
+                              title: MobileText(
                                 'Current default is no longer available.',
                               ),
                             ),
                           ListTile(
-                            title: const Text('No default'),
+                            title: const MobileText('No default'),
                             selected: profileId == null,
                             onTap: () =>
                                 Navigator.of(context)
@@ -194,7 +203,7 @@ class HostDefaultAgentProfileTile extends StatelessWidget {
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
+                    child: const MobileText('Cancel'),
                   ),
                 ],
               ),
