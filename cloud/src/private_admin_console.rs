@@ -83,7 +83,7 @@ pub(super) fn backups(driver: DatabaseDriver) -> anyhow::Result<Value> {
     if driver == DatabaseDriver::Sqlite {
         backup_schedule::inventory_from_env(&database_path()?)
     } else {
-        Ok(json!({"configured":false,"reason":"postgres","snapshots":[]}))
+        super::postgres_backup::inventory_from_env()
     }
 }
 

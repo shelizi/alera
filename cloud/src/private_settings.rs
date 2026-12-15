@@ -46,6 +46,11 @@ pub(super) const SPECS: &[(&str, u64, u64, u64)] = &[
     ("ALERA_SQLITE_BACKUP_MAX_AGE_DAYS", 30, 1, 3650),
     ("ALERA_SQLITE_BACKUP_KEEP", 7, 1, 365),
     ("ALERA_SQLITE_BACKUP_MAX_MIB", 2048, 1, 1048576),
+    ("ALERA_POSTGRES_BACKUP_ENABLED", 1, 0, 1),
+    ("ALERA_POSTGRES_BACKUP_INTERVAL_HOURS", 24, 1, 168),
+    ("ALERA_POSTGRES_BACKUP_MAX_AGE_DAYS", 30, 1, 3650),
+    ("ALERA_POSTGRES_BACKUP_KEEP", 7, 1, 365),
+    ("ALERA_POSTGRES_BACKUP_MAX_MIB", 2048, 1, 1048576),
 ];
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -2,6 +2,8 @@
 target
 private-secrets/
 private-backups/
+private-postgres-backups/
+**/*.dump
 private-diagnostics/
 private-admin-state/
 private-admin-secrets/

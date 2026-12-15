@@ -1,0 +1,19 @@
+# Apply only with the explicit PostgreSQL backup and Web Admin overlays.
+services:
+  web-admin:
+    environment:
+      ALERA_POSTGRES_BACKUP_DIR: /var/lib/alera-pg-backups
+      ALERA_POSTGRES_BACKUP_BIN_DIR: /opt/alera-pg/bin
+      ALERA_POSTGRES_BACKUP_ENABLED: "${ALERA_POSTGRES_BACKUP_ENABLED:-1}"
+      ALERA_POSTGRES_BACKUP_INTERVAL_HOURS: "${ALERA_POSTGRES_BACKUP_INTERVAL_HOURS:-24}"
+      ALERA_POSTGRES_BACKUP_KEEP: "${ALERA_POSTGRES_BACKUP_KEEP:-7}"
+      ALERA_POSTGRES_BACKUP_MAX_AGE_DAYS: "${ALERA_POSTGRES_BACKUP_MAX_AGE_DAYS:-30}"
+      ALERA_POSTGRES_BACKUP_MAX_MIB: "${ALERA_POSTGRES_BACKUP_MAX_MIB:-2048}"
+    volumes:
+      # Only this dedicated directory is writable for create/verify/retention.
+      # The same OS operation lock serializes both roles.
+      - type: bind
+        source: ./private-postgres-backups
+        target: /var/lib/alera-pg-backups
+        bind:
+          create_host_path: false

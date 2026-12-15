@@ -1,14 +1,13 @@
 //! Durable, single-flight maintenance requests. The Web Admin only queues or
 //! cancels work. The operator CLI executes under the exclusive offline fence.
 use super::{
-    configured_secret, database_path, live_diagnostics, migration, offline_fence, optional_value,
-    settings, sqlite_backup,
+    live_diagnostics, offline_fence, optional_value, postgres_backup, settings, sqlite_backup,
+    supervisor_profile::{self, Locator, Profile},
 };
-use crate::{database::DatabaseDriver, private_postgres_store::PrivatePostgresStore};
+use crate::database::DatabaseDriver;
 use anyhow::{ensure, Context};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Read, Write},
@@ -141,7 +140,10 @@ impl Queue {
         self.write(job)
     }
     pub(super) fn status(&self) -> anyhow::Result<Value> {
-        let job = self.read()?.map(|job| {
+        let current = self.read()?;
+        let history =
+            super::maintenance_history::recent(&self.root, current.as_ref().map(|job| job.id))?;
+        let job = current.map(|job| {
             let mut public = job.public();
             if job.stage.running() {
                 // While executing, the CLI owns this lock. After a crash, the
@@ -152,7 +154,9 @@ impl Queue {
             }
             public
         });
-        Ok(json!({"enabled":true,"job":job,"automaticShutdown":false,"automaticCutover":false}))
+        Ok(
+            json!({"enabled":true,"job":job,"history":history,"automaticShutdown":false,"automaticCutover":false}),
+        )
     }
     pub(super) fn enqueue(
         &self,
@@ -184,6 +188,9 @@ impl Queue {
             source_backup: false,
             report: None,
         };
+        if let Some(old) = old {
+            super::maintenance_history::archive(&self.root, old.id, &old.public())?;
+        }
         self.write(&job)?;
         Ok(job.public())
     }
@@ -209,9 +216,25 @@ impl Queue {
         Ok(job.public())
     }
     pub(super) async fn run(&self, driver: DatabaseDriver, id: Uuid) -> anyhow::Result<Value> {
+        self.run_internal(driver, id, false).await
+    }
+    pub(super) async fn run_activate(
+        &self,
+        driver: DatabaseDriver,
+        id: Uuid,
+    ) -> anyhow::Result<Value> {
+        self.run_internal(driver, id, true).await
+    }
+    async fn run_internal(
+        &self,
+        driver: DatabaseDriver,
+        id: Uuid,
+        activate: bool,
+    ) -> anyhow::Result<Value> {
         // A request is never executed automatically or replayed. Acquire the
         // fence BEFORE opening any source/destination database.
         let _guard = offline_fence::acquire(true)?.context("maintenance fence required")?;
+        supervisor_profile::require_active_environment(driver, false)?;
         let _lock = self.lock()?;
         let mut job = self.read()?.context("no maintenance job")?;
         ensure!(
@@ -224,13 +247,44 @@ impl Queue {
             "maintenance configuration changed since request"
         );
         let output = self.output_dir()?;
+        let profile = if activate {
+            let locator = match &plan.destination {
+                Destination::Restore(_) => {
+                    Locator::sqlite(output.join(format!("restore-{id}.sqlite")))
+                }
+                Destination::RestorePostgres(plan) => plan.locator()?,
+                Destination::Migrate(Connection::Sqlite(path)) => Locator::sqlite(path.clone()),
+                Destination::Migrate(Connection::Postgres(url)) => Locator::postgres(
+                    PathBuf::from(
+                        optional_value("ALERA_WEB_ADMIN_TARGET_POSTGRES_URL_FILE")?
+                            .context("activation target file required")?,
+                    ),
+                    url,
+                )?,
+            };
+            Some(Profile::prepare(&self.root, id, locator)?)
+        } else {
+            None
+        };
         self.advance(&mut job, Stage::BackingUp)?;
-        match self.execute(&plan, &mut job, &output).await {
-            Ok(report) => {
-                job.report = Some(report);
-                self.advance(&mut job, Stage::Prepared)?;
-                Ok(job.public())
+        let outcome = async {
+            let mut report = self.execute(&plan, &mut job, &output).await?;
+            if let Some(profile) = &profile {
+                profile.verify(&self.root, &report).await?;
+                report["activationRequested"] = json!(true);
             }
+            job.report = Some(report);
+            self.advance(&mut job, Stage::Prepared)?;
+            // Publish while the exclusive fence is still held. A failed or
+            // ambiguous publication is never automatically replayed.
+            if let Some(profile) = &profile {
+                profile.publish(&self.root)?;
+            }
+            Ok::<_, anyhow::Error>(job.public())
+        }
+        .await;
+        match outcome {
+            Ok(report) => Ok(report),
             Err(_) => {
                 // Commit may already have succeeded before an I/O failure.
                 // Never infer rollback or retry automatically.
@@ -269,6 +323,18 @@ impl Queue {
         Ok(path)
     }
     async fn execute(&self, plan: &Plan, job: &mut Job, output: &Path) -> anyhow::Result<Value> {
+        if let Destination::RestorePostgres(target) = &plan.destination {
+            target.require_empty().await?;
+            let recovery =
+                postgres_backup::maintenance_backup(output.to_path_buf(), job.id).await?;
+            job.source_backup = true;
+            job.report = Some(json!({"sourceBackup":recovery}));
+            self.advance(job, Stage::Restoring)?;
+            let report = target.restore().await?;
+            return Ok(
+                json!({"sourceBackup":recovery,"postgresRestore":report,"activeDatabaseUnchanged":true}),
+            );
+        }
         let snapshot = output.join(format!("source-{}.sqlite", job.id));
         if let Connection::Sqlite(path) = &plan.source {
             sqlite_backup::backup(path, &snapshot).await?;
@@ -292,162 +358,12 @@ impl Queue {
                 let report = plan.migrate(target, false).await?;
                 Ok(json!({"dryRun":preview,"migration":report,"sourceDatabaseUnchanged":true}))
             }
-        }
-    }
-}
-enum Connection {
-    Sqlite(PathBuf),
-    Postgres(String),
-}
-impl Connection {
-    fn driver(&self) -> DatabaseDriver {
-        match self {
-            Self::Sqlite(_) => DatabaseDriver::Sqlite,
-            Self::Postgres(_) => DatabaseDriver::Postgres,
-        }
-    }
-    fn identity(&self) -> String {
-        match self {
-            Self::Sqlite(path) => format!("sqlite:{}", path.display()),
-            Self::Postgres(url) => {
-                // Bind database locator, user and connection options, not the
-                // password. URL validation rejects embedded query passwords.
-                let mut url = url::Url::parse(url).expect("validated postgres URL");
-                let _ = url.set_password(None);
-                url.to_string()
+            Destination::RestorePostgres(_) => {
+                unreachable!("PostgreSQL restore handled before SQLite snapshot")
             }
         }
     }
 }
-enum Destination {
-    Migrate(Connection),
-    Restore(PathBuf),
-}
-struct Plan {
-    source: Connection,
-    destination: Destination,
-}
-fn sqlite(path: PathBuf) -> anyhow::Result<Connection> {
-    live_diagnostics::regular_file(&path)?;
-    Ok(Connection::Sqlite(fs::canonicalize(path)?))
-}
-fn postgres(value: String) -> anyhow::Result<Connection> {
-    let url = url::Url::parse(&value).map_err(|_| anyhow::anyhow!("invalid PostgreSQL URL"))?;
-    ensure!(
-        matches!(url.scheme(), "postgres" | "postgresql")
-            && url.host_str().is_some()
-            && url.path().len() > 1,
-        "explicit PostgreSQL database URL required"
-    );
-    ensure!(
-        url.query_pairs()
-            .all(|(k, _)| !k.eq_ignore_ascii_case("password")),
-        "use PostgreSQL URL userinfo for password"
-    );
-    Ok(Connection::Postgres(value))
-}
-impl Plan {
-    fn from_env(driver: DatabaseDriver, request: &Request, root: &Path) -> anyhow::Result<Self> {
-        let source = match driver {
-            DatabaseDriver::Sqlite => sqlite(database_path()?)?,
-            DatabaseDriver::Postgres => {
-                postgres(configured_secret("DATABASE_URL")?.context("source URL required")?)?
-            }
-        };
-        let destination = match request {
-            Request::Migrate => Destination::Migrate(match driver {
-                DatabaseDriver::Sqlite => {
-                    let path = PathBuf::from(
-                        optional_value("ALERA_WEB_ADMIN_TARGET_POSTGRES_URL_FILE")?
-                            .context("configured target required")?,
-                    );
-                    ensure!(path.is_absolute(), "target must use absolute path");
-                    live_diagnostics::regular_file(&path)?;
-                    postgres(
-                        super::secret_from_sources(
-                            "ALERA_WEB_ADMIN_TARGET_POSTGRES_URL",
-                            None,
-                            Some(&path),
-                        )?
-                        .context("target URL required")?,
-                    )?
-                }
-                DatabaseDriver::Postgres => {
-                    let path = PathBuf::from(
-                        optional_value("ALERA_WEB_ADMIN_TARGET_SQLITE_PATH")?
-                            .context("configured target required")?,
-                    );
-                    ensure!(path.is_absolute(), "target must use absolute path");
-                    sqlite(path)?
-                }
-            }),
-            Request::Restore { backup_id } => {
-                let Connection::Sqlite(source_path) = &source else {
-                    anyhow::bail!("SQLite required");
-                };
-                let backup = if let Some(id) = backup_id.strip_prefix("manual:") {
-                    let id = Uuid::parse_str(id)?;
-                    ensure!(!id.is_nil(), "invalid backup id");
-                    root.join("manual-backups")
-                        .join(format!("backup-{id}.sqlite"))
-                } else if let Some(id) = backup_id.strip_prefix("scheduled:") {
-                    super::backup_schedule::resolve_snapshot(source_path, id)?
-                } else {
-                    anyhow::bail!("invalid backup identifier")
-                };
-                live_diagnostics::regular_file(&backup)?;
-                let backup = fs::canonicalize(backup)?;
-                ensure!(
-                    &backup != source_path,
-                    "backup must differ from active source"
-                );
-                Destination::Restore(backup)
-            }
-        };
-        Ok(Self {
-            source,
-            destination,
-        })
-    }
-    fn target_driver(&self) -> DatabaseDriver {
-        match &self.destination {
-            Destination::Migrate(target) => target.driver(),
-            Destination::Restore(_) => DatabaseDriver::Sqlite,
-        }
-    }
-    fn binding(&self) -> String {
-        let mut hash = Sha256::new();
-        hash.update(b"alera-maintenance-v1\0");
-        hash.update(self.source.identity());
-        hash.update([0]);
-        match &self.destination {
-            Destination::Migrate(target) => {
-                hash.update(b"migrate\0");
-                hash.update(target.identity());
-            }
-            Destination::Restore(path) => {
-                hash.update(b"restore\0");
-                hash.update(path.to_string_lossy().as_bytes());
-            }
-        }
-        hex::encode(hash.finalize())
-    }
-    async fn migrate(&self, target: &Connection, dry: bool) -> anyhow::Result<Value> {
-        let report = match (&self.source, target) {
-            (Connection::Sqlite(path), Connection::Postgres(url)) => {
-                let store = PrivatePostgresStore::open_existing(url).await?;
-                let report = migration::sqlite_to_postgres(path, &store, dry).await;
-                store.close().await;
-                report?
-            }
-            (Connection::Postgres(url), Connection::Sqlite(path)) => {
-                let store = PrivatePostgresStore::open_existing(url).await?;
-                let report = migration::postgres_to_sqlite(&store, path, dry).await;
-                store.close().await;
-                report?
-            }
-            _ => anyhow::bail!("invalid migration direction"),
-        };
-        Ok(serde_json::to_value(report)?)
-    }
-}
+#[path = "private_maintenance_plan.rs"]
+mod plan;
+use plan::{Connection, Destination, Plan};

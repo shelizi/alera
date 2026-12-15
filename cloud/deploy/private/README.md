@@ -621,8 +621,12 @@ The queue records the current job ID, source/target drivers, configuration
 binding, timestamps, stage and sanitized report in the protected state
 directory. It does not accept a database URL, path or shell command from the
 browser. The current terminal job can be replaced only by an explicitly
-confirmed new request acknowledging its ID. Archive records and outputs offline
-if long-term maintenance history is needed.
+confirmed new request acknowledging its ID. Before replacement the prior
+terminal job is atomically archived under `maintenance-history/<uuid>.json`.
+The Database page and `private maintenance-job-status` display up to 128
+immutable completed, cancelled or reviewed records. No history is discarded
+automatically: when the limit is reached, archive records offline before
+submitting another job. A crash between archive and replacement is idempotent.
 
 Before execution, stop both services and all other database writers, confirm
 the configured source and distinct empty destination, back up both databases
@@ -662,6 +666,121 @@ automatically resume jobs or supervise Docker/systemd, and never accesses a
 Docker socket. This is a supervised offline workflow, not live database
 switching. Archive maintenance outputs locally; the output directory is
 bounded and no automatic pruning is performed.
+
+#### Optional native service supervisor
+
+On a native host, after initializing the cooperative maintenance fence, stop
+the existing private Relay and Web Admin processes and launch both under one
+foreground supervisor instead of starting `serve` and `web-admin` separately:
+
+```sh
+alera-cloud private supervise
+alera-cloud private supervisor-status
+```
+
+The supervisor only starts the same executable with the fixed `private serve`
+and `private web-admin` commands, using the operator-provisioned environment.
+It checks both distinct loopback listeners before starting, verifies HTTP
+readiness, retains a single-instance lock and periodically writes a protected
+generation-scoped heartbeat. The children gracefully stop when that heartbeat
+expires or their supervisor enters a stopping phase. A failed child exit or
+shutdown timeout prevents offline work. The parent never discovers or kills
+unrelated processes. Native host users must restrict access to the shared
+state and credentials; native process environment filtering is not an OS
+security boundary equivalent to isolated container mounts.
+
+An authenticated administrator can request a restart from the Database page
+using the `RESTART` confirmation. It interrupts Relay connections and clears
+in-memory Web Admin sessions. Both children must stop before a new generation
+starts; the new processes reload saved settings and pass readiness checks.
+The operator can also request the same fixed action locally:
+
+```sh
+alera-cloud private supervisor-restart <generation-uuid> confirm-restart
+```
+
+To authorize a queued migration or restore, first independently verify all
+necessary backups and stop external writers, then use:
+
+```sh
+alera-cloud private supervisor-maintain <generation-uuid> <job-uuid> confirm-offline-backed-up
+```
+
+The supervisor gracefully stops both children and verifies the cooperative
+offline fence before running that specific queued job. It exits in `held`
+state after successful preparation; it deliberately does **not** restart the
+old source or automatically switch the database. Review both databases and
+the new deployment configuration before acknowledging that offline state:
+
+```sh
+alera-cloud private supervisor-acknowledge <generation-uuid> confirm-reviewed
+# After explicitly configuring the selected database, start again.
+alera-cloud private supervise
+```
+
+Acknowledgement does not delete, rollback, select or repair a database. It is
+the local operator's explicit confirmation that the previous outcome was
+reviewed and the next deployment is safe. Interrupted or ambiguous maintenance
+jobs also need the separate `maintenance-review` workflow. Pending requests
+are generation-bound; stale or duplicate requests cannot be replayed. A stale
+supervisor record after a crash requires offline acknowledgement. While a
+supervisor is stopped, inspect state using the CLI, not the web listener.
+When selecting a different database, provision a new protected diagnostics
+directory (and, for SQLite, a new scheduled-backup directory), preserving the
+old directories for review. Diagnostics intentionally reject an unrelated
+database configuration rather than mixing observations across deployments.
+
+This opt-in supervisor is for a native single-host installation; the separate
+Docker Compose services continue to use their existing external deployment
+manager. Do not put `supervise` under an automatic restart policy that ignores
+the held/review state. External database writers are outside the fence.
+
+#### Explicit native automatic cutover
+
+Instead of `supervisor-maintain` (which prepares data and holds both services
+offline), the local operator can authorize the entire switch for the current
+queued job, after independently verifying both backups and excluding other
+writers:
+
+```sh
+alera-cloud private supervisor-switch <generation-uuid> <job-uuid> confirm-cutover-backed-up
+```
+
+The same exclusive fence covers copying, checking target inventory and
+publishing `supervisor-active.json`. The record contains only a SQLite file
+locator or a protected PostgreSQL URL-file path and a password-independent
+locator digest, never a connection URL or credential. The target PostgreSQL
+URL must use explicit host/database and supported TLS options; use the manual
+workflow for complex connection options. Each activation receives a distinct
+protected diagnostics directory and, for SQLite, a scheduled-backup directory.
+The previous database, diagnostics and backup directories remain intact.
+
+The supervisor starts a fresh generation using the durable locator rather
+than the original shell's database variables. It checks the Relay health and
+an authenticated Web Admin database status before reporting readiness. A
+normal restart or a later fresh `supervise` process also uses the persisted
+locator. For other direct private CLI operations, explicitly use the active
+driver and database configuration; stale database environment values are
+rejected. For an alternate empty database, initialize it in a separate
+operator environment before provisioning it as the migration target. Do not
+delete the active profile to bypass these checks.
+
+A failure before publication leaves the previous active profile unchanged.
+A failure during or after activation stops the managed services and records
+`needsReview`. There is deliberately no automatic rollback after a target
+service could have accepted writes, or automatic reopening of the previous
+database following an ambiguous commit. Inspect both databases and the
+profile offline, reconcile any data differences, and use the explicit review
+and acknowledgement workflow before restarting. The cooperative fence is
+required for every participant and does not block external writers or old
+versions. This command remains native-host-only, not Docker orchestration.
+
+Reproduce native supervisor integration with a disposable SQLite fixture:
+
+```sh
+python tool/testing/private_supervisor_smoke.py /path/to/alera-cloud
+python tool/testing/private_supervisor_switch_smoke.py /path/to/alera-cloud
+```
 
 Linux Compose must be validated with `docker compose ... config` on the
 deployment host. On Windows WSLC, which lacks Compose and full rootfs/security
@@ -1046,6 +1165,107 @@ With rootless/user-namespace remapping, use the mapped UID/GID and verify direct
 The first snapshot is immediate if no recent verified backup exists. Restarts reuse the latest completed snapshot's timestamp; an invalid recent snapshot is replaced. Each source path has a dedicated managed subdirectory with an exclusive OS lock and completion records. A new snapshot is verified before retention removes the oldest completed managed backups. At least one verified snapshot is retained even if it exceeds the configured limits. Manual backups and unrelated files outside or inside the backup directory are not automatically deleted; reserve the managed namespace for the scheduler and do not edit its completion records. If creation or retention fails, the server remains available and retries after 5 minutes, doubling to at most 1 hour. Logs report completion counts, retained bytes, or the retry delay without database contents. Graceful shutdown waits for the current snapshot to finish.
 
 The capacity limit applies to completed managed SQLite database files, not the entire filesystem, manual backups, or temporary staging files. Allow enough free disk for one additional snapshot and SQLite working space. A new snapshot larger than the limit is rejected without deleting older backups. Unexpected, incomplete or interrupted snapshot directories are not automatically removed. Investigate warnings, monitor free disk, and verify independent copies before manually removing abandoned files. To restore a scheduled snapshot, use its `backup.sqlite` with the previously described offline restore workflow. Copy it to protected staging first so retention cannot remove it during restore.
+
+### Optional PostgreSQL logical backups
+
+PostgreSQL backups are opt-in. On a native installation provision a private
+absolute `ALERA_POSTGRES_BACKUP_DIR` and an absolute
+`ALERA_POSTGRES_BACKUP_BIN_DIR` containing trusted `pg_dump` and `pg_restore`
+clients at least as new as the PostgreSQL server. Use an explicit password-
+authenticated `postgresql://role:...@host:port/database` URL in the existing
+protected `DATABASE_URL_FILE`; automatic backups accept simple role/database
+names and optional `sslmode` only. More complex connection configurations
+remain operator-managed. No URL or password is passed on the command line.
+The subprocess receives a temporary protected passfile, fixed schema and
+connection parameters. Protect the entire backup root with 0700 (or a
+restrictive Windows ACL), including any crash-left staging directories.
+
+On Compose, add `docker-compose.private.postgres-backups.yml` after the
+PostgreSQL override; when using Web Admin also add
+`docker-compose.private.admin.postgres-backups.yml` last. Create
+`private-postgres-backups/` owned by UID/GID 65532 with mode 0700 before
+building. The opt-in `private-postgres-backup` target includes official
+PostgreSQL 17 dump/restore clients; use a compatible client for newer servers.
+The existing SQLite and hosted targets are unchanged. Both Relay and Admin
+use the same dedicated writable backup root and cross-process operation lock.
+
+Policy defaults are enabled, every 24 hours, keep 7 archives, maximum age
+30 days, maximum total archive size 2048 MiB. Configure
+`ALERA_POSTGRES_BACKUP_ENABLED`, `ALERA_POSTGRES_BACKUP_INTERVAL_HOURS`,
+`ALERA_POSTGRES_BACKUP_KEEP`, `ALERA_POSTGRES_BACKUP_MAX_AGE_DAYS`, and
+`ALERA_POSTGRES_BACKUP_MAX_MIB` (or save them in Web Admin and restart).
+The backup list is scoped to the database locator. Scheduled and manual
+archives share retention; the newest successfully verified archive is never
+pruned to satisfy the policy. Preserve additional recovery points offline.
+
+```sh
+alera-cloud private backups
+alera-cloud private backup-postgres
+alera-cloud private verify-postgres-backup postgres:<snapshot-uuid>
+```
+
+The archive contains the complete `alera_private` schema, including sensitive
+credential and transient session rows; this is not a cluster-wide physical
+backup. Every published archive has a completion record, SHA-256 checksum
+and a successful full `pg_restore` decode to discarded SQL. The verification
+does not execute the SQL or prove a production restore is possible. The backup
+page supports creation and verification only; it never writes an archive into
+a live database. PostgreSQL archive restoration is available through the
+separate, explicitly authorized offline maintenance workflow described below.
+The independent backup confirmation is still required.
+
+### PostgreSQL offline restore candidate and native cutover
+
+Provision a separate, dedicated PostgreSQL database with a different database
+name from the source. It must be genuinely blank (including the public schema,
+apart from the default empty schema), not initialized with `private init`.
+Restrict external access and exclude all other writers throughout preparation
+and activation. Supply its URL in a protected, absolute file through
+`ALERA_WEB_ADMIN_RESTORE_POSTGRES_URL_FILE`. Do not modify or reuse a URL file
+referenced by an existing active supervisor profile. The target is restricted
+to the same simple password-authenticated connection options as logical backups.
+
+Enable the cooperative maintenance fence, configure the PostgreSQL backup
+repository and tools, and provide the target URL file to both the Web Admin and
+the local executor (or the native supervisor parent). For a Compose installation
+also mount this separately provisioned file read-only and set the corresponding
+environment variable in the relevant services and offline executor. The Web
+Admin Database page exposes a restore request only when configured. Queue a
+specific verified archive by ID; the operator must still confirm independent
+backups before authorizing the task. The selected archive checksum, source
+identity and target locator are bound to the queued task. A pruned or changed
+archive fails closed rather than selecting another backup.
+
+The executor holds the exclusive offline fence, checks the target again, writes
+an independent verified source recovery archive under the maintenance output
+directory (outside normal retention), and restores the selected archive using
+one PostgreSQL transaction without `--clean` or `--create`. It checks the
+canonical migration ledger, clears temporary authentication and relay grants,
+disables all restored device permissions, and rechecks persistent row counts.
+The candidate still needs account review: changes made after the snapshot,
+including account revocations and password changes, are not reconstructed.
+Protect the source recovery archive and allow disk space for it independently
+of the normal retention policy. Both databases must remain isolated from other
+writers; the local fence cannot prevent unrelated PostgreSQL clients from
+connecting.
+
+Use `supervisor-maintain` to prepare and hold offline, or
+`supervisor-switch <generation-uuid> <job-uuid> confirm-cutover-backed-up` for
+the explicitly authorized native automatic cutover. The latter publishes the
+verified candidate locator and starts both services with health checks. If
+startup fails after publication, the supervisor keeps the target locator and
+requires offline review; it does not automatically reopen the old database.
+For separate Compose services, stop both services and perform the offline job
+and reviewed configuration change manually. Direct Web Admin restore and
+automatic post-write rollback remain unsupported.
+
+Reproduce the real isolated HTTPS backup, retention and restore test:
+
+```sh
+python tool/testing/private_postgres_backup_container_smoke.py <cloud-image> <proxy-image>
+python tool/testing/private_postgres_restore_container_smoke.py <cloud-image> <proxy-image>
+python tool/testing/private_postgres_restore_container_smoke.py <cloud-image> <proxy-image> --failure
+```
 
 ### Offline volume archive
 

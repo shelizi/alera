@@ -261,6 +261,17 @@ impl MigrationSource for PrivatePostgresStore {
     }
 }
 
+pub(super) async fn inspect_sqlite_inventory(path: &Path) -> anyhow::Result<SourceInventory> {
+    let mut connection = sqlite_source(path).await?;
+    let mut tx = connection.begin().await?;
+    crate::private_sqlite_migrations::select(&mut tx, true).await?;
+    let source: &mut SqliteConnection = &mut tx;
+    let report = inventory!(source);
+    tx.rollback().await?;
+    connection.close().await?;
+    Ok(report)
+}
+
 pub(super) async fn inspect_sqlite_target(path: &Path) -> anyhow::Result<bool> {
     let mut connection = super::sqlite_backup::open(path, true).await?;
     let mut tx = connection.begin().await?;

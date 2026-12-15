@@ -308,22 +308,35 @@ function renderMaintenance(data, database, backups) {
   const p=panel('離線維護任務');
   p.append(el('p','網頁僅提交或取消任務。本機管理員停止兩個服務、完成必要備份後，使用受限 CLI 執行。停機期間以 CLI 查詢進度；重啟後此頁讀取持久化結果。','muted'));
   if(!data.enabled){p.append(el('p','尚未啟用離線維護鎖。'));return p;}
+  const supervisor=data.supervisor;
+  if(supervisor?.state){
+    const phases={starting:'啟動中',running:'服務運行中',stopping:'停止中',executing:'執行維護中',held:'維護完成，保持停機',stopped:'已停止',needsReview:'須人工核對'};
+    p.append(details([['原生服務監督器',phases[supervisor.state.phase]||supervisor.state.phase],['監督器世代',supervisor.state.generation],['最後心跳',stamp(supervisor.state.heartbeat)],['等待操作',supervisor.requestPending]]));
+    if(supervisor.activeProfile)p.append(details([['已保存啟用資料庫',driverName(supervisor.activeProfile.driver)],['切換任務 ID',supervisor.activeProfile.jobId],['新服務健康驗證',supervisor.running?'已通過':'尚未確認']]));
+    if(supervisor.running&&!supervisor.requestPending){
+      p.append(el('p','重新啟動會中斷現有連線，並使管理員需要重新登入；不會切換資料庫。','muted'));
+      p.append(actionForm('重新啟動 Relay 與 Web Admin','RESTART','maintenance/restart','重啟請求已接受；服務恢復後請重新登入。',()=>()=>({generation:supervisor.state.generation}),false));
+    }
+  }
   const job=data.job;
   const stages={queued:'等待離線執行',backingUp:'備份來源',dryRun:'交易預演',migrating:'正式遷移',restoring:'還原候選檔',prepared:'資料已備妥，尚未切換',cancelled:'已取消',needsReview:'執行異常，須人工核對',reviewed:'已人工核對'};
   if(job){
-    p.append(details([['任務 ID',job.id],['類型',job.request?.kind==='restore'?'SQLite 還原':'資料庫遷移'],['來源',driverName(job.sourceDriver)],['目標',driverName(job.targetDriver)],['階段',stages[job.stage]||job.stage],['建立時間',stamp(job.createdAt)],['更新時間',stamp(job.updatedAt)],['來源 SQLite 備份',job.sourceBackupCreated]]));
+    p.append(details([['任務 ID',job.id],['類型',job.request?.kind==='restore'?driverName(job.sourceDriver)+' 還原':'資料庫遷移'],['來源',driverName(job.sourceDriver)],['目標',driverName(job.targetDriver)],['階段',stages[job.stage]||job.stage],['建立時間',stamp(job.createdAt)],['更新時間',stamp(job.updatedAt)],['來源獨立備份',job.sourceBackupCreated]]));
     if(job.needsReview)p.append(el('p','任務可能已中斷或提交結果不明，禁止直接重試。須在離線狀態人工核對兩端資料庫，再使用 maintenance-review。','muted'));
     if(job.report)p.append(rawReport('任務報告',job.report));
     if(job.stage==='queued'){
       p.append(el('p','離線且已備份後，於本機執行下列命令。此命令不會停止或重啟服務。','muted'),el('pre','alera-cloud private maintenance-run '+job.id+' confirm-offline-backed-up'));
+      if(supervisor?.running&&!supervisor.requestPending)p.append(el('p','若由原生監督器管理，完成必要外部備份後可於本機授權自動停機與執行；完成後兩個服務維持停機。','muted'),el('pre','alera-cloud private supervisor-maintain '+supervisor.state.generation+' '+job.id+' confirm-offline-backed-up'));
+      if(supervisor?.running&&supervisor.automaticCutover&&!supervisor.requestPending)p.append(el('p','亦可由本機授權完整切換：停止服務、遷移或還原、驗證目的庫、保存新設定並重新啟動。切換後異常會保持待核對，不會自動切回舊庫。','muted'),el('pre','alera-cloud private supervisor-switch '+supervisor.state.generation+' '+job.id+' confirm-cutover-backed-up'));
       p.append(actionForm('取消等待中的任務','CANCEL','maintenance/cancel','已取消維護任務。',()=>()=>({jobId:job.id})));
     }
-    if(job.stage==='prepared')p.append(el('p','備妥不等於切換完成。保持原服務停機，人工確認目標及部署配置後再切換；若已重新開放舊資料庫寫入，必須重新核對差異。','muted'));
+    if(job.stage==='prepared')p.append(el('p',supervisor?.activeProfile?.jobId===job.id?(supervisor.running?'新資料庫設定已啟用，服務健康驗證通過。':'新資料庫設定已保存，尚未確認服務健康；需要人工核對。'):'備妥不等於切換完成。保持原服務停機，人工確認目標及部署配置後再切換；若已重新開放舊資料庫寫入，必須重新核對差異。','muted'));
   } else p.append(el('p','目前沒有維護任務。'));
   if(!job||['prepared','cancelled','reviewed'].includes(job.stage)){
     if(database.targetConfigured)p.append(actionForm('提出離線遷移任務','QUEUE OFFLINE','maintenance','已建立等待離線執行的任務。',()=>()=>({request:{kind:'migrate'},expectedJobId:job?.id??null})));
     const snapshots=[...(backups?.manual||[]),...(backups?.scheduled?.snapshots||[])];
-    if(database.currentDriver==='sqlite'&&snapshots.length){
+    if((database.currentDriver==='sqlite'||database.postgresRestoreTargetConfigured)&&snapshots.length){
+      if(database.currentDriver==='postgres')p.append(el('p','PostgreSQL 還原必須由本機管理員預先建立不同名稱的全新空白資料庫，並隔離所有外部連線。離線維護會再次檢查，還原後撤銷暫時授權及裝置權限。','muted'));
       p.append(actionForm('提出離線還原任務','QUEUE OFFLINE','maintenance','已建立等待離線還原的任務。',form=>{
         const label=el('label',undefined,'field');label.append(el('span','選擇已存在的備份'));
         const select=el('select');select.required=true;
@@ -331,6 +344,15 @@ function renderMaintenance(data, database, backups) {
         label.append(select);form.append(label);
         return ()=>({request:{kind:'restore',backupId:select.value},expectedJobId:job?.id??null});
       }));
+    }
+  }
+  const history=data.history;
+  if(history){
+    p.append(el('h3','歷史維護任務'),el('p','保存 '+(history.entries||[]).length+' / '+history.limit+' 筆已結束任務；達上限須由本機管理員封存，不會自動刪除。','muted'));
+    for(const old of history.entries||[]){
+      const item=el('details');item.append(el('summary',stamp(old.updatedAt)+' · '+driverName(old.sourceDriver)+' → '+driverName(old.targetDriver)+' · '+(stages[old.stage]||old.stage)));
+      item.append(details([['任務 ID',old.id],['類型',old.request?.kind==='restore'?driverName(old.sourceDriver)+' 還原':'資料庫遷移'],['建立時間',stamp(old.createdAt)],['結果',stages[old.stage]||old.stage]]));
+      if(old.report)item.append(rawReport('歷史報告',old.report));p.append(item);
     }
   }
   return p;
@@ -398,6 +420,11 @@ const settingLabels={
   ALERA_SQLITE_BACKUP_MAX_AGE_DAYS:'備份最大保留天數',
   ALERA_SQLITE_BACKUP_KEEP:'備份保留份數',
   ALERA_SQLITE_BACKUP_MAX_MIB:'備份總容量上限（MiB）',
+  ALERA_POSTGRES_BACKUP_ENABLED:'PostgreSQL 定期備份（0 停用／1 啟用）',
+  ALERA_POSTGRES_BACKUP_INTERVAL_HOURS:'PostgreSQL 備份週期（小時）',
+  ALERA_POSTGRES_BACKUP_MAX_AGE_DAYS:'PostgreSQL 最大保留天數',
+  ALERA_POSTGRES_BACKUP_KEEP:'PostgreSQL 備份保留份數',
+  ALERA_POSTGRES_BACKUP_MAX_MIB:'PostgreSQL 備份總容量上限（MiB）',
 };
 function renderSettings(data) {
   const p=panel('伺服器設定');
@@ -410,6 +437,7 @@ function renderSettings(data) {
       ['連線與 Token',key=>/^ALERA_PRIVATE_(TCP_LIMIT|SOCKET_LIMIT|IDLE_SECONDS|ACCESS_TOKEN_SECONDS)$/.test(key)],
       ['監控與告警',key=>key.startsWith('ALERA_PRIVATE_HISTORY')||key.startsWith('ALERA_PRIVATE_ALERT')],
       ['SQLite 排程及保留策略',key=>key.startsWith('ALERA_SQLITE_BACKUP')],
+      ['PostgreSQL 排程及保留策略',key=>key.startsWith('ALERA_POSTGRES_BACKUP')],
     ]){
       form.append(el('h3',title));
       for(const spec of (data.specs||[]).filter(s=>filter(s.key))){
@@ -428,27 +456,31 @@ function renderSettings(data) {
 }
 function renderBackups(data) {
   const schedule=data.scheduled||{};
-  const p=panel('SQLite 備份與排程');
-  p.append(details([['定期備份',schedule.configured?(schedule.enabled===false?'停用':'已設定'):'未設定或非 SQLite'],['備份數',schedule.completedCount],['總大小',formatBytes(schedule.completedBytes)],['最後備份',stamp(schedule.latestCompletedAt)],['間隔（秒）',schedule.intervalSeconds],['保留份數',schedule.keep],['保留天數',Number.isFinite(schedule.maxAgeSeconds)?schedule.maxAgeSeconds/86400:null],['容量上限',formatBytes(schedule.maxBytes)]]));
+  const postgres=data.driver==='postgres';
+  const p=panel((postgres?'PostgreSQL':'SQLite')+' 備份與排程');
+  p.append(details([['定期備份',schedule.configured?(schedule.enabled===false?'停用':'已設定'):'未設定'],['備份數',schedule.completedCount],['總大小',formatBytes(schedule.completedBytes)],['最後備份',stamp(schedule.latestCompletedAt)],['間隔（秒）',schedule.intervalSeconds],['保留份數',schedule.keep],['保留天數',Number.isFinite(schedule.maxAgeSeconds)?schedule.maxAgeSeconds/86400:null],['容量上限',formatBytes(schedule.maxBytes)]]));
+  if(postgres)p.append(details([['原生備份工具',schedule.clientReady?'已配置':'未配置']]),el('p','封存 alera_private schema；完成時檢查 SHA-256 及 pg_restore 完整解碼。此檢查不等同於已在新資料庫實際還原。封存檔包含敏感資料，必須離線受保護保存。','muted'));
   const configure=el('button','調整排程與保留策略','secondary');configure.type='button';configure.addEventListener('click',()=>navigate('settings'));p.append(configure);
   const manual=panel('手動備份');
-  manual.append(el('p','手動備份與排程保留區分開管理。備份及還原皆執行完整性驗證；還原產生新的候選檔，現用資料庫不變。','muted'));
+  manual.append(el('p',postgres?'手動與排程 PostgreSQL 封存共用保留份數、天數與容量政策；需要長期保存時，請本機另行封存。網頁不支援 PostgreSQL 直接還原。':'手動備份與排程保留區分開管理。備份及還原皆執行完整性驗證；還原產生新的候選檔，現用資料庫不變。','muted'));
   if(data.manualEnabled)manual.append(actionForm('立即備份','BACKUP','backups/action','已建立驗證通過的手動備份。',()=>()=>({action:'create'})));
-  else manual.append(el('p','須設定受保護的管理狀態目錄，並使用 SQLite。'));
+  else manual.append(el('p',postgres?'須配置受保護的 PostgreSQL 備份目錄、原生備份工具及管理狀態目錄。':'須設定受保護的管理狀態目錄，並使用 SQLite。'));
   const items=[...(data.manual||[]),...(schedule.snapshots||[])];
   const cards=items.map(row=>{
-    const card=panel(row.id?.startsWith('manual:')?'手動備份':'排程備份');
+    const card=panel(row.manual||row.id?.startsWith('manual:')?'手動備份':'排程備份');
     card.append(details([['識別碼',row.id],['時間',stamp(row.createdAt)],['大小',formatBytes(row.bytes)]]));
     if(data.manualEnabled){
       card.append(actionForm('驗證備份','VERIFY','backups/action','備份完整性驗證通過。',()=>()=>({action:'verify',id:row.id}),false));
-      card.append(actionForm('還原至新候選檔','RESTORE NEW','backups/action','已建立還原候選檔，尚未切換資料庫。',()=>()=>({action:'restore',id:row.id}),false));
-      card.append(el('p','還原候選檔需在停機後由本機管理員指定為新資料庫。舊登入憑證及裝置權限不會恢復，必須重新登入與核准。','muted'));
+      if(!postgres){
+        card.append(actionForm('還原至新候選檔','RESTORE NEW','backups/action','已建立還原候選檔，尚未切換資料庫。',()=>()=>({action:'restore',id:row.id}),false));
+        card.append(el('p','還原候選檔需在停機後由本機管理員指定為新資料庫。舊登入憑證及裝置權限不會恢復，必須重新登入與核准。','muted'));
+      }
     }
     return card;
   });
   return [p,manual,el('h2','備份清單'),...(cards.length?cards:[el('p','尚無備份。')])];
 }
-const auditActions={login:'管理員登入',logout:'登出',account_create:'新增帳號',password_reset:'密碼重設',account_revoke:'帳號停用',device_policy:'裝置權限',device_revoke:'撤銷裝置',settings_save:'儲存設定',backup_action:'備份操作',database_preflight:'資料庫預檢',maintenance_queue:'提交維護任務',maintenance_cancel:'取消維護任務'};
+const auditActions={login:'管理員登入',logout:'登出',account_create:'新增帳號',password_reset:'密碼重設',account_revoke:'帳號停用',device_policy:'裝置權限',device_revoke:'撤銷裝置',settings_save:'儲存設定',backup_action:'備份操作',database_preflight:'資料庫預檢',maintenance_queue:'提交維護任務',maintenance_cancel:'取消維護任務',supervisor_restart:'請求服務重啟'};
 function renderSecurity(data) {
   const p=panel('管理員安全');
   p.append(details([['身分','獨立管理員金鑰'],['工作階段','30 分鐘'],['稽核儲存',data.persistent?'持久化檔案':'程序記憶體（重啟消失）'],['近期事件上限',data.recentLimit]]));
@@ -476,7 +508,7 @@ async function loadPage({silent = false} = {}) {
     else if (selectedPage === 'security') nodes = renderSecurity(await api('audit'));
     else if (selectedPage === 'database') {
       const [database,maintenance]=await Promise.all([api('database'),api('maintenance')]);
-      const backups=maintenance.enabled&&database.currentDriver==='sqlite'?await api('backups'):null;
+      const backups=maintenance.enabled&&(database.currentDriver==='sqlite'||database.postgresRestoreTargetConfigured)?await api('backups'):null;
       nodes=[...renderDatabase(database),renderMaintenance(maintenance,database,backups)];
     }
     else nodes = renderSettings(await api('settings'));

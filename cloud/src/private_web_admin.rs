@@ -360,6 +360,7 @@ fn router_with_ops<S: PrivateStore>(
             get(maintenance::status::<S>).post(maintenance::enqueue::<S>),
         )
         .route("/api/maintenance/cancel", post(maintenance::cancel::<S>))
+        .route("/api/maintenance/restart", post(maintenance::restart::<S>))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(
             ops.clone(),

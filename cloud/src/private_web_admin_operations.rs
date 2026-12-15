@@ -254,7 +254,11 @@ impl Operations {
                 self.source.as_ref().context("SQLite source unavailable")?,
             )?,
             DatabaseDriver::Postgres => {
-                json!({"configured":false,"reason":"postgres","snapshots":[]})
+                let scheduled = super::super::postgres_backup::inventory_from_env()?;
+                let ready = scheduled["configured"] == true && scheduled["clientReady"] == true;
+                return Ok(
+                    json!({"driver":"postgres","scheduled":scheduled,"manual":[],"manualEnabled":self.root.is_some()&&ready,"restoreToNewFileOnly":false,"restoreSupported":false}),
+                );
             }
         };
         if let Some(object) = value.as_object_mut() {
@@ -272,7 +276,7 @@ impl Operations {
             }
         }
         Ok(
-            json!({"scheduled":value,"manual":self.manual_files()?,"manualEnabled":self.root.is_some()&&self.source.is_some(),"manualLimit":MANUAL_LIMIT,"restoreToNewFileOnly":true}),
+            json!({"driver":"sqlite","scheduled":value,"manual":self.manual_files()?,"manualEnabled":self.root.is_some()&&self.source.is_some(),"manualLimit":MANUAL_LIMIT,"restoreToNewFileOnly":true,"restoreSupported":true}),
         )
     }
     fn resolve_backup(&self, id: &str) -> anyhow::Result<PathBuf> {
@@ -360,6 +364,7 @@ pub(super) async fn audit_request(
         Some("/api/database/preflight") => "database_preflight",
         Some("/api/maintenance") => "maintenance_queue",
         Some("/api/maintenance/cancel") => "maintenance_cancel",
+        Some("/api/maintenance/restart") => "supervisor_restart",
         _ => "",
     };
     if request.method() != Method::POST || action.is_empty() {
@@ -528,8 +533,16 @@ pub(super) async fn backup_action<S: PrivateStore>(
     State(state): State<WebState<S>>,
     Json(body): Json<BackupAction>,
 ) -> ApiResult {
-    if state.store.driver() != DatabaseDriver::Sqlite || state.ops.root.is_none() {
+    if state.ops.root.is_none() {
         return Err(StatusCode::FORBIDDEN);
+    }
+    if state.store.driver() == DatabaseDriver::Postgres {
+        if body.action == "restore" {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        return result(
+            super::super::postgres_backup::action(body.action, body.id, body.confirmation).await,
+        );
     }
     result(state.ops.backup_action(body).await)
 }

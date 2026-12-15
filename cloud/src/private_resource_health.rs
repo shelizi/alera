@@ -147,7 +147,7 @@ impl Sampler {
         let backup_dir = if driver == DatabaseDriver::Sqlite {
             optional_value("ALERA_SQLITE_BACKUP_DIR")?.map(PathBuf::from)
         } else {
-            None
+            optional_value("ALERA_POSTGRES_BACKUP_DIR")?.map(PathBuf::from)
         };
         Ok(Self {
             policy: Policy::from_env()?,

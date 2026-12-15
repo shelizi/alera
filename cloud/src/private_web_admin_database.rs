@@ -119,6 +119,7 @@ impl DatabaseAdmin {
             "currentDriver":self.current.as_str(),
             "targetDriver":other(self.current).as_str(),
             "targetConfigured":self.target.is_some(),
+            "postgresRestoreTargetConfigured":self.current==DatabaseDriver::Postgres&&super::super::postgres_restore::configured(),
             "scope":"webAdminDatabase",
             "requiresOfflineMigration":true,
             "maintenanceFenceEnabled":super::super::offline_fence::enabled().unwrap_or(false),
