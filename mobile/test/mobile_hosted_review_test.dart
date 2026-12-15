@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/runtime/domain/review_comment_task_list.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_task_actions.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_actions.dart';
@@ -156,6 +158,7 @@ void main() {
   commentActionTests();
   pagingTests();
   nativeDiffTests();
+  reviewTaskTests();
   commentLocationTests();
   test(
     'hosted review receipts reject different workspace, repo, number and URL',
@@ -330,6 +333,8 @@ void main() {
     var pagingSupport = false;
     var retainedSupport = false;
     var nativeOpenSupport = false;
+    var taskSupport = false;
+    var wrongTaskReceipt = false;
     var wrongNativeReceipt = false;
     var wrongRetainedReceipt = false;
     server.listen((request) async {
@@ -352,11 +357,21 @@ void main() {
                 mobileWorkspaceGitRetainedReviewDiffCapability,
               if (nativeOpenSupport)
                 mobileWorkspaceGitOpenHostedReviewDiffCapability,
+              if (taskSupport) mobileWorkspaceGitHostedReviewTaskCapability,
             ],
           };
         } else if (type == 'mobile.workspaceGit.hostedReviews') {
           requests.add(payload!);
           result = payload.containsKey('number') ? detail() : list();
+        } else if (type == 'mobile.workspaceGit.hostedReviewTask') {
+          requests.add(payload!);
+          result = taskReceipt(payload);
+          if (wrongTaskReceipt) {
+            result['comment'] = {
+              ...result['comment'] as Map<String, Object?>,
+              'id': '2',
+            };
+          }
         } else if (type == 'mobile.workspaceGit.openHostedReviewDiff') {
           requests.add(payload!);
           result = nativeDiffReceipt(payload);
@@ -549,6 +564,30 @@ void main() {
       native.openHostedReviewDiff(modernSnapshot, modernReview),
       throwsFormatException,
     );
+    final taskSubmission = MobileHostedReviewTaskSubmission(
+      snapshot: modernSnapshot,
+      review: modernReview,
+      comment: MobileHostedReviewComment.parse(taskComment(), 'conversation'),
+      attemptId: 'd' * 32,
+      itemIndex: 0,
+      checked: true,
+    );
+    await expectLater(
+      native.toggleHostedReviewTask(taskSubmission),
+      throwsUnsupportedError,
+    );
+    taskSupport = true;
+    final tasks = await connect();
+    expect(tasks.supportsWorkspaceGitHostedReviewTask, isTrue);
+    expect(
+      (await tasks.toggleHostedReviewTask(taskSubmission)).body,
+      taskSubmission.changedBody,
+    );
+    wrongTaskReceipt = true;
+    await expectLater(
+      tasks.toggleHostedReviewTask(taskSubmission),
+      throwsFormatException,
+    );
     expect(requests, [
       {'workspaceId': 'ws'},
       {'workspaceId': 'ws', 'expectedRepository': 'owner/repo', 'number': 7},
@@ -577,6 +616,8 @@ void main() {
       retainedSelection.toJson(),
       nativeDiffRequest(modernSnapshot, modernReview),
       nativeDiffRequest(modernSnapshot, modernReview),
+      taskSubmission.toJson(),
+      taskSubmission.toJson(),
     ]);
   });
 }
@@ -1429,4 +1470,311 @@ void nativeDiffTests() {
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+Map<String, Object?> taskComment({
+  String body = 'Summary\n- [ ] first\n- [X] second\n~~~\n- [ ] sample\n~~~',
+  String revision = '2026-12-15T00:00:00Z',
+  bool editable = true,
+  bool truncated = false,
+  String kind = 'conversation',
+}) => {
+  'id': '1',
+  'kind': kind,
+  'body': body,
+  'bodyTruncated': truncated,
+  'author': 'reviewer',
+  'createdAt': '2026-12-14T01:00:00Z',
+  'path': kind == 'inline' ? 'src/a.txt' : null,
+  'line': kind == 'inline' ? 9 : null,
+  'originalLine': null,
+  'replyTo': null,
+  'state': kind == 'review' ? 'COMMENTED' : null,
+  'taskEditable': editable,
+  'taskRevision': revision,
+};
+
+Map<String, Object?> taskReceipt(Map<String, Object?> request) => {
+  'workspaceId': request['workspaceId'],
+  'repository': request['expectedRepository'],
+  'number': request['number'],
+  'baseSha': request['baseSha'],
+  'headSha': request['headSha'],
+  'attemptId': request['attemptId'],
+  'itemIndex': request['itemIndex'],
+  'checked': request['checked'],
+  'comment': taskComment(
+    body: toggleReviewCommentTaskListItem(
+      request['expectedBody'] as String,
+      request['itemIndex'] as int,
+    )!,
+    revision: '2026-12-15T00:00:01Z',
+    kind: request['category'] as String,
+  ),
+};
+
+final class _TaskClient extends _Client
+    implements MobileHostedReviewTaskClient {
+  bool supported = true;
+  bool editable = true;
+  bool fail = false;
+  int changes = 0;
+  int reads = 0;
+  String body = taskComment()['body'] as String;
+  String revision = '2026-12-15T00:00:00Z';
+  Completer<void>? gate;
+  @override
+  bool get supportsWorkspaceGitHostedReviewTask => supported;
+
+  @override
+  Future<MobileHostedReviewContent> hostedReviewContent(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+    MobileHostedReviewContentKind kind,
+  ) async {
+    final receipt = contentReceipt(kind);
+    if (kind == MobileHostedReviewContentKind.comments) {
+      reads++;
+      final raw = receipt['content'] as Map<String, Object?>;
+      raw['conversation'] = {
+        'items': [
+          taskComment(body: body, revision: revision, editable: editable),
+        ],
+        'limited': false,
+      };
+    }
+    return MobileHostedReviewContent.parse(
+      receipt,
+      snapshot: snapshot,
+      review: review,
+      kind: kind,
+    );
+  }
+
+  @override
+  Future<MobileHostedReviewComment> toggleHostedReviewTask(
+    MobileHostedReviewTaskSubmission submission,
+  ) async {
+    changes++;
+    if (gate case final pending?) await pending.future;
+    if (fail) throw StateError('Fixture transport failure');
+    final value = submission.parseReceipt(taskReceipt(submission.toJson()));
+    body = value.body;
+    revision = value.taskRevision!;
+    return value;
+  }
+}
+
+void reviewTaskTests() {
+  test('Classic task marker parity skips fenced examples and preserves Unicode and CRLF', () {
+    const body =
+        '字\r\n- [ ] first\r\n> 2. [X] second\n~~~rust\n- [ ] sample\n~~~~\n+ [x] third\n[ ] fourth\n[ ] \ntext [ ] no\n';
+    final items = findReviewCommentTaskListItems(body);
+    expect(items.map((i) => i.checked), [false, true, true, false]);
+    expect(
+      toggleReviewCommentTaskListItem(body, 0),
+      body.replaceFirst('[ ] first', '[x] first'),
+    );
+    expect(
+      toggleReviewCommentTaskListItem(body, 1),
+      body.replaceFirst('[X] second', '[ ] second'),
+    );
+    expect(toggleReviewCommentTaskListItem(body, 4), isNull);
+  });
+
+  test('task update binds exact body, comment, revision and single marker', () {
+    final snapshot = MobileHostedReviewList.parse(list(), 'ws');
+    final review = snapshot.reviews.single;
+    final comment = MobileHostedReviewComment.parse(
+      taskComment(),
+      'conversation',
+    );
+    final submission = MobileHostedReviewTaskSubmission(
+      snapshot: snapshot,
+      review: review,
+      comment: comment,
+      attemptId: 'a' * 32,
+      itemIndex: 0,
+      checked: true,
+    );
+    expect(submission.toJson()['expectedBody'], comment.body);
+    expect(submission.toJson()['expectedRevision'], comment.taskRevision);
+    expect(
+      submission.changedBody,
+      comment.body.replaceFirst('[ ] first', '[x] first'),
+    );
+    final receipt = taskReceipt(submission.toJson());
+    expect(submission.parseReceipt(receipt).body, submission.changedBody);
+    for (final altered in [
+      {...receipt, 'attemptId': 'b' * 32},
+      {...receipt, 'checked': false},
+      {...receipt, 'itemIndex': 1},
+      {
+        ...receipt,
+        'comment': {...receipt['comment'] as Map<String, Object?>, 'id': '2'},
+      },
+      {
+        ...receipt,
+        'comment': {
+          ...receipt['comment'] as Map<String, Object?>,
+          'body': 'Edited elsewhere',
+        },
+      },
+    ]) {
+      expect(() => submission.parseReceipt(altered), throwsFormatException);
+    }
+    for (final raw in [
+      taskComment(editable: false),
+      taskComment(truncated: true),
+      taskComment(revision: ''),
+    ]) {
+      expect(
+        () => MobileHostedReviewTaskSubmission(
+          snapshot: snapshot,
+          review: review,
+          comment: MobileHostedReviewComment.parse(raw, 'conversation'),
+          attemptId: 'a' * 32,
+          itemIndex: 0,
+          checked: true,
+        ),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => MobileHostedReviewTaskSubmission(
+        snapshot: snapshot,
+        review: review,
+        comment: comment,
+        attemptId: 'a' * 32,
+        itemIndex: 1,
+        checked: true,
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test(
+    'task owner serializes updates and never overlays unrelated later edits',
+    () async {
+      final client = _TaskClient();
+      final snapshot = MobileHostedReviewList.parse(list(), 'ws');
+      final comment = MobileHostedReviewComment.parse(
+        taskComment(),
+        'conversation',
+      );
+      final owner = MobileHostedReviewTaskActions(
+        client: client,
+        snapshot: snapshot,
+        review: snapshot.reviews.single,
+      );
+      client.gate = Completer<void>();
+      final pending = owner.change(comment, 0, true);
+      expect(owner.busy, isTrue);
+      await expectLater(owner.change(comment, 0, true), throwsStateError);
+      client.gate!.complete();
+      final updated = await pending;
+      expect(owner.mergeVisible([comment]).single.body, updated.body);
+      final second = await owner.change(updated, 1, false);
+      expect(owner.mergeVisible([comment]).single.body, second.body);
+      final external = MobileHostedReviewComment.parse(
+        taskComment(body: '- [ ] external edit'),
+        'conversation',
+      );
+      expect(owner.mergeVisible([external]).single.body, external.body);
+      client.fail = true;
+      await expectLater(owner.change(second, 0, false), throwsStateError);
+      expect(owner.needsRefresh, isTrue);
+      expect(owner.canChange(second), isFalse);
+      owner.discussionRefreshed();
+      expect(owner.canChange(second), isTrue);
+      expect(owner.mergeVisible([comment]).single.body, comment.body);
+    },
+  );
+
+  testWidgets(
+    'task checkboxes update the containing comment and do not expose code examples',
+    (tester) async {
+      final client = _TaskClient();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MobileHostedReviewBrowser(client: client, workspaceId: 'ws'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#7 Review title'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review Comments'));
+      await tester.pumpAndSettle();
+      final first = find.byKey(const ValueKey(('review-task', 0)));
+      final second = find.byKey(const ValueKey(('review-task', 1)));
+      expect(find.byType(Checkbox), findsNWidgets(2));
+      expect(tester.widget<Checkbox>(first).value, isFalse);
+      expect(tester.widget<Checkbox>(second).value, isTrue);
+      await tester.ensureVisible(first);
+      client.gate = Completer<void>();
+      await tester.tap(first);
+      await tester.pump();
+      expect(client.changes, 1);
+      expect(tester.widget<Checkbox>(first).onChanged, isNull);
+      expect(tester.widget<Checkbox>(second).onChanged, isNull);
+      client.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(first).value, isTrue);
+      expect(tester.widget<Checkbox>(second).value, isTrue);
+      expect(client.reads, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'legacy or uneditable comment renders read-only task checkboxes',
+    (tester) async {
+      final client = _TaskClient()..supported = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MobileHostedReviewBrowser(client: client, workspaceId: 'ws'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#7 Review title'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review Comments'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Checkbox), findsNWidgets(2));
+      for (final checkbox in tester.widgetList<Checkbox>(
+        find.byType(Checkbox),
+      )) {
+        expect(checkbox.onChanged, isNull);
+      }
+      expect(client.changes, 0);
+    },
+  );
+
+  testWidgets('failed task mutation requires refresh without automatic retry', (
+    tester,
+  ) async {
+    final client = _TaskClient()..fail = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MobileHostedReviewBrowser(client: client, workspaceId: 'ws'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#7 Review title'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review Comments'));
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey(('review-task', 0)));
+    await tester.ensureVisible(first);
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    expect(client.changes, 1);
+    expect(tester.widget<Checkbox>(first).value, isFalse);
+    expect(tester.widget<Checkbox>(first).onChanged, isNull);
+    await tester.tap(find.byTooltip('Refresh Pull Requests'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Checkbox>(first).onChanged, isNotNull);
+    expect(client.reads, 2);
+    expect(client.changes, 1);
+  });
 }

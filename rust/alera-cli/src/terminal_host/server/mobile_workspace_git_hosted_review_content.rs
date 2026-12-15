@@ -3,12 +3,17 @@ use super::*;
 
 #[path = "mobile_workspace_git_hosted_review_actions.rs"]
 mod actions;
-#[path = "mobile_workspace_git_hosted_review_paging.rs"]
-mod paging;
+#[path = "mobile_workspace_git_hosted_review_tasks.rs"]
+mod tasks;
+pub(super) async fn toggle_task(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    tasks::write(store, payload).await
+}
 #[path = "mobile_workspace_git_hosted_review_open.rs"]
 mod native_open;
+#[path = "mobile_workspace_git_hosted_review_paging.rs"]
+mod paging;
 pub(super) async fn open_native_diff(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
-    native_open::open(store,payload).await
+    native_open::open(store, payload).await
 }
 pub(super) async fn read_comment_page(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     paging::read(store, payload).await
@@ -246,9 +251,19 @@ pub(super) async fn read(store: &RuntimeStore, payload: &Value) -> HostResult<Va
             api(&initial, format!("pulls/{n}/reviews{page}")),
             api(&initial, format!("pulls/{n}/comments{page}")),
         )?;
-        json!({"conversation":project_comments(&conversation, "conversation")?,
+        let viewer = tasks::viewer(&initial, &[&conversation, &reviews, &inline]).await;
+        let mut result = json!({"conversation":project_comments(&conversation, "conversation")?,
             "reviews":project_comments(&reviews, "review")?,
-            "inline":project_comments(&inline, "inline")?})
+            "inline":project_comments(&inline, "inline")?});
+        tasks::annotate(
+            &mut result["conversation"]["items"],
+            &conversation,
+            "conversation",
+            viewer,
+        );
+        tasks::annotate(&mut result["reviews"]["items"], &reviews, "review", viewer);
+        tasks::annotate(&mut result["inline"]["items"], &inline, "inline", viewer);
+        result
     };
     check_identity(
         &identity(&initial, request.number).await?,

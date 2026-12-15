@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 const MAX_ATTEMPTS: usize = 256;
 const ATTEMPT_TTL: Duration = Duration::from_secs(600);
-static ATTEMPTS: tokio::sync::Mutex<VecDeque<(String, Instant)>> =
+pub(super) static ATTEMPTS: tokio::sync::Mutex<VecDeque<(String, Instant)>> =
     tokio::sync::Mutex::const_new(VecDeque::new());
 
 #[derive(Deserialize)]
@@ -27,7 +27,7 @@ fn uncertain() -> HostError {
     )
 }
 
-fn valid_id(id: &str) -> Option<u64> {
+pub(super) fn valid_id(id: &str) -> Option<u64> {
     let number = id.parse::<u64>().ok().filter(|n| *n > 0)?;
     (number.to_string() == id).then_some(number)
 }
@@ -149,7 +149,7 @@ impl CommentRequest {
     }
 }
 
-fn check_attempt(
+pub(super) fn check_attempt(
     attempts: &mut VecDeque<(String, Instant)>,
     id: &str,
     now: Instant,

@@ -6,6 +6,8 @@ import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_s
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_actions.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_pager.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_task_actions.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_hosted_review_task_body.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_hosted_review_comment_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:flutter/material.dart';
@@ -155,6 +157,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   MobileHostedReviewContentKind? _contentKind;
   int? _selectedFile;
   MobileHostedReviewCommentActions? _commentActions;
+  MobileHostedReviewTaskActions? _taskActions;
   MobileHostedReviewCommentPager? _commentPager;
   MobileHostedReviewCommentCategory? _commentFilter;
   int _contentGeneration = 0;
@@ -163,7 +166,8 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   bool get _commentBusy =>
       _openingNativeDiff ||
       _composingComment ||
-      (_commentActions?.busy ?? false);
+      (_commentActions?.busy ?? false) ||
+      (_taskActions?.busy ?? false);
 
   MobileHostedReviewNativeDiffClient? get _nativeDiffPort {
     final client = widget.client;
@@ -260,6 +264,23 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       if (kind == .comments) {
         _commentFilter = null;
         final client = widget.client;
+        final taskPort = client is MobileHostedReviewTaskClient
+            ? client as MobileHostedReviewTaskClient
+            : null;
+        if (taskPort != null &&
+            taskPort.supportsWorkspaceGitHostedReviewTask &&
+            const {'open', 'draft'}.contains(review.state)) {
+          final existing = _taskActions;
+          if (existing == null || !identical(existing.review, review)) {
+            _taskActions = MobileHostedReviewTaskActions(
+              client: taskPort,
+              snapshot: _selectedList!,
+              review: review,
+            );
+          }
+        } else {
+          _taskActions = null;
+        }
         final port = client is MobileHostedReviewCommentClient
             ? client as MobileHostedReviewCommentClient
             : null;
@@ -289,6 +310,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
     final generation = ++_contentGeneration;
     _commentPager = null;
     final owner = _commentActions;
+    final taskOwner = _taskActions;
     final wasUnconfirmed = owner?.unconfirmedDraft != null;
     final snapshot = _selectedList!;
     final value = await _logged(
@@ -306,6 +328,9 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
           initial: value,
         );
       }
+    }
+    if (kind == .comments && identical(taskOwner, _taskActions)) {
+      taskOwner?.discussionRefreshed();
     }
     if (kind == .comments &&
         wasUnconfirmed &&
@@ -329,6 +354,41 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       await future;
     } finally {
       if (mounted && identical(pager, _commentPager)) setState(() {});
+    }
+  }
+
+  Future<void> _changeTask(
+    MobileHostedReviewComment comment,
+    int index,
+    bool checked,
+  ) async {
+    final owner = _taskActions;
+    if (owner == null ||
+        !owner.canChange(comment) ||
+        _commentBusy ||
+        _commentPager?.busy == true) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final pending = owner.change(comment, index, checked);
+    setState(() {});
+    try {
+      await pending;
+    } on Object catch (error, stack) {
+      _logger.warning(
+        'Review task update not confirmed',
+        error.runtimeType,
+        stack,
+      );
+      if (mounted && messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Task update not confirmed. Refresh the discussion.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted && identical(owner, _taskActions)) setState(() {});
     }
   }
 
@@ -410,6 +470,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   void _backToList() {
     setState(() {
       _commentActions = null;
+      _taskActions = null;
       _selectedList = null;
       _selectedNumber = null;
       _detail = null;
@@ -720,7 +781,9 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
     final actions = _commentActions;
     final pager = _commentPager;
     final remote = pager?.comments ?? value.comments;
-    final all = actions?.mergeVisible(remote) ?? remote;
+    final taskActions = _taskActions;
+    final merged = actions?.mergeVisible(remote) ?? remote;
+    final all = taskActions?.mergeVisible(merged) ?? merged;
     final filter = _commentFilter;
     final comments = filter == .inline
         ? groupHostedReviewThreads(all)
@@ -741,7 +804,15 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
               label: const Text('New Comment'),
             ),
           ),
-        if (actions?.busy == true) const LinearProgressIndicator(),
+        if (actions?.busy == true || taskActions?.busy == true)
+          const LinearProgressIndicator(),
+        if (taskActions?.needsRefresh == true)
+          Padding(
+            padding: AleraTokens.contentPadding,
+            child: Text(
+              'Task update not confirmed. Refresh the discussion before changing tasks.',
+            ),
+          ),
         if (actions?.unconfirmedDraft case final draft?)
           Padding(
             padding: AleraTokens.contentPadding,
@@ -889,10 +960,16 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
                             if (comment.replyTo case final parent?)
                               Text('Reply to #$parent'),
                             const SizedBox(height: AleraTokens.space8),
-                            SelectableText(
-                              comment.body.isEmpty
-                                  ? 'No comment body.'
-                                  : comment.body,
+                            MobileHostedReviewTaskBody(
+                              body: comment.body,
+                              truncated: comment.bodyTruncated,
+                              onChanged:
+                                  taskActions?.canChange(comment) == true &&
+                                      !_commentBusy &&
+                                      pager?.busy != true
+                                  ? (index, checked) =>
+                                        _changeTask(comment, index, checked)
+                                  : null,
                             ),
                             if (comment.bodyTruncated)
                               const Text('Comment truncated.'),

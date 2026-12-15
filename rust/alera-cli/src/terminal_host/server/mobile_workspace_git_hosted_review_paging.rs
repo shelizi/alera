@@ -109,7 +109,10 @@ pub(super) async fn read(store: &RuntimeStore, payload: &Value) -> HostResult<Va
             "Workspace changed. Refresh hosted reviews.",
         ));
     }
-    request.receipt(&raw)
+    let viewer = tasks::viewer(&initial, &[&raw]).await;
+    let mut result = request.receipt(&raw)?;
+    tasks::annotate(&mut result["items"], &raw, request.category.name(), viewer);
+    Ok(result)
 }
 
 #[cfg(test)]

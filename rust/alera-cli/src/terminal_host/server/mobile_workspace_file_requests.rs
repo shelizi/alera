@@ -530,6 +530,9 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitHostedReviewCommentPage => {
             mobile_workspace_git_hosted_reviews::read_comment_page(&runtime_store, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceGitHostedReviewTask => {
+            mobile_workspace_git_hosted_reviews::toggle_task(&runtime_store,payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceGitHostedReviewComment => {
             mobile_workspace_git_hosted_reviews::write_comment(&runtime_store, payload).await
         }

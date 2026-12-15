@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:alera_mobile/src/features/runtime/domain/review_comment_task_list.dart';
+
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 
@@ -235,8 +237,14 @@ final class MobileHostedReviewComment {
     this.originalLine,
     this.replyTo,
     this.state,
+    this.taskRevision,
+    this.taskEditable = false,
   });
   final String id, kind, body, author, createdAt;
+  final String? taskRevision;
+  final bool taskEditable;
+  bool get canEditTasks =>
+      taskEditable && !bodyTruncated && (taskRevision?.isNotEmpty ?? false);
   final bool bodyTruncated;
   final String? path, replyTo, state;
   final int? line, originalLine;
@@ -285,6 +293,10 @@ final class MobileHostedReviewComment {
           : _number(row['originalLine']),
       replyTo: row['replyTo'] == null ? null : _id(row['replyTo']),
       state: _optionalString(row['state'], 64),
+      taskRevision: _optionalString(row['taskRevision'], 64),
+      taskEditable: row['taskEditable'] == null
+          ? false
+          : _bool(row['taskEditable']),
     );
   }
 }
@@ -699,5 +711,98 @@ abstract interface class MobileHostedReviewNativeDiffClient {
   Future<MobileOpenedReviewDiff> openHostedReviewDiff(
     MobileHostedReviewList snapshot,
     MobileHostedReview review,
+  );
+}
+
+const mobileWorkspaceGitHostedReviewTaskCapability =
+    'mobileWorkspaceGitHostedReviewTaskV1';
+
+/// An exact, single-marker change. The Host computes the replacement itself.
+final class MobileHostedReviewTaskSubmission {
+  MobileHostedReviewTaskSubmission({
+    required this.snapshot,
+    required this.review,
+    required this.comment,
+    required this.attemptId,
+    required this.itemIndex,
+    required this.checked,
+  }) {
+    if (review.baseSha == null ||
+        !const {'open', 'draft'}.contains(review.state) ||
+        (review.number != snapshot.linkedNumber &&
+            !snapshot.reviews.any((entry) => entry.number == review.number)) ||
+        review.url !=
+            'https://github.com/${snapshot.repository}/pull/${review.number}' ||
+        !RegExp(r'^[a-f0-9]{32}$').hasMatch(attemptId) ||
+        !comment.canEditTasks ||
+        !const {'conversation', 'review', 'inline'}.contains(comment.kind) ||
+        utf8.encode(comment.body).length > 8192) {
+      throw const FormatException('Invalid review task selection.');
+    }
+    final items = findReviewCommentTaskListItems(comment.body);
+    if (itemIndex < 0 ||
+        itemIndex >= items.length ||
+        items[itemIndex].checked == checked) {
+      throw const FormatException('Refresh the selected task.');
+    }
+    changedBody = toggleReviewCommentTaskListItem(comment.body, itemIndex)!;
+  }
+
+  final MobileHostedReviewList snapshot;
+  final MobileHostedReview review;
+  final MobileHostedReviewComment comment;
+  final String attemptId;
+  final int itemIndex;
+  final bool checked;
+  late final String changedBody;
+
+  Map<String, Object?> toJson() => {
+    'workspaceId': snapshot.workspaceId,
+    'expectedRepository': snapshot.repository,
+    'number': review.number,
+    'baseSha': review.baseSha,
+    'headSha': review.headSha,
+    'attemptId': attemptId,
+    'category': comment.kind,
+    'commentId': comment.id,
+    'expectedBody': comment.body,
+    'expectedRevision': comment.taskRevision,
+    'itemIndex': itemIndex,
+    'checked': checked,
+  };
+
+  MobileHostedReviewComment parseReceipt(Map<String, Object?> value) {
+    if (value['workspaceId'] != snapshot.workspaceId ||
+        value['repository'] != snapshot.repository ||
+        value['number'] != review.number ||
+        value['baseSha'] != review.baseSha ||
+        value['headSha'] != review.headSha ||
+        value['attemptId'] != attemptId ||
+        value['itemIndex'] != itemIndex ||
+        value['checked'] != checked) {
+      _invalid();
+    }
+    final updated = MobileHostedReviewComment.parse(
+      value['comment'],
+      comment.kind,
+    );
+    if (updated.id != comment.id ||
+        updated.bodyTruncated ||
+        updated.body != changedBody ||
+        !updated.canEditTasks ||
+        updated.author != comment.author ||
+        updated.createdAt != comment.createdAt ||
+        updated.path != comment.path ||
+        updated.replyTo != comment.replyTo) {
+      _invalid();
+    }
+    return updated;
+  }
+}
+
+abstract interface class MobileHostedReviewTaskClient {
+  bool get supportsWorkspaceGitHostedReviewTask;
+  Future<MobileHostedReviewComment> toggleHostedReviewTask(
+    MobileHostedReviewTaskSubmission submission,
   );
 }

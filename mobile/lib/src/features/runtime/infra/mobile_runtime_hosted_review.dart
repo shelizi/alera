@@ -5,7 +5,8 @@ mixin MobileRuntimeHostedReviewRequests
         MobileHostedReviewClient,
         MobileHostedReviewCommentClient,
         MobileHostedReviewCommentPageClient,
-        MobileHostedReviewNativeDiffClient {
+        MobileHostedReviewNativeDiffClient,
+        MobileHostedReviewTaskClient {
   Set<String> get runtimeCapabilities;
   Future<Map<String, Object?>> requestMap(
     String type, [
@@ -250,5 +251,27 @@ mixin MobileRuntimeHostedReviewRequests
       'kind': 'comparison',
     }, const Duration(minutes: 5));
     return MobileOpenedReviewDiff.parse(value, snapshot, review);
+  }
+
+  @override
+  bool get supportsWorkspaceGitHostedReviewTask =>
+      supportsWorkspaceGitHostedReviewContent &&
+      runtimeCapabilities.contains(
+        mobileWorkspaceGitHostedReviewTaskCapability,
+      );
+
+  @override
+  Future<MobileHostedReviewComment> toggleHostedReviewTask(
+    MobileHostedReviewTaskSubmission submission,
+  ) async {
+    if (!supportsWorkspaceGitHostedReviewTask) {
+      throw UnsupportedError('Update the Host for review task changes.');
+    }
+    final value = await requestMap(
+      'mobile.workspaceGit.hostedReviewTask',
+      submission.toJson(),
+      const Duration(seconds: 120),
+    );
+    return submission.parseReceipt(value);
   }
 }
