@@ -135,6 +135,34 @@ impl Request {
     }
 }
 
+pub(super) fn matches_saved_range(
+    root: &Path,
+    tab: &WorkspaceTabRecord,
+    workspace_id: &str,
+    number: u64,
+    base: &str,
+    head: &str,
+) -> bool {
+    let Some(retention_id) = tab.payload["gitDiffHostedReviewRetentionId"].as_str() else {
+        return false;
+    };
+    let request = Request {
+        workspace_id: workspace_id.to_owned(),
+        tab_id: tab.id.clone(),
+        number,
+        retention_id: retention_id.to_owned(),
+        base_commit: base.to_owned(),
+        target_commit: head.to_owned(),
+        relative_path: None,
+        full_context: false,
+    };
+    request.validate().is_ok()
+        && request.matches_tab(tab)
+        && open_mobile_git_repository(root)
+            .and_then(|repo| request.pair(&repo).map(|_| ()))
+            .is_ok()
+}
+
 pub(super) async fn read(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     let request: Request = serde_json::from_value(payload.clone())
         .map_err(|_| HostError::format("Invalid saved pull request comparison."))?;

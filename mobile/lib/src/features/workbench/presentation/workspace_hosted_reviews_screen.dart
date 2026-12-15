@@ -1,6 +1,8 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/terminal/application/tabs_controller.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_actions.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_pager.dart';
@@ -39,6 +41,46 @@ class const WorkspaceHostedReviewsScreen({
       key: ObjectKey(client),
       client: client,
       workspaceId: workspaceId,
+      onNativeDiffOpened: (opened) async {
+        final connection = ref.read(hostConnectionControllerProvider(hostId));
+        if (!context.mounted ||
+            connection.isLoading ||
+            !identical(connection.asData?.value, client) ||
+            opened.workspace.id != workspaceId) {
+          throw StateError(
+            'Host connection changed. Open the saved workspace tab again.',
+          );
+        }
+        ref.invalidate(tabsControllerProvider(hostId, workspaceId));
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => Consumer(
+              builder: (context, ref, _) {
+                final connection = ref.watch(
+                  hostConnectionControllerProvider(hostId),
+                );
+                if (connection.isLoading ||
+                    !identical(connection.asData?.value, client)) {
+                  return Scaffold(
+                    appBar: AppBar(title: const Text('Pull Request Diff')),
+                    body: const Center(
+                      child: Text(
+                        'Host connection changed. Open the saved workspace tab again.',
+                      ),
+                    ),
+                  );
+                }
+                return WorkspaceTabsScreen(
+                  hostId: hostId,
+                  workspace: opened.workspace,
+                  initialTabId: opened.tab.id,
+                  selectFallbackTab: false,
+                );
+              },
+            ),
+          ),
+        );
+      },
       onOpenCommentLocation: client.supportsCodexWorkspaceFiles
           ? (location) async {
               if (!context.mounted ||
@@ -71,7 +113,7 @@ class const WorkspaceHostedReviewsScreen({
                         workspaceId: workspaceId,
                         relativePath: location.relativePath,
                         initialReviewLine: location.line,
-                      expectedClient: client,
+                        expectedClient: client,
                       );
                     },
                   ),
@@ -90,7 +132,10 @@ class MobileHostedReviewBrowser extends StatefulWidget {
     required this.client,
     required this.workspaceId,
     this.onOpenCommentLocation,
+    this.onNativeDiffOpened,
   });
+  final Future<void> Function(MobileOpenedReviewDiff opened)?
+  onNativeDiffOpened;
   final Future<void> Function(({String relativePath, int? line}) location)?
   onOpenCommentLocation;
   final MobileHostedReviewClient client;
@@ -114,8 +159,56 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   MobileHostedReviewCommentCategory? _commentFilter;
   int _contentGeneration = 0;
   bool _composingComment = false;
+  bool _openingNativeDiff = false;
   bool get _commentBusy =>
-      _composingComment || (_commentActions?.busy ?? false);
+      _openingNativeDiff ||
+      _composingComment ||
+      (_commentActions?.busy ?? false);
+
+  MobileHostedReviewNativeDiffClient? get _nativeDiffPort {
+    final client = widget.client;
+    if (widget.onNativeDiffOpened == null ||
+        client is! MobileHostedReviewNativeDiffClient) {
+      return null;
+    }
+    final port = client as MobileHostedReviewNativeDiffClient;
+    return port.supportsWorkspaceGitOpenHostedReviewDiff ? port : null;
+  }
+
+  Future<void> _openNativeDiff(MobileHostedReview review) async {
+    final port = _nativeDiffPort;
+    final snapshot = _selectedList;
+    if (port == null ||
+        snapshot == null ||
+        _commentBusy ||
+        _selectedNumber != review.number) {
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _openingNativeDiff = true);
+    try {
+      final opened = await port.openHostedReviewDiff(snapshot, review);
+      if (!mounted || !identical(snapshot, _selectedList)) return;
+      await widget.onNativeDiffOpened!(opened);
+    } on Object catch (error, stack) {
+      _logger.warning(
+        'Native pull request diff not confirmed',
+        error.runtimeType,
+        stack,
+      );
+      if (mounted && messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Native diff not confirmed. Refresh the review or check the workspace tabs before retrying.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingNativeDiff = false);
+    }
+  }
 
   Future<T> _logged<T>(Future<T> future) async {
     try {
@@ -467,23 +560,48 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
         Text('Mergeability: ${_label(review.mergeable)}'),
         const SizedBox(height: AleraTokens.space8),
         SelectableText(review.url),
-        if (widget.client.supportsWorkspaceGitHostedReviewContent &&
+        if ((widget.client.supportsWorkspaceGitHostedReviewContent ||
+                _nativeDiffPort != null) &&
             review.baseSha != null)
           Wrap(
             spacing: AleraTokens.space8,
             runSpacing: AleraTokens.space8,
             children: [
-              if (review.state == 'open' || review.state == 'draft')
+              if (_nativeDiffPort != null &&
+                  const {'open', 'draft'}.contains(review.state))
+                FilledButton.icon(
+                  onPressed: _commentBusy
+                      ? null
+                      : () => _openNativeDiff(review),
+                  icon: _openingNativeDiff
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.difference_outlined),
+                  label: Text(
+                    _openingNativeDiff
+                        ? 'Opening Native Diff…'
+                        : 'Open Native Diff',
+                  ),
+                ),
+              if (widget.client.supportsWorkspaceGitHostedReviewContent &&
+                  (review.state == 'open' || review.state == 'draft'))
                 OutlinedButton.icon(
-                  onPressed: () => _openContent(review, .comparison),
+                  onPressed: _commentBusy
+                      ? null
+                      : () => _openContent(review, .comparison),
                   icon: const Icon(Icons.difference_outlined),
                   label: const Text('Changed Files'),
                 ),
-              OutlinedButton.icon(
-                onPressed: () => _openContent(review, .comments),
-                icon: const Icon(Icons.comment_outlined),
-                label: const Text('Review Comments'),
-              ),
+              if (widget.client.supportsWorkspaceGitHostedReviewContent)
+                OutlinedButton.icon(
+                  onPressed: _commentBusy
+                      ? null
+                      : () => _openContent(review, .comments),
+                  icon: const Icon(Icons.comment_outlined),
+                  label: const Text('Review Comments'),
+                ),
             ],
           ),
         const Divider(),

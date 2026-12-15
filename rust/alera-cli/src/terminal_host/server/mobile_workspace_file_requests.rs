@@ -173,6 +173,11 @@ impl ServerActor {
         operation: MobileWorkspaceFileOperation,
         result: HostResult<Value>,
     ) {
+        if operation == MobileWorkspaceFileOperation::WorkspaceGitOpenHostedReviewDiff {
+            if let Ok(value) = &result {
+                self.broadcast_workspace_tabs_changed(value["tab"]["workspaceId"].as_str());
+            }
+        }
         if !self.clients.contains_key(&client_id) {
             cleanup_orphaned_workspace_file_result(client_id, operation, &result);
             return;
@@ -584,6 +589,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitBlame => {
             mobile_workspace_git_blame::read(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitOpenHostedReviewDiff => {
+            mobile_workspace_git_hosted_reviews::open_native_diff(&runtime_store,payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitRetainedReviewDiff => {
             mobile_workspace_git_retained_review::read(&runtime_store, payload).await

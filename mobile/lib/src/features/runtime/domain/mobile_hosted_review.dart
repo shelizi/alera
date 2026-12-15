@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
+
 const mobileWorkspaceGitHostedReviewCapability =
     'mobileWorkspaceGitHostedReviewV1';
 
@@ -635,4 +638,66 @@ final class MobileRetainedReviewDiffSelection {
       );
     }
   }
+}
+
+const mobileWorkspaceGitOpenHostedReviewDiffCapability =
+    'mobileWorkspaceGitOpenHostedReviewDiffV1';
+
+/// A durable, shared workspace tab, not a local provider patch preview.
+final class MobileOpenedReviewDiff {
+  const MobileOpenedReviewDiff._(
+    this.workspace,
+    this.tab,
+    this.selection,
+    this.reused,
+  );
+  final WorkspaceSummary workspace;
+  final WorkspaceTabSummary tab;
+  final MobileRetainedReviewDiffSelection selection;
+  final bool reused;
+
+  factory MobileOpenedReviewDiff.parse(
+    Map<String, Object?> value,
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+  ) {
+    if (value['repository'] != snapshot.repository ||
+        value['number'] != review.number ||
+        value['baseSha'] != review.baseSha ||
+        value['headSha'] != review.headSha ||
+        value['reused'] is! bool) {
+      _invalid();
+    }
+    final workspace = WorkspaceSummary.fromJson(_object(value['workspace']));
+    final tab = WorkspaceTabSummary.fromJson(_object(value['tab']));
+    final selection = MobileRetainedReviewDiffSelection.fromTab(
+      workspaceId: workspace.id,
+      tabId: tab.id,
+      payload: tab.payload,
+    );
+    if (workspace.id != snapshot.workspaceId ||
+        workspace.status != 'active' ||
+        workspace.isArchived ||
+        tab.workspaceId != workspace.id ||
+        tab.kind != 'gitDiff' ||
+        selection == null ||
+        selection.number != review.number ||
+        selection.targetCommit != review.headSha) {
+      _invalid();
+    }
+    return MobileOpenedReviewDiff._(
+      workspace,
+      tab,
+      selection,
+      value['reused'] as bool,
+    );
+  }
+}
+
+abstract interface class MobileHostedReviewNativeDiffClient {
+  bool get supportsWorkspaceGitOpenHostedReviewDiff;
+  Future<MobileOpenedReviewDiff> openHostedReviewDiff(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+  );
 }

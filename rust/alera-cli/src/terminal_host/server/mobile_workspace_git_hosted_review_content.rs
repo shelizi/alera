@@ -5,6 +5,11 @@ use super::*;
 mod actions;
 #[path = "mobile_workspace_git_hosted_review_paging.rs"]
 mod paging;
+#[path = "mobile_workspace_git_hosted_review_open.rs"]
+mod native_open;
+pub(super) async fn open_native_diff(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    native_open::open(store,payload).await
+}
 pub(super) async fn read_comment_page(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     paging::read(store, payload).await
 }

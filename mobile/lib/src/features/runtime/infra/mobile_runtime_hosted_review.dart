@@ -4,7 +4,8 @@ mixin MobileRuntimeHostedReviewRequests
     implements
         MobileHostedReviewClient,
         MobileHostedReviewCommentClient,
-        MobileHostedReviewCommentPageClient {
+        MobileHostedReviewCommentPageClient,
+        MobileHostedReviewNativeDiffClient {
   Set<String> get runtimeCapabilities;
   Future<Map<String, Object?>> requestMap(
     String type, [
@@ -212,5 +213,42 @@ mixin MobileRuntimeHostedReviewRequests
       throw const FormatException('Invalid retained review patch.');
     }
     return MobileWorkspaceGitRevisionPatch.fromJson(value);
+  }
+
+  @override
+  bool get supportsWorkspaceGitOpenHostedReviewDiff =>
+      supportsWorkspaceGitHostedReview &&
+      supportsWorkspaceGitRetainedReviewDiff &&
+      runtimeCapabilities.contains(
+        mobileWorkspaceGitOpenHostedReviewDiffCapability,
+      );
+
+  @override
+  Future<MobileOpenedReviewDiff> openHostedReviewDiff(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+  ) async {
+    if (!supportsWorkspaceGitOpenHostedReviewDiff) {
+      throw UnsupportedError(
+        'Update the Host to open native pull request diffs.',
+      );
+    }
+    if (review.baseSha == null ||
+        !const {'open', 'draft'}.contains(review.state) ||
+        (review.number != snapshot.linkedNumber &&
+            !snapshot.reviews.any((entry) => entry.number == review.number)) ||
+        review.url !=
+            'https://github.com/${snapshot.repository}/pull/${review.number}') {
+      throw const FormatException('Refresh the selected pull request.');
+    }
+    final value = await requestMap('mobile.workspaceGit.openHostedReviewDiff', {
+      'workspaceId': snapshot.workspaceId,
+      'expectedRepository': snapshot.repository,
+      'number': review.number,
+      'baseSha': review.baseSha,
+      'headSha': review.headSha,
+      'kind': 'comparison',
+    }, const Duration(minutes: 5));
+    return MobileOpenedReviewDiff.parse(value, snapshot, review);
   }
 }

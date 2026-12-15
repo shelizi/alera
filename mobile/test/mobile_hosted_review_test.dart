@@ -155,6 +155,7 @@ final class _Client implements MobileHostedReviewClient {
 void main() {
   commentActionTests();
   pagingTests();
+  nativeDiffTests();
   commentLocationTests();
   test(
     'hosted review receipts reject different workspace, repo, number and URL',
@@ -328,6 +329,8 @@ void main() {
     var writeSupport = false;
     var pagingSupport = false;
     var retainedSupport = false;
+    var nativeOpenSupport = false;
+    var wrongNativeReceipt = false;
     var wrongRetainedReceipt = false;
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
@@ -347,11 +350,17 @@ void main() {
               if (pagingSupport) mobileWorkspaceGitHostedReviewPagingCapability,
               if (retainedSupport)
                 mobileWorkspaceGitRetainedReviewDiffCapability,
+              if (nativeOpenSupport)
+                mobileWorkspaceGitOpenHostedReviewDiffCapability,
             ],
           };
         } else if (type == 'mobile.workspaceGit.hostedReviews') {
           requests.add(payload!);
           result = payload.containsKey('number') ? detail() : list();
+        } else if (type == 'mobile.workspaceGit.openHostedReviewDiff') {
+          requests.add(payload!);
+          result = nativeDiffReceipt(payload);
+          if (wrongNativeReceipt) result['headSha'] = 'e' * 40;
         } else if (type == 'mobile.workspaceGit.retainedReviewDiff') {
           requests.add(payload!);
           result = {
@@ -523,6 +532,23 @@ void main() {
       retained.compareRetainedReviewDiff(retainedSelection),
       throwsFormatException,
     );
+    await expectLater(
+      retained.openHostedReviewDiff(modernSnapshot, modernReview),
+      throwsUnsupportedError,
+    );
+    nativeOpenSupport = true;
+    final native = await connect();
+    expect(native.supportsWorkspaceGitOpenHostedReviewDiff, isTrue);
+    final opened = await native.openHostedReviewDiff(
+      modernSnapshot,
+      modernReview,
+    );
+    expect(opened.tab.id, 'native-pr-tab');
+    wrongNativeReceipt = true;
+    await expectLater(
+      native.openHostedReviewDiff(modernSnapshot, modernReview),
+      throwsFormatException,
+    );
     expect(requests, [
       {'workspaceId': 'ws'},
       {'workspaceId': 'ws', 'expectedRepository': 'owner/repo', 'number': 7},
@@ -549,6 +575,8 @@ void main() {
       retainedSelection.toJson(),
       retainedSelection.toJson(relativePath: 'src/a.txt', fullContext: true),
       retainedSelection.toJson(),
+      nativeDiffRequest(modernSnapshot, modernReview),
+      nativeDiffRequest(modernSnapshot, modernReview),
     ]);
   });
 }
@@ -1184,6 +1212,220 @@ void commentLocationTests() {
       await tester.tap(find.text('Open Comment Location'));
       await tester.pumpAndSettle();
       expect(opened.single, (relativePath: 'src/a.txt', line: 9));
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+Map<String, Object?> nativeDiffReceipt(Map<String, Object?> request) => {
+  'repository': request['expectedRepository'],
+  'number': request['number'],
+  'baseSha': request['baseSha'],
+  'headSha': request['headSha'],
+  'reused': false,
+  'workspace': {
+    'id': request['workspaceId'],
+    'projectId': 'project',
+    'name': 'Fixture',
+    'path': 'fixture',
+    'status': 'active',
+  },
+  'tab': {
+    'id': 'native-pr-tab',
+    'workspaceId': request['workspaceId'],
+    'kind': 'gitDiff',
+    'title': 'Pull request #7',
+    'payload': {
+      'gitDiffSource': 'pullRequest',
+      'gitDiffScope': 'all',
+      'gitDiffPullRequestNumber': request['number'],
+      'gitDiffHostedReviewRetentionId': 'c' * 32,
+      'gitDiffParentOid': 'd' * 40,
+      'gitDiffCommitOid': request['headSha'],
+    },
+  },
+};
+
+Map<String, Object?> nativeDiffRequest(
+  MobileHostedReviewList snapshot,
+  MobileHostedReview review,
+) => {
+  'workspaceId': snapshot.workspaceId,
+  'expectedRepository': snapshot.repository,
+  'number': review.number,
+  'baseSha': review.baseSha,
+  'headSha': review.headSha,
+  'kind': 'comparison',
+};
+
+final class _NativeDiffClient extends _Client
+    implements MobileHostedReviewNativeDiffClient {
+  bool supported = true;
+  int opens = 0;
+  final pending = Completer<MobileOpenedReviewDiff>();
+
+  @override
+  bool get supportsWorkspaceGitOpenHostedReviewDiff => supported;
+  @override
+  Future<MobileOpenedReviewDiff> openHostedReviewDiff(
+    MobileHostedReviewList snapshot,
+    MobileHostedReview review,
+  ) {
+    opens++;
+    return pending.future;
+  }
+}
+
+void nativeDiffTests() {
+  test('native diff receipt proves selected PR, active workspace and saved tab identity', () {
+    final snapshot = MobileHostedReviewList.parse(list(), 'ws');
+    final review = snapshot.reviews.single;
+    final receipt = nativeDiffReceipt(nativeDiffRequest(snapshot, review));
+    final opened = MobileOpenedReviewDiff.parse(receipt, snapshot, review);
+    expect(opened.tab.id, 'native-pr-tab');
+    expect(opened.selection.baseCommit, 'd' * 40);
+    expect(opened.selection.targetCommit, review.headSha);
+    expect(opened.reused, isFalse);
+    for (final altered in [
+      {...receipt, 'repository': 'other/repo'},
+      {...receipt, 'number': 8},
+      {...receipt, 'baseSha': 'e' * 40},
+      {...receipt, 'headSha': 'e' * 40},
+      {
+        ...receipt,
+        'workspace': {
+          ...receipt['workspace'] as Map<String, Object?>,
+          'id': 'other',
+        },
+      },
+      {
+        ...receipt,
+        'workspace': {
+          ...receipt['workspace'] as Map<String, Object?>,
+          'status': 'removed',
+        },
+      },
+      {
+        ...receipt,
+        'tab': {
+          ...receipt['tab'] as Map<String, Object?>,
+          'workspaceId': 'other',
+        },
+      },
+      {
+        ...receipt,
+        'tab': {...receipt['tab'] as Map<String, Object?>, 'kind': 'terminal'},
+      },
+      {...receipt, 'reused': 'true'},
+    ]) {
+      expect(
+        () => MobileOpenedReviewDiff.parse(altered, snapshot, review),
+        throwsFormatException,
+      );
+    }
+  });
+
+  testWidgets(
+    'native PR open serializes taps and navigates to the durable shared tab',
+    (tester) async {
+      final client = _NativeDiffClient();
+      final opened = <MobileOpenedReviewDiff>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MobileHostedReviewBrowser(
+            client: client,
+            workspaceId: 'ws',
+            onNativeDiffOpened: (value) async => opened.add(value),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#7 Review title'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open Native Diff'));
+      await tester.pump();
+      expect(client.opens, 1);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Opening Native Diff…'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byWidgetPredicate(
+                (w) => w is IconButton && w.tooltip == 'Refresh Pull Requests',
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      final snapshot = MobileHostedReviewList.parse(list(), 'ws');
+      final review = snapshot.reviews.single;
+      client.pending.complete(
+        MobileOpenedReviewDiff.parse(
+          nativeDiffReceipt(nativeDiffRequest(snapshot, review)),
+          snapshot,
+          review,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(opened.single.tab.id, 'native-pr-tab');
+      expect(find.text('Open Native Diff'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('legacy Host keeps preview but hides native open', (
+    tester,
+  ) async {
+    final client = _NativeDiffClient()..supported = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MobileHostedReviewBrowser(
+          client: client,
+          workspaceId: 'ws',
+          onNativeDiffOpened: (_) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('#7 Review title'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Native Diff'), findsNothing);
+    expect(find.text('Changed Files'), findsOneWidget);
+    expect(client.opens, 0);
+  });
+
+  testWidgets(
+    'unconfirmed native open reports error without navigating or retrying',
+    (tester) async {
+      final client = _NativeDiffClient();
+      var navigated = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MobileHostedReviewBrowser(
+            client: client,
+            workspaceId: 'ws',
+            onNativeDiffOpened: (_) async {
+              navigated = true;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#7 Review title'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open Native Diff'));
+      await tester.pump();
+      client.pending.completeError(StateError('fixture unavailable'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Native diff not confirmed'), findsOneWidget);
+      expect(client.opens, 1);
+      expect(navigated, isFalse);
       expect(tester.takeException(), isNull);
     },
   );

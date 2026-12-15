@@ -152,6 +152,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_COMMENT_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_PAGING_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_RETAINED_REVIEW_DIFF_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_OPEN_HOSTED_REVIEW_DIFF_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY,
@@ -344,6 +345,8 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.workspaceGit.hostedReviewCommentPage"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_RETAINED_REVIEW_DIFF_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.retainedReviewDiff"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_OPEN_HOSTED_REVIEW_DIFF_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.openHostedReviewDiff"));
         assert!(!mobile_request_allowed("mobile.workspaceGit.hostedReviewDeleteComment"));
         assert!(!mobile_request_allowed("mobile.workspaceGit.hostedReviewMerge"));
         assert!(!mobile_request_allowed("mobile.workspaceGit.partialStagePatch"));

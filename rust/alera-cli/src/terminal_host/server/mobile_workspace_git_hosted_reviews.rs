@@ -7,6 +7,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[path = "mobile_workspace_git_hosted_review_content.rs"]
 mod content;
+pub(super) async fn open_native_diff(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    content::open_native_diff(store, payload).await
+}
 pub(super) async fn read_content(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     content::read(store, payload).await
 }
