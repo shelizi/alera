@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_search_history.dart';
 import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
@@ -39,7 +40,7 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('Could not update local search history.'),
+                  content: MobileText('Could not update local search history.'),
                 ),
               );
             }
@@ -52,10 +53,10 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
           final confirmed = await showDialog<bool>(
             context: context,
             builder: (dialogContext) => AlertDialog(
-              title: Text(
+              title: MobileText(
                 all ? 'Clear all saved searches?' : 'Clear recent searches?',
               ),
-              content: Text(
+              content: MobileText(
                 all
                     ? 'Remove recent and favorite queries from this workspace on this device.'
                     : 'Favorite queries will be kept.',
@@ -63,11 +64,11 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(false),
-                  child: const Text('Cancel'),
+                  child: const MobileText('Cancel'),
                 ),
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(true),
-                  child: const Text('Clear'),
+                  child: const MobileText('Clear'),
                 ),
               ],
             ),
@@ -87,14 +88,18 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
           final supported = supportsAdvanced || recipe.options.isDefault;
           final pinned = history.isFavorite(recipe);
           final details = [
-            if (recipe.caseSensitive) 'Match case',
-            if (recipe.options.regex) 'Regex',
-            if (recipe.options.wholeWord) 'Whole word',
+            if (recipe.caseSensitive) mobileText(context, 'Match case'),
+            if (recipe.options.regex) mobileText(context, 'Regex'),
+            if (recipe.options.wholeWord) mobileText(context, 'Whole word'),
             if (recipe.options.include.isNotEmpty)
-              'Include: ${recipe.options.include}',
+              mobileText(context, 'Include: {paths}', {
+                'paths': recipe.options.include,
+              }),
             if (recipe.options.exclude.isNotEmpty)
-              'Exclude: ${recipe.options.exclude}',
-            if (!supported) 'Requires an updated host',
+              mobileText(context, 'Exclude: {paths}', {
+                'paths': recipe.options.exclude,
+              }),
+            if (!supported) mobileText(context, 'Requires an updated host'),
           ].join(' · ');
           return ListTile(
             dense: true,
@@ -115,7 +120,10 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
               children: [
                 if (!favorite)
                   IconButton(
-                    tooltip: pinned ? 'Remove favorite' : 'Save favorite',
+                    tooltip: mobileText(
+                      context,
+                      pinned ? 'Remove favorite' : 'Save favorite',
+                    ),
                     icon: Icon(pinned ? Icons.star : Icons.star_border),
                     onPressed:
                         busy ||
@@ -130,9 +138,10 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
                           ),
                   ),
                 IconButton(
-                  tooltip: favorite
-                      ? 'Remove favorite'
-                      : 'Remove recent search',
+                  tooltip: mobileText(
+                    context,
+                    favorite ? 'Remove favorite' : 'Remove recent search',
+                  ),
                   icon: const Icon(Icons.close),
                   onPressed: busy
                       ? null
@@ -159,13 +168,13 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
+                        child: MobileText(
                           'Search history',
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
                       PopupMenuButton<String>(
-                        tooltip: 'Manage search history',
+                        tooltip: mobileText(context, 'Manage search history'),
                         enabled:
                             !busy &&
                             (history.recent.isNotEmpty ||
@@ -175,11 +184,11 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
                           if (history.recent.isNotEmpty)
                             const PopupMenuItem(
                               value: 'recent',
-                              child: Text('Clear recent searches'),
+                              child: MobileText('Clear recent searches'),
                             ),
                           const PopupMenuItem(
                             value: 'all',
-                            child: Text('Clear all saved searches'),
+                            child: MobileText('Clear all saved searches'),
                           ),
                         ],
                       ),
@@ -188,7 +197,7 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
                 ),
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  child: Text(
+                  child: MobileText(
                     'Stored only on this device. Select a query to restore its search options.',
                   ),
                 ),
@@ -205,7 +214,7 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
                           : () =>
                                 update((state) => state.saveFavorite(current)),
                       icon: const Icon(Icons.star_border),
-                      label: Text(
+                      label: MobileText(
                         history.isFavorite(current)
                             ? 'Current query saved'
                             : 'Save current query',
@@ -218,24 +227,24 @@ Future<MobileWorkspaceSearchRecipe?> showWorkspaceSearchHistorySheet(
                     children: [
                       const Padding(
                         padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-                        child: Text('Favorites'),
+                        child: MobileText('Favorites'),
                       ),
                       if (history.favorites.isEmpty)
                         const ListTile(
                           dense: true,
-                          title: Text('No favorites'),
+                          title: MobileText('No favorites'),
                         ),
                       for (final recipe in history.favorites)
                         recipeTile(recipe, favorite: true),
                       const Divider(),
                       const Padding(
                         padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
-                        child: Text('Recent searches'),
+                        child: MobileText('Recent searches'),
                       ),
                       if (history.recent.isEmpty)
                         const ListTile(
                           dense: true,
-                          title: Text('No recent searches'),
+                          title: MobileText('No recent searches'),
                         ),
                       for (final recipe in history.recent)
                         recipeTile(recipe, favorite: false),

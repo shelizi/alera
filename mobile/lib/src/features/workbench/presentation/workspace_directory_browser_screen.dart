@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -574,14 +576,23 @@ class _WorkspaceDirectoryBrowserScreenState
       await _openSavedNestedGitScope(selectedNestedGit!, client, generation);
       return;
     }
-    if (!current() || selected == null || !validWorkspaceDirectoryPlace(selected)) return;
+    if (!current() ||
+        selected == null ||
+        !validWorkspaceDirectoryPlace(selected)) {
+      return;
+    }
     _navigate(selected, fallbackToRoot: true);
   }
 
   Future<void> _openViewOptions() async {
     final client = _currentSource();
-    if (!_placesReady || client == null || _loading || _copyBusy ||
-        _pasteDialogOpen || _selecting || !identical(client, _source)) {
+    if (!_placesReady ||
+        client == null ||
+        _loading ||
+        _copyBusy ||
+        _pasteDialogOpen ||
+        _selecting ||
+        !identical(client, _source)) {
       return;
     }
     final generation = _generation;
@@ -618,15 +629,28 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   void _clearFolderFilter() {
-    if (_copyBusy || _pasteDialogOpen || _selecting || _loading || !_view.hasFilter) return;
-    setState(() => _view = MobileWorkspaceDirectoryView(
-      sort: _view.sort, descending: _view.descending, foldersFirst: _view.foldersFirst,
-    ));
+    if (_copyBusy ||
+        _pasteDialogOpen ||
+        _selecting ||
+        _loading ||
+        !_view.hasFilter) {
+      return;
+    }
+    setState(
+      () => _view = MobileWorkspaceDirectoryView(
+        sort: _view.sort,
+        descending: _view.descending,
+        foldersFirst: _view.foldersFirst,
+      ),
+    );
     unawaited(_load(reset: true));
   }
 
   void _navigate(String directory, {bool fallbackToRoot = false}) {
-    if (!_placesReady || _copyBusy || _pasteDialogOpen || _selecting ||
+    if (!_placesReady ||
+        _copyBusy ||
+        _pasteDialogOpen ||
+        _selecting ||
         (directory == _directory && !_projectSearchActive)) {
       return;
     }
@@ -996,7 +1020,7 @@ class _WorkspaceDirectoryBrowserScreenState
           await Clipboard.setData(ClipboardData(text: entry.relativePath));
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Relative path copied')),
+              const SnackBar(content: MobileText('Relative path copied')),
             );
           }
         case _ExplorerAction.copyAbsolutePath:
@@ -1112,7 +1136,9 @@ class _WorkspaceDirectoryBrowserScreenState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('File action unavailable. Refresh and try again.'),
+            content: MobileText(
+              'File action unavailable. Refresh and try again.',
+            ),
           ),
         );
       }
@@ -1230,10 +1256,14 @@ class _WorkspaceDirectoryBrowserScreenState
         _selecting = false;
         _selectedPaths.clear();
       });
-      _copyNotice('${items.length} items selected. Open a destination folder and tap Paste here.');
+      _copyNotice(
+        '${items.length} items selected. Open a destination folder and tap Paste here.',
+      );
     } on Object catch (error, trace) {
       _logger.warning('Batch source review failed', error, trace);
-      if (current()) _copyNotice('Cannot review $reviewing. No files were changed.');
+      if (current()) {
+        _copyNotice('Cannot review $reviewing. No files were changed.');
+      }
     } finally {
       _pasteDialogOpen = false;
       if (mounted) setState(() => _copyBusy = false);
@@ -1382,31 +1412,48 @@ class _WorkspaceDirectoryBrowserScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(action == _BatchAction.recovery
-                  ? 'Items will be recoverable on the Host. No existing path will be overwritten.'
-                  : 'Destination folder: /$directory. No existing path will be overwritten.'),
+              Text(
+                action == _BatchAction.recovery
+                    ? 'Items will be recoverable on the Host. No existing path will be overwritten.'
+                    : 'Destination folder: /$directory. No existing path will be overwritten.',
+              ),
               if (action == _BatchAction.move)
                 const Text('Move requires the same filesystem.'),
               if (action == _BatchAction.rename)
-                const Text('Only the listed changed names will be renamed. Unchanged items are skipped.'),
+                const Text(
+                  'Only the listed changed names will be renamed. Unchanged items are skipped.',
+                ),
               if (action == _BatchAction.recovery && crossVolume)
-                const Text('Cross-volume recovery verifies a complete copy first. ACLs, timestamps and filesystem metadata may differ.'),
+                const Text(
+                  'Cross-volume recovery verifies a complete copy first. ACLs, timestamps and filesystem metadata may differ.',
+                ),
               if (action == _BatchAction.copy)
-                const Text('Copies preserve file bytes, not all original filesystem metadata.'),
+                const Text(
+                  'Copies preserve file bytes, not all original filesystem metadata.',
+                ),
               const SizedBox(height: 8),
-              const Text('Items are processed one at a time. If a request fails, remaining items are not attempted. Completed items are not rolled back.'),
+              const Text(
+                'Items are processed one at a time. If a request fails, remaining items are not attempted. Completed items are not rolled back.',
+              ),
               const SizedBox(height: 8),
               for (final item in prepared) ...[
                 const Divider(),
                 Text('/${item.source}'),
-                if (action != _BatchAction.recovery) Text('To: /${item.destination}'),
+                if (action != _BatchAction.recovery)
+                  Text('To: /${item.destination}'),
                 Text(item.details, style: Theme.of(dialog).textTheme.bodySmall),
               ],
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(verb)),
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const MobileText('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: Text(verb),
+            ),
           ],
         ),
       );
@@ -1421,13 +1468,21 @@ class _WorkspaceDirectoryBrowserScreenState
           confirmed++;
         } on Object catch (error, trace) {
           uncertain = i;
-          _logger.warning('Batch item not confirmed: ${prepared[i].source}', error, trace);
+          _logger.warning(
+            'Batch item not confirmed: ${prepared[i].source}',
+            error,
+            trace,
+          );
           break;
         }
       }
     } on Object catch (error, trace) {
       _logger.warning('Batch review unavailable', error, trace);
-      if (current()) _copyNotice('Batch review failed. No items were changed. Check the source and destination.');
+      if (current()) {
+        _copyNotice(
+          'Batch review failed. No items were changed. Check the source and destination.',
+        );
+      }
     } finally {
       _pasteDialogOpen = false;
       if (mounted) {
@@ -1438,15 +1493,19 @@ class _WorkspaceDirectoryBrowserScreenState
             _selectedPaths.clear();
           });
           _invalidateWorkspace();
-          if ((_projectSearchActive || _directory == directory) && identical(client, _currentSource())) {
+          if ((_projectSearchActive || _directory == directory) &&
+              identical(client, _currentSource())) {
             await _load(reset: true);
           }
         }
         if (mounted) setState(() => _copyBusy = false);
       }
     }
-    if (!approved || !mounted || !WorkspacePanelScope.routeIsCurrent(context)) return;
-    final notAttempted = prepared.length - confirmed - (uncertain == null ? 0 : 1);
+    if (!approved || !mounted || !WorkspacePanelScope.routeIsCurrent(context)) {
+      return;
+    }
+    final notAttempted =
+        prepared.length - confirmed - (uncertain == null ? 0 : 1);
     await showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -1457,21 +1516,36 @@ class _WorkspaceDirectoryBrowserScreenState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('$confirmed of ${prepared.length} confirmed'),
-            if (uncertain != null) const Text('1 not confirmed. Refresh before trying again.'),
+            if (uncertain != null)
+              const Text('1 not confirmed. Refresh before trying again.'),
             if (notAttempted > 0) Text('$notAttempted not attempted'),
             for (var i = 0; i < prepared.length; i++)
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(i < confirmed ? Icons.check_circle_outline
-                    : i == uncertain ? Icons.warning_amber_outlined : Icons.remove_circle_outline),
+                leading: Icon(
+                  i < confirmed
+                      ? Icons.check_circle_outline
+                      : i == uncertain
+                      ? Icons.warning_amber_outlined
+                      : Icons.remove_circle_outline,
+                ),
                 title: Text('/${prepared[i].source}'),
-                subtitle: Text(i < confirmed ? 'Completed' : i == uncertain ? 'Not confirmed' : 'Not attempted'),
+                subtitle: Text(
+                  i < confirmed
+                      ? 'Completed'
+                      : i == uncertain
+                      ? 'Not confirmed'
+                      : 'Not attempted',
+                ),
               ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('Done')),
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(),
+            child: const MobileText('Done'),
+          ),
         ],
       ),
     );
@@ -1494,7 +1568,14 @@ class _WorkspaceDirectoryBrowserScreenState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('${_selectedPaths.length} selected · max $_maxExplorerBatch', key: const ValueKey('directory-selection-count')),
+            MobileText(
+              '{count} selected · max {limit}',
+              values: {
+                'count': _selectedPaths.length,
+                'limit': _maxExplorerBatch,
+              },
+              key: const ValueKey('directory-selection-count'),
+            ),
             Wrap(
               alignment: WrapAlignment.spaceBetween,
               spacing: 4,
@@ -1502,42 +1583,68 @@ class _WorkspaceDirectoryBrowserScreenState
               children: [
                 TextButton.icon(
                   key: const ValueKey('directory-batch-copy'),
-                  onPressed: supports(_BatchAction.copy) ? () => _selectBatchClipboard(cut: false) : null,
+                  onPressed: supports(_BatchAction.copy)
+                      ? () => _selectBatchClipboard(cut: false)
+                      : null,
                   icon: const Icon(Icons.copy_outlined, size: 18),
-                  label: const Text('Copy'),
+                  label: const MobileText('Copy'),
                 ),
                 TextButton.icon(
                   key: const ValueKey('directory-batch-move'),
-                  onPressed: supports(_BatchAction.move) ? () => _selectBatchClipboard(cut: true) : null,
+                  onPressed: supports(_BatchAction.move)
+                      ? () => _selectBatchClipboard(cut: true)
+                      : null,
                   icon: const Icon(Icons.content_cut, size: 18),
-                  label: const Text('Cut'),
+                  label: const MobileText('Cut'),
                 ),
                 TextButton.icon(
                   key: const ValueKey('directory-batch-rename'),
-                  onPressed: supports(_BatchAction.rename) ? _renameSelectedBatch : null,
+                  onPressed: supports(_BatchAction.rename)
+                      ? _renameSelectedBatch
+                      : null,
                   icon: const Icon(Icons.drive_file_rename_outline, size: 18),
-                  label: const Text('Rename'),
+                  label: const MobileText('Rename'),
                 ),
                 TextButton.icon(
                   key: const ValueKey('directory-batch-recovery'),
-                  onPressed: supports(_BatchAction.recovery) ? _recoverSelectedBatch : null,
+                  onPressed: supports(_BatchAction.recovery)
+                      ? _recoverSelectedBatch
+                      : null,
                   icon: const Icon(Icons.delete_outline, size: 18),
-                  label: const Text('Recovery'),
+                  label: const MobileText('Recovery'),
                 ),
-                if (supportsWorkspaceFileHandoff || (client?.supportsWorkspaceZipCreate ?? false))
+                if (supportsWorkspaceFileHandoff ||
+                    (client?.supportsWorkspaceZipCreate ?? false))
                   TextButton.icon(
                     key: const ValueKey('directory-batch-zip'),
-                    onPressed: canZip || canCreateZip ? () => _chooseZipAction(entries, client, _generation, canZip, canCreateZip) : null,
+                    onPressed: canZip || canCreateZip
+                        ? () => _chooseZipAction(
+                            entries,
+                            client,
+                            _generation,
+                            canZip,
+                            canCreateZip,
+                          )
+                        : null,
                     icon: const Icon(Icons.folder_zip_outlined, size: 18),
-                    label: const Text('ZIP'),
+                    label: const MobileText('ZIP'),
                   ),
               ],
             ),
-            if (entries.isNotEmpty && !supports(_BatchAction.copy) && !supports(_BatchAction.move) &&
-                !supports(_BatchAction.rename) && !supports(_BatchAction.recovery) && !canZip && !canCreateZip && !_copyBusy && !_loading)
-              Text(_projectSearchActive && !_isDirectBatchSelection(entries)
-                  ? 'Batch actions require items in the same folder.'
-                  : 'No common batch action for the selected items.'),
+            if (entries.isNotEmpty &&
+                !supports(_BatchAction.copy) &&
+                !supports(_BatchAction.move) &&
+                !supports(_BatchAction.rename) &&
+                !supports(_BatchAction.recovery) &&
+                !canZip &&
+                !canCreateZip &&
+                !_copyBusy &&
+                !_loading)
+              MobileText(
+                _projectSearchActive && !_isDirectBatchSelection(entries)
+                    ? 'Batch actions require items in the same folder.'
+                    : 'No common batch action for the selected items.',
+              ),
           ],
         ),
       ),
@@ -1579,7 +1686,11 @@ class _WorkspaceDirectoryBrowserScreenState
       final accepted = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: Text(entry.isDirectory ? 'Move folder to recovery?' : 'Move file to recovery?'),
+          title: MobileText(
+            entry.isDirectory
+                ? 'Move folder to recovery?'
+                : 'Move file to recovery?',
+          ),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1589,14 +1700,22 @@ class _WorkspaceDirectoryBrowserScreenState
               const SizedBox(height: 12),
               Text('${review.entryCount} entries · ${review.sizeBytes} bytes'),
               const SizedBox(height: 12),
-              Text(crossVolume
-                  ? 'The original is moved to the Host recovery store without overwriting. On another volume, the Host verifies a complete copy before retiring the original. File bytes and folders are preserved, but original ACLs, timestamps and filesystem metadata may differ. Unsupported data streams are refused.'
-                  : 'The original is moved to the Host recovery store. It can be restored without overwriting another file. The recovery store must be on the same filesystem.'),
+              Text(
+                crossVolume
+                    ? 'The original is moved to the Host recovery store without overwriting. On another volume, the Host verifies a complete copy before retiring the original. File bytes and folders are preserved, but original ACLs, timestamps and filesystem metadata may differ. Unsupported data streams are refused.'
+                    : 'The original is moved to the Host recovery store. It can be restored without overwriting another file. The recovery store must be on the same filesystem.',
+              ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.of(dialog).pop(true), child: const Text('Move to recovery')),
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const MobileText('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const MobileText('Move to recovery'),
+            ),
           ],
         ),
       );
@@ -1655,25 +1774,28 @@ class _WorkspaceDirectoryBrowserScreenState
       context: context,
       builder: (dialog) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
-          title: const Text('Rename file'),
+          title: const MobileText('Rename file'),
           scrollable: true,
           content: TextFormField(
             initialValue: entry.name,
             autofocus: true,
-            decoration: const InputDecoration(labelText: 'New filename'),
+            decoration: InputDecoration(
+              labelText: mobileText(context, 'New filename'),
+            ),
             onChanged: (text) => update(() => entered = text),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialog).pop(),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
-              onPressed: isSafeMobileWorkspaceFileName(entered) &&
+              onPressed:
+                  isSafeMobileWorkspaceFileName(entered) &&
                       entered.toLowerCase() != entry.name.toLowerCase()
                   ? () => Navigator.of(dialog).pop(entered)
                   : null,
-              child: const Text('Review'),
+              child: const MobileText('Review'),
             ),
           ],
         ),
@@ -1694,22 +1816,24 @@ class _WorkspaceDirectoryBrowserScreenState
           review.relativePath != entry.relativePath ||
           review.destination != expected ||
           review.sizeBytes != entry.sizeBytes) {
-        throw StateError('File changed since listing; refresh and review again.');
+        throw StateError(
+          'File changed since listing; refresh and review again.',
+        );
       }
       setState(() => _copyBusy = false);
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('Confirm rename'),
+          title: const MobileText('Confirm rename'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('From'),
+              const MobileText('From'),
               SelectableText(review.relativePath),
               const SizedBox(height: 12),
-              const Text('To'),
+              const MobileText('To'),
               SelectableText(review.destination),
               const SizedBox(height: 12),
               Text('${review.sizeBytes} bytes · no download or overwrite'),
@@ -1718,11 +1842,11 @@ class _WorkspaceDirectoryBrowserScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialog).pop(false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(dialog).pop(true),
-              child: const Text('Rename'),
+              child: const MobileText('Rename'),
             ),
           ],
         ),
@@ -1893,18 +2017,27 @@ class _WorkspaceDirectoryBrowserScreenState
     final client = copied.source;
     final directory = _directory;
     final generation = _generation;
-    bool current() => identical(_copied, copied) &&
+    bool current() =>
+        identical(_copied, copied) &&
         _regularMoveScopeCurrent(client, generation, directory);
-    if (_copyBusy || _pasteDialogOpen || !current() || !copied.canPasteInto(directory)) return;
+    if (_copyBusy ||
+        _pasteDialogOpen ||
+        !current() ||
+        !copied.canPasteInto(directory)) {
+      return;
+    }
     final destination = workspaceCopyPath(
-      copied.relativePath, directory, copied.relativePath.split('/').last,
+      copied.relativePath,
+      directory,
+      copied.relativePath.split('/').last,
     );
     var attempted = false;
     _pasteDialogOpen = true;
     try {
       setState(() => _copyBusy = true);
       final review = await client.reviewWorkspaceRegularMove(
-        source: copied.selection, destinationDirectory: directory,
+        source: copied.selection,
+        destinationDirectory: directory,
       );
       if (!mounted || !current()) return;
       if (review.workspaceId != widget.workspaceId ||
@@ -1917,29 +2050,31 @@ class _WorkspaceDirectoryBrowserScreenState
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('Move cut file?'),
+          title: const MobileText('Move cut file?'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('From'),
+              const MobileText('From'),
               SelectableText('/${copied.relativePath}'),
               const SizedBox(height: 12),
-              const Text('To'),
+              const MobileText('To'),
               SelectableText('/$destination'),
               const SizedBox(height: 12),
-              Text('${review.sizeBytes} bytes · same filesystem, no download or overwrite'),
+              Text(
+                '${review.sizeBytes} bytes · same filesystem, no download or overwrite',
+              ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialog).pop(false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(dialog).pop(true),
-              child: const Text('Move'),
+              child: const MobileText('Move'),
             ),
           ],
         ),
@@ -1949,20 +2084,25 @@ class _WorkspaceDirectoryBrowserScreenState
       setState(() => _copyBusy = true);
       _invalidateWorkspace();
       final receipt = await client.moveWorkspaceRegularFile(review);
-      if (receipt != destination) throw StateError('Move receipt did not match.');
+      if (receipt != destination) {
+        throw StateError('Move receipt did not match.');
+      }
       if (!current()) return;
       setState(() => _copied = null);
       _copyNotice('Moved $destination');
     } on Object catch (error, trace) {
       _logger.warning('Regular file move not confirmed', error, trace);
       if (mounted && identical(_copied, copied)) setState(() => _copied = null);
-      _copyNotice(attempted
-          ? 'Move not confirmed. Refresh before cutting again.'
-          : 'Source changed or destination unavailable. Cut the file again.');
+      _copyNotice(
+        attempted
+            ? 'Move not confirmed. Refresh before cutting again.'
+            : 'Source changed or destination unavailable. Cut the file again.',
+      );
     } finally {
       _pasteDialogOpen = false;
       if (mounted) {
-        if (attempted && _directory == directory &&
+        if (attempted &&
+            _directory == directory &&
             identical(client, _currentSource())) {
           await _load(reset: true);
         }
@@ -2045,27 +2185,40 @@ class _WorkspaceDirectoryBrowserScreenState
         context: context,
         builder: (dialog) => StatefulBuilder(
           builder: (context, update) => AlertDialog(
-            title: Text(duplicate ? 'Duplicate file' : 'Paste file'),
+            title: MobileText(duplicate ? 'Duplicate file' : 'Paste file'),
             scrollable: true,
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('From: /${copied.relativePath}'),
-                Text('To folder: /$directory'),
+                MobileText(
+                  'From: {path}',
+                  values: {'path': '/${copied.relativePath}'},
+                ),
+                MobileText(
+                  'To folder: {path}',
+                  values: {'path': '/$directory'},
+                ),
                 const SizedBox(height: 12),
                 TextFormField(
                   initialValue: name,
-                  decoration: const InputDecoration(labelText: 'Copy filename'),
+                  decoration: InputDecoration(
+                    labelText: mobileText(context, 'Copy filename'),
+                  ),
                   onChanged: (value) => update(() => name = value),
                 ),
               ],
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('Cancel')),
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(),
+                child: const MobileText('Cancel'),
+              ),
               FilledButton(
-                onPressed: target(name) == null ? null : () => Navigator.of(dialog).pop(name),
-                child: const Text('Review'),
+                onPressed: target(name) == null
+                    ? null
+                    : () => Navigator.of(dialog).pop(name),
+                child: const MobileText('Review'),
               ),
             ],
           ),
@@ -2089,24 +2242,32 @@ class _WorkspaceDirectoryBrowserScreenState
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('Confirm file copy'),
+          title: const MobileText('Confirm file copy'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('From'),
+              const MobileText('From'),
               SelectableText('/${copied.relativePath}'),
               const SizedBox(height: 12),
-              const Text('To'),
+              const MobileText('To'),
               SelectableText('/$destination'),
               const SizedBox(height: 12),
-              Text('${review.sizeBytes} bytes · independent copy, no download or overwrite'),
+              Text(
+                '${review.sizeBytes} bytes · independent copy, no download or overwrite',
+              ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.of(dialog).pop(true), child: const Text('Copy')),
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const MobileText('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const MobileText('Copy'),
+            ),
           ],
         ),
       );
@@ -2115,7 +2276,9 @@ class _WorkspaceDirectoryBrowserScreenState
       setState(() => _copyBusy = true);
       _invalidateWorkspace();
       final receipt = await client.copyWorkspaceRegularFile(review);
-      if (receipt != destination) throw StateError('Copy receipt did not match.');
+      if (receipt != destination) {
+        throw StateError('Copy receipt did not match.');
+      }
       if (!current()) return;
       if (!duplicate) setState(() => _copied = null);
       _copyNotice('Copied $destination');
@@ -2224,29 +2387,51 @@ class _WorkspaceDirectoryBrowserScreenState
           context: context,
           builder: (dialog) => StatefulBuilder(
             builder: (context, update) => AlertDialog(
-              title: Text(rename ? 'Rename folder' : duplicate ? 'Duplicate folder' : 'Paste folder'),
+              title: MobileText(
+                rename
+                    ? 'Rename folder'
+                    : duplicate
+                    ? 'Duplicate folder'
+                    : 'Paste folder',
+              ),
               scrollable: true,
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (copy) ...[
-                    Text('From: /${selected.relativePath}'),
-                    Text('To folder: /$directory'),
+                    MobileText(
+                      'From: {path}',
+                      values: {'path': '/${selected.relativePath}'},
+                    ),
+                    MobileText(
+                      'To folder: {path}',
+                      values: {'path': '/$directory'},
+                    ),
                     const SizedBox(height: 12),
                   ],
                   TextFormField(
                     initialValue: name,
-                    decoration: InputDecoration(labelText: rename ? 'New folder name' : 'Copy folder name'),
+                    decoration: InputDecoration(
+                      labelText: mobileText(
+                        context,
+                        rename ? 'New folder name' : 'Copy folder name',
+                      ),
+                    ),
                     onChanged: (value) => update(() => name = value),
                   ),
                 ],
               ),
               actions: [
-                TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('Cancel')),
+                TextButton(
+                  onPressed: () => Navigator.of(dialog).pop(),
+                  child: const MobileText('Cancel'),
+                ),
                 FilledButton(
-                  onPressed: target(name) == null ? null : () => Navigator.of(dialog).pop(name),
-                  child: const Text('Review'),
+                  onPressed: target(name) == null
+                      ? null
+                      : () => Navigator.of(dialog).pop(name),
+                  child: const MobileText('Review'),
                 ),
               ],
             ),
@@ -2274,26 +2459,46 @@ class _WorkspaceDirectoryBrowserScreenState
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: Text(rename ? 'Confirm folder rename' : copy ? 'Confirm folder copy' : 'Move cut folder?'),
+          title: MobileText(
+            rename
+                ? 'Confirm folder rename'
+                : copy
+                ? 'Confirm folder copy'
+                : 'Move cut folder?',
+          ),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('From'),
+              const MobileText('From'),
               SelectableText('/${selected.relativePath}'),
               const SizedBox(height: 12),
-              const Text('To'),
+              const MobileText('To'),
               SelectableText('/$destination'),
               const SizedBox(height: 12),
-              Text(copy
-                  ? '${review.entryCount} entries · ${review.totalBytes} bytes · independent copy, no overwrite'
-                  : '${review.entryCount} entries · same filesystem, no overwrite'),
+              Text(
+                copy
+                    ? '${review.entryCount} entries · ${review.totalBytes} bytes · independent copy, no overwrite'
+                    : '${review.entryCount} entries · same filesystem, no overwrite',
+              ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(rename ? 'Rename' : copy ? 'Copy' : 'Move')),
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const MobileText('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: MobileText(
+                rename
+                    ? 'Rename'
+                    : copy
+                    ? 'Copy'
+                    : 'Move',
+              ),
+            ),
           ],
         ),
       );
@@ -2304,22 +2509,28 @@ class _WorkspaceDirectoryBrowserScreenState
       final receipt = copy
           ? await client.copyWorkspaceDirectory(review)
           : await client.relocateWorkspaceDirectory(review);
-      if (receipt != destination) throw StateError('Folder operation receipt did not match.');
+      if (receipt != destination) {
+        throw StateError('Folder operation receipt did not match.');
+      }
       if (!current()) return;
       _clearRelocatedClipboard(selected, rename: rename);
-      _copyNotice(copy ? 'Folder copied to $destination' : 'Folder moved to $destination');
+      _copyNotice(
+        copy ? 'Folder copied to $destination' : 'Folder moved to $destination',
+      );
     } on Object catch (error, trace) {
       _logger.warning('Folder operation not confirmed', error, trace);
       if (mounted && (attempted || identical(_copied, selected))) {
         _clearRelocatedClipboard(selected, rename: rename);
       }
-      _copyNotice(attempted
-          ? 'Folder operation not confirmed. Refresh before retrying.'
-          : 'Folder changed or destination unavailable. Select the folder again.');
+      _copyNotice(
+        attempted ? 'Folder operation not confirmed. Refresh before retrying.' : 'Folder changed or destination unavailable. Select the folder again.',
+      );
     } finally {
       _pasteDialogOpen = false;
       if (mounted) {
-        if (attempted && _directory == anchor && identical(client, _currentSource())) {
+        if (attempted &&
+            _directory == anchor &&
+            identical(client, _currentSource())) {
           await _load(reset: true);
         }
         if (mounted) setState(() => _copyBusy = false);
@@ -2356,7 +2567,9 @@ class _WorkspaceDirectoryBrowserScreenState
       await _pasteRegularFile(copied);
       return;
     }
-    if (copied is! _CopiedWorkspaceText || _copyBusy || _pasteDialogOpen) return;
+    if (copied is! _CopiedWorkspaceText || _copyBusy || _pasteDialogOpen) {
+      return;
+    }
     final client = copied.source;
     final directory = _directory;
     final generation = _generation;
@@ -2397,9 +2610,12 @@ class _WorkspaceDirectoryBrowserScreenState
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('From: /$sourcePath'),
+                MobileText('From: {path}', values: {'path': '/$sourcePath'}),
                 const SizedBox(height: 8),
-                Text('To folder: /$directory'),
+                MobileText(
+                  'To folder: {path}',
+                  values: {'path': '/$directory'},
+                ),
                 const SizedBox(height: 8),
                 Text(
                   copied.cut
@@ -2408,12 +2624,12 @@ class _WorkspaceDirectoryBrowserScreenState
                 ),
                 const SizedBox(height: 12),
                 if (copied.cut)
-                  Text('Filename: $sourceName')
+                  MobileText('Filename: {name}', values: {'name': sourceName})
                 else
                   TextFormField(
                     initialValue: name,
-                    decoration: const InputDecoration(
-                      labelText: 'Paste filename',
+                    decoration: InputDecoration(
+                      labelText: mobileText(context, 'Paste filename'),
                       border: OutlineInputBorder(),
                     ),
                     onChanged: (value) => update(() => name = value),
@@ -2423,13 +2639,13 @@ class _WorkspaceDirectoryBrowserScreenState
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 onPressed: validName(name)
                     ? () => Navigator.of(dialogContext).pop(name)
                     : null,
-                child: Text(copied.cut ? 'Move' : 'Paste'),
+                child: MobileText(copied.cut ? 'Move' : 'Paste'),
               ),
             ],
           ),
@@ -2732,7 +2948,9 @@ class _WorkspaceDirectoryBrowserScreenState
       final savedOffset = reset
           ? restoreOffset
           : (_scroll.hasClients ? _scroll.offset : 0.0);
-      if (cacheAllowed) _cache.recordDirectory(scope, client, items, savedOffset);
+      if (cacheAllowed) {
+        _cache.recordDirectory(scope, client, items, savedOffset);
+      }
       if (reset && requestedView.isDefault && !more) {
         filenameCache.record(scope.$3, items);
       }
@@ -2824,8 +3042,14 @@ class _WorkspaceDirectoryBrowserScreenState
         await _load(reset: true);
       }
       if (created != null && mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Folder created: $created')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: MobileText(
+              'Folder created: {path}',
+              values: {'path': created},
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _creatingFolder = false);
@@ -2935,13 +3159,28 @@ class _WorkspaceDirectoryBrowserScreenState
       await _openHostZip(roots, client, generation, fromSelection: true);
       return;
     }
-    final create = await showModalBottomSheet<bool>(context: context, useSafeArea: true,
-      showDragHandle: true, builder: (sheet) => Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: const Icon(Icons.folder_zip_outlined), title: const Text('Create ZIP on Host'),
-          subtitle: const Text('Save an archive in the workspace'), onTap: () => Navigator.of(sheet).pop(true)),
-        ListTile(leading: const Icon(Icons.file_download_outlined), title: const Text('Export ZIP to device'),
-          subtitle: const Text('Download and share a ZIP'), onTap: () => Navigator.of(sheet).pop(false)),
-      ]));
+    final create = await showModalBottomSheet<bool>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheet) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.folder_zip_outlined),
+            title: const MobileText('Create ZIP on Host'),
+            subtitle: const MobileText('Save an archive in the workspace'),
+            onTap: () => Navigator.of(sheet).pop(true),
+          ),
+          ListTile(
+            leading: const Icon(Icons.file_download_outlined),
+            title: const MobileText('Export ZIP to device'),
+            subtitle: const MobileText('Download and share a ZIP'),
+            onTap: () => Navigator.of(sheet).pop(false),
+          ),
+        ],
+      ),
+    );
     if (!mounted || create == null) return;
     if (create) {
       await _openHostZip(roots, client, generation, fromSelection: true);
@@ -2988,93 +3227,165 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   Future<void> _openZip(
-    List<MobileWorkspaceDirectoryEntry> entries, MobileRuntimeClient client,
-    int generation, {bool fromSelection = false}
-  ) async {
+    List<MobileWorkspaceDirectoryEntry> entries,
+    MobileRuntimeClient client,
+    int generation, {
+    bool fromSelection = false,
+  }) async {
     final anchor = _directory;
     final directory = _selectionParent(entries);
     final showHidden = _showHidden;
     final roots = List<MobileWorkspaceDirectoryEntry>.unmodifiable(entries);
-    bool current() => mounted && generation == _generation && _verified &&
-        anchor == _directory && showHidden == _showHidden &&
-        identical(client, _source) && identical(client, _currentSource()) &&
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        _verified &&
+        anchor == _directory &&
+        showHidden == _showHidden &&
+        identical(client, _source) &&
+        identical(client, _currentSource()) &&
         roots.every(_items.contains) &&
-        (!fromSelection || (_selecting && _selectedPaths.length == roots.length &&
-          roots.every((entry) => _selectedPaths.contains(entry.relativePath))));
-    if (!current() || !supportsWorkspaceFileHandoff ||
+        (!fromSelection ||
+            (_selecting &&
+                _selectedPaths.length == roots.length &&
+                roots.every(
+                  (entry) => _selectedPaths.contains(entry.relativePath),
+                )));
+    if (!current() ||
+        !supportsWorkspaceFileHandoff ||
         !client.supportsWorkspaceDirectoryBrowse ||
         !canZipWorkspaceSelection(directory, roots, showHidden)) {
       return;
     }
-    final selection = WorkspaceZipSelection(directory: directory, roots: roots, showHidden: showHidden);
+    final selection = WorkspaceZipSelection(
+      directory: directory,
+      roots: roots,
+      showHidden: showHidden,
+    );
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => WorkspaceFileExportScreen.zip(
-        hostId: widget.hostId, selection: selection, isCurrent: current,
-        list: (path, offset, limit, hidden) {
-          if (!current() || hidden != showHidden ||
-              (path != directory && !roots.any((root) => root.isDirectory &&
-                (path == root.relativePath || path.startsWith('${root.relativePath}/'))))) {
-            throw StateError('ZIP listing scope changed.');
-          }
-          return client.listWorkspaceDirectory(workspaceId: widget.workspaceId,
-            relativePath: path, offset: offset, limit: limit, showHidden: hidden);
-        },
-        read: (path, offset, length) {
-          if (!current() || !roots.any((root) => root.isDirectory
-              ? path.startsWith('${root.relativePath}/') : path == root.relativePath)) {
-            throw StateError('ZIP file scope changed.');
-          }
-          return client.readWorkspaceFile(workspaceId: widget.workspaceId,
-            relativePath: path, offset: offset, length: length);
-        },
-      )),
+      MaterialPageRoute(
+        builder: (_) => WorkspaceFileExportScreen.zip(
+          hostId: widget.hostId,
+          selection: selection,
+          isCurrent: current,
+          list: (path, offset, limit, hidden) {
+            if (!current() ||
+                hidden != showHidden ||
+                (path != directory &&
+                    !roots.any(
+                      (root) =>
+                          root.isDirectory &&
+                          (path == root.relativePath ||
+                              path.startsWith('${root.relativePath}/')),
+                    ))) {
+              throw StateError('ZIP listing scope changed.');
+            }
+            return client.listWorkspaceDirectory(
+              workspaceId: widget.workspaceId,
+              relativePath: path,
+              offset: offset,
+              limit: limit,
+              showHidden: hidden,
+            );
+          },
+          read: (path, offset, length) {
+            if (!current() ||
+                !roots.any(
+                  (root) => root.isDirectory
+                      ? path.startsWith('${root.relativePath}/')
+                      : path == root.relativePath,
+                )) {
+              throw StateError('ZIP file scope changed.');
+            }
+            return client.readWorkspaceFile(
+              workspaceId: widget.workspaceId,
+              relativePath: path,
+              offset: offset,
+              length: length,
+            );
+          },
+        ),
+      ),
     );
   }
 
   Future<void> _openExport(
-    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
+    MobileWorkspaceDirectoryEntry entry,
+    MobileRuntimeClient client,
+    int generation,
   ) async {
-    bool current() => mounted && generation == _generation && _verified &&
-        _items.contains(entry) && identical(client, _source) &&
-        identical(client, _currentSource()) && _directImageEntry(entry);
-    if (!current() || !supportsWorkspaceFileHandoff || !canExportWorkspaceEntry(entry)) return;
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        _verified &&
+        _items.contains(entry) &&
+        identical(client, _source) &&
+        identical(client, _currentSource()) &&
+        _directImageEntry(entry);
+    if (!current() ||
+        !supportsWorkspaceFileHandoff ||
+        !canExportWorkspaceEntry(entry)) {
+      return;
+    }
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => WorkspaceFileExportScreen(
-        hostId: widget.hostId, entry: entry, isCurrent: current,
-        read: (path, offset, length) {
-          if (!current() || path != entry.relativePath) {
-            throw StateError('File export scope changed.');
-          }
-          return client.readWorkspaceFile(
-            workspaceId: widget.workspaceId, relativePath: path, offset: offset, length: length,
-          );
-        },
-      )),
+      MaterialPageRoute(
+        builder: (_) => WorkspaceFileExportScreen(
+          hostId: widget.hostId,
+          entry: entry,
+          isCurrent: current,
+          read: (path, offset, length) {
+            if (!current() || path != entry.relativePath) {
+              throw StateError('File export scope changed.');
+            }
+            return client.readWorkspaceFile(
+              workspaceId: widget.workspaceId,
+              relativePath: path,
+              offset: offset,
+              length: length,
+            );
+          },
+        ),
+      ),
     );
   }
 
   Future<void> _openExplorerFile(MobileWorkspaceDirectoryEntry entry) async {
     final client = _source;
     final generation = _generation;
-    bool current() => mounted && generation == _generation && _verified &&
-        _items.contains(entry) && identical(client, _source) && identical(client, _currentSource());
-    if (current() && client != null && _directImageEntry(entry) &&
-        canInspectWorkspaceZip(entry) && client.supportsWorkspaceZip) {
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        _verified &&
+        _items.contains(entry) &&
+        identical(client, _source) &&
+        identical(client, _currentSource());
+    if (current() &&
+        client != null &&
+        _directImageEntry(entry) &&
+        canInspectWorkspaceZip(entry) &&
+        client.supportsWorkspaceZip) {
       var attempted = false;
       final directory = _directory;
       setState(() => _pasteDialogOpen = true);
       try {
         await Navigator.of(context).push<void>(
-          MaterialPageRoute(builder: (_) => WorkspaceZipPreviewScreen(
-            hostId: widget.hostId, workspaceId: widget.workspaceId,
-            entry: entry, client: client, isCurrent: current,
-            onExport: supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry)
-                ? () => _openExport(entry, client, generation) : null,
-            onMutationAttempted: () {
-              attempted = true;
-              _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
-            },
-          )),
+          MaterialPageRoute(
+            builder: (_) => WorkspaceZipPreviewScreen(
+              hostId: widget.hostId,
+              workspaceId: widget.workspaceId,
+              entry: entry,
+              client: client,
+              isCurrent: current,
+              onExport:
+                  supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry)
+                  ? () => _openExport(entry, client, generation)
+                  : null,
+              onMutationAttempted: () {
+                attempted = true;
+                _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+              },
+            ),
+          ),
         );
       } finally {
         if (mounted) {
@@ -3132,24 +3443,34 @@ class _WorkspaceDirectoryBrowserScreenState
       if (!entry.isDirectory) '${entry.sizeBytes} bytes',
       if (entry.modifiedAtMs case final timestamp?)
         if (_view.sort == MobileWorkspaceDirectorySort.modified)
-          MaterialLocalizations.of(context).formatShortDate(
-            DateTime.fromMillisecondsSinceEpoch(timestamp),
-          ),
+          MaterialLocalizations.of(context)
+              .formatShortDate(DateTime.fromMillisecondsSinceEpoch(timestamp)),
     ];
     return details.isEmpty ? null : details.join(' · ');
   }
 
-  Widget _entryMenu(MobileWorkspaceDirectoryEntry entry, bool verified) => IconButton(
-    tooltip: 'Actions for ${entry.name}',
-    icon: const Icon(Icons.more_vert),
-    onPressed: verified && !_loading && !_copyBusy && !_pasteDialogOpen
-        ? () => _entryActions(entry) : null,
-  );
+  Widget _entryMenu(MobileWorkspaceDirectoryEntry entry, bool verified) =>
+      IconButton(
+        tooltip: mobileText(context, 'Actions for {name}', {
+          'name': entry.name,
+        }),
+        icon: const Icon(Icons.more_vert),
+        onPressed: verified && !_loading && !_copyBusy && !_pasteDialogOpen
+            ? () => _entryActions(entry)
+            : null,
+      );
 
   Widget _listEntry(MobileWorkspaceDirectoryEntry entry, bool verified) {
-    final compact = _display == MobileExplorerDisplayMode.compact && !_selecting;
-    final details = _projectSearchActive ? entry.relativePath : compact ? null : _entryDetails(entry);
-    final icon = entry.isDirectory ? Icons.folder_outlined : workspaceFileIcon(entry.relativePath);
+    final compact =
+        _display == MobileExplorerDisplayMode.compact && !_selecting;
+    final details = _projectSearchActive
+        ? entry.relativePath
+        : compact
+        ? null
+        : _entryDetails(entry);
+    final icon = entry.isDirectory
+        ? Icons.folder_outlined
+        : workspaceFileIcon(entry.relativePath);
     return ListTile(
       key: ValueKey<String>(entry.relativePath),
       selected: _selecting && _selectedPaths.contains(entry.relativePath),
@@ -3158,83 +3479,135 @@ class _WorkspaceDirectoryBrowserScreenState
       leading: _selecting
           ? Checkbox(
               value: _selectedPaths.contains(entry.relativePath),
-              onChanged: verified && !_loading && !_copyBusy && !_pasteDialogOpen
-                  ? (_) => _toggleSelection(entry) : null,
-              semanticLabel: 'Select ${entry.name}',
+              onChanged:
+                  verified && !_loading && !_copyBusy && !_pasteDialogOpen
+                  ? (_) => _toggleSelection(entry)
+                  : null,
+              semanticLabel: mobileText(context, 'Select {name}', {
+                'name': entry.name,
+              }),
             )
           : Icon(icon),
       title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: details == null ? null : Text(details),
       trailing: _selecting ? Icon(icon) : _entryMenu(entry, verified),
       onLongPress: verified && !_loading && !_copyBusy && !_pasteDialogOpen
-          ? () => _selecting ? _toggleSelection(entry) : _entryActions(entry) : null,
+          ? () => _selecting ? _toggleSelection(entry) : _entryActions(entry)
+          : null,
       onTap: verified && !_copyBusy && !_pasteDialogOpen
-          ? () => _activateDirectoryEntry(entry) : null,
+          ? () => _activateDirectoryEntry(entry)
+          : null,
     );
   }
 
   bool _directImageEntry(MobileWorkspaceDirectoryEntry entry) =>
-      !entry.isDirectory && isSafeMobileWorkspaceFileName(entry.name) &&
+      !entry.isDirectory &&
+      isSafeMobileWorkspaceFileName(entry.name) &&
       entry.relativePath == _childPath(_entryParent(entry), entry.name) &&
       (!_projectSearchActive || _items.contains(entry)) &&
       validWorkspaceDirectoryPlace(entry.relativePath);
 
   Future<MobileWorkspaceFileRange> _readImageRange(
-    MobileRuntimeClient client, String path, int offset, int length,
+    MobileRuntimeClient client,
+    String path,
+    int offset,
+    int length,
   ) => client.readWorkspaceFile(
-    workspaceId: widget.workspaceId, relativePath: path, offset: offset, length: length,
+    workspaceId: widget.workspaceId,
+    relativePath: path,
+    offset: offset,
+    length: length,
   );
 
-  Future<MobileWorkspaceThumbnail?>? _gridThumbnail(MobileWorkspaceDirectoryEntry entry, bool verified) {
+  Future<MobileWorkspaceThumbnail?>? _gridThumbnail(
+    MobileWorkspaceDirectoryEntry entry,
+    bool verified,
+  ) {
     final client = _source;
-    if (!verified || client == null || !_directImageEntry(entry) ||
+    if (!verified ||
+        client == null ||
+        !_directImageEntry(entry) ||
         (!isWorkspaceRasterImage(entry.relativePath) &&
-         !(client.supportsWorkspaceMediaPreview && canRequestWorkspaceMediaPreview(entry, 192)))) {
+            !(client.supportsWorkspaceMediaPreview &&
+                canRequestWorkspaceMediaPreview(entry, 192)))) {
       return null;
     }
     final directory = _directory;
     final loader = _thumbnails ??= MobileWorkspaceThumbnailLoader(
-      read: (path, offset, length) => _readImageRange(client, path, offset, length),
+      read: (path, offset, length) =>
+          _readImageRange(client, path, offset, length),
       hostPreview: client.supportsWorkspaceImagePreview
-          ? (item, edge) => client.previewWorkspaceImage(workspaceId: widget.workspaceId, entry: item, maxEdge: edge)
+          ? (item, edge) => client.previewWorkspaceImage(
+              workspaceId: widget.workspaceId,
+              entry: item,
+              maxEdge: edge,
+            )
           : null,
       hostMediaPreview: client.supportsWorkspaceMediaPreview
-          ? (item, edge) => client.previewWorkspaceMedia(workspaceId: widget.workspaceId, entry: item, maxEdge: edge)
+          ? (item, edge) => client.previewWorkspaceMedia(
+              workspaceId: widget.workspaceId,
+              entry: item,
+              maxEdge: edge,
+            )
           : null,
-      isCurrent: () => mounted && _verified && directory == _directory &&
-          identical(client, _source) && identical(client, _currentSource()),
+      isCurrent: () =>
+          mounted &&
+          _verified &&
+          directory == _directory &&
+          identical(client, _source) &&
+          identical(client, _currentSource()),
     );
     return loader.request(entry);
   }
 
   Future<void> _openNestedGitScope(
-    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
+    MobileWorkspaceDirectoryEntry entry,
+    MobileRuntimeClient client,
+    int generation,
   ) async {
     final directory = _directory;
     final hidden = _showHidden;
-    bool current() => mounted && generation == _generation && _verified &&
-        directory == _directory && hidden == _showHidden && _items.contains(entry) &&
-        identical(client, _source) && identical(client, _currentSource());
-    if (!current() || _copyBusy || _pasteDialogOpen ||
-        !client.supportsNestedGitScope || !canInspectNestedGitRoot(entry)) {
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        _verified &&
+        directory == _directory &&
+        hidden == _showHidden &&
+        _items.contains(entry) &&
+        identical(client, _source) &&
+        identical(client, _currentSource());
+    if (!current() ||
+        _copyBusy ||
+        _pasteDialogOpen ||
+        !client.supportsNestedGitScope ||
+        !canInspectNestedGitRoot(entry)) {
       return;
     }
     setState(() => _pasteDialogOpen = true);
     try {
-      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => WorkspaceNestedGitScopeScreen(
-        hostId: widget.hostId, workspaceId: widget.workspaceId, workspaceName: widget.workspaceName,
-        gitRoot: entry.relativePath, client: client, isCurrent: current,
-        onVerified: (scope) {
-          if (current()) unawaited(_rememberNestedGit(scope.gitRoot));
-        },
-      )));
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceNestedGitScopeScreen(
+            hostId: widget.hostId,
+            workspaceId: widget.workspaceId,
+            workspaceName: widget.workspaceName,
+            gitRoot: entry.relativePath,
+            client: client,
+            isCurrent: current,
+            onVerified: (scope) {
+              if (current()) unawaited(_rememberNestedGit(scope.gitRoot));
+            },
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _pasteDialogOpen = false);
     }
   }
 
   Future<void> _rememberNestedGit(String path) async {
-    if (!validNestedGitPath(path) || !_placesAvailable ||
+    if (!validNestedGitPath(path) ||
+        !_placesAvailable ||
         _places.lastNestedGitRoot == path) {
       return;
     }
@@ -3242,89 +3615,150 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   Future<void> _openSavedNestedGitScope(
-    String path, MobileRuntimeClient client, int generation,
+    String path,
+    MobileRuntimeClient client,
+    int generation,
   ) async {
-    bool current() => mounted && _generation == generation && _verified &&
-        identical(client, _source) && identical(client, _currentSource());
-    if (!current() || _copyBusy || _pasteDialogOpen || _selecting ||
-        !client.supportsNestedGitScope || !validNestedGitPath(path)) {
+    bool current() =>
+        mounted &&
+        _generation == generation &&
+        _verified &&
+        identical(client, _source) &&
+        identical(client, _currentSource());
+    if (!current() ||
+        _copyBusy ||
+        _pasteDialogOpen ||
+        _selecting ||
+        !client.supportsNestedGitScope ||
+        !validNestedGitPath(path)) {
       return;
     }
     setState(() => _pasteDialogOpen = true);
     try {
-      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => WorkspaceNestedGitScopeScreen(
-        hostId: widget.hostId, workspaceId: widget.workspaceId, workspaceName: widget.workspaceName,
-        gitRoot: path, client: client, isCurrent: current,
-        onVerified: (scope) {
-          if (current()) unawaited(_rememberNestedGit(scope.gitRoot));
-        },
-      )));
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceNestedGitScopeScreen(
+            hostId: widget.hostId,
+            workspaceId: widget.workspaceId,
+            workspaceName: widget.workspaceName,
+            gitRoot: path,
+            client: client,
+            isCurrent: current,
+            onVerified: (scope) {
+              if (current()) unawaited(_rememberNestedGit(scope.gitRoot));
+            },
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _pasteDialogOpen = false);
     }
   }
 
   Future<void> _openDesktopNavigation(
-    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
+    MobileWorkspaceDirectoryEntry entry,
+    MobileRuntimeClient client,
+    int generation,
   ) async {
     final directory = _directory;
     final hidden = _showHidden;
-    bool current() => mounted && generation == _generation && _verified &&
-        directory == _directory && hidden == _showHidden && _items.contains(entry) &&
-        identical(client, _source) && identical(client, _currentSource());
-    if (!current() || _copyBusy || _pasteDialogOpen ||
-        !client.supportsDesktopNavigation || !canNavigateDesktopFile(entry)) {
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        _verified &&
+        directory == _directory &&
+        hidden == _showHidden &&
+        _items.contains(entry) &&
+        identical(client, _source) &&
+        identical(client, _currentSource());
+    if (!current() ||
+        _copyBusy ||
+        _pasteDialogOpen ||
+        !client.supportsDesktopNavigation ||
+        !canNavigateDesktopFile(entry)) {
       return;
     }
     setState(() => _pasteDialogOpen = true);
     try {
-      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => DesktopFileNavigationScreen(
-        hostId: widget.hostId, workspaceId: widget.workspaceId,
-        entry: entry, client: client, includeHidden: hidden, isCurrent: current,
-      )));
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => DesktopFileNavigationScreen(
+            hostId: widget.hostId,
+            workspaceId: widget.workspaceId,
+            entry: entry,
+            client: client,
+            includeHidden: hidden,
+            isCurrent: current,
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _pasteDialogOpen = false);
     }
   }
 
   Future<void> _copyAbsolutePath(
-    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
+    MobileWorkspaceDirectoryEntry entry,
+    MobileRuntimeClient client,
+    int generation,
   ) async {
     final directory = _directory;
     final hidden = _showHidden;
-    bool current() => mounted && generation == _generation && _verified &&
-        directory == _directory && hidden == _showHidden && _items.contains(entry) &&
-        identical(client, _source) && identical(client, _currentSource());
-    if (!current() || _copyBusy || _pasteDialogOpen || !client.supportsWorkspaceEntryDetails ||
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        _verified &&
+        directory == _directory &&
+        hidden == _showHidden &&
+        _items.contains(entry) &&
+        identical(client, _source) &&
+        identical(client, _currentSource());
+    if (!current() ||
+        _copyBusy ||
+        _pasteDialogOpen ||
+        !client.supportsWorkspaceEntryDetails ||
         !canInspectWorkspaceEntryDetails(entry)) {
       return;
     }
     setState(() => _copyBusy = true);
     try {
       final details = await client.inspectWorkspaceEntryDetails(
-        workspaceId: widget.workspaceId, entry: entry, includeHidden: hidden,
+        workspaceId: widget.workspaceId,
+        entry: entry,
+        includeHidden: hidden,
       );
-      if (!current() || details.relativePath != entry.relativePath ||
-          details.isDirectory != entry.isDirectory || details.includeHidden != hidden ||
+      if (!current() ||
+          details.relativePath != entry.relativePath ||
+          details.isDirectory != entry.isDirectory ||
+          details.includeHidden != hidden ||
           details.contents != null) {
         return;
       }
       await Clipboard.setData(ClipboardData(text: details.absolutePath));
       if (current()) _copyNotice('Full Host path copied');
     } on Object {
-      if (current()) _copyNotice('Host path unavailable. Refresh and try again.');
+      if (current()) {
+        _copyNotice('Host path unavailable. Refresh and try again.');
+      }
     } finally {
       if (mounted) setState(() => _copyBusy = false);
     }
   }
 
   Future<void> _showEntryDetails(
-    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
+    MobileWorkspaceDirectoryEntry entry,
+    MobileRuntimeClient client,
+    int generation,
   ) async {
     final hidden = _showHidden;
-    bool current() => mounted && generation == _generation && _verified &&
-        hidden == _showHidden && _items.contains(entry) &&
-        identical(client, _source) && identical(client, _currentSource());
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        _verified &&
+        hidden == _showHidden &&
+        _items.contains(entry) &&
+        identical(client, _source) &&
+        identical(client, _currentSource());
     if (!current()) return;
     _pasteDialogOpen = true;
     WorkspaceFileDetailsAction? action;
@@ -3333,37 +3767,66 @@ class _WorkspaceDirectoryBrowserScreenState
         context: context,
         builder: (_) => WorkspaceFileDetailsSheet(
           entry: entry,
-          loadHostDetails: client.supportsWorkspaceEntryDetails && canInspectWorkspaceEntryDetails(entry)
+          loadHostDetails:
+              client.supportsWorkspaceEntryDetails &&
+                  canInspectWorkspaceEntryDetails(entry)
               ? (calculateContents) {
-                  if (!current()) throw StateError('Entry details scope changed.');
+                  if (!current()) {
+                    throw StateError('Entry details scope changed.');
+                  }
                   return client.inspectWorkspaceEntryDetails(
-                    workspaceId: widget.workspaceId, entry: entry,
-                    includeHidden: hidden, calculateContents: calculateContents,
+                    workspaceId: widget.workspaceId,
+                    entry: entry,
+                    includeHidden: hidden,
+                    calculateContents: calculateContents,
                   );
-                } : null,
+                }
+              : null,
           includeHidden: hidden,
-          canExport: supportsWorkspaceFileHandoff && (entry.isDirectory
-              ? canZipWorkspaceSelection(_entryParent(entry), [entry], _showHidden)
-              : canExportWorkspaceEntry(entry) && _directImageEntry(entry)),
+          canExport:
+              supportsWorkspaceFileHandoff &&
+              (entry.isDirectory
+                  ? canZipWorkspaceSelection(_entryParent(entry), [
+                      entry,
+                    ], _showHidden)
+                  : canExportWorkspaceEntry(entry) && _directImageEntry(entry)),
           read: (path, offset, length) {
-            if (!current() || !_directImageEntry(entry) || path != entry.relativePath) {
+            if (!current() ||
+                !_directImageEntry(entry) ||
+                path != entry.relativePath) {
               throw StateError('File details scope changed.');
             }
             return _readImageRange(client, path, offset, length);
           },
           isCurrent: current,
-          hostPreview: client.supportsWorkspaceImagePreview ? (item, edge) {
-            if (!current() || !_directImageEntry(entry) || !identical(item, entry)) {
-              throw StateError('File details scope changed.');
-            }
-            return client.previewWorkspaceImage(workspaceId: widget.workspaceId, entry: entry, maxEdge: edge);
-          } : null,
-          hostMediaPreview: client.supportsWorkspaceMediaPreview ? (item, edge) {
-            if (!current() || !_directImageEntry(entry) || !identical(item, entry)) {
-              throw StateError('Media details scope changed.');
-            }
-            return client.previewWorkspaceMedia(workspaceId: widget.workspaceId, entry: entry, maxEdge: edge);
-          } : null,
+          hostPreview: client.supportsWorkspaceImagePreview
+              ? (item, edge) {
+                  if (!current() ||
+                      !_directImageEntry(entry) ||
+                      !identical(item, entry)) {
+                    throw StateError('File details scope changed.');
+                  }
+                  return client.previewWorkspaceImage(
+                    workspaceId: widget.workspaceId,
+                    entry: entry,
+                    maxEdge: edge,
+                  );
+                }
+              : null,
+          hostMediaPreview: client.supportsWorkspaceMediaPreview
+              ? (item, edge) {
+                  if (!current() ||
+                      !_directImageEntry(entry) ||
+                      !identical(item, entry)) {
+                    throw StateError('Media details scope changed.');
+                  }
+                  return client.previewWorkspaceMedia(
+                    workspaceId: widget.workspaceId,
+                    entry: entry,
+                    maxEdge: edge,
+                  );
+                }
+              : null,
           thumbnail: _thumbnails?.cached(entry),
         ),
       );
@@ -3428,35 +3891,70 @@ class _WorkspaceDirectoryBrowserScreenState
                           ? Icon(icon, size: 40)
                           : Image.memory(
                               result.bytes,
-                              key: ValueKey('directory-thumbnail:${entry.relativePath}'),
+                              key: ValueKey(
+                                'directory-thumbnail:${entry.relativePath}',
+                              ),
                               fit: BoxFit.contain,
                               errorBuilder: (_, _, _) => Icon(icon, size: 40),
                             );
                       if (result?.media == null) return image;
-                      return Stack(fit: StackFit.expand, children: [
-                        image,
-                        if (result!.hasImage)
-                          const Center(child: Icon(Icons.play_circle_fill,
-                              size: 28, color: Colors.white70)),
-                        if (duration != null)
-                          Align(alignment: Alignment.bottomRight, child: Container(
-                            margin: const EdgeInsets.all(3),
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                            decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(4)),
-                            child: Text(formatWorkspaceMediaDuration(duration),
-                                key: ValueKey('directory-duration:${entry.relativePath}'),
-                                style: const TextStyle(color: Colors.white, fontSize: 11)),
-                          )),
-                      ]);
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          image,
+                          if (result!.hasImage)
+                            const Center(
+                              child: Icon(
+                                Icons.play_circle_fill,
+                                size: 28,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          if (duration != null)
+                            Align(
+                              alignment: Alignment.bottomRight,
+                              child: Container(
+                                margin: const EdgeInsets.all(3),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black87,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  formatWorkspaceMediaDuration(duration),
+                                  key: ValueKey(
+                                    'directory-duration:${entry.relativePath}',
+                                  ),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
                     },
                   ),
                 ),
               SizedBox(
                 height: 44 * MediaQuery.textScalerOf(context).scale(1),
-                child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                child: Text(
+                  entry.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              Text(details ?? (entry.isDirectory ? 'Folder' : ''), maxLines: 1,
-                  overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                details ??
+                    (entry.isDirectory ? mobileText(context, 'Folder') : ''),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ],
           ),
         ),
@@ -3551,22 +4049,27 @@ class _WorkspaceDirectoryBrowserScreenState
           automaticallyImplyLeading: !embedded,
           title: Text(
             _selecting
-                ? '${_selectedPaths.length} selected'
-                : searching ? 'Workspace files'
+                ? mobileText(context, '{count} selected', {
+                    'count': _selectedPaths.length,
+                  })
+                : searching
+                ? mobileText(context, 'Workspace files')
                 : _directory.isEmpty
-                    ? widget.workspaceName
-                    : _directory.split('/').last,
+                ? widget.workspaceName
+                : _directory.split('/').last,
             overflow: TextOverflow.ellipsis,
           ),
           leading: _selecting
               ? IconButton(
-                  tooltip: 'Exit selection',
-                  onPressed: _copyBusy || _pasteDialogOpen ? null : _exitSelection,
+                  tooltip: mobileText(context, 'Exit selection'),
+                  onPressed: _copyBusy || _pasteDialogOpen
+                      ? null
+                      : _exitSelection,
                   icon: const Icon(Icons.close),
                 )
               : !searching && _directory.isNotEmpty
               ? IconButton(
-                  tooltip: 'Parent folder',
+                  tooltip: mobileText(context, 'Parent folder'),
                   onPressed: _copyBusy ? null : () => _navigate(_parent),
                   icon: const Icon(Icons.arrow_upward),
                 )
@@ -3574,102 +4077,130 @@ class _WorkspaceDirectoryBrowserScreenState
           actions: <Widget>[
             if (_selecting)
               IconButton(
-                tooltip: 'Select loaded items',
-                onPressed: verified && !_loading && !_copyBusy && !_pasteDialogOpen ? _selectLoadedItems : null,
+                tooltip: mobileText(context, 'Select loaded items'),
+                onPressed:
+                    verified && !_loading && !_copyBusy && !_pasteDialogOpen
+                    ? _selectLoadedItems
+                    : null,
                 icon: const Icon(Icons.select_all),
               )
             else ...[
               IconButton(
-                tooltip: 'Sort and filter',
-                onPressed: _placesReady && client != null && !_loading && !_copyBusy && !_pasteDialogOpen && !searching
-                    ? _openViewOptions : null,
+                tooltip: mobileText(context, 'Sort and filter'),
+                onPressed:
+                    _placesReady &&
+                        client != null &&
+                        !_loading &&
+                        !_copyBusy &&
+                        !_pasteDialogOpen &&
+                        !searching
+                    ? _openViewOptions
+                    : null,
                 icon: Icon(_view.isDefault ? Icons.sort : Icons.filter_list),
               ),
               IconButton(
-                tooltip: 'Folder places',
-                onPressed: !_placesReady || _loading || _copyBusy || _pasteDialogOpen || _changingFavorite
-                    ? null : searching ? null : _openFolderPlaces,
+                tooltip: mobileText(context, 'Folder places'),
+                onPressed:
+                    !_placesReady ||
+                        _loading ||
+                        _copyBusy ||
+                        _pasteDialogOpen ||
+                        _changingFavorite
+                    ? null
+                    : searching
+                    ? null
+                    : _openFolderPlaces,
                 icon: const Icon(Icons.bookmarks_outlined),
               ),
               IconButton(
-                tooltip: 'Select items',
-                onPressed: verified && !_loading && !_copyBusy && !_pasteDialogOpen && items.isNotEmpty
-                    ? () => _beginSelection() : null,
+                tooltip: mobileText(context, 'Select items'),
+                onPressed:
+                    verified &&
+                        !_loading &&
+                        !_copyBusy &&
+                        !_pasteDialogOpen &&
+                        items.isNotEmpty
+                    ? () => _beginSelection()
+                    : null,
                 icon: const Icon(Icons.checklist),
               ),
-            PopupMenuButton<_DirectoryAction>(
-              tooltip: 'Folder actions',
-              enabled: _placesReady && !_copyBusy && !_pasteDialogOpen && !pendingName,
-              onSelected: _directoryAction,
-              itemBuilder: (_) => [
-                if (copied != null && canCreate)
-                  const PopupMenuItem(
-                    value: _DirectoryAction.createText,
+              PopupMenuButton<_DirectoryAction>(
+                tooltip: mobileText(context, 'Folder actions'),
+                enabled:
+                    _placesReady &&
+                    !_copyBusy &&
+                    !_pasteDialogOpen &&
+                    !pendingName,
+                onSelected: _directoryAction,
+                itemBuilder: (_) => [
+                  if (copied != null && canCreate)
+                    const PopupMenuItem(
+                      value: _DirectoryAction.createText,
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(Icons.note_add_outlined),
+                        title: MobileText('New text file'),
+                      ),
+                    ),
+                  if (canCreateFolder)
+                    PopupMenuItem(
+                      value: _DirectoryAction.createFolder,
+                      enabled: !_loading && !_creatingFolder,
+                      child: const ListTile(
+                        dense: true,
+                        leading: Icon(Icons.create_new_folder_outlined),
+                        title: MobileText('New folder'),
+                      ),
+                    ),
+                  if (canUpload)
+                    PopupMenuItem(
+                      value: _DirectoryAction.upload,
+                      enabled: !_loading && !_copyBusy,
+                      child: const ListTile(
+                        dense: true,
+                        leading: Icon(Icons.upload_file_outlined),
+                        title: MobileText('Upload from device'),
+                      ),
+                    ),
+                  PopupMenuItem(
+                    value: _DirectoryAction.hidden,
                     child: ListTile(
                       dense: true,
-                      leading: Icon(Icons.note_add_outlined),
-                      title: Text('New text file'),
+                      leading: Icon(
+                        _showHidden ? Icons.visibility : Icons.visibility_off,
+                      ),
+                      title: MobileText(
+                        _showHidden ? 'Hide hidden files' : 'Show hidden files',
+                      ),
                     ),
                   ),
-                if (canCreateFolder)
-                  PopupMenuItem(
-                    value: _DirectoryAction.createFolder,
-                    enabled: !_loading && !_creatingFolder,
-                    child: const ListTile(
-                      dense: true,
-                      leading: Icon(Icons.create_new_folder_outlined),
-                      title: Text('New folder'),
-                    ),
-                  ),
-                if (canUpload)
-                  PopupMenuItem(
-                    value: _DirectoryAction.upload,
-                    enabled: !_loading && !_copyBusy,
-                    child: const ListTile(
-                      dense: true,
-                      leading: Icon(Icons.upload_file_outlined),
-                      title: Text('Upload from device'),
-                    ),
-                  ),
-                PopupMenuItem(
-                  value: _DirectoryAction.hidden,
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(
-                      _showHidden ? Icons.visibility : Icons.visibility_off,
-                    ),
-                    title: Text(
-                      _showHidden ? 'Hide hidden files' : 'Show hidden files',
-                    ),
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: _DirectoryAction.refresh,
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(Icons.refresh),
-                    title: Text('Refresh Folder'),
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: _DirectoryAction.close,
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(Icons.close),
-                    title: Text('Close file browser'),
-                  ),
-                ),
-                if (canTrash)
                   const PopupMenuItem(
-                    value: _DirectoryAction.recovery,
+                    value: _DirectoryAction.refresh,
                     child: ListTile(
                       dense: true,
-                      leading: Icon(Icons.restore_from_trash_outlined),
-                      title: Text('Recoverable files'),
+                      leading: Icon(Icons.refresh),
+                      title: MobileText('Refresh Folder'),
                     ),
                   ),
-              ],
-            ),
+                  const PopupMenuItem(
+                    value: _DirectoryAction.close,
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.close),
+                      title: MobileText('Close file browser'),
+                    ),
+                  ),
+                  if (canTrash)
+                    const PopupMenuItem(
+                      value: _DirectoryAction.recovery,
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(Icons.restore_from_trash_outlined),
+                        title: MobileText('Recoverable files'),
+                      ),
+                    ),
+                ],
+              ),
             ],
           ],
         ),
@@ -3683,47 +4214,67 @@ class _WorkspaceDirectoryBrowserScreenState
                   child: TextField(
                     key: const ValueKey('directory-inline-name-filter'),
                     controller: _nameFilter,
-                    enabled: _placesReady && client?.supportsWorkspaceDirectoryBrowse == true &&
-                        !_copyBusy && !_pasteDialogOpen && !_showingActions,
+                    enabled:
+                        _placesReady &&
+                        client?.supportsWorkspaceDirectoryBrowse == true &&
+                        !_copyBusy &&
+                        !_pasteDialogOpen &&
+                        !_showingActions,
                     textInputAction: TextInputAction.done,
                     onChanged: _changeNameFilter,
                     decoration: InputDecoration(
                       isDense: true,
                       border: const OutlineInputBorder(),
                       prefixIcon: const Icon(Icons.search, size: 20),
-                      hintText: 'Search workspace filenames',
-                      errorText: validName ? null : 'Invalid filename search',
-                      suffixIcon: _nameFilter.text.isEmpty ? null : IconButton(
-                        tooltip: 'Clear filename filter',
-                        onPressed: _copyBusy || _pasteDialogOpen || _showingActions ? null : () {
-                          _nameFilter.clear();
-                          _changeNameFilter('');
-                        },
-                        icon: const Icon(Icons.close, size: 18),
+                      hintText: mobileText(
+                        context,
+                        'Search workspace filenames',
                       ),
+                      errorText: validName
+                          ? null
+                          : mobileText(context, 'Invalid filename search'),
+                      suffixIcon: _nameFilter.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: mobileText(
+                                context,
+                                'Clear filename filter',
+                              ),
+                              onPressed:
+                                  _copyBusy ||
+                                      _pasteDialogOpen ||
+                                      _showingActions
+                                  ? null
+                                  : () {
+                                      _nameFilter.clear();
+                                      _changeNameFilter('');
+                                    },
+                              icon: const Icon(Icons.close, size: 18),
+                            ),
                     ),
                   ),
                 ),
               if (!_selecting && !searching && !embedded && canSearchContent)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    // Workspace filenames are searched in the inline field.
-                    if (!embedded && canSearchContent)
-                      OutlinedButton.icon(
-                        key: const ValueKey('directory-content-search'),
-                        onPressed: !_placesReady || client == null || _copyBusy
-                            ? null
-                            : _contentSearch,
-                        icon: const Icon(Icons.search, size: 18),
-                        label: const Text('Find text'),
-                      ),
-                  ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      // Workspace filenames are searched in the inline field.
+                      if (!embedded && canSearchContent)
+                        OutlinedButton.icon(
+                          key: const ValueKey('directory-content-search'),
+                          onPressed:
+                              !_placesReady || client == null || _copyBusy
+                              ? null
+                              : _contentSearch,
+                          icon: const Icon(Icons.search, size: 18),
+                          label: const MobileText('Find text'),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
               if (!_selecting && !searching)
                 Row(
                   children: [
@@ -3733,15 +4284,30 @@ class _WorkspaceDirectoryBrowserScreenState
                         onNavigate: _navigate,
                       ),
                     ),
-                    if (_placesReady && _placesAvailable && _directory.isNotEmpty &&
+                    if (_placesReady &&
+                        _placesAvailable &&
+                        _directory.isNotEmpty &&
                         validWorkspaceDirectoryPlace(_directory))
                       IconButton(
-                        tooltip: _places.favorites.contains(_directory)
-                            ? 'Remove current folder from favorites'
-                            : 'Add current folder to favorites',
-                        icon: Icon(_places.favorites.contains(_directory) ? Icons.star : Icons.star_border),
-                        onPressed: verified && !_loading && !_copyBusy && !_pasteDialogOpen && !_changingFavorite
-                            ? _toggleFolderFavorite : null,
+                        tooltip: mobileText(
+                          context,
+                          _places.favorites.contains(_directory)
+                              ? 'Remove current folder from favorites'
+                              : 'Add current folder to favorites',
+                        ),
+                        icon: Icon(
+                          _places.favorites.contains(_directory)
+                              ? Icons.star
+                              : Icons.star_border,
+                        ),
+                        onPressed:
+                            verified &&
+                                !_loading &&
+                                !_copyBusy &&
+                                !_pasteDialogOpen &&
+                                !_changingFavorite
+                            ? _toggleFolderFavorite
+                            : null,
                       ),
                   ],
                 ),
@@ -3754,26 +4320,47 @@ class _WorkspaceDirectoryBrowserScreenState
                     children: [
                       Expanded(
                         child: Text(
-                          '${directorySortLabel(_view.sort)} ${_view.descending ? '↓' : '↑'}'
-                          '${_view.hasFilter ? ' · Filtered' : ''}',
+                          '${mobileText(context, directorySortLabel(_view.sort))} ${_view.descending ? '↓' : '↑'}'
+                          '${_view.hasFilter ? ' · ${mobileText(context, 'Filtered')}' : ''}',
                           key: const ValueKey('directory-view-summary'),
-                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       if (_view.hasFilter)
                         TextButton(
-                          onPressed: _loading || _copyBusy || _pasteDialogOpen || pendingName ? null : _clearFolderFilter,
-                          child: const Text('Clear filter'),
+                          onPressed:
+                              _loading ||
+                                  _copyBusy ||
+                                  _pasteDialogOpen ||
+                                  pendingName
+                              ? null
+                              : _clearFolderFilter,
+                          child: const MobileText('Clear filter'),
                         ),
                     ],
                   ),
                 ),
               if (searching && !_selecting && !pendingName)
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
                   child: Text(
-                    showPreview ? 'Checking cached matches…' :
-                        '${items.length} matches${_loading || _searchPageLoading ? ' · searching workspace' : _hasMore ? ' · more results available' : ''}${(_filenameSearch?.cachedDirectories ?? 0) > 0 ? ' · recent cache' : ''}',
+                    showPreview
+                        ? mobileText(context, 'Checking cached matches…')
+                        : mobileText(context, '{count} matches', {
+                                'count': items.length,
+                              }) +
+                              (_loading || _searchPageLoading
+                                  ? ' · ${mobileText(context, 'searching workspace')}'
+                                  : _hasMore
+                                  ? ' · ${mobileText(context, 'more results available')}'
+                                  : '') +
+                              ((_filenameSearch?.cachedDirectories ?? 0) > 0
+                                  ? ' · ${mobileText(context, 'recent cache')}'
+                                  : ''),
                     key: const ValueKey('workspace-filename-search-summary'),
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
@@ -3786,8 +4373,9 @@ class _WorkspaceDirectoryBrowserScreenState
               if ((_loading && items.isNotEmpty && !verified) || showPreview)
                 Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text(
-                    showPreview ? 'Checking cached filenames · Read-only'
+                  child: MobileText(
+                    showPreview
+                        ? 'Checking cached filenames · Read-only'
                         : 'Checking folder… · Cached read-only list',
                     key: const ValueKey('mobile-folder-cache-verifying'),
                     style: Theme.of(context).textTheme.labelSmall,
@@ -3859,14 +4447,24 @@ class _WorkspaceDirectoryBrowserScreenState
                       }
                       if (sameSource && _verified && _hasMore) {
                         return ListTile(
-                          title: Text(searching ? 'Continue searching' : 'Load more files'),
+                          title: MobileText(
+                            searching
+                                ? 'Continue searching'
+                                : 'Load more files',
+                          ),
                           leading: const Icon(Icons.expand_more),
                           onTap: () => _load(reset: false),
                         );
                       }
                       if (verified && items.isEmpty) {
                         return ListTile(
-                          title: Text(searching ? 'No matching filenames' : _view.hasFilter ? 'No items match the filter' : 'This folder is empty'),
+                          title: MobileText(
+                            searching
+                                ? 'No matching filenames'
+                                : _view.hasFilter
+                                ? 'No items match the filter'
+                                : 'This folder is empty',
+                          ),
                         );
                       }
                       return const SizedBox.shrink();
@@ -3889,12 +4487,30 @@ class _WorkspaceDirectoryBrowserScreenState
                       Expanded(
                         child: Tooltip(
                           message: copied is _BatchClipboard
-                              ? copied.entries.map((entry) => entry.relativePath).join('\n')
+                              ? copied.entries
+                                    .map((entry) => entry.relativePath)
+                                    .join('\n')
                               : copied.relativePath,
                           child: Text(
                             copied is _BatchClipboard
-                                ? '${copied.cut ? 'Cut' : 'Copied'}: ${copied.entries.length} items'
-                                : '${copied.cut ? 'Cut' : 'Copied'}: ${copied.relativePath.split('/').last}',
+                                ? mobileText(
+                                    context,
+                                    '{action}: {count} items',
+                                    {
+                                      'action': mobileText(
+                                        context,
+                                        copied.cut ? 'Cut' : 'Copied',
+                                      ),
+                                      'count': copied.entries.length,
+                                    },
+                                  )
+                                : mobileText(context, '{action}: {name}', {
+                                    'action': mobileText(
+                                      context,
+                                      copied.cut ? 'Cut' : 'Copied',
+                                    ),
+                                    'name': copied.relativePath.split('/').last,
+                                  }),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             key: const ValueKey('workspace-copy-source'),
@@ -3902,28 +4518,41 @@ class _WorkspaceDirectoryBrowserScreenState
                         ),
                       ),
                       IconButton(
-                        tooltip: copied is _BatchClipboard ? 'Clear batch clipboard' : copied.cut
-                            ? (copied is _FolderSelection ? 'Clear cut folder' : 'Clear cut file')
-                            : (copied is _FolderSelection ? 'Clear copied folder' : 'Clear copied file'),
+                        tooltip: mobileText(
+                          context,
+                          copied is _BatchClipboard
+                              ? 'Clear batch clipboard'
+                              : copied.cut
+                              ? (copied is _FolderSelection
+                                    ? 'Clear cut folder'
+                                    : 'Clear cut file')
+                              : (copied is _FolderSelection
+                                    ? 'Clear copied folder'
+                                    : 'Clear copied file'),
+                        ),
                         onPressed: _copyBusy
                             ? null
                             : () => setState(() => _copied = null),
                         icon: const Icon(Icons.close),
                       ),
                       Tooltip(
-                        message: copied.cut && !copied.canPasteInto(_directory)
-                            ? 'Choose a different destination folder'
-                            : 'Paste into this folder',
+                        message: mobileText(
+                          context,
+                          copied.cut && !copied.canPasteInto(_directory)
+                              ? 'Choose a different destination folder'
+                              : 'Paste into this folder',
+                        ),
                         child: FilledButton.icon(
                           onPressed:
                               verified &&
-                                  !searching && copied.canPasteInto(_directory) &&
+                                  !searching &&
+                                  copied.canPasteInto(_directory) &&
                                   !_loading &&
                                   !_copyBusy
                               ? _pasteTextFile
                               : null,
                           icon: const Icon(Icons.content_paste, size: 18),
-                          label: const Text('Paste here'),
+                          label: const MobileText('Paste here'),
                         ),
                       ),
                     ],
@@ -3938,7 +4567,7 @@ class _WorkspaceDirectoryBrowserScreenState
                   child: FilledButton.icon(
                     onPressed: _loading || _copyBusy ? null : _createTextFile,
                     icon: const Icon(Icons.note_add_outlined),
-                    label: const Text('New text file'),
+                    label: const MobileText('New text file'),
                   ),
                 ),
               )

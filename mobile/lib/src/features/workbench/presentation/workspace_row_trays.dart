@@ -66,9 +66,9 @@ class const _WorkspaceActionTray({
     if (childCount > 0 && onToggleChildren != null) {
       items.add(
         Tooltip(
-          message: childrenCollapsed
+          message: mobileText(context, childrenCollapsed
               ? 'Show Child Workspaces'
-              : 'Hide Child Workspaces',
+              : 'Hide Child Workspaces'),
           child: InkWell(
             onTap: onToggleChildren,
             borderRadius: .circular(AleraTokens.radiusSm),
@@ -176,7 +176,7 @@ class const _AgentPresenceRow({
               Padding(
                 padding: const EdgeInsets.only(left: AleraTokens.space4),
                 child: AleraIconButton(
-                  tooltip: 'Close Terminal',
+                  tooltip: mobileText(context, 'Close Terminal'),
                   onPressed: onClose,
                   icon: AleraIcons.close,
                   iconSize: 12,

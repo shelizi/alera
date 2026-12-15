@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_view_sheet.dart';
+
 import 'dart:io';
 
 import 'package:alera_mobile/src/app/alera_mobile_app.dart';
@@ -21,6 +24,44 @@ import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
 
 void main() {
+  testWidgets(
+    'folder view options follow all four languages without changing selected mode',
+    (tester) async {
+      final locale = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(locale.dispose);
+      final sheet = WorkspaceDirectoryViewSheet(
+        view: const MobileWorkspaceDirectoryView(),
+        display: MobileExplorerDisplayMode.grid,
+        supportsView: true,
+      );
+      await tester.pumpWidget(
+        ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, value, _) => MaterialApp(
+            locale: value,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(body: sheet),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final (language, title, display) in [
+        (const Locale('en'), 'Folder view', 'Grid'),
+        (const Locale('zh', 'TW'), '資料夾檢視', '格狀'),
+        (const Locale('zh', 'CN'), '文件夹视图', '网格'),
+        (const Locale('ja', 'JP'), 'フォルダー表示', 'グリッド'),
+      ]) {
+        locale.value = language;
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsOneWidget);
+        expect(find.text(display), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
@@ -107,6 +148,16 @@ void main() {
       'lib/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart',
       'lib/src/features/workbench/presentation/mobile_hosted_review_comment_dialog.dart',
       'lib/src/features/workbench/presentation/mobile_hosted_review_task_body.dart',
+      'lib/src/features/workbench/presentation/runtime_workspaces_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_row_widgets.dart',
+      'lib/src/features/workbench/presentation/workspace_row_trays.dart',
+      'lib/src/features/workbench/presentation/workspace_view_options_sheet.dart',
+      'lib/src/features/workbench/presentation/workspace_directory_browser_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_directory_view_sheet.dart',
+      'lib/src/features/workbench/presentation/workspace_directory_places_sheet.dart',
+      'lib/src/features/workbench/presentation/workspace_content_search_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_search_history_sheet.dart',
+      'lib/src/features/workbench/presentation/workspace_search_result_browser.dart',
     ];
     final call = RegExp(
       r"MobileText\(\s*'([^']+)'|mobileText\(\s*context,\s*'([^']+)'",

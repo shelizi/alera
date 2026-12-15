@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 import 'dart:collection';
 
@@ -429,7 +431,9 @@ class _WorkspaceContentSearchScreenState
       _logger.warning('Search history write failed: ${error.runtimeType}');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not save local search history.')),
+          const SnackBar(
+            content: MobileText('Could not save local search history.'),
+          ),
         );
       }
     }
@@ -470,7 +474,9 @@ class _WorkspaceContentSearchScreenState
       _logger.warning('Search history read failed: ${error.runtimeType}');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open local search history.')),
+          const SnackBar(
+            content: MobileText('Could not open local search history.'),
+          ),
         );
       }
     } finally {
@@ -661,7 +667,9 @@ class _WorkspaceContentSearchScreenState
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open the selected file.')),
+          const SnackBar(
+            content: MobileText('Could not open the selected file.'),
+          ),
         );
       }
     } finally {
@@ -680,11 +688,11 @@ class _WorkspaceContentSearchScreenState
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: WorkspacePanelScope.maybeOf(context) == null,
-        title: const Text('Search in workspace'),
+        title: const MobileText('Search in workspace'),
         actions: [
           if (widget.historyRepository != null)
             IconButton(
-              tooltip: 'Search history',
+              tooltip: mobileText(context, 'Search history'),
               icon: const Icon(Icons.history),
               onPressed: _loading || _opening ? null : _showHistory,
             ),
@@ -692,12 +700,12 @@ class _WorkspaceContentSearchScreenState
               result != null &&
               result.items.isNotEmpty)
             IconButton(
-              tooltip: 'Preview replacements',
+              tooltip: mobileText(context, 'Preview replacements'),
               icon: const Icon(Icons.find_replace),
               onPressed: _opening || _loading ? null : _replacePreview,
             ),
           IconButton(
-            tooltip: 'Quick Open File',
+            tooltip: mobileText(context, 'Quick Open File'),
             icon: const Icon(Icons.insert_drive_file_outlined),
             onPressed: _opening ? null : () => _open(widget.quickOpen),
           ),
@@ -711,7 +719,7 @@ class _WorkspaceContentSearchScreenState
                 child: Row(
                   children: [
                     IconButton(
-                      tooltip: 'Previous match',
+                      tooltip: mobileText(context, 'Previous match'),
                       icon: const Icon(Icons.keyboard_arrow_up),
                       onPressed:
                           !_opening && !_loading && (_selectedHit ?? 0) > 0
@@ -720,7 +728,10 @@ class _WorkspaceContentSearchScreenState
                     ),
                     Expanded(
                       child: Text(
-                        'Match ${_selectedHit == null ? 0 : _selectedHit! + 1} / ${result.items.length} loaded',
+                        mobileText(context, 'Match {index} / {total} loaded', {
+                          'index': _selectedHit == null ? 0 : _selectedHit! + 1,
+                          'total': result.items.length,
+                        }),
                         key: const ValueKey('workspace-content-match-position'),
                         textAlign: TextAlign.center,
                         maxLines: 1,
@@ -728,7 +739,7 @@ class _WorkspaceContentSearchScreenState
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Next match',
+                      tooltip: mobileText(context, 'Next match'),
                       icon: const Icon(Icons.keyboard_arrow_down),
                       onPressed:
                           !_opening &&
@@ -767,12 +778,18 @@ class _WorkspaceContentSearchScreenState
                             LengthLimitingTextInputFormatter(256),
                           ],
                           decoration: InputDecoration(
-                            hintText: 'Find text across files',
+                            hintText: mobileText(
+                              context,
+                              'Find text across files',
+                            ),
                             prefixIcon: const Icon(Icons.search),
                             suffixIcon: _query.text.isEmpty
                                 ? null
                                 : IconButton(
-                                    tooltip: 'Clear text search',
+                                    tooltip: mobileText(
+                                      context,
+                                      'Clear text search',
+                                    ),
                                     icon: const Icon(Icons.close),
                                     onPressed: () {
                                       _query.clear();
@@ -784,7 +801,7 @@ class _WorkspaceContentSearchScreenState
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Match case',
+                        tooltip: mobileText(context, 'Match case'),
                         isSelected: _caseSensitive,
                         icon: const Icon(Icons.text_fields),
                         onPressed: () {
@@ -794,12 +811,15 @@ class _WorkspaceContentSearchScreenState
                       ),
                       if (_paged && (_session != null || _loading) && !_stopped)
                         IconButton(
-                          tooltip: 'Cancel workspace search',
+                          tooltip: mobileText(
+                            context,
+                            'Cancel workspace search',
+                          ),
                           icon: const Icon(Icons.stop_circle_outlined),
                           onPressed: () => _stop(clear: false),
                         ),
                       IconButton(
-                        tooltip: 'Search workspace',
+                        tooltip: mobileText(context, 'Search workspace'),
                         icon: const Icon(Icons.arrow_forward),
                         onPressed: _loading || !_validQuery ? null : _run,
                       ),
@@ -819,7 +839,7 @@ class _WorkspaceContentSearchScreenState
                           runSpacing: 4,
                           children: [
                             FilterChip(
-                              label: const Text('Regex (.*)'),
+                              label: const MobileText('Regex (.*)'),
                               selected: _regex,
                               onSelected: (value) {
                                 _regex = value;
@@ -827,7 +847,7 @@ class _WorkspaceContentSearchScreenState
                               },
                             ),
                             FilterChip(
-                              label: const Text('Whole word'),
+                              label: const MobileText('Whole word'),
                               selected: _wholeWord,
                               onSelected: (value) {
                                 _wholeWord = value;
@@ -835,7 +855,7 @@ class _WorkspaceContentSearchScreenState
                               },
                             ),
                             FilterChip(
-                              label: Text(
+                              label: MobileText(
                                 _include.text.isNotEmpty ||
                                         _exclude.text.isNotEmpty
                                     ? 'Path filters (active)'
@@ -855,8 +875,11 @@ class _WorkspaceContentSearchScreenState
                             inputFormatters: [
                               LengthLimitingTextInputFormatter(1024),
                             ],
-                            decoration: const InputDecoration(
-                              labelText: 'Files to include',
+                            decoration: InputDecoration(
+                              labelText: mobileText(
+                                context,
+                                'Files to include',
+                              ),
                               hintText: '*.rs, src/**',
                             ),
                             onChanged: (_) => _invalidate(),
@@ -868,27 +891,30 @@ class _WorkspaceContentSearchScreenState
                             inputFormatters: [
                               LengthLimitingTextInputFormatter(1024),
                             ],
-                            decoration: const InputDecoration(
-                              labelText: 'Files to exclude',
+                            decoration: InputDecoration(
+                              labelText: mobileText(
+                                context,
+                                'Files to exclude',
+                              ),
                               hintText: '**/generated/**, *.lock',
                             ),
                             onChanged: (_) => _invalidate(),
                           ),
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
+                            child: MobileText(
                               'Comma-separated workspace-relative glob patterns. Existing ignore rules still apply.',
                             ),
                           ),
                         ],
                         if (!_options.validPaths)
-                          const Text(
+                          const MobileText(
                             'Invalid path filter length or characters.',
                           ),
                         if (_regex)
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 4),
-                            child: Text(
+                            child: MobileText(
                               'Rust regex syntax · single-line matches · no look-around or backreferences',
                             ),
                           ),
@@ -910,17 +936,46 @@ class _WorkspaceContentSearchScreenState
                   ),
                   child: Text(
                     _stopped
-                        ? 'Search stopped on device · ${result?.items.length ?? 0} partial matches'
+                        ? mobileText(
+                            context,
+                            'Search stopped on device · {count} partial matches',
+                            {'count': result?.items.length ?? 0},
+                          )
                         : _error ??
                               (result == null
                                   ? (_loading
-                                        ? 'Searching on host…'
-                                        : '${_regex ? 'Regex' : 'Literal'} search in UTF-8 files up to 512 KiB. Ignored files and build directories are excluded.')
-                                  : '${result.items.length}${result.limited ? '+' : ''} matches · ${result.scannedFiles} text files searched · ${result.skippedFiles} skipped${_loading
-                                        ? ' · Searching…'
-                                        : _session != null
-                                        ? ' · More files to search'
-                                        : ''}${result.limited ? '. Search limit reached; refine your query.' : ''}'),
+                                        ? mobileText(
+                                            context,
+                                            'Searching on host…',
+                                          )
+                                        : mobileText(
+                                            context,
+                                            '{mode} search in UTF-8 files up to 512 KiB. Ignored files and build directories are excluded.',
+                                            {
+                                              'mode': mobileText(
+                                                context,
+                                                _regex ? 'Regex' : 'Literal',
+                                              ),
+                                            },
+                                          ))
+                                  : mobileText(
+                                          context,
+                                          '{count} matches · {scanned} text files searched · {skipped} skipped',
+                                          {
+                                            'count':
+                                                '${result.items.length}${result.limited ? '+' : ''}',
+                                            'scanned': result.scannedFiles,
+                                            'skipped': result.skippedFiles,
+                                          },
+                                        ) +
+                                        (_loading
+                                            ? ' · ${mobileText(context, "Searching…")}'
+                                            : _session != null
+                                            ? ' · ${mobileText(context, "More files to search")}'
+                                            : '') +
+                                        (result.limited
+                                            ? '. ${mobileText(context, "Search limit reached; refine your query.")}'
+                                            : '')),
                     key: const ValueKey('workspace-content-search-status'),
                   ),
                 ),
@@ -933,7 +988,14 @@ class _WorkspaceContentSearchScreenState
                       vertical: 4,
                     ),
                     child: Text(
-                      'Index avoided reading ${result!.indexSkippedFiles} files · ${(result.readBytes! / 1024).toStringAsFixed(1)} KiB read',
+                      mobileText(
+                        context,
+                        'Index avoided reading {count} files · {size} KiB read',
+                        {
+                          'count': result!.indexSkippedFiles,
+                          'size': (result.readBytes! / 1024).toStringAsFixed(1),
+                        },
+                      ),
                       key: const ValueKey('workspace-content-index-stats'),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
@@ -948,8 +1010,12 @@ class _WorkspaceContentSearchScreenState
                       vertical: 4,
                     ),
                     child: Text(
-                      '${result.pathFilteredFiles} files filtered by path'
-                      '${result.omittedMatches > 0 ? ' · ${result.omittedMatches} matches omitted (empty or over 512 UTF-16 units)' : ''}',
+                      mobileText(context, '{count} files filtered by path', {
+                            'count': result.pathFilteredFiles,
+                          }) +
+                          (result.omittedMatches > 0
+                              ? ' · ${mobileText(context, '{count} matches omitted (empty or over 512 UTF-16 units)', {'count': result.omittedMatches})}'
+                              : ''),
                       key: const ValueKey('workspace-content-filter-stats'),
                     ),
                   ),
@@ -962,13 +1028,18 @@ class _WorkspaceContentSearchScreenState
                       children: [
                         Expanded(
                           child: Text(
-                            '${_groups!.fileCount} files',
+                            mobileText(context, '{count} files', {
+                              'count': _groups!.fileCount,
+                            }),
                             key: const ValueKey('workspace-content-file-count'),
                             style: Theme.of(context).textTheme.bodyMedium,
                           ),
                         ),
                         IconButton(
-                          tooltip: _tree ? 'Show list' : 'Show tree',
+                          tooltip: mobileText(
+                            context,
+                            _tree ? 'Show list' : 'Show tree',
+                          ),
                           isSelected: _tree,
                           icon: Icon(
                             _tree
@@ -981,12 +1052,12 @@ class _WorkspaceContentSearchScreenState
                           }),
                         ),
                         IconButton(
-                          tooltip: 'Collapse all results',
+                          tooltip: mobileText(context, 'Collapse all results'),
                           icon: const Icon(Icons.unfold_less),
                           onPressed: () => _setAllCollapsed(true),
                         ),
                         IconButton(
-                          tooltip: 'Expand all results',
+                          tooltip: mobileText(context, 'Expand all results'),
                           icon: const Icon(Icons.unfold_more),
                           onPressed: () => _setAllCollapsed(false),
                         ),
@@ -1075,7 +1146,10 @@ class _WorkspaceContentSearchScreenState
                       ),
                       minVerticalPadding: 4,
                       title: Text(
-                        'Line ${hit.line} · Column ${hit.column}',
+                        mobileText(context, 'Line {line} · Column {column}', {
+                          'line': hit.line,
+                          'column': hit.column,
+                        }),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                       subtitle: Text.rich(
@@ -1106,7 +1180,7 @@ class _WorkspaceContentSearchScreenState
                     padding: const EdgeInsets.all(12),
                     child: OutlinedButton(
                       onPressed: _more,
-                      child: Text(
+                      child: MobileText(
                         _error == null ? 'Load more results' : 'Retry page',
                       ),
                     ),
