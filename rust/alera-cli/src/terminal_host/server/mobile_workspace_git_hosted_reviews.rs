@@ -5,8 +5,13 @@ use serde::Deserialize;
 use std::{process::Stdio, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+#[path = "mobile_workspace_git_hosted_review_binding.rs"]
+mod binding;
 #[path = "mobile_workspace_git_hosted_review_content.rs"]
 mod content;
+pub(super) async fn set_binding(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    binding::write(store, payload).await
+}
 pub(super) async fn toggle_task(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
     content::toggle_task(store, payload).await
 }
@@ -343,19 +348,31 @@ pub(super) async fn read(store: &RuntimeStore, payload: &Value) -> HostResult<Va
             .map_err(|_| unavailable())?;
         let linked_number = linked
             .as_ref()
-            .filter(|link| !link.dismissed && link.provider.as_deref() == Some("github"))
-            .and_then(|link| {
-                link.number
-                    .filter(|n| *n > 0 && *n <= i32::MAX as i64)
-                    .filter(|n| {
-                        link.url.as_ref().is_some_and(|u| {
-                            u.eq_ignore_ascii_case(&format!(
-                                "https://github.com/{}/pull/{n}",
-                                initial.repository
-                            ))
-                        })
-                    })
-            });
+            .filter(|link| !link.dismissed)
+            .and_then(|link| binding::number_for(link, &initial.repository));
+        let candidate = if linked_number.is_none() {
+            binding::detect(&initial).await?
+        } else {
+            None
+        };
+        let (detected, dismissed) =
+            binding::detected_number(candidate.as_ref(), linked.as_ref(), &initial);
+        let current = workspace_for_mobile_file_request(store, payload).await?;
+        if current.instance_id != workspace.instance_id
+            || scope(store, &current).await? != initial
+            || store
+                .find_linked_review(&workspace.id)
+                .await
+                .map_err(|_| unavailable())?
+                != linked
+        {
+            return Err(HostError::state(
+                "Workspace or linked review changed. Refresh pull requests.",
+            ));
+        }
+        result["binding"] = json!(linked);
+        result["detectedNumber"] = json!(detected);
+        result["dismissedNumber"] = json!(dismissed);
         result["reviews"] = json!(reviews);
         result["limited"] = json!(items.len() == LIMIT);
         result["linkedNumber"] = json!(linked_number);

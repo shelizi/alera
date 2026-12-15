@@ -257,6 +257,7 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitStage,
     WorkspaceGitStageBatch,
     WorkspaceGitHostedReviews,
+    WorkspaceGitHostedReviewBinding,
     WorkspaceGitHostedReviewContent,
     WorkspaceGitHostedReviewComment,
     WorkspaceGitHostedReviewTask,
@@ -776,6 +777,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.hostedReviewContent" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitHostedReviewContent),
+        ),
+        "mobile.workspaceGit.hostedReviewBinding" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitHostedReviewBinding),
         ),
         "mobile.workspaceGit.hostedReviews" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitHostedReviews),

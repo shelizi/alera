@@ -148,6 +148,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_PARTIAL_STAGE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_BINDING_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CONTENT_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_COMMENT_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_TASK_CAPABILITY,
@@ -338,6 +339,8 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.workspaceGit.partialStageApply"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.hostedReviews"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_BINDING_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.hostedReviewBinding"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CONTENT_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.hostedReviewContent"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_COMMENT_CAPABILITY));

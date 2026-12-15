@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -163,11 +165,180 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   int _contentGeneration = 0;
   bool _composingComment = false;
   bool _openingNativeDiff = false;
+  bool _changingBinding = false;
+  bool _bindingStale = false;
+  bool _readingList = false;
+  int _bindingEpoch = 0;
+  StreamSubscription<void>? _bindingEvents;
   bool get _commentBusy =>
       _openingNativeDiff ||
+      _changingBinding ||
       _composingComment ||
       (_commentActions?.busy ?? false) ||
       (_taskActions?.busy ?? false);
+
+  MobileHostedReviewBindingClient? get _bindingPort {
+    final client = widget.client;
+    if (client is! MobileHostedReviewBindingClient) return null;
+    final port = client as MobileHostedReviewBindingClient;
+    return port.supportsWorkspaceGitHostedReviewBinding ? port : null;
+  }
+
+  Future<MobileHostedReviewList> _readList() async {
+    final version = _bindingEpoch;
+    _readingList = true;
+    try {
+      final result = await _logged(
+        widget.client.hostedReviews(widget.workspaceId),
+      );
+      if (mounted && version == _bindingEpoch) _bindingStale = false;
+      return result;
+    } finally {
+      _readingList = false;
+    }
+  }
+
+  void _bindingEvent() {
+    if (!mounted) return;
+    setState(() {
+      _bindingEpoch++;
+      _bindingStale = true;
+      // Never interrupt a comment draft or a native diff. A list that is
+      // already being read may be stale, so leave its refresh action enabled.
+      if (_detail == null && !_commentBusy && !_readingList) {
+        _list = _readList();
+      }
+    });
+  }
+
+  bool _bindingEnabled(MobileHostedReviewList snapshot) =>
+      _bindingPort != null &&
+      snapshot.bindingKnown &&
+      !_bindingStale &&
+      !_commentBusy;
+
+  Future<void> _linkExisting(MobileHostedReviewList snapshot) async {
+    if (!_bindingEnabled(snapshot)) return;
+    final number = await showDialog<int>(
+      context: context,
+      builder: (context) {
+        int? selected;
+        return StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Link Existing Pull Request'),
+            content: TextField(
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: 'PR number or URL',
+                helperText: snapshot.repository,
+              ),
+              onChanged: (input) => setDialogState(() {
+                selected = parseMobileHostedReviewReference(
+                  input,
+                  snapshot.repository,
+                );
+              }),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: selected == null
+                    ? null
+                    : () => Navigator.pop(context, selected),
+                child: const Text('Link'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (!mounted || number == null || !_bindingEnabled(snapshot)) return;
+    await _changeBinding(snapshot, number, false, confirmed: true);
+  }
+
+  Future<void> _changeBinding(
+    MobileHostedReviewList snapshot,
+    int number,
+    bool dismiss, {
+    bool confirmed = false,
+  }) async {
+    final port = _bindingPort;
+    if (port == null || !_bindingEnabled(snapshot)) return;
+    if (!confirmed) {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(dismiss ? 'Unlink Pull Request' : 'Link Pull Request'),
+          content: Text(
+            dismiss
+                ? 'Unlink #$number from this workspace? The pull request stays open on GitHub.'
+                : 'Link #$number to this workspace? This replaces any previous link.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(dismiss ? 'Unlink' : 'Link'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || approved != true || !_bindingEnabled(snapshot)) return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _changingBinding = true);
+    try {
+      await port.setHostedReviewBinding(
+        MobileHostedReviewBindingSubmission(
+          snapshot: snapshot,
+          number: number,
+          dismiss: dismiss,
+        ),
+      );
+      if (!mounted) return;
+      _bindingStale = true;
+      _backToList();
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              dismiss ? 'Pull request unlinked' : 'Pull request linked',
+            ),
+          ),
+        );
+      }
+    } on Object catch (error, stack) {
+      _logger.warning(
+        'Pull request binding not confirmed',
+        error.runtimeType,
+        stack,
+      );
+      if (mounted) {
+        setState(() => _bindingStale = true);
+        if (messenger.mounted) {
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Binding not confirmed. Refresh pull requests before trying again.',
+              ),
+            ),
+          );
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _changingBinding = false);
+    }
+  }
+
+  Widget _bindingNotice() => const Text(
+    'Pull request binding changed. Refresh the list before linking or unlinking.',
+  );
 
   MobileHostedReviewNativeDiffClient? get _nativeDiffPort {
     final client = widget.client;
@@ -226,11 +397,24 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
   @override
   void initState() {
     super.initState();
-    _list = _logged(widget.client.hostedReviews(widget.workspaceId));
+    _list = _readList();
+    _bindingEvents = _bindingPort?.hostedReviewBindingChanges.listen(
+      (_) => _bindingEvent(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _bindingEvents?.cancel();
+    super.dispose();
   }
 
   void _refresh() {
     if (_commentBusy) return;
+    if (_bindingStale && _contentKind == null && _detail != null) {
+      _backToList();
+      return;
+    }
     setState(() {
       if (_contentKind case final kind?) {
         _selectedFile = null;
@@ -240,7 +424,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
           widget.client.hostedReviewDetail(snapshot, _selectedNumber!),
         );
       } else {
-        _list = _logged(widget.client.hostedReviews(widget.workspaceId));
+        _list = _readList();
       }
     });
   }
@@ -474,6 +658,7 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       _selectedList = null;
       _selectedNumber = null;
       _detail = null;
+      if (_bindingStale) _list = _readList();
     });
   }
 
@@ -558,14 +743,15 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
 
   Widget _listContent(BuildContext context, MobileHostedReviewList value) {
     final linked = value.linkedNumber;
+    final active = value.activeNumber;
     final reviews = [...value.reviews]
       ..sort((left, right) {
-        final a = left.number == linked
+        final a = left.number == active
             ? 0
             : left.sameRepository && left.headBranch == value.branch
             ? 1
             : 2;
-        final b = right.number == linked
+        final b = right.number == active
             ? 0
             : right.sameRepository && right.headBranch == value.branch
             ? 1
@@ -577,6 +763,28 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
       children: [
         Text(value.repository, style: Theme.of(context).textTheme.titleMedium),
         if (value.branch case final branch?) Text('Current branch: $branch'),
+        if (_bindingStale) _bindingNotice(),
+        if (_bindingPort != null && value.bindingKnown)
+          OutlinedButton.icon(
+            onPressed: _bindingEnabled(value)
+                ? () => _linkExisting(value)
+                : null,
+            icon: const Icon(Icons.link),
+            label: const Text('Link Existing Pull Request'),
+          ),
+        if (value.detectedNumber case final detected?)
+          if (!reviews.any((r) => r.number == detected))
+            ListTile(
+              leading: const Icon(Icons.merge_type),
+              title: Text('Current Branch Pull Request #$detected'),
+              onTap: () => _open(value, detected),
+            ),
+        if (value.dismissedNumber case final dismissed?)
+          if (!reviews.any((r) => r.number == dismissed))
+            ListTile(
+              title: Text('Dismissed Pull Request #$dismissed'),
+              onTap: () => _open(value, dismissed),
+            ),
         if (value.limited) const Text('Showing up to 30 open pull requests.'),
         if (linked != null && !reviews.any((r) => r.number == linked))
           ListTile(
@@ -596,6 +804,9 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
               [
                 _label(review.state),
                 if (review.number == linked) 'Linked',
+                if (review.number == value.detectedNumber) 'Auto-detected',
+                if (review.number == value.dismissedNumber)
+                  'Dismissed for Workspace',
                 if (review.sameRepository && review.headBranch == value.branch)
                   'Current Branch',
                 if (!review.sameRepository) 'Fork',
@@ -621,6 +832,28 @@ class _MobileHostedReviewBrowserState extends State<MobileHostedReviewBrowser> {
         Text('Mergeability: ${_label(review.mergeable)}'),
         const SizedBox(height: AleraTokens.space8),
         SelectableText(review.url),
+        if (_bindingStale) _bindingNotice(),
+        if (_selectedList case final snapshot?)
+          if (_bindingPort != null && snapshot.bindingKnown)
+            OutlinedButton.icon(
+              onPressed: _bindingEnabled(snapshot)
+                  ? () => _changeBinding(
+                      snapshot,
+                      review.number,
+                      snapshot.activeNumber == review.number,
+                    )
+                  : null,
+              icon: Icon(
+                snapshot.activeNumber == review.number
+                    ? Icons.link_off
+                    : Icons.link,
+              ),
+              label: Text(
+                snapshot.activeNumber == review.number
+                    ? 'Unlink Pull Request'
+                    : 'Link Pull Request',
+              ),
+            ),
         if ((widget.client.supportsWorkspaceGitHostedReviewContent ||
                 _nativeDiffPort != null) &&
             review.baseSha != null)

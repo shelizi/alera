@@ -173,6 +173,9 @@ impl ServerActor {
         operation: MobileWorkspaceFileOperation,
         result: HostResult<Value>,
     ) {
+        if operation == MobileWorkspaceFileOperation::WorkspaceGitHostedReviewBinding && result.is_ok() {
+            self.broadcast_authenticated(super::event("linkedReviewsChanged",json!({})));
+        }
         if operation == MobileWorkspaceFileOperation::WorkspaceGitOpenHostedReviewDiff {
             if let Ok(value) = &result {
                 self.broadcast_workspace_tabs_changed(value["tab"]["workspaceId"].as_str());
@@ -538,6 +541,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitHostedReviewContent => {
             mobile_workspace_git_hosted_reviews::read_content(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitHostedReviewBinding => {
+            mobile_workspace_git_hosted_reviews::set_binding(&runtime_store,payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitHostedReviews => {
             mobile_workspace_git_hosted_reviews::read(&runtime_store, payload).await

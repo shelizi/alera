@@ -6,8 +6,10 @@ mixin MobileRuntimeHostedReviewRequests
         MobileHostedReviewCommentClient,
         MobileHostedReviewCommentPageClient,
         MobileHostedReviewNativeDiffClient,
-        MobileHostedReviewTaskClient {
+        MobileHostedReviewTaskClient,
+        MobileHostedReviewBindingClient {
   Set<String> get runtimeCapabilities;
+  Stream<MobileRuntimeEvent> get events;
   Future<Map<String, Object?>> requestMap(
     String type, [
     Map<String, Object?> payload = const {},
@@ -29,7 +31,7 @@ mixin MobileRuntimeHostedReviewRequests
     _requireHostedReview();
     final result = await requestMap('mobile.workspaceGit.hostedReviews', {
       'workspaceId': workspaceId,
-    }, const Duration(seconds: 35));
+    }, const Duration(seconds: 65));
     return MobileHostedReviewList.parse(result, workspaceId);
   }
 
@@ -39,8 +41,7 @@ mixin MobileRuntimeHostedReviewRequests
     int number,
   ) async {
     _requireHostedReview();
-    if (number != snapshot.linkedNumber &&
-        !snapshot.reviews.any((review) => review.number == number)) {
+    if (!snapshot.containsNumber(number)) {
       throw const FormatException('Select a listed or linked review.');
     }
     final result = await requestMap('mobile.workspaceGit.hostedReviews', {
@@ -73,8 +74,7 @@ mixin MobileRuntimeHostedReviewRequests
       throw UnsupportedError('Update the Host for review content.');
     }
     if (review.baseSha == null ||
-        (review.number != snapshot.linkedNumber &&
-            !snapshot.reviews.any((entry) => entry.number == review.number)) ||
+        !snapshot.containsNumber(review.number) ||
         review.url !=
             'https://github.com/${snapshot.repository}/pull/${review.number}') {
       throw const FormatException('Refresh the selected pull request.');
@@ -137,8 +137,7 @@ mixin MobileRuntimeHostedReviewRequests
     if (page < 2 ||
         page > mobileHostedReviewMaximumPage ||
         review.baseSha == null ||
-        (review.number != snapshot.linkedNumber &&
-            !snapshot.reviews.any((entry) => entry.number == review.number)) ||
+        !snapshot.containsNumber(review.number) ||
         review.url !=
             'https://github.com/${snapshot.repository}/pull/${review.number}') {
       throw const FormatException('Refresh the selected pull request.');
@@ -236,8 +235,7 @@ mixin MobileRuntimeHostedReviewRequests
     }
     if (review.baseSha == null ||
         !const {'open', 'draft'}.contains(review.state) ||
-        (review.number != snapshot.linkedNumber &&
-            !snapshot.reviews.any((entry) => entry.number == review.number)) ||
+        !snapshot.containsNumber(review.number) ||
         review.url !=
             'https://github.com/${snapshot.repository}/pull/${review.number}') {
       throw const FormatException('Refresh the selected pull request.');
@@ -271,6 +269,33 @@ mixin MobileRuntimeHostedReviewRequests
       'mobile.workspaceGit.hostedReviewTask',
       submission.toJson(),
       const Duration(seconds: 120),
+    );
+    return submission.parseReceipt(value);
+  }
+
+  @override
+  bool get supportsWorkspaceGitHostedReviewBinding =>
+      supportsWorkspaceGitHostedReview &&
+      runtimeCapabilities.contains(
+        mobileWorkspaceGitHostedReviewBindingCapability,
+      );
+
+  @override
+  Stream<void> get hostedReviewBindingChanges => events
+      .where((event) => event.name == 'linkedReviewsChanged')
+      .map<void>((_) {});
+
+  @override
+  Future<MobileHostedReviewBinding> setHostedReviewBinding(
+    MobileHostedReviewBindingSubmission submission,
+  ) async {
+    if (!supportsWorkspaceGitHostedReviewBinding) {
+      throw UnsupportedError('Update the Host for pull request binding.');
+    }
+    final value = await requestMap(
+      'mobile.workspaceGit.hostedReviewBinding',
+      submission.toJson(),
+      const Duration(seconds: 65),
     );
     return submission.parseReceipt(value);
   }

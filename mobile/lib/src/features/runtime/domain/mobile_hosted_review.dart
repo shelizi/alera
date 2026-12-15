@@ -102,12 +102,24 @@ final class MobileHostedReviewList {
     this.reviews,
     this.limited,
     this.linkedNumber,
+    this.bindingKnown,
+    this.binding,
+    this.detectedNumber,
+    this.dismissedNumber,
   );
   final String workspaceId, repository;
   final String? branch;
   final List<MobileHostedReview> reviews;
   final bool limited;
-  final int? linkedNumber;
+  final int? linkedNumber, detectedNumber, dismissedNumber;
+  final bool bindingKnown;
+  final MobileHostedReviewBinding? binding;
+  int? get activeNumber => linkedNumber ?? detectedNumber;
+  bool containsNumber(int number) =>
+      number == linkedNumber ||
+      number == detectedNumber ||
+      number == dismissedNumber ||
+      reviews.any((review) => review.number == number);
   factory MobileHostedReviewList.parse(
     Map<String, Object?> value,
     String workspaceId,
@@ -123,13 +135,41 @@ final class MobileHostedReviewList {
         reviews.any((r) => r.state != 'open' && r.state != 'draft')) {
       _invalid();
     }
+    final bindingKnown = value.containsKey('binding');
+    final binding = value['binding'] == null
+        ? null
+        : MobileHostedReviewBinding.parse(value['binding'], workspaceId);
+    final linked = value['linkedNumber'] == null
+        ? null
+        : _number(value['linkedNumber']);
+    final detected = value['detectedNumber'] == null
+        ? null
+        : _number(value['detectedNumber']);
+    final dismissed = value['dismissedNumber'] == null
+        ? null
+        : _number(value['dismissedNumber']);
+    if (bindingKnown &&
+        linked !=
+            (binding?.dismissed == false
+                ? binding!.numberFor(repository)
+                : null)) {
+      _invalid();
+    }
+    if (linked != null && detected != null ||
+        detected != null && detected == dismissed) {
+      _invalid();
+    }
     return MobileHostedReviewList._(
       workspaceId,
       repository,
       value['branch'] == null ? null : _string(value['branch'], 1024),
       List.unmodifiable(reviews),
       _bool(value['limited']),
-      value['linkedNumber'] == null ? null : _number(value['linkedNumber']),
+      linked,
+      bindingKnown,
+      binding,
+      detected,
+      dismissed,
     );
   }
 }
@@ -425,8 +465,7 @@ final class MobileHostedReviewCommentSubmission {
   }) : body = body.replaceAll('\r\n', '\n').replaceAll('\r', '\n') {
     if (review.baseSha == null ||
         !const {'open', 'draft'}.contains(review.state) ||
-        (review.number != snapshot.linkedNumber &&
-            !snapshot.reviews.any((entry) => entry.number == review.number)) ||
+        !snapshot.containsNumber(review.number) ||
         review.url !=
             'https://github.com/${snapshot.repository}/pull/${review.number}' ||
         !RegExp(r'^[a-f0-9]{32}$').hasMatch(attemptId) ||
@@ -729,8 +768,7 @@ final class MobileHostedReviewTaskSubmission {
   }) {
     if (review.baseSha == null ||
         !const {'open', 'draft'}.contains(review.state) ||
-        (review.number != snapshot.linkedNumber &&
-            !snapshot.reviews.any((entry) => entry.number == review.number)) ||
+        !snapshot.containsNumber(review.number) ||
         review.url !=
             'https://github.com/${snapshot.repository}/pull/${review.number}' ||
         !RegExp(r'^[a-f0-9]{32}$').hasMatch(attemptId) ||
@@ -804,5 +842,114 @@ abstract interface class MobileHostedReviewTaskClient {
   bool get supportsWorkspaceGitHostedReviewTask;
   Future<MobileHostedReviewComment> toggleHostedReviewTask(
     MobileHostedReviewTaskSubmission submission,
+  );
+}
+
+const mobileWorkspaceGitHostedReviewBindingCapability =
+    'mobileWorkspaceGitHostedReviewBindingV1';
+
+/// Exact shared Classic LinkedReview record, including its persisted revision.
+/// Keep the timestamp as received so the Host can compare the original row.
+final class MobileHostedReviewBinding {
+  MobileHostedReviewBinding._(this.record);
+  final Map<String, Object?> record;
+  bool get dismissed => record['dismissed'] as bool;
+  int? get number => record['number'] as int?;
+  String? get provider => record['provider'] as String?;
+  String? get url => record['url'] as String?;
+
+  factory MobileHostedReviewBinding.parse(Object? value, String workspaceId) {
+    final raw = _object(value);
+    if (raw['workspaceId'] != workspaceId ||
+        DateTime.tryParse(_string(raw['linkedAt'], 64)) == null) {
+      _invalid();
+    }
+    _bool(raw['dismissed']);
+    _optionalString(raw['provider'], 64);
+    _optionalString(raw['url'], 2048);
+    if (raw['number'] != null) _number(raw['number']);
+    return MobileHostedReviewBinding._(
+      Map.unmodifiable({
+        'workspaceId': workspaceId,
+        'dismissed': raw['dismissed'],
+        'provider': raw['provider'],
+        'number': raw['number'],
+        'url': raw['url'],
+        'linkedAt': raw['linkedAt'],
+      }),
+    );
+  }
+
+  int? numberFor(String repository) =>
+      provider == 'github' &&
+          number != null &&
+          url?.toLowerCase() == 'https://github.com/$repository/pull/$number'
+      ? number
+      : null;
+}
+
+/// Accept the same useful number / URL input as Classic, restricted to the
+/// currently registered GitHub repository.
+int? parseMobileHostedReviewReference(String input, String repository) {
+  final text = input.trim();
+  final direct = RegExp(r'^#?([1-9][0-9]{0,9})$').firstMatch(text);
+  final url = RegExp(
+    r'^https://github\.com/([a-z0-9_.-]+/[a-z0-9_.-]+)/pull/([1-9][0-9]{0,9})/?$',
+    caseSensitive: false,
+  ).firstMatch(text);
+  final number = int.tryParse(
+    direct?.group(1) ??
+        (url?.group(1)?.toLowerCase() == repository ? url!.group(2)! : ''),
+  );
+  return number != null && number <= 2147483647 ? number : null;
+}
+
+final class MobileHostedReviewBindingSubmission {
+  MobileHostedReviewBindingSubmission({
+    required this.snapshot,
+    required this.number,
+    required this.dismiss,
+  }) {
+    if (!snapshot.bindingKnown ||
+        number < 1 ||
+        number > 2147483647 ||
+        (dismiss && snapshot.activeNumber != number)) {
+      throw const FormatException('Refresh the linked pull request.');
+    }
+  }
+  final MobileHostedReviewList snapshot;
+  final int number;
+  final bool dismiss;
+  Map<String, Object?> toJson() => {
+    'workspaceId': snapshot.workspaceId,
+    'expectedRepository': snapshot.repository,
+    'expectedBranch': snapshot.branch,
+    'expectedBinding': snapshot.binding?.record,
+    'number': number,
+    'dismiss': dismiss,
+  };
+  MobileHostedReviewBinding parseReceipt(Map<String, Object?> value) {
+    if (value['workspaceId'] != snapshot.workspaceId ||
+        value['repository'] != snapshot.repository ||
+        value['branch'] != snapshot.branch) {
+      _invalid();
+    }
+    final binding = MobileHostedReviewBinding.parse(
+      value['binding'],
+      snapshot.workspaceId,
+    );
+    if (binding.dismissed != dismiss ||
+        binding.numberFor(snapshot.repository) != number) {
+      _invalid();
+    }
+    return binding;
+  }
+}
+
+abstract interface class MobileHostedReviewBindingClient {
+  bool get supportsWorkspaceGitHostedReviewBinding;
+  Stream<void> get hostedReviewBindingChanges;
+  Future<MobileHostedReviewBinding> setHostedReviewBinding(
+    MobileHostedReviewBindingSubmission submission,
   );
 }

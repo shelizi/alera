@@ -159,6 +159,7 @@ void main() {
   pagingTests();
   nativeDiffTests();
   reviewTaskTests();
+  reviewBindingTests();
   commentLocationTests();
   test(
     'hosted review receipts reject different workspace, repo, number and URL',
@@ -334,6 +335,8 @@ void main() {
     var retainedSupport = false;
     var nativeOpenSupport = false;
     var taskSupport = false;
+    var bindingSupport = false;
+    var wrongBindingReceipt = false;
     var wrongTaskReceipt = false;
     var wrongNativeReceipt = false;
     var wrongRetainedReceipt = false;
@@ -358,11 +361,17 @@ void main() {
               if (nativeOpenSupport)
                 mobileWorkspaceGitOpenHostedReviewDiffCapability,
               if (taskSupport) mobileWorkspaceGitHostedReviewTaskCapability,
+              if (bindingSupport)
+                mobileWorkspaceGitHostedReviewBindingCapability,
             ],
           };
         } else if (type == 'mobile.workspaceGit.hostedReviews') {
           requests.add(payload!);
           result = payload.containsKey('number') ? detail() : list();
+        } else if (type == 'mobile.workspaceGit.hostedReviewBinding') {
+          requests.add(payload!);
+          result = bindingReceipt(payload);
+          if (wrongBindingReceipt) result['branch'] = 'different';
         } else if (type == 'mobile.workspaceGit.hostedReviewTask') {
           requests.add(payload!);
           result = taskReceipt(payload);
@@ -588,6 +597,27 @@ void main() {
       tasks.toggleHostedReviewTask(taskSubmission),
       throwsFormatException,
     );
+    final bindingSubmission = MobileHostedReviewBindingSubmission(
+      snapshot: MobileHostedReviewList.parse(bindingList(linked: 7), 'ws'),
+      number: 7,
+      dismiss: true,
+    );
+    await expectLater(
+      tasks.setHostedReviewBinding(bindingSubmission),
+      throwsUnsupportedError,
+    );
+    bindingSupport = true;
+    final bindings = await connect();
+    expect(bindings.supportsWorkspaceGitHostedReviewBinding, isTrue);
+    expect(
+      (await bindings.setHostedReviewBinding(bindingSubmission)).dismissed,
+      isTrue,
+    );
+    wrongBindingReceipt = true;
+    await expectLater(
+      bindings.setHostedReviewBinding(bindingSubmission),
+      throwsFormatException,
+    );
     expect(requests, [
       {'workspaceId': 'ws'},
       {'workspaceId': 'ws', 'expectedRepository': 'owner/repo', 'number': 7},
@@ -618,6 +648,8 @@ void main() {
       nativeDiffRequest(modernSnapshot, modernReview),
       taskSubmission.toJson(),
       taskSubmission.toJson(),
+      bindingSubmission.toJson(),
+      bindingSubmission.toJson(),
     ]);
   });
 }
@@ -1776,5 +1808,293 @@ void reviewTaskTests() {
     expect(tester.widget<Checkbox>(first).onChanged, isNotNull);
     expect(client.reads, 2);
     expect(client.changes, 1);
+  });
+}
+
+Map<String, Object?> bindingRecord(
+  int number, {
+  bool dismissed = false,
+  String revision = '2026-12-15T00:00:00.000Z',
+}) => {
+  'workspaceId': 'ws',
+  'provider': 'github',
+  'number': number,
+  'url': 'https://github.com/owner/repo/pull/$number',
+  'dismissed': dismissed,
+  'linkedAt': revision,
+};
+Map<String, Object?> bindingList({
+  int? linked,
+  int? detected,
+  int? dismissed,
+}) => {
+  ...list(),
+  'linkedNumber': linked,
+  'detectedNumber': detected,
+  'dismissedNumber': dismissed,
+  'binding': linked != null
+      ? bindingRecord(linked)
+      : dismissed != null
+      ? bindingRecord(dismissed, dismissed: true)
+      : null,
+};
+Map<String, Object?> bindingReceipt(Map<String, Object?> request) => {
+  'workspaceId': request['workspaceId'],
+  'repository': request['expectedRepository'],
+  'branch': request['expectedBranch'],
+  'binding': bindingRecord(
+    request['number'] as int,
+    dismissed: request['dismiss'] as bool,
+    revision: '2026-12-15T00:00:01.000Z',
+  ),
+};
+
+final class _BindingClient extends _Client
+    implements MobileHostedReviewBindingClient {
+  final changes = StreamController<void>.broadcast();
+  bool supported = true;
+  bool fail = false;
+  int reads = 0;
+  final writes = <Map<String, Object?>>[];
+  int? linked = 7, detected, dismissed;
+
+  @override
+  bool get supportsWorkspaceGitHostedReviewBinding => supported;
+  @override
+  Stream<void> get hostedReviewBindingChanges => changes.stream;
+  @override
+  Future<MobileHostedReviewList> hostedReviews(String workspaceId) async {
+    reads++;
+    return MobileHostedReviewList.parse(
+      bindingList(linked: linked, detected: detected, dismissed: dismissed),
+      workspaceId,
+    );
+  }
+
+  @override
+  Future<MobileHostedReviewBinding> setHostedReviewBinding(
+    MobileHostedReviewBindingSubmission submission,
+  ) async {
+    writes.add(submission.toJson());
+    if (fail) throw StateError('Fixture changed');
+    final receipt = submission.parseReceipt(
+      bindingReceipt(submission.toJson()),
+    );
+    if (receipt.dismissed) {
+      linked = null;
+      detected = null;
+      dismissed = receipt.number;
+    } else {
+      linked = receipt.number;
+      detected = null;
+      dismissed = null;
+    }
+    changes.add(null);
+    return receipt;
+  }
+}
+
+void reviewBindingTests() {
+  test('manual binding references accept only positive PR numbers and registered GitHub URLs', () {
+    for (final input in [
+      '7',
+      '#7',
+      ' 7 ',
+      'https://github.com/Owner/Repo/pull/7',
+      'https://github.com/owner/repo/pull/7/',
+    ]) {
+      expect(
+        parseMobileHostedReviewReference(input, 'owner/repo'),
+        7,
+        reason: input,
+      );
+    }
+    for (final input in [
+      '0',
+      '-7',
+      '2147483648',
+      'https://github.com/other/repo/pull/7',
+      'https://github.com.evil.test/owner/repo/pull/7',
+      'https://github.com/owner/repo/issues/7',
+      '7 --repo other/repo',
+    ]) {
+      expect(
+        parseMobileHostedReviewReference(input, 'owner/repo'),
+        isNull,
+        reason: input,
+      );
+    }
+  });
+
+  test('shared binding receipt validates full snapshot, repo, branch and dismissal identity', () {
+    final snapshot = MobileHostedReviewList.parse(bindingList(linked: 7), 'ws');
+    expect(snapshot.activeNumber, 7);
+    expect(snapshot.bindingKnown, isTrue);
+    final submission = MobileHostedReviewBindingSubmission(
+      snapshot: snapshot,
+      number: 7,
+      dismiss: true,
+    );
+    expect(submission.toJson()['expectedBinding'], bindingRecord(7));
+    final receipt = bindingReceipt(submission.toJson());
+    expect(submission.parseReceipt(receipt).dismissed, isTrue);
+    for (final altered in [
+      {...receipt, 'workspaceId': 'other'},
+      {...receipt, 'branch': 'other'},
+      {...receipt, 'repository': 'other/repo'},
+      {...receipt, 'binding': bindingRecord(8, dismissed: true)},
+      {...receipt, 'binding': bindingRecord(7)},
+    ]) {
+      expect(() => submission.parseReceipt(altered), throwsFormatException);
+    }
+    expect(
+      () => MobileHostedReviewBindingSubmission(
+        snapshot: snapshot,
+        number: 8,
+        dismiss: true,
+      ),
+      throwsFormatException,
+    );
+    final old = MobileHostedReviewList.parse(list(), 'ws');
+    expect(old.bindingKnown, isFalse);
+    expect(
+      () => MobileHostedReviewBindingSubmission(
+        snapshot: old,
+        number: 7,
+        dismiss: false,
+      ),
+      throwsFormatException,
+    );
+    final auto = MobileHostedReviewList.parse(bindingList(detected: 8), 'ws');
+    expect(auto.containsNumber(8), isTrue);
+    expect(auto.activeNumber, 8);
+    expect(
+      MobileHostedReviewBindingSubmission(
+        snapshot: auto,
+        number: 8,
+        dismiss: true,
+      ).toJson()['expectedBinding'],
+      isNull,
+    );
+    final dismissed = MobileHostedReviewList.parse(
+      bindingList(detected: 8, dismissed: 7),
+      'ws',
+    );
+    expect(dismissed.activeNumber, 8);
+    expect(dismissed.dismissedNumber, 7);
+    expect(
+      () => MobileHostedReviewList.parse({
+        ...bindingList(linked: 7),
+        'linkedNumber': 8,
+      }, 'ws'),
+      throwsFormatException,
+    );
+  });
+
+  testWidgets(
+    'unlink preserves dismissal and manual PR URL outside the list can be linked',
+    (tester) async {
+      final client = _BindingClient();
+      addTearDown(client.changes.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MobileHostedReviewBrowser(client: client, workspaceId: 'ws'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#7 Review title'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unlink Pull Request'));
+      await tester.pumpAndSettle();
+      expect(client.writes, isEmpty);
+      await tester.tap(find.widgetWithText(FilledButton, 'Unlink'));
+      await tester.pumpAndSettle();
+      expect(client.writes.single['dismiss'], isTrue);
+      expect(client.writes.single['expectedBinding'], bindingRecord(7));
+      expect(find.textContaining('Dismissed for Workspace'), findsOneWidget);
+      await tester.tap(find.text('Link Existing Pull Request'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField),
+        'https://github.com/other/repo/pull/99',
+      );
+      await tester.pump();
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Link'))
+            .onPressed,
+        isNull,
+      );
+      await tester.enterText(
+        find.byType(TextField),
+        'https://github.com/owner/repo/pull/99',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Link'));
+      await tester.pumpAndSettle();
+      expect(client.writes.last['number'], 99);
+      expect(client.writes.last['dismiss'], isFalse);
+      expect(find.text('Linked Pull Request #99'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'desktop binding event refreshes list and invalidates stale detail actions',
+    (tester) async {
+      final client = _BindingClient()
+        ..linked = null
+        ..detected = 7;
+      addTearDown(client.changes.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MobileHostedReviewBrowser(client: client, workspaceId: 'ws'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Auto-detected'), findsOneWidget);
+      await tester.tap(find.text('#7 Review title'));
+      await tester.pumpAndSettle();
+      client.detected = null;
+      client.linked = 9;
+      client.changes.add(null);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('binding changed'), findsOneWidget);
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Unlink Pull Request'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.byTooltip('Refresh Pull Requests'));
+      await tester.pumpAndSettle();
+      expect(find.text('Linked Pull Request #9'), findsOneWidget);
+      expect(client.writes, isEmpty);
+      client.linked = 10;
+      client.changes.add(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Linked Pull Request #10'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('older Host does not expose binding mutations', (tester) async {
+    final client = _BindingClient()..supported = false;
+    addTearDown(client.changes.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MobileHostedReviewBrowser(client: client, workspaceId: 'ws'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Link Existing Pull Request'), findsNothing);
+    await tester.tap(find.text('#7 Review title'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unlink Pull Request'), findsNothing);
+    expect(client.writes, isEmpty);
+    await tester.pumpWidget(const SizedBox());
   });
 }
