@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/quotas/application/agent_quota_controller.dart';
@@ -17,7 +18,7 @@ class const QuotaSettingsScreen({
     final quotaState = ref.watch(agentQuotaControllerProvider(host.id)).value;
     final settingsValue = hostSettings.value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Configure Quotas')),
+      appBar: AppBar(title: const MobileText('Configure Quotas')),
       body: SafeArea(
         child: settingsValue != null
             ? _QuotaSettingsBody(
@@ -70,18 +71,21 @@ class const _QuotaSettingsBody({
                       settings.copyWith(enabledProviders: providers),
                     );
                   },
-                  title: Text('${quotaProviderLabels[provider]} Quotas'),
+                  title: MobileText(
+                    '{provider} Quotas',
+                    values: {'provider': quotaProviderLabels[provider]},
+                  ),
                 ),
               if (settings.enabledProviders.isNotEmpty) const Divider(),
               for (final (index, provider) in settings.enabledProviders.indexed)
                 ListTile(
                   title: Text(quotaProviderLabels[provider] ?? provider),
-                  subtitle: const Text('Display order'),
+                  subtitle: const MobileText('Display order'),
                   trailing: Row(
                     mainAxisSize: .min,
                     children: <Widget>[
                       IconButton(
-                        tooltip: 'Move Earlier',
+                        tooltip: mobileText(context, 'Move Earlier'),
                         onPressed: index == 0
                             ? null
                             : () => controller.updateQuotas(
@@ -96,7 +100,7 @@ class const _QuotaSettingsBody({
                         icon: const Icon(Icons.arrow_upward),
                       ),
                       IconButton(
-                        tooltip: 'Move Later',
+                        tooltip: mobileText(context, 'Move Later'),
                         onPressed: index == settings.enabledProviders.length - 1
                             ? null
                             : () => controller.updateQuotas(
@@ -129,7 +133,7 @@ class const _QuotaSettingsBody({
                 onChanged: (value) => controller.updateQuotas(
                   settings.copyWith(claudeDefaultEnabled: value),
                 ),
-                title: const Text('Claude Default Quotas'),
+                title: const MobileText('Claude Default Quotas'),
               ),
               for (final (index, profile) in settings.claudeProfiles.indexed)
                 ListTile(
@@ -152,24 +156,27 @@ class const _QuotaSettingsBody({
                       if (index > 0)
                         const PopupMenuItem(
                           value: 'up',
-                          child: Text('Move Earlier'),
+                          child: MobileText('Move Earlier'),
                         ),
                       if (index < settings.claudeProfiles.length - 1)
                         const PopupMenuItem(
                           value: 'down',
-                          child: Text('Move Later'),
+                          child: MobileText('Move Later'),
                         ),
-                      const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: MobileText('Edit'),
+                      ),
                       const PopupMenuItem(
                         value: 'remove',
-                        child: Text('Remove'),
+                        child: MobileText('Remove'),
                       ),
                     ],
                   ),
                 ),
               ListTile(
                 leading: const Icon(Icons.add),
-                title: const Text('Add CCS Profile'),
+                title: const MobileText('Add CCS Profile'),
                 onTap: () async {
                   final profile = await showDialog<ClaudeQuotaProfile>(
                     context: context,
@@ -264,7 +271,7 @@ class const _QuotaSettingsBody({
               ),
               ListTile(
                 leading: const Icon(Icons.refresh),
-                title: const Text('Check Environment'),
+                title: const MobileText('Check Environment'),
                 onTap: ref
                     .read(agentQuotaControllerProvider(hostId).notifier)
                     .refresh,
@@ -288,8 +295,8 @@ class const _SectionTitle({
       child: Column(
         crossAxisAlignment: .start,
         children: <Widget>[
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          Text(
+          MobileText(title, style: Theme.of(context).textTheme.titleMedium),
+          MobileText(
             description,
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: AleraTokens.foregroundMuted),
@@ -315,7 +322,7 @@ class const _EnvironmentTile({
             ? AleraTokens.success
             : AleraTokens.foregroundMuted,
       ),
-      title: Text(label),
+      title: MobileText(label),
       subtitle: Text(
         value,
         style: const TextStyle(fontFamily: AleraTokens.monoFontFamily),
@@ -384,20 +391,22 @@ Future<String?> _editText(
   final result = await showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
-      title: Text(label),
+      title: MobileText(label),
       content: TextField(
         controller: controller,
         autofocus: true,
-        decoration: const InputDecoration(labelText: 'Variable Name'),
+        decoration: InputDecoration(
+          labelText: mobileText(context, 'Variable Name'),
+        ),
       ),
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-          child: const Text('Save'),
+          child: const MobileText('Save'),
         ),
       ],
     ),

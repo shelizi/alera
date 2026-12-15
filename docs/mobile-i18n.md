@@ -41,4 +41,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Preserve original pairing JSON, Host and device names, account identifiers, URLs, provider data and raw diagnostic details. Locale changes do not submit a pairing request, persist an edited cloud origin or open a download. Existing connection and mutation paths remain unchanged.
 - Catalog now contains 1270 source templates (135 added). Literal-call checks cover 14 more presentation files and escaped apostrophes. Regression: 63 tests passed; targeted Dart analysis: 19 files, no issues.
 
-Remaining migration: specialized terminal display/key settings, Agent recovery/batch, Git/editor/file workflows, quota/AI dictation/configuration sync/diagnostics and other remaining dialogs, tooltips and raw error/status text (including force-restart busy details). Device acceptance and broader translation inventory remain necessary before claiming complete localization.
+## Sixth slice: advanced settings and diagnostics
+
+- Terminal display preview, draft controls and custom shortcuts; AI dictation engine/location/model and credential settings, remote/online processing consent descriptions and recording controls; quota selection, provider/CCS settings, counters and reset confirmations; configuration synchronization review actions and comparison captions; diagnostics/log export and privacy labels.
+- Keep recognition locale, user/provider/model identifiers, credentials, configuration values and diagnostic payloads unchanged. Locale-switch tests preserve the unsaved terminal display draft and the selected speech recognition locale without saving settings.
+- Catalog now contains 1486 source templates (216 added). Literal-call checks cover 18 more presentation files. Selected regression: 79 passed, 1 skipped, 0 failed; targeted Dart analysis: 23 files, no issues. Fixed an existing quota navigation test by scrolling its target into view before tapping.
+
+Remaining migration: Agent recovery/batch, specialized Git/editor/file workflows and remaining dialogs, tooltips, dynamic/provider-specific labels and raw error/status details. Device acceptance and broader translation inventory remain necessary before claiming complete localization.

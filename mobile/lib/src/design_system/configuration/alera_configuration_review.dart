@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:convert';
 
 import 'package:alera_configuration/alera_configuration.dart';
@@ -27,9 +29,13 @@ class const AleraConfigurationReview({
     return Column(
       crossAxisAlignment: .stretch,
       children: [
-        Text('Target: $target', style: Theme.of(context).textTheme.titleMedium),
+        MobileText(
+          'Target: {target}',
+          values: {'target': target},
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         const SizedBox(height: AleraTokens.space12),
-        const Text(
+        const MobileText(
           'Configuration is stored in your Alera account and can be read by the service. Review custom commands and prompts for embedded secrets. Credentials and device permissions stay local.',
         ),
         const SizedBox(height: AleraTokens.space12),
@@ -39,16 +45,16 @@ class const AleraConfigurationReview({
           children: [
             OutlinedButton(
               onPressed: state.busy ? null : onRefresh,
-              child: const Text('Review Changes'),
+              child: const MobileText('Review Changes'),
             ),
             OutlinedButton(
               onPressed: state.busy ? null : onHistory,
-              child: const Text('History'),
+              child: const MobileText('History'),
             ),
             if (review?.local.pending != null)
               OutlinedButton(
                 onPressed: state.busy ? null : onRetry,
-                child: const Text('Retry Pending Upload'),
+                child: const MobileText('Retry Pending Upload'),
               ),
           ],
         ),
@@ -64,21 +70,36 @@ class const AleraConfigurationReview({
         if (review != null) ...[
           const SizedBox(height: AleraTokens.space12),
           Text(
-            'Shared version: ${review.head?.revision ?? "None"} • Comparing: ${review.source?.revision ?? "Empty"}',
+            mobileText(
+              context,
+              'Shared version: {version} • Comparing: {source}',
+              {
+                'version': review.head?.revision ?? mobileText(context, 'None'),
+                'source':
+                    review.source?.revision ?? mobileText(context, 'Empty'),
+              },
+            ),
           ),
           Text(
-            '${differences.length} differences • ${differences.where((d) => d.choice == null).length} unresolved',
+            mobileText(
+              context,
+              '{count} differences • {unresolved} unresolved',
+              {
+                'count': differences.length,
+                'unresolved': differences.where((d) => d.choice == null).length,
+              },
+            ),
           ),
           Wrap(
             spacing: AleraTokens.space8,
             children: [
               TextButton(
                 onPressed: state.busy ? null : () => onChooseAll(.local),
-                child: const Text('Keep All Local'),
+                child: const MobileText('Keep All Local'),
               ),
               TextButton(
                 onPressed: state.busy ? null : () => onChooseAll(.remote),
-                child: const Text('Keep All Remote'),
+                child: const MobileText('Keep All Remote'),
               ),
             ],
           ),
@@ -96,25 +117,33 @@ class const AleraConfigurationReview({
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       if (difference.conflict)
-                        const Text(
+                        const MobileText(
                           'Both sides changed this value. Choose what to keep.',
                         ),
                       const SizedBox(height: AleraTokens.space8),
-                      SelectableText('Local: ${_display(difference, true)}'),
+                      SelectableText(
+                        mobileText(context, 'Local: {value}', {
+                          'value': _display(context, difference, true),
+                        }),
+                      ),
                       const SizedBox(height: AleraTokens.space8),
-                      SelectableText('Remote: ${_display(difference, false)}'),
+                      SelectableText(
+                        mobileText(context, 'Remote: {value}', {
+                          'value': _display(context, difference, false),
+                        }),
+                      ),
                       DropdownButton<ConfigurationChoice>(
                         isExpanded: true,
                         value: difference.choice,
-                        hint: const Text('Choose A Value'),
+                        hint: const MobileText('Choose A Value'),
                         items: const [
                           DropdownMenuItem(
                             value: .local,
-                            child: Text('Keep Local'),
+                            child: MobileText('Keep Local'),
                           ),
                           DropdownMenuItem(
                             value: .remote,
-                            child: Text('Keep Remote'),
+                            child: MobileText('Keep Remote'),
                           ),
                         ],
                         onChanged: state.busy
@@ -134,27 +163,41 @@ class const AleraConfigurationReview({
                                       : jsonMap(difference.result)['name'])
                                   as String?,
                           decoration: InputDecoration(
-                            labelText: difference.path.contains('textActions')
-                                ? 'Action Name'
-                                : 'Profile Name',
+                            labelText: mobileText(
+                              context,
+                              difference.path.contains('textActions')
+                                  ? 'Action Name'
+                                  : 'Profile Name',
+                            ),
                           ),
                           onChanged: state.busy
                               ? null
                               : (value) => onRename(difference, value),
                         ),
                       SelectableText(
-                        'Result: ${difference.choice == null
-                            ? "Unresolved"
-                            : difference.customResult != null
-                            ? const JsonEncoder.withIndent("  ").convert(difference.result)
-                            : _display(difference, difference.choice == ConfigurationChoice.local)}',
+                        mobileText(context, 'Result: {value}', {
+                          'value': difference.choice == null
+                              ? mobileText(context, 'Unresolved')
+                              : difference.customResult != null
+                              ? const JsonEncoder.withIndent('  ')
+                                    .convert(difference.result)
+                              : _display(
+                                  context,
+                                  difference,
+                                  difference.choice ==
+                                      ConfigurationChoice.local,
+                                ),
+                        }),
                       ),
                     ],
                   ),
                 ),
               ),
             ),
-          Text('These changes apply only to $target.'),
+          MobileText(
+            'These changes apply only to {target}.',
+            values: {'target': target},
+          ),
           const SizedBox(height: AleraTokens.space8),
           Wrap(
             spacing: AleraTokens.space8,
@@ -164,39 +207,49 @@ class const AleraConfigurationReview({
                 onPressed: state.busy || review.merge.hasUnresolved
                     ? null
                     : () => onApply(false),
-                child: const Text('Apply To Device'),
+                child: const MobileText('Apply To Device'),
               ),
               FilledButton(
                 onPressed: state.busy || review.merge.hasUnresolved
                     ? null
                     : () => onApply(true),
-                child: const Text('Apply And Upload'),
+                child: const MobileText('Apply And Upload'),
               ),
             ],
           ),
           const SizedBox(height: AleraTokens.space12),
-          const Text(
+          const MobileText(
             'Leaving this screen without applying keeps your configuration unchanged. If upload fails after applying, local changes remain pending.',
           ),
         ],
         for (final item in state.history)
           ListTile(
-            title: Text('Version ${item['revision']} • ${item['deviceName']}'),
+            title: MobileText(
+              'Version {revision} • {device}',
+              values: {
+                'revision': item['revision'],
+                'device': item['deviceName'],
+              },
+            ),
             subtitle: Text('${item['createdAt']}\n${item['summary']}'),
             trailing: TextButton(
               onPressed: state.busy
                   ? null
                   : () => onRestore(item['revision'] as int),
-              child: const Text('Compare'),
+              child: const MobileText('Compare'),
             ),
           ),
       ],
     );
   }
 
-  String _display(ConfigurationDifference difference, bool local) {
+  String _display(
+    BuildContext context,
+    ConfigurationDifference difference,
+    bool local,
+  ) {
     if (local ? difference.localAbsent : difference.remoteAbsent) {
-      return '(Removed)';
+      return mobileText(context, '(Removed)');
     }
     return const JsonEncoder.withIndent('  ')
         .convert(local ? difference.local : difference.remote);

@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:flutter/material.dart';
 
@@ -19,7 +20,7 @@ class const QuotaStatusPill({super.key, required final String status})
         color: color.withValues(alpha: AleraTokens.emphasisOverlayAlpha),
         borderRadius: BorderRadius.circular(AleraTokens.radiusSm),
       ),
-      child: Text(
+      child: MobileText(
         status == 'ok'
             ? 'Live'
             : status == 'stale'

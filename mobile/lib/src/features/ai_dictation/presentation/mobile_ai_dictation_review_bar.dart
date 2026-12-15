@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -64,15 +66,18 @@ class const _RecordingBar({
               final controls = <Widget>[
                 if (state.stage == MobileAiDictationStage.recording)
                   IconButton(
-                    tooltip: 'Stop Recording',
+                    tooltip: mobileText(context, 'Stop Recording'),
                     onPressed: () => unawaited(onStop()),
                     icon: const Icon(Icons.stop),
                   )
                 else if (state.hasRecording) ...[
                   IconButton(
-                    tooltip: state.stage == MobileAiDictationStage.playing
-                        ? 'Pause Recording'
-                        : 'Play Recording',
+                    tooltip: mobileText(
+                      context,
+                      state.stage == MobileAiDictationStage.playing
+                          ? 'Pause Recording'
+                          : 'Play Recording',
+                    ),
                     onPressed: () => unawaited(onPlayPause()),
                     icon: Icon(
                       state.stage == MobileAiDictationStage.playing
@@ -81,7 +86,7 @@ class const _RecordingBar({
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Remove Recording',
+                    tooltip: mobileText(context, 'Remove Recording'),
                     onPressed: () => unawaited(onRemove()),
                     icon: const Icon(Icons.delete_outline),
                   ),
@@ -91,12 +96,12 @@ class const _RecordingBar({
                       Icons.auto_awesome,
                       size: AleraTokens.space16,
                     ),
-                    label: const Text('Transcribe'),
+                    label: const MobileText('Transcribe'),
                   ),
                 ] else if (processing)
                   TextButton(
                     onPressed: () => unawaited(onCancel()),
-                    child: const Text('Cancel'),
+                    child: const MobileText('Cancel'),
                   ),
               ];
               final status = Row(
@@ -118,9 +123,9 @@ class const _RecordingBar({
                     child: Text(
                       processing
                           ? state.stage == MobileAiDictationStage.improving
-                                ? 'Improving Transcript…'
-                                : 'Transcribing Recording…'
-                          : '${_formatDuration(state.hasRecording ? state.playbackPosition : state.elapsed)}${state.segmentCount > 1 ? ' · ${state.segmentCount} segments' : ''}',
+                                ? mobileText(context, 'Improving Transcript…')
+                                : mobileText(context, 'Transcribing Recording…')
+                          : '${_formatDuration(state.hasRecording ? state.playbackPosition : state.elapsed)}${state.segmentCount > 1 ? ' · ${mobileText(context, '{count} segments', {'count': state.segmentCount})}' : ''}',
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: AleraTokens.monoStyle,

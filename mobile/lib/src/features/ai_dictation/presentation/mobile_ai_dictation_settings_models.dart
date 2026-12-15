@@ -79,7 +79,7 @@ class const _ModelTile({
                       borderRadius: BorderRadius.circular(AleraTokens.radiusSm),
                       border: Border.all(color: AleraTokens.border),
                     ),
-                    child: Text(
+                    child: MobileText(
                       'Selected',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: AleraTokens.foreground,
@@ -90,7 +90,7 @@ class const _ModelTile({
             ),
             const SizedBox(height: AleraTokens.space4),
             Text(
-              _modelStatus(model, transfer, selected),
+              _modelStatus(context, model, transfer, selected),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: AleraTokens.foregroundMuted,
               ),
@@ -112,12 +112,12 @@ class const _ModelTile({
                 if (downloading)
                   OutlinedButton(
                     onPressed: () => unawaited(onCancel()),
-                    child: const Text('Cancel Download'),
+                    child: const MobileText('Cancel Download'),
                   )
                 else if (!transfer.installed)
                   FilledButton(
                     onPressed: busy ? null : () => unawaited(onDownload()),
-                    child: Text(
+                    child: MobileText(
                       transfer.status == MobileAiModelTransferStatus.resumable
                           ? 'Resume'
                           : 'Download',
@@ -126,11 +126,11 @@ class const _ModelTile({
                 else ...<Widget>[
                   OutlinedButton(
                     onPressed: selected ? null : () => unawaited(onRemove()),
-                    child: const Text('Remove Model'),
+                    child: const MobileText('Remove Model'),
                   ),
                   FilledButton(
                     onPressed: selected ? null : () => unawaited(onSelect()),
-                    child: Text(selected ? 'Selected' : 'Use Model'),
+                    child: MobileText(selected ? 'Selected' : 'Use Model'),
                   ),
                 ],
               ],
@@ -143,21 +143,39 @@ class const _ModelTile({
 }
 
 String _modelStatus(
+  BuildContext context,
   MobileAiDictationModel model,
   MobileAiModelTransfer transfer,
   bool selected,
 ) => switch (transfer.status) {
-  MobileAiModelTransferStatus.downloading =>
-    '${_formatBytes(transfer.receivedBytes)} of ${_formatBytes(transfer.totalBytes)}',
-  MobileAiModelTransferStatus.verifying => 'Verifying downloaded model...',
-  MobileAiModelTransferStatus.resumable =>
-    'Download interrupted at ${_formatBytes(transfer.receivedBytes)}.',
+  MobileAiModelTransferStatus.downloading => mobileText(
+    context,
+    '{received} of {total}',
+    {
+      'received': _formatBytes(transfer.receivedBytes),
+      'total': _formatBytes(transfer.totalBytes),
+    },
+  ),
+  MobileAiModelTransferStatus.verifying => mobileText(
+    context,
+    'Verifying downloaded model...',
+  ),
+  MobileAiModelTransferStatus.resumable => mobileText(
+    context,
+    'Download interrupted at {size}.',
+    {'size': _formatBytes(transfer.receivedBytes)},
+  ),
   MobileAiModelTransferStatus.failed =>
-    transfer.message ?? 'The model download failed.',
-  MobileAiModelTransferStatus.idle when transfer.installed =>
+    transfer.message ?? mobileText(context, 'The model download failed.'),
+  MobileAiModelTransferStatus.idle when transfer.installed => mobileText(
+    context,
     selected ? 'Installed and selected.' : 'Installed on this device.',
-  MobileAiModelTransferStatus.idle =>
-    '${model.description} Download size ${_formatBytes(model.totalBytes)}.',
+  ),
+  MobileAiModelTransferStatus.idle => mobileText(
+    context,
+    '{description} Download size {size}.',
+    {'description': model.description, 'size': _formatBytes(model.totalBytes)},
+  ),
 };
 
 String _formatBytes(int bytes) => bytes < 1024 * 1024

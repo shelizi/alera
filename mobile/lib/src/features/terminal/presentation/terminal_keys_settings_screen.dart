@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_accessory_layout_controller.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_accessory_key.dart';
@@ -18,10 +19,10 @@ class const TerminalKeysSettingsScreen({super.key}) extends ConsumerWidget {
     );
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Terminal Quick Keys'),
+        title: const MobileText('Terminal Quick Keys'),
         actions: <Widget>[
           IconButton(
-            tooltip: 'Add Custom Key',
+            tooltip: mobileText(context, 'Add Custom Key'),
             onPressed: () async {
               final result = await showCustomKeyDialog(context);
               if (result != null) {
@@ -42,7 +43,7 @@ class const TerminalKeysSettingsScreen({super.key}) extends ConsumerWidget {
             itemBuilder: (context) => <PopupMenuEntry<String>>[
               const PopupMenuItem<String>(
                 value: 'reset',
-                child: Text('Reset To Defaults'),
+                child: MobileText('Reset To Defaults'),
               ),
             ],
           ),
@@ -94,10 +95,14 @@ class const _KeyList({
               ),
             },
           ),
-          subtitle: Text(isCustom ? 'Custom Key' : key.accessibilityLabel),
+          subtitle: Text(
+            isCustom
+                ? mobileText(context, 'Custom Key')
+                : key.accessibilityLabel,
+          ),
           secondary: isCustom
               ? IconButton(
-                  tooltip: 'Delete Custom Key',
+                  tooltip: mobileText(context, 'Delete Custom Key'),
                   onPressed: () => controller.removeCustomKey(key.id),
                   icon: const Icon(Icons.delete_outline),
                 )

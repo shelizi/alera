@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
@@ -13,17 +14,17 @@ class const QuotaHostsSettingsScreen({super.key}) extends ConsumerWidget {
     final hostList = hosts.value;
     final hidden = visibility.value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Quota Hosts')),
+      appBar: AppBar(title: const MobileText('Quota Hosts')),
       body: SafeArea(
         child: hosts.hasError || visibility.hasError
             ? AleraEmptyState(
-                message: 'Could not load quota hosts.',
+                message: mobileText(context, 'Could not load quota hosts.'),
                 action: TextButton(
                   onPressed: () {
                     ref.invalidate(availableHostsProvider);
                     ref.invalidate(quotaHostVisibilityControllerProvider);
                   },
-                  child: const Text('Retry'),
+                  child: const MobileText('Retry'),
                 ),
               )
             : hostList == null || hidden == null
@@ -31,21 +32,22 @@ class const QuotaHostsSettingsScreen({super.key}) extends ConsumerWidget {
             : ListView(
                 padding: AleraTokens.pagePadding,
                 children: <Widget>[
-                  Text(
-                    'Choose which hosts show quotas on Home. If hosts share '
-                    'the same accounts, select just one to avoid duplicates.',
+                  MobileText(
+                    'Choose which hosts show quotas on Home. If hosts share the same accounts, select just one to avoid duplicates.',
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: AleraTokens.spaceSm),
-                  Text(
-                    'Saved on this phone. Individual host quotas and desktop '
-                    'settings are unchanged. New hosts are shown by default.',
+                  MobileText(
+                    'Saved on this phone. Individual host quotas and desktop settings are unchanged. New hosts are shown by default.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: AleraTokens.spaceLg),
                   if (hostList.isEmpty)
-                    const AleraEmptyState(
-                      message: 'Pair a host or sign in to choose quota hosts.',
+                    AleraEmptyState(
+                      message: mobileText(
+                        context,
+                        'Pair a host or sign in to choose quota hosts.',
+                      ),
                     ),
                   for (final host in hostList) ...<Widget>[
                     Card(
@@ -83,7 +85,9 @@ class const QuotaHostsSettingsScreen({super.key}) extends ConsumerWidget {
     } on Object {
       if (!messenger.mounted) return;
       messenger.showSnackBar(
-        const SnackBar(content: Text('Could not save quota hosts. Try again.')),
+        const SnackBar(
+          content: MobileText('Could not save quota hosts. Try again.'),
+        ),
       );
     }
   }

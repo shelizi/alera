@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/terminal/application/mobile_terminal_display_controller.dart';
 import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_display_prefs.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -39,7 +40,7 @@ class _MobileTerminalDisplayScreenState
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not save display settings. Try again.'),
+            content: MobileText('Could not save display settings. Try again.'),
           ),
         );
       }
@@ -55,11 +56,11 @@ class _MobileTerminalDisplayScreenState
       canPop: !_saving,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Terminal display'),
+          title: const MobileText('Terminal display'),
           actions: [
             if (prefs != null)
               IconButton(
-                tooltip: 'Reset terminal display',
+                tooltip: mobileText(context, 'Reset terminal display'),
                 onPressed: _saving
                     ? null
                     : () => setState(
@@ -76,12 +77,12 @@ class _MobileTerminalDisplayScreenState
                       ? Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text('Display preferences unavailable'),
+                            const MobileText('Display preferences unavailable'),
                             TextButton(
                               onPressed: () => ref.invalidate(
                                 mobileTerminalDisplayControllerProvider,
                               ),
-                              child: const Text('Retry'),
+                              child: const MobileText('Retry'),
                             ),
                           ],
                         )
@@ -94,7 +95,7 @@ class _MobileTerminalDisplayScreenState
                       child: ListView(
                         padding: const EdgeInsets.all(16),
                         children: [
-                          const Text(
+                          const MobileText(
                             'On this phone · applies to all terminals',
                           ),
                           const SizedBox(height: 12),
@@ -118,13 +119,18 @@ class _MobileTerminalDisplayScreenState
                           ),
                           const SizedBox(height: 20),
                           Text(
-                            'Font size · ${prefs.fontSize.toStringAsFixed(0)}',
+                            mobileText(context, 'Font size · {size}', {
+                              'size': prefs.fontSize.toStringAsFixed(0),
+                            }),
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           Row(
                             children: [
                               IconButton(
-                                tooltip: 'Decrease font size',
+                                tooltip: mobileText(
+                                  context,
+                                  'Decrease font size',
+                                ),
                                 onPressed:
                                     _saving ||
                                         prefs.fontSize <=
@@ -156,7 +162,10 @@ class _MobileTerminalDisplayScreenState
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'Increase font size',
+                                tooltip: mobileText(
+                                  context,
+                                  'Increase font size',
+                                ),
                                 onPressed:
                                     _saving ||
                                         prefs.fontSize >=
@@ -173,7 +182,9 @@ class _MobileTerminalDisplayScreenState
                             ],
                           ),
                           Text(
-                            'Line spacing · ${prefs.lineHeight.toStringAsFixed(1)}',
+                            mobileText(context, 'Line spacing · {size}', {
+                              'size': prefs.lineHeight.toStringAsFixed(1),
+                            }),
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           Slider(
@@ -193,8 +204,8 @@ class _MobileTerminalDisplayScreenState
                           ),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
-                            title: const Text('Compact margins'),
-                            subtitle: const Text(
+                            title: const MobileText('Compact margins'),
+                            subtitle: const MobileText(
                               'Use more of the available width',
                             ),
                             value: prefs.compactPadding,
@@ -208,7 +219,7 @@ class _MobileTerminalDisplayScreenState
                           ),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
-                            title: const Text('Blinking cursor'),
+                            title: const MobileText('Blinking cursor'),
                             value: prefs.cursorBlink,
                             onChanged: _saving
                                 ? null
@@ -219,7 +230,7 @@ class _MobileTerminalDisplayScreenState
                                   ),
                           ),
                           const SizedBox(height: 12),
-                          Text(
+                          MobileText(
                             'Applying may resize the current PTY and reflow scrollback. It will not restart the process or change desktop preferences.',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
@@ -235,7 +246,7 @@ class _MobileTerminalDisplayScreenState
                         onPressed: _saving || prefs == saved
                             ? null
                             : () => _save(prefs),
-                        child: Text(
+                        child: MobileText(
                           _saving ? 'Saving…' : 'Apply display settings',
                         ),
                       ),
