@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -55,14 +57,19 @@ class _WorkspaceGitStashPreviewScreenState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('Stash ${widget.item.oid.substring(0, 8)}')),
+    appBar: AppBar(
+      title: MobileText(
+        'Stash {sha}',
+        values: {'sha': widget.item.oid.substring(0, 8)},
+      ),
+    ),
     body: SafeArea(
       child: FutureBuilder<MobileGitStashPreview>(
         future: _preview,
         builder: (context, snapshot) {
           if (!_current) {
             return const Center(
-              child: Text(
+              child: MobileText(
                 'Repository scope changed. Return to Source Control.',
               ),
             );
@@ -79,7 +86,7 @@ class _WorkspaceGitStashPreviewScreenState
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Could not load stash diff.'),
+                  const MobileText('Could not load stash diff.'),
                   TextButton(
                     onPressed: () {
                       final next = widget.load();
@@ -87,7 +94,7 @@ class _WorkspaceGitStashPreviewScreenState
                         _preview = next;
                       });
                     },
-                    child: const Text('Retry'),
+                    child: const MobileText('Retry'),
                   ),
                 ],
               ),
@@ -114,8 +121,11 @@ class _WorkspaceGitStashPreviewScreenState
                     const SizedBox(height: AleraTokens.space12),
                     SegmentedButton<bool>(
                       segments: const [
-                        ButtonSegment(value: true, label: Text('Staged')),
-                        ButtonSegment(value: false, label: Text('Unstaged')),
+                        ButtonSegment(value: true, label: MobileText('Staged')),
+                        ButtonSegment(
+                          value: false,
+                          label: MobileText('Unstaged'),
+                        ),
                       ],
                       selected: {_staged},
                       onSelectionChanged: (value) =>
@@ -131,9 +141,12 @@ class _WorkspaceGitStashPreviewScreenState
                   truncated: _staged
                       ? preview.stagedTruncated
                       : preview.unstagedTruncated,
-                  emptyMessage: _staged
-                      ? 'No staged changes in this stash.'
-                      : 'No unstaged changes in this stash.',
+                  emptyMessage: mobileText(
+                    context,
+                    _staged
+                        ? 'No staged changes in this stash.'
+                        : 'No unstaged changes in this stash.',
+                  ),
                 ),
               ),
             ],

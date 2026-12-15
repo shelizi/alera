@@ -158,13 +158,24 @@ void main() {
       'lib/src/features/workbench/presentation/workspace_content_search_screen.dart',
       'lib/src/features/workbench/presentation/workspace_search_history_sheet.dart',
       'lib/src/features/workbench/presentation/workspace_search_result_browser.dart',
+      'lib/src/features/workbench/presentation/workspace_file_viewer_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_text_editor_screen.dart',
+      'lib/src/features/workbench/presentation/mobile_workspace_editor_find_bar.dart',
+      'lib/src/features/workbench/presentation/workspace_file_diff_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart',
+      'lib/src/features/workbench/presentation/mobile_git_patch_view.dart',
+      'lib/src/features/workbench/presentation/workspace_git_history_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_git_stash_manager_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_git_stash_preview_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_git_stash_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_git_status_screen.dart',
     ];
     final call = RegExp(
       r"MobileText\(\s*'([^']+)'|mobileText\(\s*context,\s*'([^']+)'",
     );
     for (final file in files) {
       for (final match in call.allMatches(File(file).readAsStringSync())) {
-        final key = match.group(1) ?? match.group(2)!;
+        final key = (match.group(1) ?? match.group(2)!).replaceAll(r'\n', '\n');
         expect(mobileStrings.containsKey(key), isTrue, reason: '$file: $key');
       }
     }

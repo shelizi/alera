@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:math' as math;
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -303,7 +305,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
         children: [
           Padding(
             padding: AleraTokens.contentPadding,
-            child: Text(
+            child: MobileText(
               'Go to change',
               style: Theme.of(context).textTheme.titleMedium,
             ),
@@ -323,10 +325,11 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                 ].join(' / ');
                 return ListTile(
                   selected: index == selected,
-                  title: Text(
+                  title: MobileText(
                     location.isEmpty
-                        ? 'Change ${index + 1}'
-                        : 'Change ${index + 1} · $location',
+                        ? 'Change {index}'
+                        : 'Change {index} · {location}',
+                    values: {'index': index + 1, 'location': location},
                   ),
                   subtitle: Text(
                     line.text,
@@ -571,7 +574,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Full patch line'),
+        title: const MobileText('Full patch line'),
         content: SingleChildScrollView(
           child: SelectableText.rich(
             _span(context, line, hits, preview: false),
@@ -581,7 +584,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
+            child: const MobileText('Close'),
           ),
         ],
       ),
@@ -649,7 +652,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
           ),
           if (line.text.length > _previewLimit)
             IconButton(
-              tooltip: 'View full line',
+              tooltip: mobileText(context, 'View full line'),
               onPressed: () => _showLine(line, hits),
               icon: const Icon(Icons.open_in_full, size: 14),
               padding: EdgeInsets.zero,
@@ -723,10 +726,14 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
           Row(
             children: [
               Expanded(
-                child: Center(child: Text('Before', style: _mono(context))),
+                child: Center(
+                  child: MobileText('Before', style: _mono(context)),
+                ),
               ),
               Expanded(
-                child: Center(child: Text('After', style: _mono(context))),
+                child: Center(
+                  child: MobileText('After', style: _mono(context)),
+                ),
               ),
             ],
           ),
@@ -766,7 +773,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
   Widget build(BuildContext context) {
     if (widget.patch.isEmpty) {
       return Center(
-        child: Text(
+        child: MobileText(
           widget.fullContext
               ? 'No textual changes to display as a full-file diff.'
               : widget.emptyMessage,
@@ -783,7 +790,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
               horizontal: AleraTokens.space8,
               vertical: AleraTokens.space4,
             ),
-            child: Text(
+            child: MobileText(
               widget.truncated
                   ? 'Full-file context requested · incomplete patch'
                   : _lines.any((line) => line.kind == .hunk)
@@ -795,7 +802,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
         if (widget.truncated)
           const Padding(
             padding: AleraTokens.contentPadding,
-            child: Text('Patch truncated at 512 KiB.'),
+            child: MobileText('Patch truncated at 512 KiB.'),
           ),
         if (!widget.referenceOnly)
           Padding(
@@ -806,22 +813,22 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
               crossAxisAlignment: .center,
               children: [
                 ChoiceChip(
-                  label: const Text('Unified'),
+                  label: const MobileText('Unified'),
                   selected: _mode == .unified,
                   onSelected: (_) => _changeMode(.unified),
                 ),
                 ChoiceChip(
-                  label: const Text('Side by side'),
+                  label: const MobileText('Side by side'),
                   selected: _mode == .split,
                   onSelected: (_) => _changeMode(.split),
                 ),
                 FilterChip(
-                  label: const Text('Changes only'),
+                  label: const MobileText('Changes only'),
                   selected: _changesOnly,
                   onSelected: _changeFilter,
                 ),
                 IconButton(
-                  tooltip: 'Copy patch',
+                  tooltip: mobileText(context, 'Copy patch'),
                   onPressed: widget.revalidating
                       ? null
                       : () async {
@@ -830,7 +837,9 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                           );
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Patch copied')),
+                              const SnackBar(
+                                content: MobileText('Patch copied'),
+                              ),
                             );
                           }
                         },
@@ -838,7 +847,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                 ),
                 if (widget.onEditWorkingFile != null)
                   IconButton(
-                    tooltip: 'Edit working file',
+                    tooltip: mobileText(context, 'Edit working file'),
                     onPressed:
                         widget.revalidating ||
                             widget.truncated ||
@@ -857,9 +866,12 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                 if (widget.onStageWorkingChange != null &&
                     restoreAnchor != null)
                   PopupMenuButton<bool>(
-                    tooltip: widget.stageWorkingChange
-                        ? 'Stage selected change'
-                        : 'Unstage selected change',
+                    tooltip: mobileText(
+                      context,
+                      widget.stageWorkingChange
+                          ? 'Stage selected change'
+                          : 'Unstage selected change',
+                    ),
                     icon: Icon(
                       widget.stageWorkingChange
                           ? Icons.add_circle_outline
@@ -874,7 +886,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                     itemBuilder: (_) => [
                       PopupMenuItem(
                         value: false,
-                        child: Text(
+                        child: MobileText(
                           widget.stageWorkingChange
                               ? 'Stage change block'
                               : 'Unstage change block',
@@ -882,7 +894,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                       ),
                       PopupMenuItem(
                         value: true,
-                        child: Text(
+                        child: MobileText(
                           widget.stageWorkingChange
                               ? 'Stage one line…'
                               : 'Unstage one line…',
@@ -893,7 +905,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                 if (widget.onRestoreWorkingChange != null &&
                     restoreAnchor != null)
                   PopupMenuButton<bool>(
-                    tooltip: 'Restore selected change',
+                    tooltip: mobileText(context, 'Restore selected change'),
                     icon: const Icon(Icons.undo_outlined),
                     enabled:
                         !widget.revalidating &&
@@ -904,17 +916,17 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                     itemBuilder: (_) => const [
                       PopupMenuItem(
                         value: false,
-                        child: Text('Restore change block'),
+                        child: MobileText('Restore change block'),
                       ),
                       PopupMenuItem(
                         value: true,
-                        child: Text('Restore one line…'),
+                        child: MobileText('Restore one line…'),
                       ),
                     ],
                   ),
                 if (_changeRows.isNotEmpty) ...[
                   IconButton(
-                    tooltip: 'Previous change',
+                    tooltip: mobileText(context, 'Previous change'),
                     onPressed: _changeIndex == 0
                         ? null
                         : () => _jumpToChange(_changeIndex - 1),
@@ -924,11 +936,14 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                   TextButton(
                     onPressed: _chooseChange,
                     child: Text(
-                      'Change ${_changeIndex + 1}/${_changeRows.length}',
+                      mobileText(context, 'Change {index}/{total}', {
+                        'index': _changeIndex + 1,
+                        'total': _changeRows.length,
+                      }),
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Next change',
+                    tooltip: mobileText(context, 'Next change'),
                     onPressed: _changeIndex + 1 == _changeRows.length
                         ? null
                         : () => _jumpToChange(_changeIndex + 1),
@@ -948,7 +963,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                   child: AleraSearchField(
                     controller: _query,
                     dense: true,
-                    hintText: 'Find in patch',
+                    hintText: mobileText(context, 'Find in patch'),
                     onChanged: (_) {
                       setState(_rebuildSearch);
                       _rememberViewport();
@@ -962,18 +977,18 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 IconButton(
-                  tooltip: 'Previous match',
+                  tooltip: mobileText(context, 'Previous match'),
                   onPressed: hit == null ? null : () => _moveHit(-1),
                   icon: const Icon(Icons.keyboard_arrow_up),
                 ),
                 IconButton(
-                  tooltip: 'Next match',
+                  tooltip: mobileText(context, 'Next match'),
                   onPressed: hit == null ? null : () => _moveHit(1),
                   icon: const Icon(Icons.keyboard_arrow_down),
                 ),
                 if (hit != null)
                   IconButton(
-                    tooltip: 'View selected match',
+                    tooltip: mobileText(context, 'View selected match'),
                     onPressed: () {
                       final row = _rows[hit.row];
                       final line = hit.side == 0 ? row.left! : row.right!;
@@ -985,7 +1000,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
             ),
           ),
         if (_rows.isEmpty)
-          const Expanded(child: Center(child: Text('No visible changes')))
+          const Expanded(child: Center(child: MobileText('No visible changes')))
         else
           Expanded(child: LayoutBuilder(builder: _patchList)),
       ],

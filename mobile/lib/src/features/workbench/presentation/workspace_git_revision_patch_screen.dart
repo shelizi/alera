@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -304,7 +305,9 @@ class _WorkspaceGitRevisionPatchScreenState
         primary: !widget.embedded,
         automaticallyImplyLeading: !widget.embedded,
         title: Text(
-          'Diff: ${workspaceFileBaseName(_path)}',
+          mobileText(context, 'Diff: {path}', {
+            'path': workspaceFileBaseName(_path),
+          }),
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
@@ -336,12 +339,15 @@ class _WorkspaceGitRevisionPatchScreenState
               ? source?.supportsWorkspaceGitRetainedReviewDiff == true
               : source?.supportsWorkspaceGitFullContext == true)
             IconButton(
-              tooltip: _fullContext ? 'Show patch context' : 'Show full file',
+              tooltip: mobileText(
+                context,
+                _fullContext ? 'Show patch context' : 'Show full file',
+              ),
               icon: Icon(_fullContext ? Icons.unfold_less : Icons.unfold_more),
               onPressed: () => _selectContext(!_fullContext),
             ),
           IconButton(
-            tooltip: 'Refresh historical diff',
+            tooltip: mobileText(context, 'Refresh historical diff'),
             icon: const Icon(Icons.refresh),
             onPressed: _refresh,
           ),
@@ -357,7 +363,7 @@ class _WorkspaceGitRevisionPatchScreenState
               child: Row(
                 children: [
                   IconButton(
-                    tooltip: 'Previous changed file',
+                    tooltip: mobileText(context, 'Previous changed file'),
                     icon: const Icon(Icons.chevron_left),
                     onPressed: navigationIndex > 0
                         ? () => _select(
@@ -379,12 +385,19 @@ class _WorkspaceGitRevisionPatchScreenState
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            '${navigationIndex + 1}/${navigationFiles.length}${widget.changedFilesTruncated ? '+' : ''} files',
+                            mobileText(context, '{index}/{total} files', {
+                              'index': navigationIndex + 1,
+                              'total':
+                                  '${navigationFiles.length}${widget.changedFilesTruncated ? '+' : ''}',
+                            }),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                           if (_status != MobileGitChangedFileStatus.all)
                             Text(
-                              MobileGitChangedFileStatusFilter.label(_status),
+                              mobileText(
+                                context,
+                                MobileGitChangedFileStatusFilter.label(_status),
+                              ),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                         ],
@@ -392,7 +405,7 @@ class _WorkspaceGitRevisionPatchScreenState
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Next changed file',
+                    tooltip: mobileText(context, 'Next changed file'),
                     icon: const Icon(Icons.chevron_right),
                     onPressed: navigationIndex + 1 < navigationFiles.length
                         ? () => _select(
@@ -411,7 +424,7 @@ class _WorkspaceGitRevisionPatchScreenState
                   horizontal: AleraTokens.space12,
                 ),
                 child: Text(
-                  'From ${_file.oldPath}',
+                  mobileText(context, 'From {path}', {'path': _file.oldPath}),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -441,10 +454,13 @@ class _WorkspaceGitRevisionPatchScreenState
                         child: Column(
                           mainAxisSize: .min,
                           children: [
-                            Text('Cannot read Git patch: ${snapshot.error}'),
+                            MobileText(
+                              'Cannot read Git patch: {error}',
+                              values: {'error': snapshot.error},
+                            ),
                             TextButton(
                               onPressed: _refresh,
-                              child: const Text('Retry'),
+                              child: const MobileText('Retry'),
                             ),
                           ],
                         ),
@@ -452,7 +468,9 @@ class _WorkspaceGitRevisionPatchScreenState
                     );
                   }
                   if (revision == null || revision.relativePath != _path) {
-                    return const Center(child: Text('No matching Git patch'));
+                    return const Center(
+                      child: MobileText('No matching Git patch'),
+                    );
                   }
                   return Column(
                     children: [
@@ -460,7 +478,7 @@ class _WorkspaceGitRevisionPatchScreenState
                         const LinearProgressIndicator(
                           semanticsLabel: 'Updating cached Git diff',
                         ),
-                        const Text('Showing cached diff · Updating…'),
+                        const MobileText('Showing cached diff · Updating…'),
                       ],
                       Expanded(
                         key: ValueKey((_path, _fullContext)),
@@ -514,7 +532,7 @@ class _ChangedFilePickerState extends State<_ChangedFilePicker> {
             Padding(
               padding: AleraTokens.contentPadding,
               child: AleraSearchField(
-                hintText: 'Find changed file',
+                hintText: mobileText(context, 'Find changed file'),
                 dense: true,
                 onChanged: (value) => setState(() => _query = value),
               ),
@@ -533,14 +551,18 @@ class _ChangedFilePickerState extends State<_ChangedFilePicker> {
                   ),
                   const SizedBox(width: AleraTokens.space8),
                   Text(
-                    '${matches.length} / ${widget.files.length}${widget.truncated ? '+' : ''} loaded files',
+                    mobileText(context, '{count} / {total} loaded files', {
+                      'count': matches.length,
+                      'total':
+                          '${widget.files.length}${widget.truncated ? '+' : ''}',
+                    }),
                   ),
                 ],
               ),
             ),
             Expanded(
               child: matches.isEmpty
-                  ? const Center(child: Text('No matching changed files'))
+                  ? const Center(child: MobileText('No matching changed files'))
                   : ListView.builder(
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,

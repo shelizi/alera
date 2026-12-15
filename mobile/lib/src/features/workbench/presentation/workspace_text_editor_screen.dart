@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -752,18 +754,19 @@ class _WorkspaceTextEditorScreenState
       confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Save changes to host?'),
-          content: Text(
-            'Save ${widget.relativePath}? If another agent or editor changed the file, saving will be refused.',
+          title: const MobileText('Save changes to host?'),
+          content: MobileText(
+            'Save {path}? If another agent or editor changed the file, saving will be refused.',
+            values: {'path': widget.relativePath},
           ),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Save'),
+              child: const MobileText('Save'),
             ),
           ],
         ),
@@ -920,16 +923,16 @@ class _WorkspaceTextEditorScreenState
       final discard = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Discard edits?'),
-          content: const Text('Unsaved changes will be lost.'),
+          title: const MobileText('Discard edits?'),
+          content: const MobileText('Unsaved changes will be lost.'),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Keep editing'),
+              child: const MobileText('Keep editing'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Discard'),
+              child: const MobileText('Discard'),
             ),
           ],
         ),
@@ -982,10 +985,10 @@ class _WorkspaceTextEditorScreenState
                 child: Row(
                   children: [
                     const Expanded(
-                      child: Text('Original diff · read-only snapshot'),
+                      child: MobileText('Original diff · read-only snapshot'),
                     ),
                     IconButton(
-                      tooltip: 'Close original diff',
+                      tooltip: mobileText(context, 'Close original diff'),
                       icon: const Icon(Icons.close),
                       onPressed: () => Navigator.pop(context),
                     ),
@@ -1020,24 +1023,23 @@ class _WorkspaceTextEditorScreenState
       appBar: AppBar(
         primary: !widget.embedded,
         automaticallyImplyLeading: !widget.embedded,
-        title: Text(
-          widget.diffReference == null
-              ? 'Edit ${widget.relativePath}'
-              : 'Edit diff: ${widget.relativePath}',
+        title: MobileText(
+          widget.diffReference == null ? 'Edit {path}' : 'Edit diff: {path}',
+          values: {'path': widget.relativePath},
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
           if (widget.diffReference != null)
             IconButton(
-              tooltip: 'Original diff reference',
+              tooltip: mobileText(context, 'Original diff reference'),
               icon: const Icon(Icons.difference_outlined),
               isSelected: _showDiffReference,
               onPressed: _toggleDiffReference,
             ),
           if (_editor.syntaxSupported)
             IconButton(
-              tooltip: 'Syntax highlighting',
+              tooltip: mobileText(context, 'Syntax highlighting'),
               isSelected: _editor.highlightEnabled,
               icon: const Icon(Icons.code),
               onPressed: _saving
@@ -1048,14 +1050,14 @@ class _WorkspaceTextEditorScreenState
                     ),
             ),
           IconButton(
-            tooltip: 'Find and replace',
+            tooltip: mobileText(context, 'Find and replace'),
             isSelected: _findOpen,
             icon: const Icon(Icons.search),
             onPressed: _saving ? null : _toggleFind,
           ),
           if (widget.embedded && _dirty && !_saving)
             IconButton(
-              tooltip: 'Discard edits',
+              tooltip: mobileText(context, 'Discard edits'),
               icon: const Icon(Icons.undo_outlined),
               onPressed: _confirmDiscard,
             ),
@@ -1066,7 +1068,7 @@ class _WorkspaceTextEditorScreenState
             )
           else
             IconButton(
-              tooltip: 'Save file',
+              tooltip: mobileText(context, 'Save file'),
               icon: const Icon(Icons.save_outlined),
               onPressed: _dirty ? _save : null,
             ),
@@ -1142,13 +1144,16 @@ class _WorkspaceTextEditorScreenState
                       if (mobileNavigationLanguage(widget.relativePath) != null)
                         if (_languageRun != null)
                           IconButton(
-                            tooltip: 'Cancel language navigation',
+                            tooltip: mobileText(
+                              context,
+                              'Cancel language navigation',
+                            ),
                             icon: const Icon(Icons.cancel_outlined),
                             onPressed: _cancelLanguageNavigation,
                           )
                         else
                           PopupMenuButton<MobileLanguageNavigationKind>(
-                            tooltip: 'Language navigation',
+                            tooltip: mobileText(context, 'Language navigation'),
                             icon: const Icon(Icons.account_tree),
                             enabled: _canStartLanguageNavigation,
                             onSelected: (kind) =>
@@ -1158,13 +1163,13 @@ class _WorkspaceTextEditorScreenState
                                   in MobileLanguageNavigationKind.values)
                                 PopupMenuItem(
                                   value: kind,
-                                  child: Text(kind.label),
+                                  child: MobileText(kind.label),
                                 ),
                             ],
                           ),
                       for (final (command, label, icon, enabled) in actions)
                         IconButton(
-                          tooltip: label,
+                          tooltip: mobileText(context, label),
                           constraints: const BoxConstraints.tightFor(
                             width: AleraTokens.minTapTarget,
                             height: AleraTokens.minTapTarget,
@@ -1196,12 +1201,23 @@ class _WorkspaceTextEditorScreenState
                   if (!_findOpen || constraints.maxHeight > 180) ...[
                     Text(
                       _dirty && _restorePending
-                          ? '${widget.restoreDraftDescription ?? 'Restoration draft'} · review and Save manually'
-                          : _dirty && _autosaveBlocked
-                          ? 'Autosave paused · use Save to retry'
-                          : _dirty
-                          ? 'Unsaved changes · conflict protected'
-                          : 'Existing UTF-8 file · 256 KiB maximum · conflict protected',
+                          ? mobileText(
+                              context,
+                              '{description} · review and Save manually',
+                              {
+                                'description':
+                                    widget.restoreDraftDescription ??
+                                    mobileText(context, 'Restoration draft'),
+                              },
+                            )
+                          : mobileText(
+                              context,
+                              _dirty && _autosaveBlocked
+                                  ? 'Autosave paused · use Save to retry'
+                                  : _dirty
+                                  ? 'Unsaved changes · conflict protected'
+                                  : 'Existing UTF-8 file · 256 KiB maximum · conflict protected',
+                            ),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     const SizedBox(height: 8),
@@ -1227,7 +1243,7 @@ class _WorkspaceTextEditorScreenState
                     ),
                   if (widget.diffReference case final diff?)
                     if (_showDiffReference && _referenceFitsInline) ...[
-                      Text(
+                      MobileText(
                         'Original diff · read-only snapshot',
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
@@ -1313,13 +1329,13 @@ class _WorkspaceTextEditorScreenState
                             _editor.highlightEnabled &&
                                 _editor.syntaxSupported &&
                                 !_editor.syntaxFits
-                            ? ' · Large text: plain'
+                            ? ' · ${mobileText(context, 'Large text: plain')}'
                             : '';
                         return Row(
                           children: [
                             Expanded(
                               child: Text(
-                                'Ln ${line + 1}, Col ${offset - index.starts[line] + 1} · ${index.starts.length} lines$syntax',
+                                "${mobileText(context, 'Ln {line}, Col {column} · {count} lines', {'line': line + 1, 'column': offset - index.starts[line] + 1, 'count': index.starts.length})}$syntax",
                                 key: const ValueKey(
                                   'workspace-editor-position',
                                 ),

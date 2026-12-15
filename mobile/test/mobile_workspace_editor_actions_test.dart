@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_editor_actions.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_editor_tab_size_controller.dart';
@@ -145,6 +147,59 @@ void main() {
     // Flutter's single undo stack groups nearby changes on a short throttle.
     await tester.pump(const Duration(milliseconds: 600));
   }
+
+  testWidgets('locale switch preserves dirty editor draft and selection', (
+    tester,
+  ) async {
+    final locale = ValueNotifier<Locale>(const Locale('en'));
+    addTearDown(locale.dispose);
+    const editor = WorkspaceTextEditorScreen(
+      hostId: 'host',
+      workspaceId: 'workspace',
+      relativePath: 'src/file.txt',
+      originalText: 'before',
+      originalSha256: 'original-hash',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          mobileEditorTabSizeRepositoryProvider.overrideWithValue(
+            _MemoryTabSize(),
+          ),
+        ],
+        child: ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, language, _) => MaterialApp(
+            locale: language,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: editor,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(fieldFinder, 'after {path}');
+    await tester.pump(const Duration(milliseconds: 600));
+    final controller = draft(tester);
+    controller.selection = const TextSelection.collapsed(offset: 5);
+    await tester.pump();
+    locale.value = const Locale('zh', 'TW');
+    await tester.pumpAndSettle();
+    expect(find.text('編輯 src/file.txt'), findsOneWidget);
+    expect(find.byTooltip('儲存檔案'), findsOneWidget);
+    expect(find.text('未儲存異動 · 已啟用衝突保護'), findsOneWidget);
+    expect(draft(tester), same(controller));
+    expect(controller.text, 'after {path}');
+    expect(controller.selection.extentOffset, 5);
+    locale.value = const Locale('ja', 'JP');
+    await tester.pumpAndSettle();
+    expect(find.text('src/file.txt を編集'), findsOneWidget);
+    expect(find.byTooltip('ファイルを保存'), findsOneWidget);
+    expect(controller.text, 'after {path}');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   Future<void> command(WidgetTester tester, String label) async {
     final button = find.byTooltip(label);

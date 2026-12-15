@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -60,6 +62,7 @@ class _WorkspaceGitStatusScreenState
       _pendingPanelRefresh = true;
     }
   }
+
   bool? _selectionStage;
   final _selected = <String, MobileWorkspaceGitStatusEntry>{};
   final _filter = TextEditingController();
@@ -219,6 +222,7 @@ class _WorkspaceGitStatusScreenState
           _logger.fine('Git status preview unavailable', error, trace);
         }
       }
+
       if (initial && previous == null) {
         unawaited(loadPreview());
       }
@@ -284,7 +288,9 @@ class _WorkspaceGitStatusScreenState
         setState(_clearSelection);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Changes were updated. Select the files again.'),
+            content: MobileText(
+              'Changes were updated. Select the files again.',
+            ),
           ),
         );
       }
@@ -328,11 +334,14 @@ class _WorkspaceGitStatusScreenState
       final approved = await showDialog<bool>(
         context: context,
         builder: (_) => AleraConfirmDialog(
-          title: 'Add to .gitignore?',
-          message:
-              'File: ${item.relativePath}\n\nRule: ${review.pattern}\n\n'
-              'Append this rule to the root .gitignore. The file is kept on disk and the index is unchanged.',
-          confirmLabel: 'Add rule',
+          title: mobileText(context, 'Add to .gitignore?'),
+          message: mobileText(
+            context,
+            'File: {path}\n\nRule: {pattern}\n\nAppend this rule to the root .gitignore. The file is kept on disk and the index is unchanged.',
+            {'path': item.relativePath, 'pattern': review.pattern},
+          ),
+          confirmLabel: mobileText(context, 'Add rule'),
+          cancelLabel: mobileText(context, 'Cancel'),
         ),
       );
       if (!mounted ||
@@ -407,10 +416,14 @@ class _WorkspaceGitStatusScreenState
       final approved = await showDialog<bool>(
         context: context,
         builder: (_) => AleraConfirmDialog(
-          title: 'Discard unstaged changes?',
-          message:
-              'Permanently discard the current unstaged edits to ${item.relativePath}? The staged version will be restored and the index will stay unchanged.',
-          confirmLabel: 'Discard',
+          title: mobileText(context, 'Discard unstaged changes?'),
+          message: mobileText(
+            context,
+            'Permanently discard the current unstaged edits to {path}? The staged version will be restored and the index will stay unchanged.',
+            {'path': item.relativePath},
+          ),
+          confirmLabel: mobileText(context, 'Discard'),
+          cancelLabel: mobileText(context, 'Cancel'),
         ),
       );
       if (!mounted || approved != true) return;
@@ -418,7 +431,7 @@ class _WorkspaceGitStatusScreenState
       await client.discardWorkspaceGitChanges(review);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Unstaged changes discarded')),
+          const SnackBar(content: MobileText('Unstaged changes discarded')),
         );
       }
     } on Object catch (error, trace) {
@@ -492,20 +505,30 @@ class _WorkspaceGitStatusScreenState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(stage ? 'Stage file changes?' : 'Unstage file changes?'),
+        title: MobileText(
+          stage ? 'Stage file changes?' : 'Unstage file changes?',
+        ),
         content: Text(
           stage
-              ? 'Stage the current host version of ${item.relativePath}? The file may have changed since the last refresh.'
-              : 'Remove ${item.relativePath} from the Git staging area? Working files will not be changed.',
+              ? mobileText(
+                  context,
+                  'Stage the current host version of {path}? The file may have changed since the last refresh.',
+                  {'path': item.relativePath},
+                )
+              : mobileText(
+                  context,
+                  'Remove {path} from the Git staging area? Working files will not be changed.',
+                  {'path': item.relativePath},
+                ),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(stage ? 'Stage' : 'Unstage'),
+            child: MobileText(stage ? 'Stage' : 'Unstage'),
           ),
         ],
       ),
@@ -525,9 +548,14 @@ class _WorkspaceGitStatusScreenState
     } on Object catch (error, trace) {
       _logger.warning('Git staging action failed', error, trace);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Git staging failed: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: MobileText(
+              'Git staging failed: {error}',
+              values: {'error': error},
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _mutating = false);
@@ -554,7 +582,7 @@ class _WorkspaceGitStatusScreenState
       approved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: Text(
+          title: MobileText(
             stage ? 'Stage selected files?' : 'Unstage selected files?',
           ),
           content: SingleChildScrollView(
@@ -564,8 +592,16 @@ class _WorkspaceGitStatusScreenState
               children: [
                 Text(
                   stage
-                      ? 'Stage the current Host versions of ${paths.length} files. Contents may have changed since review.'
-                      : 'Remove ${paths.length} files from the index. Working files remain unchanged.',
+                      ? mobileText(
+                          dialogContext,
+                          'Stage the current Host versions of {count} files. Contents may have changed since review.',
+                          {'count': paths.length},
+                        )
+                      : mobileText(
+                          dialogContext,
+                          'Remove {count} files from the index. Working files remain unchanged.',
+                          {'count': paths.length},
+                        ),
                 ),
                 const SizedBox(height: 12),
                 for (final path in paths)
@@ -579,11 +615,11 @@ class _WorkspaceGitStatusScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(stage ? 'Stage' : 'Unstage'),
+              child: MobileText(stage ? 'Stage' : 'Unstage'),
             ),
           ],
         ),
@@ -608,7 +644,9 @@ class _WorkspaceGitStatusScreenState
       if (!matchesGitBatchSelection(items, current, stage: stage)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Selected changes have changed. No batch was sent.'),
+            content: MobileText(
+              'Selected changes have changed. No batch was sent.',
+            ),
           ),
         );
         return;
@@ -623,7 +661,11 @@ class _WorkspaceGitStatusScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${paths.length} files ${stage ? 'staged' : 'unstaged'}',
+              mobileText(
+                context,
+                stage ? '{count} files staged' : '{count} files unstaged',
+                {'count': paths.length},
+              ),
             ),
           ),
         );
@@ -686,12 +728,15 @@ class _WorkspaceGitStatusScreenState
                   enabled: !_busy,
                   maxLines: 1,
                   decoration: InputDecoration(
-                    hintText: 'Filter changed files',
+                    hintText: mobileText(context, 'Filter changed files'),
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: _filter.text.isEmpty
                         ? null
                         : IconButton(
-                            tooltip: 'Clear changed file filter',
+                            tooltip: mobileText(
+                              context,
+                              'Clear changed file filter',
+                            ),
                             icon: const Icon(Icons.close),
                             onPressed: _busy
                                 ? null
@@ -725,7 +770,10 @@ class _WorkspaceGitStatusScreenState
                           ? null
                           : () => _toggleVisible(eligible),
                       child: Text(
-                        allSelected ? 'Deselect visible' : 'Select visible',
+                        mobileText(
+                          context,
+                          allSelected ? 'Deselect visible' : 'Select visible',
+                        ),
                       ),
                     ),
                   ],
@@ -738,7 +786,7 @@ class _WorkspaceGitStatusScreenState
         if (visible.isEmpty)
           const SliverFillRemaining(
             hasScrollBody: false,
-            child: Center(child: Text('No matching changed files')),
+            child: Center(child: MobileText('No matching changed files')),
           )
         else
           SliverList.builder(
@@ -770,7 +818,9 @@ class _WorkspaceGitStatusScreenState
                     ? null
                     : () => _toggleSelected(item),
                 trailing: IconButton(
-                  tooltip: 'Review ${item.relativePath}',
+                  tooltip: mobileText(context, 'Review {path}', {
+                    'path': item.relativePath,
+                  }),
                   icon: const Icon(Icons.difference_outlined),
                   onPressed: _busy
                       ? null
@@ -940,7 +990,12 @@ class _WorkspaceGitStatusScreenState
       _logger.warning('Branch switch not confirmed', error, trace);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Branch switch not confirmed: $error')),
+          SnackBar(
+            content: MobileText(
+              'Branch switch not confirmed: {error}',
+              values: {'error': error},
+            ),
+          ),
         );
         // A timeout may hide a successful checkout. Never retry automatically.
         ref.invalidate(workspaceListControllerProvider(widget.hostId));
@@ -957,14 +1012,20 @@ class _WorkspaceGitStatusScreenState
 
   @override
   Widget build(BuildContext context) {
-    if (_pendingPanelRefresh && !_panelRefreshScheduled &&
-        !_busy && !_confirmingBatch && !_confirmingIgnore &&
+    if (_pendingPanelRefresh &&
+        !_panelRefreshScheduled &&
+        !_busy &&
+        !_confirmingBatch &&
+        !_confirmingIgnore &&
         WorkspacePanelScope.routeIsCurrent(context)) {
       _panelRefreshScheduled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _panelRefreshScheduled = false;
-        if (!mounted || !_pendingPanelRefresh || _busy ||
-            _confirmingBatch || _confirmingIgnore ||
+        if (!mounted ||
+            !_pendingPanelRefresh ||
+            _busy ||
+            _confirmingBatch ||
+            _confirmingIgnore ||
             !WorkspacePanelScope.routeIsCurrent(context)) {
           return;
         }
@@ -1074,7 +1135,7 @@ class _WorkspaceGitStatusScreenState
           automaticallyImplyLeading: !embedded,
           leading: _selecting
               ? IconButton(
-                  tooltip: 'Exit selection',
+                  tooltip: mobileText(context, 'Exit selection'),
                   onPressed: _busy ? null : _exitSelection,
                   icon: const Icon(Icons.close),
                 )
@@ -1086,20 +1147,31 @@ class _WorkspaceGitStatusScreenState
             overflow: TextOverflow.ellipsis,
           ),
           actions: <Widget>[
-            if(!_selecting && !_busy && source?.supportsWorkingTreeReadingDiff==true)
-              MobileWorkingTreeReadingDiffMenu(hostId:widget.hostId,workspaceId:widget.workspaceId,
-                relativePath:null,area:null),
+            if (!_selecting &&
+                !_busy &&
+                source?.supportsWorkingTreeReadingDiff == true)
+              MobileWorkingTreeReadingDiffMenu(
+                hostId: widget.hostId,
+                workspaceId: widget.workspaceId,
+                relativePath: null,
+                area: null,
+              ),
             if (source?.supportsWorkspaceGitHostedReview == true && !_selecting)
               IconButton(
-                tooltip: 'Pull Requests',
+                tooltip: mobileText(context, 'Pull Requests'),
                 icon: const Icon(Icons.merge_type),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => WorkspaceHostedReviewsScreen(hostId: widget.hostId, workspaceId: widget.workspaceId),
-                )),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => WorkspaceHostedReviewsScreen(
+                      hostId: widget.hostId,
+                      workspaceId: widget.workspaceId,
+                    ),
+                  ),
+                ),
               ),
             if (canHistory && !_selecting)
               IconButton(
-                tooltip: 'Commit History',
+                tooltip: mobileText(context, 'Commit History'),
                 icon: const Icon(Icons.history),
                 onPressed: _busy
                     ? null
@@ -1117,7 +1189,7 @@ class _WorkspaceGitStatusScreenState
                       },
               ),
             IconButton(
-              tooltip: 'Refresh Changes',
+              tooltip: mobileText(context, 'Refresh Changes'),
               onPressed: _mutating || _refreshing ? null : _refresh,
               icon: const Icon(Icons.refresh),
             ),
@@ -1153,13 +1225,20 @@ class _WorkspaceGitStatusScreenState
                             children: [
                               Text(
                                 snapshot.hasError
-                                    ? 'Cannot read Git status: ${snapshot.error}'
-                                    : 'Host connection changed. Refresh Git status.',
+                                    ? mobileText(
+                                        context,
+                                        'Cannot read Git status: {error}',
+                                        {'error': snapshot.error},
+                                      )
+                                    : mobileText(
+                                        context,
+                                        'Host connection changed. Refresh Git status.',
+                                      ),
                               ),
                               TextButton.icon(
                                 onPressed: _refresh,
                                 icon: const Icon(Icons.refresh),
-                                label: const Text('Retry'),
+                                label: const MobileText('Retry'),
                               ),
                             ],
                           ),
@@ -1181,7 +1260,7 @@ class _WorkspaceGitStatusScreenState
                         if (!snapshot.hasError) const LinearProgressIndicator(),
                         Padding(
                           padding: AleraTokens.contentPadding,
-                          child: Text(
+                          child: MobileText(
                             _displayIsPreview && !status.recentPreview
                                 ? (snapshot.hasError
                                       ? 'Staged preview · Full scan failed. Refresh to enable actions.'
@@ -1195,14 +1274,18 @@ class _WorkspaceGitStatusScreenState
                       if (status.detachedHead)
                         ListTile(
                           leading: const Icon(Icons.commit),
-                          title: const Text('Detached HEAD'),
+                          title: const MobileText('Detached HEAD'),
                           subtitle: Text(
-                            'Registered branch: ${workspace?.branch ?? "Original branch"}',
+                            mobileText(context, 'Registered branch: {branch}', {
+                              'branch':
+                                  workspace?.branch ??
+                                  mobileText(context, 'Original branch'),
+                            }),
                           ),
                           trailing: status.checkoutSupported
                               ? TextButton(
                                   onPressed: _busy ? null : _restoreCheckout,
-                                  child: const Text('Restore'),
+                                  child: const MobileText('Restore'),
                                 )
                               : null,
                         ),
@@ -1210,13 +1293,13 @@ class _WorkspaceGitStatusScreenState
                         ListTile(
                           leading: const Icon(Icons.account_tree_outlined),
                           title: Text(workspace!.branch!),
-                          subtitle: const Text('Current branch'),
+                          subtitle: const MobileText('Current branch'),
                           trailing: canSwitch
                               ? TextButton(
                                   onPressed: _busy
                                       ? null
                                       : () => _switchBranch(workspace),
-                                  child: const Text('Switch'),
+                                  child: const MobileText('Switch'),
                                 )
                               : null,
                         ),
@@ -1235,31 +1318,31 @@ class _WorkspaceGitStatusScreenState
                                 OutlinedButton.icon(
                                   onPressed: _busy ? null : _openBranches,
                                   icon: const Icon(Icons.account_tree_outlined),
-                                  label: const Text('Manage branches'),
+                                  label: const MobileText('Manage branches'),
                                 ),
                               if (canCommitActions)
                                 OutlinedButton.icon(
                                   onPressed: _busy ? null : _openGitTags,
                                   icon: const Icon(Icons.sell_outlined),
-                                  label: const Text('Git tags'),
+                                  label: const MobileText('Git tags'),
                                 ),
                               if (canIntegrate)
                                 OutlinedButton.icon(
                                   onPressed: _busy ? null : _openIntegration,
                                   icon: const Icon(Icons.merge_type),
-                                  label: const Text('Merge / conflicts'),
+                                  label: const MobileText('Merge / conflicts'),
                                 ),
                               if (canSync)
                                 OutlinedButton.icon(
                                   onPressed: _busy ? null : _openSync,
                                   icon: const Icon(Icons.sync),
-                                  label: const Text('Remote Sync'),
+                                  label: const MobileText('Remote Sync'),
                                 ),
                               if (canStash)
                                 OutlinedButton.icon(
                                   onPressed: _busy ? null : _openStash,
                                   icon: const Icon(Icons.inventory_2_outlined),
-                                  label: const Text('Git Stash'),
+                                  label: const MobileText('Git Stash'),
                                 ),
                             ],
                           ),
@@ -1279,20 +1362,20 @@ class _WorkspaceGitStatusScreenState
                                 ? null
                                 : _openCommit,
                             icon: const Icon(Icons.check),
-                            label: const Text('Review & Commit Staged'),
+                            label: const MobileText('Review & Commit Staged'),
                           ),
                         ),
                       if (!canDiffArea && status.items.isNotEmpty)
                         const Padding(
                           padding: AleraTokens.contentPadding,
-                          child: Text(
+                          child: MobileText(
                             'This Host shows combined changes. Update it for separate staged and unstaged diffs.',
                           ),
                         ),
                       if (status.truncated)
                         Padding(
                           padding: AleraTokens.contentPadding,
-                          child: Text(
+                          child: MobileText(
                             _displayIsPreview && !status.recentPreview
                                 ? 'Showing the first 200 index changes.'
                                 : 'Showing the first 200 changed files.',
@@ -1301,16 +1384,20 @@ class _WorkspaceGitStatusScreenState
                       if (_displayIsPreview && status.items.isEmpty)
                         ListTile(
                           leading: const Icon(Icons.info_outline),
-                          title: Text(status.recentPreview
-                              ? 'No changes in previous snapshot'
-                              : 'No staged changes in preview'),
-                          subtitle: const Text('Working tree has not been verified.'),
+                          title: MobileText(
+                            status.recentPreview
+                                ? 'No changes in previous snapshot'
+                                : 'No staged changes in preview',
+                          ),
+                          subtitle: const MobileText(
+                            'Working tree has not been verified.',
+                          ),
                         ),
                       if (status.items.isEmpty && fresh)
                         const ListTile(
                           leading: Icon(Icons.check_circle_outline),
-                          title: Text('Working tree clean'),
-                          subtitle: Text('No uncommitted changes.'),
+                          title: MobileText('Working tree clean'),
+                          subtitle: MobileText('No uncommitted changes.'),
                         ),
                     ];
                     final groups = projection.groups;
@@ -1325,7 +1412,9 @@ class _WorkspaceGitStatusScreenState
                         itemCount: rowCount,
                         findChildIndexCallback: (key) {
                           final offset = projection.indexOf(key);
-                          return offset == null ? null : headers.length + offset;
+                          return offset == null
+                              ? null
+                              : headers.length + offset;
                         },
                         itemBuilder: (context, index) {
                           if (index < headers.length) return headers[index];
@@ -1334,14 +1423,20 @@ class _WorkspaceGitStatusScreenState
                             if (offset == 0) {
                               return ListTile(
                                 title: Text(
-                                  '${group.title} (${group.items.length})',
+                                  mobileText(context, '{group} ({count})', {
+                                    'group': mobileText(context, group.title),
+                                    'count': group.items.length,
+                                  }),
                                   style: Theme.of(context).textTheme.titleSmall,
                                 ),
                                 trailing: canBatch
                                     ? IconButton(
-                                        tooltip: group.stage
-                                            ? 'Select changed files'
-                                            : 'Select staged files',
+                                        tooltip: mobileText(
+                                          context,
+                                          group.stage
+                                              ? 'Select changed files'
+                                              : 'Select staged files',
+                                        ),
                                         icon: const Icon(Icons.checklist),
                                         onPressed: _busy || group.batch.isEmpty
                                             ? null
@@ -1366,11 +1461,11 @@ class _WorkspaceGitStatusScreenState
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: Text(
-                                  '${_statusLabel(item.status)} · ${group.stage ? (item.untracked
+                                  '${mobileText(context, _statusLabel(item.status))} · ${mobileText(context, group.stage ? (item.untracked
                                             ? 'untracked'
                                             : item.unstaged
                                             ? 'unstaged'
-                                            : 'changes') : 'staged'}',
+                                            : 'changes') : 'staged')}',
                                 ),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -1385,9 +1480,13 @@ class _WorkspaceGitStatusScreenState
                                           group.stage ? 'stage' : 'unstage',
                                           item.relativePath,
                                         )),
-                                        tooltip: group.stage
-                                            ? 'Stage ${item.relativePath}'
-                                            : 'Unstage ${item.relativePath}',
+                                        tooltip: mobileText(
+                                          context,
+                                          group.stage
+                                              ? 'Stage {path}'
+                                              : 'Unstage {path}',
+                                          {'path': item.relativePath},
+                                        ),
                                         icon: Icon(
                                           group.stage
                                               ? Icons.add
@@ -1404,7 +1503,10 @@ class _WorkspaceGitStatusScreenState
                                                 item.status == 'modified') ||
                                             (canIgnore && _canIgnore(item))))
                                       PopupMenuButton<String>(
-                                        tooltip: 'Git staging actions',
+                                        tooltip: mobileText(
+                                          context,
+                                          'Git staging actions',
+                                        ),
                                         enabled: !_busy,
                                         onSelected: (action) {
                                           if (action == 'ignore') {
@@ -1419,14 +1521,16 @@ class _WorkspaceGitStatusScreenState
                                               item.status == 'modified')
                                             const PopupMenuItem(
                                               value: 'discard',
-                                              child: Text(
+                                              child: MobileText(
                                                 'Discard unstaged changes',
                                               ),
                                             ),
                                           if (canIgnore && _canIgnore(item))
                                             const PopupMenuItem(
                                               value: 'ignore',
-                                              child: Text('Add to .gitignore'),
+                                              child: MobileText(
+                                                'Add to .gitignore',
+                                              ),
                                             ),
                                         ],
                                       ),
@@ -1481,7 +1585,13 @@ class _WorkspaceGitStatusScreenState
                                   : Icons.remove,
                             ),
                             label: Text(
-                              '${_selectionStage == true ? 'Stage' : 'Unstage'} ${_selected.length} selected',
+                              mobileText(
+                                context,
+                                _selectionStage == true
+                                    ? 'Stage {count} selected'
+                                    : 'Unstage {count} selected',
+                                {'count': _selected.length},
+                              ),
                             ),
                             onPressed: _busy || !canBatch || _selected.isEmpty
                                 ? null

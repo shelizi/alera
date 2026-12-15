@@ -19,4 +19,12 @@ The mobile translation catalog is `mobile/lib/src/app/localization/mobile_string
 
 The catalog now has 443 source templates (253 added). Coverage tests also inspect these ten workbench presentation files. Some specialized file operation confirmations, error messages, file viewer/editor controls, and other subpages remain untranslated.
 
-Remaining migration: file viewer/editor, full native Git/Diff/history views, Terminal/Agent controls outside Management UI, pairing flows, account and Host settings subpages, updater, remaining dialogs, tooltips and error display. Continue to expand the coverage guard. No Host protocol change is necessary.
+## Third slice: editor, file viewer and primary Git views
+
+- Main editor toolbar, save/discard confirmation, draft status, cursor position, find/replace bar, language-navigation menu and file viewer actions, preview and copy/move/recovery confirmations.
+- Shared Git patch controls and common states, native revision patch file navigation, Git history list/graph scope, paging and commit actions, stash list/manager/preview and common confirmations, and source-control staging/selection controls.
+- User text, paths, branch names, commit and stash messages and original patch bytes remain unchanged. Widget tests exercise dirty editor and patch filter preservation on live locale changes. English remains the fallback for unmigrated labels.
+
+The catalog now contains 820 source templates (377 added in this slice); literal-call and placeholder checks cover eleven additional presentation files. Some specialized Git, LSP/editor, nested repository, confirmation and error surfaces are not yet fully migrated.
+
+Remaining migration: Terminal/Agent controls outside Management UI, workspace tabs and specialized Git/editor/file workflows, pairing flows, account and Host settings subpages, updater, remaining dialogs, tooltips and error display. Continue to expand the coverage guard. No Host protocol change is necessary.

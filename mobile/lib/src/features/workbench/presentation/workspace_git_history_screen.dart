@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -79,6 +81,7 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
   final MobileGitSelectedBranch? initialBranch;
   final MobileGitSelectedTag? initialTag;
   final MobileGitInitialHistory? initialHistory;
+
   /// When supplied, initialHistory is only a preview until this same saved
   /// ref resolver confirms its exact selection and current history.
   final Future<MobileGitInitialHistory?>? initialRevalidation;
@@ -133,7 +136,10 @@ class _WorkspaceGitHistoryScreenState
     );
   }
 
-  MobileWorkspaceGitHistory? _peekHistory(MobileGitReadKey key, Object? source) {
+  MobileWorkspaceGitHistory? _peekHistory(
+    MobileGitReadKey key,
+    Object? source,
+  ) {
     final history = _readCache.peek<MobileWorkspaceGitHistory>(key, source);
     return history != null &&
             history.branchScope == _scope.wireName &&
@@ -142,6 +148,7 @@ class _WorkspaceGitHistoryScreenState
         ? history
         : null;
   }
+
   bool get _currentSource =>
       _displaySource != null &&
       identical(
@@ -453,9 +460,10 @@ class _WorkspaceGitHistoryScreenState
   // frame or transient "previous history" banner for fresh data.
   Future<MobileWorkspaceGitHistory> _loadInitial() {
     final seed = widget.initialHistory;
-    final source = ref.read(
-      hostConnectionControllerProvider(widget.hostId),
-    ).asData?.value;
+    final source = ref
+        .read(hostConnectionControllerProvider(widget.hostId))
+        .asData
+        ?.value;
     final key = _cacheKey;
     if (widget.initialRevalidation != null ||
         seed == null ||
@@ -464,7 +472,8 @@ class _WorkspaceGitHistoryScreenState
         _selectedTag != null) {
       return _fetch(initial: true);
     }
-    final timing = widget.initialTiming ??
+    final timing =
+        widget.initialTiming ??
         ref.read(mobileGitHistoryPerfProvider)?.begin('historyOpen');
     _loadTiming = timing;
     _adoptViewport(source);
@@ -502,10 +511,13 @@ class _WorkspaceGitHistoryScreenState
   }
 
   Future<MobileWorkspaceGitHistory> _fetch({bool initial = false}) async {
-    final timing = (initial && _generation == 0 ? widget.initialTiming : null) ??
-        ref.read(mobileGitHistoryPerfProvider)?.begin(
-          initial && _generation == 0 ? 'historyOpen' : 'historyReload',
-        );
+    final timing =
+        (initial && _generation == 0 ? widget.initialTiming : null) ??
+        ref
+            .read(mobileGitHistoryPerfProvider)
+            ?.begin(
+              initial && _generation == 0 ? 'historyOpen' : 'historyReload',
+            );
     _loadTiming = timing;
     final scope = _scope;
     final limit = _limit;
@@ -561,7 +573,8 @@ class _WorkspaceGitHistoryScreenState
                 client,
                 () async {
                   final history = await timing.timeClient(
-                    () => previous != null &&
+                    () =>
+                        previous != null &&
                             previous.snapshot != null &&
                             client.supportsWorkspaceGitHistoryPaging
                         ? client.refreshWorkspaceGitHistorySnapshot(
@@ -595,7 +608,10 @@ class _WorkspaceGitHistoryScreenState
                   );
                   if (history.unchanged ||
                       history.branchScope != scope.wireName ||
-                      !sameMobileGitBranch(selectedBranch, history.selectedBranch) ||
+                      !sameMobileGitBranch(
+                        selectedBranch,
+                        history.selectedBranch,
+                      ) ||
                       !sameMobileGitTag(selectedTag, history.selectedTag)) {
                     throw StateError('Git history scope changed.');
                   }
@@ -679,9 +695,9 @@ class _WorkspaceGitHistoryScreenState
     });
   }
 
-  String get _scopeLabel => _selectedTag != null
-      ? 'Tag: ${_selectedTag!.name}'
-      : _selectedBranch?.name ?? _scope.label;
+  String _scopeLabel(BuildContext context) => _selectedTag != null
+      ? mobileText(context, 'Tag: {name}', {'name': _selectedTag!.name})
+      : _selectedBranch?.name ?? mobileText(context, _scope.label);
 
   Future<void> _loadMore(MobileWorkspaceGitHistory history) async {
     final cursor = history.nextCursor;
@@ -828,7 +844,12 @@ class _WorkspaceGitHistoryScreenState
       _logger.warning('Could not list Git branches', error, trace);
       if (mounted && _generation == generation) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not list branches: $error')),
+          SnackBar(
+            content: MobileText(
+              'Could not list branches: {error}',
+              values: {'error': error},
+            ),
+          ),
         );
       }
     } finally {
@@ -841,7 +862,11 @@ class _WorkspaceGitHistoryScreenState
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(commit.summary.isEmpty ? '(no subject)' : commit.summary),
+        title: Text(
+          commit.summary.isEmpty
+              ? mobileText(context, '(no subject)')
+              : commit.summary,
+        ),
         content: SizedBox(
           width: 560,
           child: SingleChildScrollView(
@@ -851,11 +876,23 @@ class _WorkspaceGitHistoryScreenState
               children: <Widget>[
                 SelectableText(commit.message),
                 const SizedBox(height: 12),
-                SelectableText('Commit: $sha'),
-                Text('Author: ${commit.author}'),
-                Text('Date: ${_commitDate(commit.timestamp)}'),
+                SelectableText(
+                  mobileText(context, 'Commit: {sha}', {'sha': sha}),
+                ),
+                MobileText(
+                  'Author: {author}',
+                  values: {'author': commit.author},
+                ),
+                MobileText(
+                  'Date: {date}',
+                  values: {'date': _commitDate(commit.timestamp)},
+                ),
                 if (commit.parents.isNotEmpty)
-                  SelectableText('Parents: ${commit.parents.join(', ')}'),
+                  SelectableText(
+                    mobileText(context, 'Parents: {parents}', {
+                      'parents': commit.parents.join(', '),
+                    }),
+                  ),
               ],
             ),
           ),
@@ -875,11 +912,11 @@ class _WorkspaceGitHistoryScreenState
                   commit.id,
                 );
               },
-              child: const Text('Changes'),
+              child: const MobileText('Changes'),
             ),
           TextButton.icon(
             icon: const Icon(Icons.copy_outlined),
-            label: const Text('Copy SHA'),
+            label: const MobileText('Copy SHA'),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: sha));
               Navigator.of(context).pop();
@@ -887,7 +924,7 @@ class _WorkspaceGitHistoryScreenState
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
+            child: const MobileText('Close'),
           ),
         ],
       ),
@@ -1053,31 +1090,36 @@ class _WorkspaceGitHistoryScreenState
         primary: !widget.embedded,
         automaticallyImplyLeading: !widget.embedded,
         title: Text(
-          'History: ${widget.workspaceName}',
+          mobileText(context, 'History: {name}', {
+            'name': widget.workspaceName,
+          }),
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
           if (canCommitActions)
             IconButton(
-              tooltip: 'Manage Git tags',
+              tooltip: mobileText(context, 'Manage Git tags'),
               icon: const Icon(Icons.sell_outlined),
               onPressed: () => _openRefs(MobileGitRefMode.tags),
             ),
           if (supportsPaging)
             IconButton(
-              tooltip: 'Browse a branch',
+              tooltip: mobileText(context, 'Browse a branch'),
               icon: const Icon(Icons.manage_search),
               onPressed: _choosingBranch ? null : _chooseBranch,
             ),
           IconButton(
-            tooltip: _showGraph ? 'Show commit list' : 'Show Git Graph',
+            tooltip: mobileText(
+              context,
+              _showGraph ? 'Show commit list' : 'Show Git Graph',
+            ),
             icon: Icon(
               _showGraph ? Icons.view_list : Icons.account_tree_outlined,
             ),
             onPressed: () => _changeView(() => _showGraph = !_showGraph),
           ),
           IconButton(
-            tooltip: 'Refresh Git History',
+            tooltip: mobileText(context, 'Refresh Git History'),
             icon: const Icon(Icons.refresh),
             onPressed: _refresh,
           ),
@@ -1101,9 +1143,9 @@ class _WorkspaceGitHistoryScreenState
                               right: AleraTokens.space4,
                             ),
                             child: Tooltip(
-                              message: scope.label,
+                              message: mobileText(context, scope.label),
                               child: ChoiceChip(
-                                label: Text(switch (scope) {
+                                label: MobileText(switch (scope) {
                                   MobileGitBranchScope.head => 'HEAD',
                                   MobileGitBranchScope.all => 'All',
                                   MobileGitBranchScope.local => 'Local',
@@ -1150,8 +1192,15 @@ class _WorkspaceGitHistoryScreenState
                   padding: AleraTokens.contentPadding,
                   child: Text(
                     snapshot.hasError
-                        ? 'Could not read commit history: ${snapshot.error}'
-                        : 'Host connection changed. Refresh Git history.',
+                        ? mobileText(
+                            context,
+                            'Could not read commit history: {error}',
+                            {'error': snapshot.error},
+                          )
+                        : mobileText(
+                            context,
+                            'Host connection changed. Refresh Git history.',
+                          ),
                   ),
                 ),
               );
@@ -1196,7 +1245,7 @@ class _WorkspaceGitHistoryScreenState
                 if (!snapshot.hasError) const LinearProgressIndicator(),
                 Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text(
+                  child: MobileText(
                     snapshot.hasError
                         ? 'Previous history · Refresh to enable actions.'
                         : 'Showing previous history · Updating…',
@@ -1206,14 +1255,14 @@ class _WorkspaceGitHistoryScreenState
               if (detached)
                 ListTile(
                   leading: const Icon(Icons.commit),
-                  title: const Text('Detached HEAD'),
-                  subtitle: const Text(
+                  title: const MobileText('Detached HEAD'),
+                  subtitle: const MobileText(
                     'Original workspace branch remains registered.',
                   ),
                   trailing: canCheckout
                       ? TextButton(
                           onPressed: () => _openCheckout(),
-                          child: const Text('Restore'),
+                          child: const MobileText('Restore'),
                         )
                       : null,
                 ),
@@ -1229,8 +1278,23 @@ class _WorkspaceGitHistoryScreenState
                 padding: AleraTokens.contentPadding,
                 child: Text(
                   _scope == MobileGitBranchScope.head
-                      ? 'Branch: ${history.branch} · latest ${history.commits.length} commits'
-                      : '$_scopeLabel · ${history.refs.length} refs · ${history.commits.length} commits',
+                      ? mobileText(
+                          context,
+                          'Branch: {branch} · latest {count} commits',
+                          {
+                            'branch': history.branch,
+                            'count': history.commits.length,
+                          },
+                        )
+                      : mobileText(
+                          context,
+                          '{scope} · {refs} refs · {count} commits',
+                          {
+                            'scope': _scopeLabel(context),
+                            'refs': history.refs.length,
+                            'count': history.commits.length,
+                          },
+                        ),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
@@ -1239,7 +1303,11 @@ class _WorkspaceGitHistoryScreenState
                 Padding(
                   padding: AleraTokens.contentPadding,
                   child: Text(
-                    'Branch tips outside loaded history: $unloadedRefs. Remote refs are local snapshots, not fetched live.',
+                    mobileText(
+                      context,
+                      'Branch tips outside loaded history: {count}. Remote refs are local snapshots, not fetched live.',
+                      {'count': unloadedRefs},
+                    ),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
@@ -1249,7 +1317,7 @@ class _WorkspaceGitHistoryScreenState
                 ),
                 child: AleraSearchField(
                   controller: _search,
-                  hintText: 'Search commits, author, SHA',
+                  hintText: mobileText(context, 'Search commits, author, SHA'),
                   dense: true,
                   onChanged: (_) => _changeView(() {
                     _anchor = mobileGitHistoryTop;
@@ -1260,13 +1328,16 @@ class _WorkspaceGitHistoryScreenState
                 Padding(
                   padding: AleraTokens.contentPadding,
                   child: Text(
-                    '${commits.length} / ${history.commits.length} loaded commits',
+                    mobileText(context, '{count} / {total} loaded commits', {
+                      'count': commits.length,
+                      'total': history.commits.length,
+                    }),
                   ),
                 ),
               if (_showGraph && searching)
                 const Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text(
+                  child: MobileText(
                     'Search results use list view to preserve graph topology.',
                   ),
                 )
@@ -1288,13 +1359,18 @@ class _WorkspaceGitHistoryScreenState
                     children: [
                       Expanded(
                         child: Text(
-                          '${_scope == MobileGitBranchScope.head ? 'HEAD' : _scopeLabel} graph · ${graph.laneCount} lanes',
+                          mobileText(context, '{scope} graph · {count} lanes', {
+                            'scope': _scope == MobileGitBranchScope.head
+                                ? 'HEAD'
+                                : _scopeLabel(context),
+                            'count': graph.laneCount,
+                          }),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ),
                       if (maxOffset > 0) ...[
                         IconButton(
-                          tooltip: 'Previous graph lanes',
+                          tooltip: mobileText(context, 'Previous graph lanes'),
                           icon: const Icon(Icons.chevron_left),
                           onPressed: firstLane == 0
                               ? null
@@ -1307,7 +1383,7 @@ class _WorkspaceGitHistoryScreenState
                         ),
                         Text('${firstLane + 1}-${firstLane + visibleLanes}'),
                         IconButton(
-                          tooltip: 'Next graph lanes',
+                          tooltip: mobileText(context, 'Next graph lanes'),
                           icon: const Icon(Icons.chevron_right),
                           onPressed: firstLane == maxOffset
                               ? null
@@ -1330,7 +1406,7 @@ class _WorkspaceGitHistoryScreenState
                   child: Row(
                     children: [
                       IconButton(
-                        tooltip: 'Zoom out graph',
+                        tooltip: mobileText(context, 'Zoom out graph'),
                         icon: const Icon(Icons.remove),
                         onPressed: spacing <= 4
                             ? null
@@ -1344,10 +1420,10 @@ class _WorkspaceGitHistoryScreenState
                           _fitGraph = true;
                           _firstLane = 0;
                         }),
-                        child: const Text('Fit'),
+                        child: const MobileText('Fit'),
                       ),
                       IconButton(
-                        tooltip: 'Zoom in graph',
+                        tooltip: mobileText(context, 'Zoom in graph'),
                         icon: const Icon(Icons.add),
                         onPressed: spacing >= 16
                             ? null
@@ -1359,8 +1435,10 @@ class _WorkspaceGitHistoryScreenState
                       Expanded(
                         child: Text(
                           maxOffset > 0
-                              ? 'Swipe graph to pan'
-                              : '${graph.laneCount} lanes visible',
+                              ? mobileText(context, 'Swipe graph to pan')
+                              : mobileText(context, '{count} lanes visible', {
+                                  'count': graph.laneCount,
+                                }),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
@@ -1372,29 +1450,36 @@ class _WorkspaceGitHistoryScreenState
               if (fresh && canCompare && _comparisonBase != null)
                 ListTile(
                   leading: const Icon(Icons.compare_arrows),
-                  title: Text('Compare from ${_shortSha(_comparisonBase!)}'),
-                  subtitle: const Text(
+                  title: MobileText(
+                    'Compare from {sha}',
+                    values: {'sha': _shortSha(_comparisonBase!)},
+                  ),
+                  subtitle: const MobileText(
                     'Choose another commit and select Compare.',
                   ),
                   trailing: TextButton(
                     onPressed: () => setState(() => _comparisonBase = null),
-                    child: const Text('Clear'),
+                    child: const MobileText('Clear'),
                   ),
                 ),
               if (history.commits.isEmpty)
                 const ListTile(
                   leading: Icon(Icons.history),
-                  title: Text('No commits'),
+                  title: MobileText('No commits'),
                 ),
               if (history.commits.isNotEmpty && commits.isEmpty)
-                const ListTile(title: Text('No matching loaded commits')),
+                const ListTile(title: MobileText('No matching loaded commits')),
             ];
             final footer = <Widget>[
               if (showGraph && graph.continuingLanes > 0)
                 Padding(
                   padding: AleraTokens.contentPadding,
                   child: Text(
-                    '${graph.continuingLanes} graph lanes continue beyond loaded history.',
+                    mobileText(
+                      context,
+                      '{count} graph lanes continue beyond loaded history.',
+                      {'count': graph.continuingLanes},
+                    ),
                   ),
                 ),
               if (history.paged && history.nextCursor != null)
@@ -1405,7 +1490,7 @@ class _WorkspaceGitHistoryScreenState
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.expand_more),
-                  title: Text(
+                  title: MobileText(
                     _loadingMore
                         ? 'Loading more commits…'
                         : 'Load next 100 commits',
@@ -1427,12 +1512,14 @@ class _WorkspaceGitHistoryScreenState
               if (history.paged && history.nextCursor == null && hasMore)
                 const Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text('Reached the mobile limit of 1,000 commits.'),
+                  child: MobileText(
+                    'Reached the mobile limit of 1,000 commits.',
+                  ),
                 ),
               if (!history.paged && _limit < 100 && hasMore)
                 ListTile(
                   leading: const Icon(Icons.expand_more),
-                  title: const Text('Show up to 100 commits'),
+                  title: const MobileText('Show up to 100 commits'),
                   onTap: !fresh
                       ? null
                       : () {
@@ -1443,7 +1530,7 @@ class _WorkspaceGitHistoryScreenState
               if (!history.paged && _limit == 100 && hasMore)
                 const Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text('Showing the latest 100 commits.'),
+                  child: MobileText('Showing the latest 100 commits.'),
                 ),
             ];
             final viewportKey = _viewportKey;
@@ -1487,14 +1574,14 @@ class _WorkspaceGitHistoryScreenState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (_historyRefs.hasRefs)
-                        Text(
+                        MobileText(
                           'Ref',
                           style: Theme.of(context).textTheme.labelMedium,
                         ),
-                      const Text('Commit\nCommit', maxLines: 2),
+                      const MobileText('Commit\nCommit', maxLines: 2),
                     ],
                   ),
-                  subtitle: const Text('Author\nDate', maxLines: 2),
+                  subtitle: const MobileText('Author\nDate', maxLines: 2),
                   isThreeLine: true,
                   trailing: const SizedBox.square(dimension: 48),
                 ),
@@ -1512,7 +1599,8 @@ class _WorkspaceGitHistoryScreenState
                       title: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (_historyRefs.labelFor(commit.id) case final reference?)
+                          if (_historyRefs.labelFor(commit.id)
+                              case final reference?)
                             Tooltip(
                               message: reference.tooltip,
                               child: Text(
@@ -1529,7 +1617,7 @@ class _WorkspaceGitHistoryScreenState
                             ),
                           Text(
                             commit.summary.isEmpty
-                                ? '(no subject)'
+                                ? mobileText(context, '(no subject)')
                                 : commit.summary,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -1545,45 +1633,52 @@ class _WorkspaceGitHistoryScreenState
                       trailing:
                           fresh && (canCompare || canIntegrate || canCheckout)
                           ? PopupMenuButton<_GitHistoryAction>(
-                              tooltip: 'Git commit actions',
+                              tooltip: mobileText(
+                                context,
+                                'Git commit actions',
+                              ),
                               onSelected: (action) =>
                                   _handleHistoryAction(action, commit),
                               itemBuilder: (_) =>
                                   <PopupMenuEntry<_GitHistoryAction>>[
                                     const PopupMenuItem(
                                       value: _GitHistoryAction.details,
-                                      child: Text('Commit details'),
+                                      child: MobileText('Commit details'),
                                     ),
                                     if (canCheckout)
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.checkout,
-                                        child: Text(
+                                        child: MobileText(
                                           'Checkout commit (Detached HEAD)',
                                         ),
                                       ),
                                     if (canIntegrate && !detached)
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.cherryPick,
-                                        child: Text(
+                                        child: MobileText(
                                           'Cherry-pick into current branch',
                                         ),
                                       ),
                                     if (canCommitActions && !detached) ...[
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.revert,
-                                        child: Text('Revert commit'),
+                                        child: MobileText('Revert commit'),
                                       ),
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.createBranch,
-                                        child: Text('Create branch at commit'),
+                                        child: MobileText(
+                                          'Create branch at commit',
+                                        ),
                                       ),
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.createTag,
-                                        child: Text('Create tag at commit'),
+                                        child: MobileText(
+                                          'Create tag at commit',
+                                        ),
                                       ),
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.createWorktree,
-                                        child: Text(
+                                        child: MobileText(
                                           'Create worktree at commit',
                                         ),
                                       ),
@@ -1591,40 +1686,48 @@ class _WorkspaceGitHistoryScreenState
                                     if (canHistoryMutate && !detached) ...[
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.mergeCommit,
-                                        child: Text('Merge this commit'),
+                                        child: MobileText('Merge this commit'),
                                       ),
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.rebaseCommit,
-                                        child: Text('Rebase onto this commit'),
+                                        child: MobileText(
+                                          'Rebase onto this commit',
+                                        ),
                                       ),
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.reset,
-                                        child: Text('Reset to this commit'),
+                                        child: MobileText(
+                                          'Reset to this commit',
+                                        ),
                                       ),
                                       if (commit.parents.length == 1)
                                         const PopupMenuItem(
                                           value: _GitHistoryAction.dropCommit,
-                                          child: Text('Drop commit'),
+                                          child: MobileText('Drop commit'),
                                         ),
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.copySubject,
-                                        child: Text('Copy commit subject'),
+                                        child: MobileText(
+                                          'Copy commit subject',
+                                        ),
                                       ),
                                     ],
                                     if (canArchive)
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.archive,
-                                        child: Text('Export archive'),
+                                        child: MobileText('Export archive'),
                                       ),
                                     if (canCompare)
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.changes,
-                                        child: Text('Changes in this commit'),
+                                        child: MobileText(
+                                          'Changes in this commit',
+                                        ),
                                       ),
                                     if (canCompare)
                                       const PopupMenuItem(
                                         value: _GitHistoryAction.selectBase,
-                                        child: Text(
+                                        child: MobileText(
                                           'Select as comparison base',
                                         ),
                                       ),
@@ -1634,7 +1737,7 @@ class _WorkspaceGitHistoryScreenState
                                       const PopupMenuItem(
                                         value:
                                             _GitHistoryAction.compareWithBase,
-                                        child: Text(
+                                        child: MobileText(
                                           'Compare with selected base',
                                         ),
                                       ),
@@ -1695,18 +1798,21 @@ class _GitHistoryBranchPickerState extends State<_GitHistoryBranchPicker> {
           Padding(
             padding: AleraTokens.contentPadding,
             child: AleraSearchField(
-              hintText: 'Find local or remote branch',
+              hintText: mobileText(context, 'Find local or remote branch'),
               dense: true,
               onChanged: (value) => setState(() => _query = value),
             ),
           ),
           Padding(
             padding: AleraTokens.contentPadding,
-            child: Text('${matches.length} branches'),
+            child: MobileText(
+              '{count} branches',
+              values: {'count': matches.length},
+            ),
           ),
           Expanded(
             child: matches.isEmpty
-                ? const Center(child: Text('No matching branches'))
+                ? const Center(child: MobileText('No matching branches'))
                 : ListView.builder(
                     itemCount: matches.length,
                     itemBuilder: (context, index) {
@@ -1724,7 +1830,7 @@ class _GitHistoryBranchPickerState extends State<_GitHistoryBranchPicker> {
                               : Icons.account_tree_outlined,
                         ),
                         title: Text(reference.name),
-                        subtitle: Text(
+                        subtitle: MobileText(
                           reference.remote
                               ? 'Remote tracking branch'
                               : 'Local branch',

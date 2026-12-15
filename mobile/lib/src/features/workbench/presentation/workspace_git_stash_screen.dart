@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -148,11 +150,22 @@ class _WorkspaceGitStashScreenState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AleraConfirmDialog(
-        title: save ? 'Stash tracked changes?' : 'Apply selected stash?',
+        title: mobileText(
+          context,
+          save ? 'Stash tracked changes?' : 'Apply selected stash?',
+        ),
         message: save
-            ? 'Save current tracked staged and unstaged changes, then clean those changes from this worktree. Untracked files are kept.'
-            : 'Restore stash ${oid.substring(0, 8)} and its staged state into this worktree. The original stash is kept. Conflicts may need Git review.',
-        confirmLabel: save ? 'Stash' : 'Apply',
+            ? mobileText(
+                context,
+                'Save current tracked staged and unstaged changes, then clean those changes from this worktree. Untracked files are kept.',
+              )
+            : mobileText(
+                context,
+                'Restore stash {sha} and its staged state into this worktree. The original stash is kept. Conflicts may need Git review.',
+                {'sha': oid.substring(0, 8)},
+              ),
+        confirmLabel: mobileText(context, save ? 'Stash' : 'Apply'),
+        cancelLabel: mobileText(context, 'Cancel'),
       ),
     );
     if (!mounted) return;
@@ -203,11 +216,23 @@ class _WorkspaceGitStashScreenState
     final approved = await showDialog<bool>(
       context: context,
       builder: (_) => AleraConfirmDialog(
-        title: pop ? 'Pop selected stash?' : 'Drop selected stash?',
+        title: mobileText(
+          context,
+          pop ? 'Pop selected stash?' : 'Drop selected stash?',
+        ),
         message: pop
-            ? 'Restore stash ${item.oid.substring(0, 8)} and its staged state, then remove the saved stash only if applying succeeds. Conflicts may require Git review.'
-            : 'Permanently remove stash ${item.oid.substring(0, 8)} from the shared stash list? Working files and the index will not be changed.',
-        confirmLabel: pop ? 'Pop' : 'Drop',
+            ? mobileText(
+                context,
+                'Restore stash {sha} and its staged state, then remove the saved stash only if applying succeeds. Conflicts may require Git review.',
+                {'sha': item.oid.substring(0, 8)},
+              )
+            : mobileText(
+                context,
+                'Permanently remove stash {sha} from the shared stash list? Working files and the index will not be changed.',
+                {'sha': item.oid.substring(0, 8)},
+              ),
+        confirmLabel: mobileText(context, pop ? 'Pop' : 'Drop'),
+        cancelLabel: mobileText(context, 'Cancel'),
       ),
     );
     if (!mounted) return;
@@ -257,17 +282,17 @@ class _WorkspaceGitStashScreenState
     final ready = !_busy && !_confirming && state?.canMutate == true;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Git Stash'),
+        title: const MobileText('Git Stash'),
         actions: [
           IconButton(
-            tooltip: 'Manage stashes',
+            tooltip: mobileText(context, 'Manage stashes'),
             icon: const Icon(Icons.manage_search),
             onPressed: _busy || _confirming || _managing || _state == null
                 ? null
                 : _openManager,
           ),
           IconButton(
-            tooltip: 'Refresh stashes',
+            tooltip: mobileText(context, 'Refresh stashes'),
             onPressed: _busy || _confirming ? null : _refresh,
             icon: const Icon(Icons.refresh),
           ),
@@ -281,21 +306,27 @@ class _WorkspaceGitStashScreenState
               child: ListView(
                 padding: AleraTokens.contentPadding,
                 children: [
-                  if (_notice != null) Text(_notice!),
+                  if (_notice != null) MobileText(_notice!),
                   if (state != null) ...[
                     Text(
-                      state.branch ?? 'Detached or unborn HEAD',
+                      state.branch ??
+                          mobileText(context, 'Detached or unborn HEAD'),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    const Text(
+                    const MobileText(
                       'Stashes are shared across worktrees in this repository. Untracked files are not included.',
                     ),
                     if (state.operationInProgress)
-                      const Text('Finish the current Git operation first.'),
+                      const MobileText(
+                        'Finish the current Git operation first.',
+                      ),
                     const SizedBox(height: AleraTokens.space12),
                     AleraTextField(
                       controller: _message,
-                      labelText: 'Stash description (optional)',
+                      labelText: mobileText(
+                        context,
+                        'Stash description (optional)',
+                      ),
                       enabled: ready,
                       onChanged: (_) => setState(() {}),
                     ),
@@ -307,18 +338,21 @@ class _WorkspaceGitStashScreenState
                           ? () => _mutate()
                           : null,
                       icon: const Icon(Icons.inventory_2_outlined),
-                      label: const Text('Stash tracked changes'),
+                      label: const MobileText('Stash tracked changes'),
                     ),
                     const SizedBox(height: AleraTokens.space12),
                     if (state.truncated)
-                      const Text('Showing the first 100 stashes.'),
+                      const MobileText('Showing the first 100 stashes.'),
                     Text(
-                      'Saved stashes (${state.items.length})',
+                      mobileText(context, 'Saved stashes ({count})', {
+                        'count': state.items.length,
+                      }),
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
-                    if (state.items.isEmpty) const Text('No saved stashes.'),
+                    if (state.items.isEmpty)
+                      const MobileText('No saved stashes.'),
                     if (state.trackedChanges)
-                      const Text(
+                      const MobileText(
                         'Save or commit tracked changes before applying another stash.',
                       ),
                     for (final item in state.items)
@@ -337,7 +371,10 @@ class _WorkspaceGitStashScreenState
                           children: [
                             if (_previewSupported)
                               IconButton(
-                                tooltip: 'Preview stash diff',
+                                tooltip: mobileText(
+                                  context,
+                                  'Preview stash diff',
+                                ),
                                 onPressed: _busy || _confirming
                                     ? null
                                     : () => _preview(item),
@@ -347,11 +384,14 @@ class _WorkspaceGitStashScreenState
                               onPressed: ready && !state.trackedChanges
                                   ? () => _mutate(oid: item.oid)
                                   : null,
-                              child: const Text('Apply'),
+                              child: const MobileText('Apply'),
                             ),
                             if (_manageSupported)
                               PopupMenuButton<bool>(
-                                tooltip: 'More stash actions',
+                                tooltip: mobileText(
+                                  context,
+                                  'More stash actions',
+                                ),
                                 enabled:
                                     ready &&
                                     state.items
@@ -365,11 +405,11 @@ class _WorkspaceGitStashScreenState
                                   PopupMenuItem<bool>(
                                     value: true,
                                     enabled: !state.trackedChanges,
-                                    child: const Text('Pop'),
+                                    child: const MobileText('Pop'),
                                   ),
                                   const PopupMenuItem<bool>(
                                     value: false,
-                                    child: Text('Drop'),
+                                    child: MobileText('Drop'),
                                   ),
                                 ],
                               ),

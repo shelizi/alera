@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -170,14 +172,18 @@ class _WorkspaceGitStashManagerScreenState
       final approved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Drop selected stashes?'),
+          title: const MobileText('Drop selected stashes?'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Permanently remove ${selected.length} selected stashes from the repository shared by all worktrees? Working files and the index will not be changed.',
+                mobileText(
+                  context,
+                  'Permanently remove {count} selected stashes from the repository shared by all worktrees? Working files and the index will not be changed.',
+                  {'count': selected.length},
+                ),
               ),
               const SizedBox(height: 8),
               for (final item in selected)
@@ -186,7 +192,7 @@ class _WorkspaceGitStashManagerScreenState
                   child: Text('${item.oid.substring(0, 12)} · ${item.message}'),
                 ),
               const SizedBox(height: 8),
-              const Text(
+              const MobileText(
                 'The batch stops if the stash list or branch changes, or a reply is unconfirmed.',
               ),
             ],
@@ -194,11 +200,14 @@ class _WorkspaceGitStashManagerScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: Text('Drop ${selected.length} stashes'),
+              child: MobileText(
+                'Drop {count} stashes',
+                values: {'count': selected.length},
+              ),
             ),
           ],
         ),
@@ -280,10 +289,10 @@ class _WorkspaceGitStashManagerScreenState
       canPop: !_mutating,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Manage stashes'),
+          title: const MobileText('Manage stashes'),
           actions: [
             IconButton(
-              tooltip: 'Refresh stash selection',
+              tooltip: mobileText(context, 'Refresh stash selection'),
               onPressed: _busy ? null : _reload,
               icon: const Icon(Icons.refresh),
             ),
@@ -299,7 +308,10 @@ class _WorkspaceGitStashManagerScreenState
                       ? _dropSelected
                       : null,
                   icon: const Icon(Icons.delete_outline),
-                  label: Text('Review drop (${_selected.length})'),
+                  label: MobileText(
+                    'Review drop ({count})',
+                    values: {'count': _selected.length},
+                  ),
                 ),
               );
               final compact = constraints.maxHeight < 260;
@@ -317,11 +329,14 @@ class _WorkspaceGitStashManagerScreenState
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                const Text(
+                                const MobileText(
                                   'Shared repository stashes · all worktrees',
                                 ),
                                 if (state?.branch != null)
-                                  Text('Current branch: ${state!.branch}'),
+                                  MobileText(
+                                    'Current branch: {branch}',
+                                    values: {'branch': state!.branch},
+                                  ),
                                 TextField(
                                   controller: _query,
                                   readOnly: _busy,
@@ -332,12 +347,18 @@ class _WorkspaceGitStashManagerScreenState
                                       .primaryFocus
                                       ?.unfocus(),
                                   decoration: InputDecoration(
-                                    hintText: 'Find stash message or ID',
+                                    hintText: mobileText(
+                                      context,
+                                      'Find stash message or ID',
+                                    ),
                                     prefixIcon: const Icon(Icons.search),
                                     suffixIcon: _query.text.isEmpty
                                         ? null
                                         : IconButton(
-                                            tooltip: 'Clear stash filter',
+                                            tooltip: mobileText(
+                                              context,
+                                              'Clear stash filter',
+                                            ),
                                             onPressed: _busy
                                                 ? null
                                                 : () => setState(_query.clear),
@@ -350,7 +371,15 @@ class _WorkspaceGitStashManagerScreenState
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     Text(
-                                      '${visible.length} of ${items.length} stashes · ${_selected.length} selected',
+                                      mobileText(
+                                        context,
+                                        '{visible} of {total} stashes · {selected} selected',
+                                        {
+                                          'visible': visible.length,
+                                          'total': items.length,
+                                          'selected': _selected.length,
+                                        },
+                                      ),
                                     ),
                                     if (canSelect)
                                       TextButton(
@@ -369,34 +398,41 @@ class _WorkspaceGitStashManagerScreenState
                                                   _selected.add(item.oid);
                                                 }
                                               }),
-                                        child: const Text('Select visible'),
+                                        child: const MobileText(
+                                          'Select visible',
+                                        ),
                                       ),
                                     if (_selected.isNotEmpty)
                                       TextButton(
                                         onPressed: _busy
                                             ? null
                                             : () => setState(_selected.clear),
-                                        child: const Text('Clear selection'),
+                                        child: const MobileText(
+                                          'Clear selection',
+                                        ),
                                       ),
                                   ],
                                 ),
                                 if (hidden > 0)
-                                  Text('$hidden selected outside filter'),
+                                  MobileText(
+                                    '{count} selected outside filter',
+                                    values: {'count': hidden},
+                                  ),
                                 if (_selected.length >=
                                     mobileStashSelectionLimit)
-                                  const Text('Maximum 50 selected'),
+                                  const MobileText('Maximum 50 selected'),
                                 if (state?.truncated == true)
-                                  const Text(
+                                  const MobileText(
                                     'Showing the first 100 stashes. Batch drop requires a complete list.',
                                   ),
                                 if (state != null &&
                                     !state.truncated &&
                                     !canSelect)
-                                  const Text(
+                                  const MobileText(
                                     'Batch drop unavailable for this catalog or Host. Individual operations remain on the Stash page.',
                                   ),
                                 if (_state != null && state == null)
-                                  const Text(
+                                  const MobileText(
                                     'Host connection changed. Refresh before continuing.',
                                   ),
                                 if (_notice != null) Text(_notice!),
@@ -406,7 +442,13 @@ class _WorkspaceGitStashManagerScreenState
                                         ? null
                                         : _confirmed / _requested,
                                   ),
-                                  Text('$_confirmed / $_requested confirmed'),
+                                  MobileText(
+                                    '{confirmed} / {total} confirmed',
+                                    values: {
+                                      'confirmed': _confirmed,
+                                      'total': _requested,
+                                    },
+                                  ),
                                 ] else if (_loading)
                                   const LinearProgressIndicator(minHeight: 2),
                               ],
@@ -418,7 +460,7 @@ class _WorkspaceGitStashManagerScreenState
                             child: Padding(
                               padding: const EdgeInsets.all(16),
                               child: Center(
-                                child: Text(
+                                child: MobileText(
                                   _loading
                                       ? 'Loading stashes…'
                                       : state == null
@@ -468,7 +510,10 @@ class _WorkspaceGitStashManagerScreenState
                                     ? () => _preview(item)
                                     : null,
                                 trailing: PopupMenuButton<String>(
-                                  tooltip: 'Stash details actions',
+                                  tooltip: mobileText(
+                                    context,
+                                    'Stash details actions',
+                                  ),
                                   enabled: !_busy,
                                   onSelected: (value) {
                                     if (value == 'preview') {
@@ -480,11 +525,11 @@ class _WorkspaceGitStashManagerScreenState
                                     if (supportsPreview)
                                       const PopupMenuItem(
                                         value: 'preview',
-                                        child: Text('Preview stash diff'),
+                                        child: MobileText('Preview stash diff'),
                                       ),
                                     const PopupMenuItem(
                                       value: 'copy',
-                                      child: Text('Copy stash ID'),
+                                      child: MobileText('Copy stash ID'),
                                     ),
                                   ],
                                 ),

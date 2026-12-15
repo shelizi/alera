@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +25,45 @@ Future<void> mountPatch(
 }
 
 void main() {
+  testWidgets('patch locale changes preserve original bytes and view filter', (
+    tester,
+  ) async {
+    final locale = ValueNotifier<Locale>(const Locale('en'));
+    addTearDown(locale.dispose);
+    const patch = '@@ -1,2 +1,2 @@\n before\n-old\n+new';
+    final view = MobileGitPatchView(patch: patch, truncated: false);
+    await tester.pumpWidget(
+      ValueListenableBuilder<Locale>(
+        valueListenable: locale,
+        builder: (_, language, _) => MaterialApp(
+          locale: language,
+          supportedLocales: mobileSupportedLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(body: view),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Changes only'));
+    await tester.pumpAndSettle();
+    for (final (language, label, copy) in [
+      (const Locale('zh', 'TW'), '僅顯示異動', '複製 Patch'),
+      (const Locale('zh', 'CN'), '仅显示变更', '复制 Patch'),
+      (const Locale('ja', 'JP'), '変更のみ', 'パッチをコピー'),
+    ]) {
+      locale.value = language;
+      await tester.pumpAndSettle();
+      final chip = find.widgetWithText(FilterChip, label);
+      expect(chip, findsOneWidget);
+      expect(tester.widget<FilterChip>(chip).selected, isTrue);
+      expect(find.byTooltip(copy), findsOneWidget);
+      expect(patchLine('+new'), findsOneWidget);
+      expect(patchLine('-old'), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('intraline styling excludes equal text between edits', (
     tester,
   ) async {

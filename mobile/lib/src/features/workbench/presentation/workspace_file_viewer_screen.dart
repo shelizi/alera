@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -86,7 +88,8 @@ class _WorkspaceFileViewerScreenState
   MobileRuntimeClient? _currentSource() {
     final state = ref.read(hostConnectionControllerProvider(widget.hostId));
     final client = state is AsyncData && !state.isLoading ? state.value : null;
-    return widget.expectedClient == null || identical(client, widget.expectedClient)
+    return widget.expectedClient == null ||
+            identical(client, widget.expectedClient)
         ? client
         : null;
   }
@@ -168,7 +171,7 @@ class _WorkspaceFileViewerScreenState
           preview.relativePath != widget.relativePath) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'This shortcut requires a complete supported UTF-8 text file.',
             ),
           ),
@@ -294,12 +297,12 @@ class _WorkspaceFileViewerScreenState
     final newName = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rename text file on host?'),
+        title: const MobileText('Rename text file on host?'),
         scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const Text(
+            const MobileText(
               'Only the filename changes. Existing destinations are never overwritten.',
             ),
             const SizedBox(height: 12),
@@ -307,8 +310,8 @@ class _WorkspaceFileViewerScreenState
               initialValue: currentName,
               autofocus: true,
               onChanged: (text) => enteredName = text,
-              decoration: const InputDecoration(
-                labelText: 'New filename',
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'New filename'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -317,11 +320,11 @@ class _WorkspaceFileViewerScreenState
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(enteredName),
-            child: const Text('Rename'),
+            child: const MobileText('Rename'),
           ),
         ],
       ),
@@ -329,7 +332,9 @@ class _WorkspaceFileViewerScreenState
     if (!mounted || newName == null || !_isCurrent(generation, source)) return;
     if (newName == currentName || !isSafeMobileWorkspaceFileName(newName)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Choose a different single filename.')),
+        const SnackBar(
+          content: MobileText('Choose a different single filename.'),
+        ),
       );
       return;
     }
@@ -350,7 +355,7 @@ class _WorkspaceFileViewerScreenState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'The file changed or the destination exists. Reopen and retry.',
             ),
           ),
@@ -359,8 +364,14 @@ class _WorkspaceFileViewerScreenState
     } on Object catch (error, trace) {
       _logger.warning('Mobile text rename failed', error, trace);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Rename failed: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: MobileText(
+              'Rename failed: {error}',
+              values: {'error': error},
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _renaming = false);
@@ -375,18 +386,22 @@ class _WorkspaceFileViewerScreenState
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Move text file to recovery storage?'),
+        title: const MobileText('Move text file to recovery storage?'),
         content: Text(
-          '${widget.relativePath} will be removed from the workspace only after a verified backup is saved by the paired Runtime. You can restore it from Recoverable Files. Changes made after opening will block this action.',
+          mobileText(
+            context,
+            '{path} will be removed from the workspace only after a verified backup is saved by the paired Runtime. You can restore it from Recoverable Files. Changes made after opening will block this action.',
+            {'path': widget.relativePath},
+          ),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Move to recovery'),
+            child: const MobileText('Move to recovery'),
           ),
         ],
       ),
@@ -408,7 +423,9 @@ class _WorkspaceFileViewerScreenState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('File changed on host. Reload before moving it.'),
+            content: MobileText(
+              'File changed on host. Reload before moving it.',
+            ),
           ),
         );
       }
@@ -416,7 +433,12 @@ class _WorkspaceFileViewerScreenState
       _logger.warning('Mobile trash failed', error, trace);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Move to recovery failed: $error')),
+          SnackBar(
+            content: MobileText(
+              'Move to recovery failed: {error}',
+              values: {'error': error},
+            ),
+          ),
         );
       }
     } finally {
@@ -451,18 +473,22 @@ class _WorkspaceFileViewerScreenState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Move this text file on host?'),
+        title: const MobileText('Move this text file on host?'),
         content: Text(
-          'From: ${widget.relativePath}\nTo: $target\n\nThe original file will only be removed after its SHA-256 is rechecked and the destination is reserved without overwriting. Both folders must be on the same filesystem.',
+          mobileText(
+            context,
+            'From: {source}\nTo: {destination}\n\nThe original file will only be removed after its SHA-256 is rechecked and the destination is reserved without overwriting. Both folders must be on the same filesystem.',
+            {'source': widget.relativePath, 'destination': target},
+          ),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Move'),
+            child: const MobileText('Move'),
           ),
         ],
       ),
@@ -487,7 +513,7 @@ class _WorkspaceFileViewerScreenState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'File changed or destination already exists. Reopen and retry.',
             ),
           ),
@@ -496,8 +522,14 @@ class _WorkspaceFileViewerScreenState
     } on Object catch (error, trace) {
       _logger.warning('Mobile workspace file move failed', error, trace);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Move failed: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: MobileText(
+              'Move failed: {error}',
+              values: {'error': error},
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _moving = false);
@@ -519,7 +551,9 @@ class _WorkspaceFileViewerScreenState
     if (exactWorkspaceDuplicateText(preview) == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Duplicate requires complete verified UTF-8 text.'),
+          content: MobileText(
+            'Duplicate requires complete verified UTF-8 text.',
+          ),
         ),
       );
       return;
@@ -534,23 +568,26 @@ class _WorkspaceFileViewerScreenState
         context: context,
         builder: (dialogContext) => StatefulBuilder(
           builder: (context, update) => AlertDialog(
-            title: const Text('Duplicate text file?'),
+            title: const MobileText('Duplicate text file?'),
             scrollable: true,
             content: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Source: ${widget.relativePath}'),
+                MobileText(
+                  'Source: {path}',
+                  values: {'path': widget.relativePath},
+                ),
                 const SizedBox(height: 8),
-                const Text(
+                const MobileText(
                   'Create a copy of the reviewed contents in the same folder. Existing files will not be overwritten. File metadata is not copied.',
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   initialValue: name,
                   autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Copy filename',
+                  decoration: InputDecoration(
+                    labelText: mobileText(context, 'Copy filename'),
                     border: OutlineInputBorder(),
                   ),
                   onChanged: (value) => update(() => name = value),
@@ -560,13 +597,13 @@ class _WorkspaceFileViewerScreenState
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 onPressed: isSafeWorkspaceDuplicateName(name, originalName)
                     ? () => Navigator.of(dialogContext).pop(name)
                     : null,
-                child: const Text('Create copy'),
+                child: const MobileText('Create copy'),
               ),
             ],
           ),
@@ -603,7 +640,12 @@ class _WorkspaceFileViewerScreenState
       );
       if (!mounted || !current()) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Created ${receipt.relativePath}')),
+        SnackBar(
+          content: MobileText(
+            'Created {path}',
+            values: {'path': receipt.relativePath},
+          ),
+        ),
       );
       // Return to the directory so the newly created copy is visible.
       setState(() => _duplicating = false);
@@ -613,7 +655,7 @@ class _WorkspaceFileViewerScreenState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'Destination already exists. Choose another filename.',
             ),
           ),
@@ -624,7 +666,7 @@ class _WorkspaceFileViewerScreenState
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
+            content: MobileText(
               attempted ? 'Copy not confirmed. Refresh before retrying.' : 'Source changed or unavailable. Reload and review before copying.',
             ),
           ),
@@ -640,7 +682,9 @@ class _WorkspaceFileViewerScreenState
   /// New Hosts bind the preview digest to the regular-copy source receipt;
   /// older Hosts may use the existing verified, no-clobber text-create path.
   Future<void> _savePreviewCopy(MobileWorkspaceTextPreview preview) async {
-    if (_mutating || _copyFlowActive || _confirmingDuplicate ||
+    if (_mutating ||
+        _copyFlowActive ||
+        _confirmingDuplicate ||
         widget.embedded) {
       return;
     }
@@ -654,7 +698,9 @@ class _WorkspaceFileViewerScreenState
         preview.relativePath == widget.relativePath &&
         ModalRoute.of(context)?.isCurrent == true;
     final hash = preview.originalSha256;
-    if (source == null || !current() || hash == null ||
+    if (source == null ||
+        !current() ||
+        hash == null ||
         exactWorkspaceDuplicateText(preview) == null ||
         !(source.supportsWorkspaceTextCreate ||
             source.supportsWorkspaceRegularCopy)) {
@@ -664,7 +710,8 @@ class _WorkspaceFileViewerScreenState
     final directory = slash < 0 ? '' : preview.relativePath.substring(0, slash);
     final originalName = preview.relativePath.substring(slash + 1);
     var name = suggestWorkspaceDuplicateName(originalName);
-    bool validName(String value) => isSafeMobileWorkspaceFileName(value) &&
+    bool validName(String value) =>
+        isSafeMobileWorkspaceFileName(value) &&
         utf8.encode(value).length <= 255;
     var attempted = false;
     setState(() => _copyFlowActive = true);
@@ -673,17 +720,22 @@ class _WorkspaceFileViewerScreenState
         context: context,
         builder: (dialog) => StatefulBuilder(
           builder: (context, update) => AlertDialog(
-            title: const Text('Save copy as'),
+            title: const MobileText('Save copy as'),
             scrollable: true,
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Source: /${preview.relativePath}'),
+                MobileText(
+                  'Source: {path}',
+                  values: {'path': '/${preview.relativePath}'},
+                ),
                 const SizedBox(height: 12),
                 TextFormField(
                   initialValue: name,
-                  decoration: const InputDecoration(labelText: 'Copy filename'),
+                  decoration: InputDecoration(
+                    labelText: mobileText(context, 'Copy filename'),
+                  ),
                   onChanged: (value) => update(() => name = value),
                 ),
               ],
@@ -691,19 +743,21 @@ class _WorkspaceFileViewerScreenState
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialog).pop(),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 onPressed: validName(name)
                     ? () => Navigator.of(dialog).pop(name)
                     : null,
-                child: const Text('Choose folder'),
+                child: const MobileText('Choose folder'),
               ),
             ],
           ),
         ),
       );
-      if (!mounted || chosen == null || !current() || !validName(chosen)) return;
+      if (!mounted || chosen == null || !current() || !validName(chosen)) {
+        return;
+      }
       final folder = await Navigator.of(context).push<String>(
         MaterialPageRoute<String>(
           builder: (_) => WorkspaceDirectoryPickerScreen(
@@ -720,7 +774,11 @@ class _WorkspaceFileViewerScreenState
         ),
       );
       if (folder == null || !current()) return;
-      final destination = workspaceCopyPath(preview.relativePath, folder, chosen);
+      final destination = workspaceCopyPath(
+        preview.relativePath,
+        folder,
+        chosen,
+      );
       MobileWorkspaceRegularRenameReview? review;
       if (source.supportsWorkspaceRegularCopy) {
         setState(() => _savingCopy = true);
@@ -758,27 +816,32 @@ class _WorkspaceFileViewerScreenState
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('Confirm file copy'),
+          title: const MobileText('Confirm file copy'),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('From: /${preview.relativePath}'),
+              MobileText(
+                'From: {path}',
+                values: {'path': '/${preview.relativePath}'},
+              ),
               const SizedBox(height: 8),
-              Text('To: /$destination'),
+              MobileText('To: {path}', values: {'path': '/$destination'}),
               const SizedBox(height: 8),
-              const Text('The original stays unchanged. Existing files will not be overwritten.'),
+              const MobileText(
+                'The original stays unchanged. Existing files will not be overwritten.',
+              ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialog).pop(false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(dialog).pop(true),
-              child: const Text('Create copy'),
+              child: const MobileText('Create copy'),
             ),
           ],
         ),
@@ -821,16 +884,20 @@ class _WorkspaceFileViewerScreenState
       }
       if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Copied $destination')),
+          SnackBar(
+            content: MobileText('Copied {path}', values: {'path': destination}),
+          ),
         );
       }
     } on Object catch (error, trace) {
       _logger.warning('Preview copy not confirmed', error, trace);
       if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(attempted
-              ? 'Copy not confirmed. Refresh before retrying.'
-              : 'Cannot review copy. Reload the source or choose another destination.')),
+          SnackBar(
+            content: MobileText(
+              attempted ? 'Copy not confirmed. Refresh before retrying.' : 'Cannot review copy. Reload the source or choose another destination.',
+            ),
+          ),
         );
       }
     } finally {
@@ -846,7 +913,10 @@ class _WorkspaceFileViewerScreenState
   bool get _mutating =>
       _renaming || _trashing || _moving || _duplicating || _savingCopy;
   bool get _actionsDisabled =>
-      _mutating || _copyFlowActive || _shortcutPending || widget.searchNavigationBusy;
+      _mutating ||
+      _copyFlowActive ||
+      _shortcutPending ||
+      widget.searchNavigationBusy;
 
   void _reload({bool force = false}) {
     if (_actionsDisabled && !force) return;
@@ -905,36 +975,49 @@ class _WorkspaceFileViewerScreenState
     );
   }
 
-  MobileWorkspaceDirectoryEntry _exportEntry(MobileWorkspaceTextPreview preview) =>
-      MobileWorkspaceDirectoryEntry(
-        name: workspaceFileBaseName(preview.relativePath),
-        relativePath: preview.relativePath,
-        isDirectory: false,
-        sizeBytes: preview.totalBytes,
-      );
+  MobileWorkspaceDirectoryEntry _exportEntry(
+    MobileWorkspaceTextPreview preview,
+  ) => MobileWorkspaceDirectoryEntry(
+    name: workspaceFileBaseName(preview.relativePath),
+    relativePath: preview.relativePath,
+    isDirectory: false,
+    sizeBytes: preview.totalBytes,
+  );
 
   Future<void> _export(MobileWorkspaceTextPreview preview) async {
     final client = _source;
     final generation = _generation;
     final entry = _exportEntry(preview);
-    bool current() => _previewReady && _isCurrent(generation, client) &&
+    bool current() =>
+        _previewReady &&
+        _isCurrent(generation, client) &&
         preview.relativePath == widget.relativePath;
-    if (client == null || !current() || _actionsDisabled ||
-        !supportsWorkspaceFileHandoff || !canExportWorkspaceEntry(entry)) {
+    if (client == null ||
+        !current() ||
+        _actionsDisabled ||
+        !supportsWorkspaceFileHandoff ||
+        !canExportWorkspaceEntry(entry)) {
       return;
     }
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => WorkspaceFileExportScreen(
-        hostId: widget.hostId, entry: entry, isCurrent: current,
-        read: (path, offset, length) {
-          if (!current() || path != entry.relativePath) {
-            throw StateError('File export scope changed.');
-          }
-          return client.readWorkspaceFile(
-            workspaceId: widget.workspaceId, relativePath: path, offset: offset, length: length,
-          );
-        },
-      )),
+      MaterialPageRoute(
+        builder: (_) => WorkspaceFileExportScreen(
+          hostId: widget.hostId,
+          entry: entry,
+          isCurrent: current,
+          read: (path, offset, length) {
+            if (!current() || path != entry.relativePath) {
+              throw StateError('File export scope changed.');
+            }
+            return client.readWorkspaceFile(
+              workspaceId: widget.workspaceId,
+              relativePath: path,
+              offset: offset,
+              length: length,
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -972,9 +1055,9 @@ class _WorkspaceFileViewerScreenState
       case _FilePreviewAction.copyPath:
         await Clipboard.setData(ClipboardData(text: widget.relativePath));
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Relative path copied')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: MobileText('Relative path copied')),
+          );
         }
       case _FilePreviewAction.history:
         final client = _currentSource();
@@ -1070,7 +1153,9 @@ class _WorkspaceFileViewerScreenState
             ? snapshot.data
             : null;
         final writable = preview?.originalSha256 != null;
-        final canExport = preview != null && supportsWorkspaceFileHandoff &&
+        final canExport =
+            preview != null &&
+            supportsWorkspaceFileHandoff &&
             canExportWorkspaceEntry(_exportEntry(preview));
         final markdown =
             preview?.isText == true &&
@@ -1091,18 +1176,18 @@ class _WorkspaceFileViewerScreenState
               actions: [
                 if (preview?.isText == true)
                   IconButton(
-                    tooltip: 'Find in file',
+                    tooltip: mobileText(context, 'Find in file'),
                     icon: const Icon(Icons.search),
                     onPressed: _actionsDisabled ? null : () => _find(preview!),
                   ),
                 if (!widget.embedded && canEdit && writable)
                   IconButton(
-                    tooltip: 'Edit text',
+                    tooltip: mobileText(context, 'Edit text'),
                     icon: const Icon(Icons.edit_outlined),
                     onPressed: _actionsDisabled ? null : () => _edit(preview!),
                   ),
                 PopupMenuButton<_FilePreviewAction>(
-                  tooltip: 'File actions',
+                  tooltip: mobileText(context, 'File actions'),
                   enabled: !_actionsDisabled,
                   onSelected: (action) => _fileAction(action, preview),
                   itemBuilder: (_) => [
@@ -1112,7 +1197,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.download),
-                          title: Text('Download / export file'),
+                          title: MobileText('Download / export file'),
                         ),
                       ),
                     if (canDiff)
@@ -1121,7 +1206,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.difference_outlined),
-                          title: Text('View Git Changes'),
+                          title: MobileText('View Git Changes'),
                         ),
                       ),
                     if (client?.supportsWorkspaceGitFileHistory == true &&
@@ -1131,7 +1216,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.history),
-                          title: Text('View File History'),
+                          title: MobileText('View File History'),
                         ),
                       ),
                     if (client?.supportsWorkspaceGitFileLatest == true &&
@@ -1141,7 +1226,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.difference_outlined),
-                          title: Text('Compare With Latest Git Revision'),
+                          title: MobileText('Compare With Latest Git Revision'),
                         ),
                       ),
                     if (client?.supportsWorkspaceGitFileCompare == true &&
@@ -1151,7 +1236,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.compare_arrows),
-                          title: Text('Compare With Branch'),
+                          title: MobileText('Compare With Branch'),
                         ),
                       ),
                     if (client?.supportsWorkspaceGitBlame == true &&
@@ -1161,7 +1246,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.format_list_numbered),
-                          title: Text('Git Blame'),
+                          title: MobileText('Git Blame'),
                         ),
                       ),
                     const PopupMenuItem(
@@ -1169,7 +1254,7 @@ class _WorkspaceFileViewerScreenState
                       child: ListTile(
                         dense: true,
                         leading: Icon(Icons.copy),
-                        title: Text('Copy relative path'),
+                        title: MobileText('Copy relative path'),
                       ),
                     ),
                     const PopupMenuItem(
@@ -1177,7 +1262,7 @@ class _WorkspaceFileViewerScreenState
                       child: ListTile(
                         dense: true,
                         leading: Icon(Icons.refresh),
-                        title: Text('Reload file'),
+                        title: MobileText('Reload file'),
                       ),
                     ),
                     if (!widget.embedded &&
@@ -1189,7 +1274,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.copy_all_outlined),
-                          title: Text('Duplicate text file'),
+                          title: MobileText('Duplicate text file'),
                         ),
                       ),
                     if (!widget.embedded && canRename && writable)
@@ -1198,7 +1283,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.drive_file_rename_outline),
-                          title: Text('Rename file'),
+                          title: MobileText('Rename file'),
                         ),
                       ),
                     if (!widget.embedded &&
@@ -1212,7 +1297,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.file_copy_outlined),
-                          title: Text('Save copy as'),
+                          title: MobileText('Save copy as'),
                         ),
                       ),
                     if (!widget.embedded && canMove && writable)
@@ -1221,7 +1306,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.drive_file_move_outline),
-                          title: Text('Move to folder'),
+                          title: MobileText('Move to folder'),
                         ),
                       ),
                     if (!widget.embedded && canTrash && writable)
@@ -1230,7 +1315,7 @@ class _WorkspaceFileViewerScreenState
                         child: ListTile(
                           dense: true,
                           leading: Icon(Icons.delete_outline),
-                          title: Text('Move to recovery'),
+                          title: MobileText('Move to recovery'),
                         ),
                       ),
                   ],
@@ -1248,11 +1333,14 @@ class _WorkspaceFileViewerScreenState
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('Unable to read file: ${snapshot.error}'),
+                            MobileText(
+                              'Unable to read file: {error}',
+                              values: {'error': snapshot.error},
+                            ),
                             TextButton.icon(
                               onPressed: _reload,
                               icon: const Icon(Icons.refresh),
-                              label: const Text('Retry'),
+                              label: const MobileText('Retry'),
                             ),
                           ],
                         ),
@@ -1275,7 +1363,7 @@ class _WorkspaceFileViewerScreenState
                           ),
                           Padding(
                             padding: AleraTokens.contentPadding,
-                            child: Text(
+                            child: MobileText(
                               'Checking file… · Cached read-only preview',
                               key: const ValueKey(
                                 'mobile-file-cache-verifying',
@@ -1303,7 +1391,7 @@ class _WorkspaceFileViewerScreenState
                         child: TextButton.icon(
                           onPressed: _reload,
                           icon: const Icon(Icons.refresh),
-                          label: const Text('Retry connection'),
+                          label: const MobileText('Retry connection'),
                         ),
                       );
                     }
@@ -1313,7 +1401,7 @@ class _WorkspaceFileViewerScreenState
                     return const Center(
                       child: Padding(
                         padding: AleraTokens.contentPadding,
-                        child: Text(
+                        child: MobileText(
                           'The saved Markdown file is not text.',
                           textAlign: TextAlign.center,
                         ),
@@ -1331,7 +1419,8 @@ class _WorkspaceFileViewerScreenState
                           : null,
                     );
                   }
-                  if (_showContentLocation && widget.initialReviewLine != null) {
+                  if (_showContentLocation &&
+                      widget.initialReviewLine != null) {
                     return MobileWorkspaceContentLocationView.reviewLine(
                       key: ObjectKey(preview),
                       preview: preview,
@@ -1377,7 +1466,7 @@ class _WorkspaceFileViewerScreenState
                                       : Icons.article_outlined,
                                   size: 18,
                                 ),
-                                label: Text(
+                                label: MobileText(
                                   _markdownPreview ? 'Source' : 'Preview',
                                 ),
                                 onPressed: () => setState(
@@ -1402,7 +1491,11 @@ class _WorkspaceFileViewerScreenState
                                     if (imageSnapshot.hasError) {
                                       return Center(
                                         child: Text(
-                                          'Unable to preview image: ${imageSnapshot.error}',
+                                          mobileText(
+                                            context,
+                                            'Unable to preview image: {error}',
+                                            {'error': imageSnapshot.error},
+                                          ),
                                         ),
                                       );
                                     }
@@ -1425,9 +1518,10 @@ class _WorkspaceFileViewerScreenState
                                           fit: BoxFit.contain,
                                           cacheWidth: 2048,
                                           cacheHeight: 2048,
-                                          errorBuilder: (_, _, _) => const Text(
-                                            'This image cannot be decoded.',
-                                          ),
+                                          errorBuilder: (_, _, _) =>
+                                              const MobileText(
+                                                'This image cannot be decoded.',
+                                              ),
                                         ),
                                       ),
                                     );
@@ -1440,7 +1534,9 @@ class _WorkspaceFileViewerScreenState
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Text(
-                                          isSupportedMobileWorkspaceImageMime(preview.mimeType)
+                                          isSupportedMobileWorkspaceImageMime(
+                                                preview.mimeType,
+                                              )
                                               ? 'Image preview is limited to 4 MiB.'
                                               : 'This binary file type cannot be previewed.',
                                           textAlign: TextAlign.center,
@@ -1448,9 +1544,13 @@ class _WorkspaceFileViewerScreenState
                                         if (canExport) ...[
                                           const SizedBox(height: 12),
                                           FilledButton.icon(
-                                            onPressed: _actionsDisabled ? null : () => _export(preview),
+                                            onPressed: _actionsDisabled
+                                                ? null
+                                                : () => _export(preview),
                                             icon: const Icon(Icons.open_in_new),
-                                            label: const Text('Download / open with system'),
+                                            label: const MobileText(
+                                              'Download / open with system',
+                                            ),
                                           ),
                                         ],
                                       ],
@@ -1462,7 +1562,7 @@ class _WorkspaceFileViewerScreenState
                         if (preview.truncated)
                           const Padding(
                             padding: AleraTokens.contentPadding,
-                            child: Text(
+                            child: MobileText(
                               'Showing the first 512 KiB (read-only).',
                             ),
                           ),
