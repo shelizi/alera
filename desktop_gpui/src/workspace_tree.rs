@@ -31,6 +31,72 @@ pub struct WorkspaceTree {
     expansion_store: Option<crate::session::PreviewSessionStore>,
     rows: Vec<TreeRow>,
     truncated: bool,
+    revision: u64,
+}
+
+/// Detached request for visible-row reconciliation. No session store or
+/// Git repository handle is carried to the background worker.
+pub struct WorkspaceTreeRefresh {
+    root: PathBuf,
+    options: ExplorerVisibilityOptions,
+    expanded: BTreeSet<PathBuf>,
+    revision: u64,
+}
+
+/// Memory-only rows and expansion for an inactive Explorer workspace.
+/// No repository handle, watcher, file contents or editor state is retained.
+pub struct WorkspaceTreeWarmSnapshot {
+    root: PathBuf,
+    options: ExplorerVisibilityOptions,
+    expanded: BTreeSet<PathBuf>,
+    rows: Vec<TreeRow>,
+    truncated: bool,
+}
+
+impl WorkspaceTreeWarmSnapshot {
+    pub fn root(&self) -> &Path { &self.root }
+    pub fn options(&self) -> ExplorerVisibilityOptions { self.options }
+    pub fn records(&self) -> usize { self.rows.len() + self.expanded.len() }
+
+    pub fn estimated_bytes(&self) -> usize {
+        self.root.capacity()
+            + self.rows.capacity() * std::mem::size_of::<TreeRow>()
+            + self.rows.iter().map(|row| row.relative_path.capacity() + row.name.capacity()).sum::<usize>()
+            + self.expanded.iter().map(|path| path.capacity() + 96).sum::<usize>()
+    }
+
+    /// The caller verified the workspace identity. Recreate visibility
+    /// rules without enumerating any directory.
+    pub fn restore(self, store: Option<&crate::session::PreviewSessionStore>) -> WorkspaceTree {
+        WorkspaceTree {
+            visibility: ExplorerVisibility::new(&self.root, self.options),
+            root: self.root,
+            expanded: self.expanded,
+            expansion_store: store.cloned(),
+            rows: self.rows,
+            truncated: self.truncated,
+            revision: 0,
+        }
+    }
+}
+
+impl WorkspaceTreeRefresh {
+    pub fn load(self) -> io::Result<WorkspaceTree> {
+        let mut tree = WorkspaceTree {
+            visibility: ExplorerVisibility::new(&self.root, self.options),
+            root: self.root,
+            expanded: self.expanded,
+            expansion_store: None,
+            rows: Vec::new(),
+            truncated: false,
+            revision: self.revision,
+        };
+        tree.expanded = tree.expanded.iter()
+            .filter(|path| tree.checked_relative(path).is_ok_and(|meta| meta.is_dir()))
+            .cloned().collect();
+        tree.refresh_rows()?;
+        Ok(tree)
+    }
 }
 
 impl WorkspaceTree {
@@ -53,6 +119,7 @@ impl WorkspaceTree {
             expansion_store: None,
             rows: Vec::new(),
             truncated: false,
+            revision: 0,
         };
         tree.refresh()?;
         Ok(tree)
@@ -116,6 +183,41 @@ impl WorkspaceTree {
 
     pub fn truncated(&self) -> bool {
         self.truncated
+    }
+
+    pub fn prepare_refresh(&self) -> WorkspaceTreeRefresh {
+        WorkspaceTreeRefresh {
+            root: self.root.clone(),
+            options: self.visibility.options(),
+            expanded: self.expanded.clone(),
+            revision: self.revision,
+        }
+    }
+
+    pub fn into_warm_snapshot(self) -> WorkspaceTreeWarmSnapshot {
+        WorkspaceTreeWarmSnapshot {
+            root: self.root,
+            options: self.visibility.options(),
+            expanded: self.expanded,
+            rows: self.rows,
+            truncated: self.truncated,
+        }
+    }
+
+    /// Reject a snapshot if expansion/visibility or a synchronous refresh
+    /// changed while it was being read. Keep the active persistence owner.
+    pub fn apply_refresh(&mut self, fresh: Self) -> bool {
+        if self.root != fresh.root || self.revision != fresh.revision
+            || self.visibility.options() != fresh.visibility.options()
+        {
+            return false;
+        }
+        self.rows = fresh.rows;
+        self.truncated = fresh.truncated;
+        self.expanded = fresh.expanded;
+        self.visibility = fresh.visibility;
+        self.revision = self.revision.wrapping_add(1);
+        true
     }
 
     /// Mirrors Flutter Classic Explorer's Collapse All without replacing the
@@ -195,6 +297,11 @@ impl WorkspaceTree {
 
     /// Preserve the last complete viewport if an I/O error interrupts refresh.
     pub fn refresh(&mut self) -> io::Result<()> {
+        self.revision = self.revision.wrapping_add(1);
+        self.refresh_rows()
+    }
+
+    fn refresh_rows(&mut self) -> io::Result<()> {
         let mut rows = Vec::new();
         let mut truncated = false;
         self.load_children(Path::new(""), 0, &mut rows, &mut truncated)?;
@@ -303,6 +410,39 @@ impl WorkspaceTree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_refresh_updates_visible_rows_and_prunes_deleted_expansion() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(root.join("src/old.rs"), "old").unwrap();
+        let mut tree = WorkspaceTree::new(root).unwrap();
+        tree.toggle(Path::new("src")).unwrap();
+        fs::remove_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("new.rs"), "new").unwrap();
+        let fresh = tree.prepare_refresh().load().unwrap();
+        assert!(tree.rows().iter().any(|row| row.relative_path == Path::new("src/old.rs")));
+        assert!(tree.apply_refresh(fresh));
+        assert_eq!(tree.rows().len(), 1);
+        assert_eq!(tree.rows()[0].relative_path, Path::new("new.rs"));
+        assert!(tree.expanded.is_empty());
+    }
+
+    #[test]
+    fn background_refresh_cannot_overwrite_newer_expansion_or_other_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/main.rs"), "text").unwrap();
+        let mut tree = WorkspaceTree::new(dir.path()).unwrap();
+        let request = tree.prepare_refresh();
+        tree.toggle(Path::new("src")).unwrap();
+        assert!(!tree.apply_refresh(request.load().unwrap()));
+        assert!(tree.rows().iter().any(|row| row.relative_path == Path::new("src/main.rs")));
+        let other = tempfile::tempdir().unwrap();
+        let mut other_tree = WorkspaceTree::new(other.path()).unwrap();
+        assert!(!other_tree.apply_refresh(tree.prepare_refresh().load().unwrap()));
+    }
 
     impl WorkspaceTree {
         fn load_children_before_deferred_paths(

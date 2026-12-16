@@ -477,12 +477,15 @@ void main() {
       await _reloadFromWatcher(watcher);
 
       final after = container.read(provider).requireValue;
-      // Identical native watch events must not trigger a full UI rebuild;
-      // manual refresh retains its normal action/completion notifications.
-      expect(identical(after, before), isTrue);
-      expect(after.revision, before.revision);
-      expect(notifications, 0);
+      // A value-equal status still invalidates history and expanded
+      // submodules (the actual file contents or HEAD may have changed).
+      // The existing revision contract publishes once, while reusing the
+      // expensive change-list projection and its individual entry instances.
+      expect(after.revision, before.revision + 1);
+      expect(notifications, 1);
       expect(identical(after.status, before.status), isTrue);
+      expect(identical(after.repositoryState, before.repositoryState), isTrue);
+      expect(identical(after.stashes, before.stashes), isTrue);
       for (var index = 0; index < before.status.entries.length; index += 1) {
         expect(
           identical(after.status.entries[index], before.status.entries[index]),

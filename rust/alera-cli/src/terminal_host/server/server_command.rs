@@ -169,10 +169,15 @@ pub enum ServerCommand {
         request_id: i64,
         result: HostResult<Value>,
     },
+    MobileWorkspaceWatchChanged {
+        root: std::path::PathBuf,
+        generation: uuid::Uuid,
+    },
     MobileWorkspaceFileFinished {
         client_id: u64,
         request_id: i64,
         operation: super::MobileWorkspaceFileOperation,
+        changed_workspace: Option<String>,
         result: HostResult<Value>,
     },
     MobilePromptFileFinished {

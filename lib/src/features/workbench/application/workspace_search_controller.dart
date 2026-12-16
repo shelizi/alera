@@ -33,6 +33,7 @@ class const WorkspaceSearchState({
   final bool preserveCase = false,
   final bool includeIgnored = false,
   final bool loading = false,
+  final bool resultStale = false,
   final bool replacing = false,
   final bool viewAsTree = false,
   final String? error,
@@ -56,6 +57,7 @@ class const WorkspaceSearchState({
     bool? preserveCase,
     bool? includeIgnored,
     bool? loading,
+    bool? resultStale,
     bool? replacing,
     bool? viewAsTree,
     Object? error = _sentinel,
@@ -73,6 +75,7 @@ class const WorkspaceSearchState({
       preserveCase: preserveCase ?? this.preserveCase,
       includeIgnored: includeIgnored ?? this.includeIgnored,
       loading: loading ?? this.loading,
+      resultStale: resultStale ?? this.resultStale,
       replacing: replacing ?? this.replacing,
       viewAsTree: viewAsTree ?? this.viewAsTree,
       error: identical(error, _sentinel) ? this.error : error as String?,
@@ -96,6 +99,11 @@ class const WorkspaceSearchDirtyFilesException(final List<String> paths)
 @Riverpod(keepAlive: true)
 class WorkspaceSearchController extends _$WorkspaceSearchController {
   Timer? _debounce;
+  Timer? _diskDebounce;
+  Timer? _diskDeadline;
+  String? _workspacePath;
+  bool _diskDirty = false;
+  bool _diskReady = false;
   Duration? _lastSearchDuration;
   int _requestGeneration = 0;
   String? _activeRequestId;
@@ -110,6 +118,7 @@ class WorkspaceSearchController extends _$WorkspaceSearchController {
     _searchService = ref.read(workspaceSearchServiceProvider);
     ref.onDispose(() {
       _debounce?.cancel();
+      _clearDiskRefresh();
       _cancelActiveSearch();
       _requestGeneration += 1;
     });
@@ -222,6 +231,7 @@ class WorkspaceSearchController extends _$WorkspaceSearchController {
 
   void clearSearchResults() {
     _debounce?.cancel();
+    _clearDiskRefresh();
     _cancelActiveSearch();
     _requestGeneration += 1;
     state = state.copyWith(
@@ -230,24 +240,110 @@ class WorkspaceSearchController extends _$WorkspaceSearchController {
       includePattern: '',
       excludePattern: '',
       loading: false,
+      resultStale: false,
       error: null,
       result: null,
       collapsedResultNodeKeys: const <String>{},
     );
   }
 
-  Future<void> searchNow(String workspacePath) async {
+  /// Watch notifications are invalidation hints, not search results. Keep a
+  /// single trailing refresh even if another search or replace is in flight.
+  void notifyFilesChanged(String workspacePath) {
+    if (!state.hasQuery || _workspacePath != workspacePath) return;
+    _diskDirty = true;
+    if (state.result != null && !state.resultStale) {
+      state = state.copyWith(resultStale: true);
+    }
+    if (_diskReady) return;
+    _diskDebounce?.cancel();
+    _diskDebounce = Timer(const Duration(milliseconds: 120), _diskRefreshDue);
+    _diskDeadline ??= Timer(const Duration(milliseconds: 750), _diskRefreshDue);
+  }
+
+  /// Reconcile changes that happened before the watch attached or while
+  /// the panel was hidden, without repeating a not-yet-started input scan.
+  void activateLiveWorkspace(
+    String workspacePath, {
+    bool reconcileInFlight = true,
+  }) {
+    if (!state.hasQuery) return;
+    if (_workspacePath != workspacePath) {
+      unawaited(searchNow(workspacePath));
+    } else if (state.result != null ||
+        (reconcileInFlight && _activeRequestId != null)) {
+      notifyFilesChanged(workspacePath);
+    }
+  }
+
+  /// Stop pending background work for a hidden panel, but retain its query.
+  void suspendLiveRefresh(String workspacePath) {
+    if (_workspacePath == workspacePath) _clearDiskRefresh();
+  }
+
+  void _clearDiskRefresh() {
+    _diskDebounce?.cancel();
+    _diskDeadline?.cancel();
+    _diskDebounce = null;
+    _diskDeadline = null;
+    _diskDirty = false;
+    _diskReady = false;
+  }
+
+  void _diskRefreshDue() {
+    _diskDebounce?.cancel();
+    _diskDeadline?.cancel();
+    _diskDebounce = null;
+    _diskDeadline = null;
+    _diskReady = true;
+    _drainDiskRefresh();
+  }
+
+  void _drainDiskRefresh() {
+    final path = _workspacePath;
+    if (!_diskDirty ||
+        !_diskReady ||
+        path == null ||
+        !state.hasQuery ||
+        state.loading ||
+        state.replacing) {
+      return;
+    }
+    _clearDiskRefresh();
+    unawaited(searchNow(path, retainResults: true));
+  }
+
+  Future<void> searchNow(
+    String workspacePath, {
+    bool retainResults = false,
+  }) async {
+    final retained =
+        retainResults && _workspacePath == workspacePath && !state.loading
+        ? state.result
+        : null;
+    _workspacePath = workspacePath;
+    _clearDiskRefresh();
     _debounce?.cancel();
     _cancelActiveSearch();
     final query = state.query;
     final generation = ++_requestGeneration;
     if (query.isEmpty) {
-      state = state.copyWith(loading: false, error: null, result: null);
+      state = state.copyWith(
+        loading: false,
+        resultStale: false,
+        error: null,
+        result: null,
+      );
       return;
     }
     final requestId = '$workspacePath:${identityHashCode(this)}:$generation';
     _activeRequestId = requestId;
-    state = state.copyWith(loading: true, error: null, result: null);
+    state = state.copyWith(
+      loading: true,
+      resultStale: retained != null,
+      error: null,
+      result: retained,
+    );
     try {
       final stopwatch = Stopwatch()..start();
       final searchOptions = _searchOptions(workspacePath);
@@ -260,11 +356,21 @@ class WorkspaceSearchController extends _$WorkspaceSearchController {
               ),
               requestId: requestId,
             )).result
-          : await _searchBatches(searchOptions, requestId, generation);
+          : await _searchBatches(
+              searchOptions,
+              requestId,
+              generation,
+              publishPartial: retained == null,
+            );
       if (generation != _requestGeneration || result == null) {
         return;
       }
-      state = state.copyWith(loading: false, result: result, error: null);
+      state = state.copyWith(
+        loading: false,
+        resultStale: _diskDirty,
+        result: result,
+        error: null,
+      );
       _lastSearchDuration = stopwatch.elapsed;
     } catch (error) {
       if (generation != _requestGeneration) {
@@ -272,12 +378,14 @@ class WorkspaceSearchController extends _$WorkspaceSearchController {
       }
       state = state.copyWith(
         loading: false,
-        result: null,
+        result: retained,
+        resultStale: retained != null,
         error: _messageFor(error),
       );
     } finally {
       if (_activeRequestId == requestId) {
         _activeRequestId = null;
+        _drainDiskRefresh();
       }
     }
   }
@@ -285,8 +393,9 @@ class WorkspaceSearchController extends _$WorkspaceSearchController {
   Future<native.WorkspaceSearchResult?> _searchBatches(
     native.WorkspaceSearchOptions options,
     String requestId,
-    int generation,
-  ) async {
+    int generation, {
+    required bool publishPartial,
+  }) async {
     final iterator = StreamIterator(
       _service.searchBatches(options: options, requestId: requestId),
     );
@@ -329,7 +438,7 @@ class WorkspaceSearchController extends _$WorkspaceSearchController {
         }
         // Keep loading=true until the authoritative final count/truncation
         // arrives. Partial results are navigable but never replaceable.
-        if (batch.files.isNotEmpty) {
+        if (publishPartial && batch.files.isNotEmpty) {
           state = state.copyWith(result: result, error: null);
         }
       }
@@ -367,7 +476,10 @@ class WorkspaceSearchController extends _$WorkspaceSearchController {
     required Iterable<String> matchIds,
     required EditorSessionRegistry editorSessions,
   }) async {
-    if (state.loading) {
+    if (state.loading ||
+        state.replacing ||
+        state.resultStale ||
+        (_workspacePath != null && _workspacePath != workspacePath)) {
       const message = 'Wait until search completes before replacing.';
       state = state.copyWith(error: message);
       throw StateError(message);
@@ -421,6 +533,7 @@ class WorkspaceSearchController extends _$WorkspaceSearchController {
       return result;
     } catch (error) {
       state = state.copyWith(replacing: false, error: _messageFor(error));
+      _drainDiskRefresh();
       rethrow;
     }
   }
@@ -470,10 +583,13 @@ class WorkspaceSearchController extends _$WorkspaceSearchController {
     String workspacePath,
     WorkspaceSearchState next,
   ) {
+    _workspacePath = workspacePath;
+    _clearDiskRefresh();
     _cancelActiveSearch();
     _requestGeneration += 1;
     state = next.copyWith(
       loading: next.hasQuery,
+      resultStale: false,
       error: null,
       result: null,
       collapsedResultNodeKeys: const <String>{},

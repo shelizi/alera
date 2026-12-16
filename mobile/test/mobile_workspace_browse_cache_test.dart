@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_preview_reader.dart';
@@ -233,20 +234,33 @@ class _ZipClient extends _Client {
     required String name,
   }) async {
     reviewedRoots.addAll(selection.roots.map((entry) => entry.relativePath));
-    return WorkspaceZipCreateReview.parse({
-      'workspaceId': workspaceId,
-      'sourceDirectory': selection.directory,
-      'roots': selection.requestRoots,
-      'showHidden': selection.showHidden,
-      'destination': selection.destination(directory, name),
-      'entries': [
-        for (final entry in selection.roots)
-          {'relativePath': entry.name, 'isDirectory': entry.isDirectory, 'sizeBytes': entry.sizeBytes},
-      ],
-      'entryCount': selection.roots.length,
-      'expandedBytes': selection.roots.fold<int>(0, (sum, entry) => sum + entry.sizeBytes),
-      'token': 'a' * 64,
-    }, workspaceId, selection, directory, name);
+    return WorkspaceZipCreateReview.parse(
+      {
+        'workspaceId': workspaceId,
+        'sourceDirectory': selection.directory,
+        'roots': selection.requestRoots,
+        'showHidden': selection.showHidden,
+        'destination': selection.destination(directory, name),
+        'entries': [
+          for (final entry in selection.roots)
+            {
+              'relativePath': entry.name,
+              'isDirectory': entry.isDirectory,
+              'sizeBytes': entry.sizeBytes,
+            },
+        ],
+        'entryCount': selection.roots.length,
+        'expandedBytes': selection.roots.fold<int>(
+          0,
+          (sum, entry) => sum + entry.sizeBytes,
+        ),
+        'token': 'a' * 64,
+      },
+      workspaceId,
+      selection,
+      directory,
+      name,
+    );
   }
 
   @override
@@ -254,11 +268,19 @@ class _ZipClient extends _Client {
     required WorkspaceZipCreateReview review,
   }) async {
     archives.add(review.destination);
-    entries.add(MobileWorkspaceDirectoryEntry(
-      name: review.name, relativePath: review.destination,
-      isDirectory: false, sizeBytes: 150,
-    ));
-    return WorkspaceZipCreateReceipt(destination: review.destination, sizeBytes: 150, sha256: 'b' * 64);
+    entries.add(
+      MobileWorkspaceDirectoryEntry(
+        name: review.name,
+        relativePath: review.destination,
+        isDirectory: false,
+        sizeBytes: 150,
+      ),
+    );
+    return WorkspaceZipCreateReceipt(
+      destination: review.destination,
+      sizeBytes: 150,
+      sha256: 'b' * 64,
+    );
   }
 }
 
@@ -298,9 +320,16 @@ class _DetailsClient extends _Client {
     expect(workspaceId, 'workspace');
     inspections.add((entry.relativePath, includeHidden, calculateContents));
     if (pendingDetails != null) return pendingDetails!.future;
-    return details_sample.parse(entry, details_sample.detailJson(entry,
-      calculate: calculateContents, hidden: includeHidden),
-      calculate: calculateContents, hidden: includeHidden);
+    return details_sample.parse(
+      entry,
+      details_sample.detailJson(
+        entry,
+        calculate: calculateContents,
+        hidden: includeHidden,
+      ),
+      calculate: calculateContents,
+      hidden: includeHidden,
+    );
   }
 }
 
@@ -311,31 +340,47 @@ class _DesktopClient extends _DetailsClient {
   bool get supportsDesktopNavigation => true;
 
   @override
-  Future<List<String>> listDesktopNavigationWindows() async => ['native-123-456'];
+  Future<List<String>> listDesktopNavigationWindows() async => [
+    'native-123-456',
+  ];
 
-  DesktopNavigationReceipt receipt(DesktopNavigationTarget target, String status) =>
-      DesktopNavigationReceipt.parse({
-        'requestId': '01234567-89ab-4def-8123-456789abcdef',
-        'workspaceId': target.workspaceId, 'relativePath': target.relativePath,
-        'windowId': target.windowId, 'action': target.action.wire,
-        'status': status, 'applied': status == 'applied', 'errorCode': null,
-      }, target);
+  DesktopNavigationReceipt receipt(
+    DesktopNavigationTarget target,
+    String status,
+  ) => DesktopNavigationReceipt.parse({
+    'requestId': '01234567-89ab-4def-8123-456789abcdef',
+    'workspaceId': target.workspaceId,
+    'relativePath': target.relativePath,
+    'windowId': target.windowId,
+    'action': target.action.wire,
+    'status': status,
+    'applied': status == 'applied',
+    'errorCode': null,
+  }, target);
 
   @override
   Future<DesktopNavigationReceipt> requestDesktopNavigation({
-    required String workspaceId, required MobileWorkspaceDirectoryEntry entry,
-    required String windowId, required DesktopNavigationAction action,
+    required String workspaceId,
+    required MobileWorkspaceDirectoryEntry entry,
+    required String windowId,
+    required DesktopNavigationAction action,
     required bool includeHidden,
   }) async {
     expect(includeHidden, isFalse);
-    final target = DesktopNavigationTarget(workspaceId: workspaceId,
-      relativePath: entry.relativePath, windowId: windowId, action: action);
+    final target = DesktopNavigationTarget(
+      workspaceId: workspaceId,
+      relativePath: entry.relativePath,
+      windowId: windowId,
+      action: action,
+    );
     navigations.add(target);
     return receipt(target, 'accepted');
   }
 
   @override
-  Future<DesktopNavigationReceipt> pollDesktopNavigation(DesktopNavigationReceipt request) async {
+  Future<DesktopNavigationReceipt> pollDesktopNavigation(
+    DesktopNavigationReceipt request,
+  ) async {
     polls++;
     return receipt(request.target, 'applied');
   }
@@ -350,25 +395,57 @@ class _NestedGitClient extends _DetailsClient {
   @override
   bool get supportsNestedGitWrites => false;
   @override
-  Future<MobileNestedGitScope> loadNestedGitScope(String workspaceId, String gitRoot) async {
+  Future<MobileNestedGitScope> loadNestedGitScope(
+    String workspaceId,
+    String gitRoot,
+  ) async {
     expect(workspaceId, 'workspace');
     scopes.add(gitRoot);
     if (unavailable) throw StateError('Repository no longer available');
-    return MobileNestedGitScope.parse({
-      'workspaceId': workspaceId, 'gitRoot': gitRoot, 'branch': 'inner-main',
-      'detachedHead': false, 'checkoutSupported': false, 'truncated': false,
-      'items': [{'relativePath': 'note.txt', 'status': 'modified', 'staged': true,
-        'unstaged': false, 'untracked': false}],
-    }, workspaceId, gitRoot);
+    return MobileNestedGitScope.parse(
+      {
+        'workspaceId': workspaceId,
+        'gitRoot': gitRoot,
+        'branch': 'inner-main',
+        'detachedHead': false,
+        'checkoutSupported': false,
+        'truncated': false,
+        'items': [
+          {
+            'relativePath': 'note.txt',
+            'status': 'modified',
+            'staged': true,
+            'unstaged': false,
+            'untracked': false,
+          },
+        ],
+      },
+      workspaceId,
+      gitRoot,
+    );
   }
+
   @override
-  Future<MobileWorkspaceFileDiff> loadNestedGitPatch(MobileNestedGitScope scope, String path, MobileGitDiffArea area) async {
+  Future<MobileWorkspaceFileDiff> loadNestedGitPatch(
+    MobileNestedGitScope scope,
+    String path,
+    MobileGitDiffArea area,
+  ) async {
     patches.add((scope.gitRoot, path, area));
-    return parseNestedGitPatch({
-      'workspaceId': scope.workspaceId, 'gitRoot': scope.gitRoot,
-      'relativePath': path, 'area': area.name, 'fullContext': false, 'truncated': false,
-      'patch': '@@ -1 +1 @@\n-old\n+inner\n',
-    }, scope, path, area);
+    return parseNestedGitPatch(
+      {
+        'workspaceId': scope.workspaceId,
+        'gitRoot': scope.gitRoot,
+        'relativePath': path,
+        'area': area.name,
+        'fullContext': false,
+        'truncated': false,
+        'patch': '@@ -1 +1 @@\n-old\n+inner\n',
+      },
+      scope,
+      path,
+      area,
+    );
   }
 }
 
@@ -383,15 +460,22 @@ class _FilenameCursorClient extends _Client {
 
   MobileWorkspaceFilenameCursorPage _filenamePage(int page, String query) =>
       MobileWorkspaceFilenameCursorPage(
-        sessionId: _session, workspaceId: 'workspace', query: query,
-        showHidden: false, page: page, hasMore: page == 0,
-        scannedDirectories: page + 1, scannedEntries: (page + 1) * 10,
+        sessionId: _session,
+        workspaceId: 'workspace',
+        query: query,
+        showHidden: false,
+        page: page,
+        hasMore: page == 0,
+        scannedDirectories: page + 1,
+        scannedEntries: (page + 1) * 10,
         items: [_entry(page == 0 ? 'src/needle.txt' : 'other/needle2.txt')],
       );
 
   @override
   Future<MobileWorkspaceFilenameCursorPage> startWorkspaceFilenameCursor({
-    required String workspaceId, required String query, required bool showHidden,
+    required String workspaceId,
+    required String query,
+    required bool showHidden,
     bool fresh = false,
   }) async {
     expect(workspaceId, 'workspace');
@@ -421,231 +505,433 @@ class _Connection extends HostConnectionController {
   Future<MobileRuntimeClient> build(String hostId) async => client;
 }
 
+class _LiveBrowseClient extends _Client {
+  final changes = StreamController<MobileRuntimeEvent>.broadcast();
+  @override
+  Stream<MobileRuntimeEvent> get events => changes.stream;
+
+  void changed(String workspace) => changes.add(
+    MobileRuntimeEvent('workspaceFilesChanged', {'workspaceId': workspace}),
+  );
+
+  @override
+  Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({
+    required String workspaceId,
+    String relativePath = '',
+    int offset = 0,
+    int limit = 100,
+    bool showHidden = false,
+    MobileWorkspaceDirectoryView? view,
+  }) async {
+    folderReads.add((relativePath, offset, showHidden));
+    if (delayRoot) {
+      return (pendingRoot = Completer<MobileWorkspaceDirectoryPage>()).future;
+    }
+    return _page(entries.toList());
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  testWidgets('Explorer uses only the selected nested folder root and never downloads or falls back', (tester) async {
-    final client = _NestedGitClient();
-    tester.view.physicalSize = const Size(320, 740);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
-      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
-        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
-      )),
-    ));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Actions for src'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Use as Source Control Root'));
-    await tester.tap(find.text('Use as Source Control Root'));
-    await tester.pumpAndSettle();
-    expect(client.scopes, ['src']);
-    expect(find.text('/src'), findsOneWidget);
-    expect(find.text('inner-main'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('nested-git-staged-note.txt')));
-    await tester.pumpAndSettle();
-    expect(client.patches, [('src', 'note.txt', MobileGitDiffArea.staged)]);
-    expect(find.text('/src · Staged'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(client.fileReads, isEmpty);
-    expect(client.folderReads, [('', 0, false)]);
-    await tester.tap(find.byTooltip('Folder places'));
-    await tester.pumpAndSettle();
-    expect(find.text('Last nested repository'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('directory-place-nested-git')));
-    await tester.pumpAndSettle();
-    expect(client.scopes, ['src', 'src']);
-    expect(find.text('inner-main'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    client.unavailable = true;
-    await tester.tap(find.byTooltip('Folder places'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('directory-place-nested-git')));
-    await tester.pumpAndSettle();
-    expect(client.scopes, ['src', 'src', 'src']);
-    expect(find.textContaining('Cannot inspect this folder as an independent Git repository'), findsOneWidget);
-    expect(find.text('inner-main'), findsNothing);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Folder places'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Forget last nested repository'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('directory-place-nested-git')), findsNothing);
-    expect(client.fileReads, isEmpty);
-    expect(client.folderReads, [('', 0, false)]);
-    expect(tester.takeException(), isNull);
-  });
-  testWidgets('Explorer desktop navigation sends only the explicitly selected file and no file bytes', (tester) async {
-    final client = _DesktopClient();
-    tester.view.physicalSize = const Size(320, 740);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
-      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
-        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
-      )),
-    ));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Actions for note.txt'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Open / reveal on desktop'));
-    await tester.tap(find.text('Open / reveal on desktop'));
-    await tester.pumpAndSettle();
-    expect(client.navigations, isEmpty);
-    expect(find.text('GPUI · native-123-456'), findsOneWidget);
-    await tester.tap(find.text('Send to desktop'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 550));
-    await tester.pumpAndSettle();
-    expect(find.text('Desktop confirmed the file is open.'), findsOneWidget);
-    expect(client.navigations.single.workspaceId, 'workspace');
-    expect(client.navigations.single.relativePath, 'note.txt');
-    expect(client.navigations.single.action, DesktopNavigationAction.open);
-    expect(client.polls, 1);
-    expect(client.fileReads, isEmpty);
-    await tester.tap(find.text('Done'));
-    await tester.pumpAndSettle();
-    expect(find.text('note.txt'), findsOneWidget);
-    expect(client.folderReads, [('', 0, false)]);
-    expect(tester.takeException(), isNull);
-  });
-  testWidgets('Explorer full path and folder details use metadata only and copy the native Host path', (tester) async {
-    final client = _DetailsClient();
-    final copied = <String>[];
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copied.add((call.arguments as Map)['text'] as String);
-      }
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
-    tester.view.physicalSize = const Size(320, 740);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
-      child: MaterialApp(
-        builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.25)), child: child!),
-        home: const WorkspaceDirectoryBrowserScreen(hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace'),
+  testWidgets('scoped Host events refresh Explorer without hiding stale rows', (
+    tester,
+  ) async {
+    final client = _LiveBrowseClient();
+    client.entries
+      ..clear()
+      ..add(_entry('old-needle.txt'));
+    addTearDown(client.changes.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostConnectionControllerProvider.overrideWith2(
+            (_) => _Connection(client),
+          ),
+        ],
+        child: const MaterialApp(
+          home: WorkspaceDirectoryBrowserScreen(
+            hostId: 'host',
+            workspaceId: 'workspace',
+            workspaceName: 'Workspace',
+          ),
+        ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
-    expect(client.inspections, isEmpty);
-    await tester.tap(find.byTooltip('Actions for note.txt'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Copy full Host path'));
-    await tester.pumpAndSettle();
-    expect(copied, [r'D:\Workspace\repo\note.txt']);
-    expect(client.inspections, [('note.txt', false, false)]);
-    await tester.tap(find.byTooltip('Actions for src'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Folder details'));
-    await tester.pumpAndSettle();
-    expect(client.inspections.length, 1);
-    final calculate = find.byKey(const ValueKey('file-details-host-metadata'));
-    await tester.ensureVisible(calculate);
-    await tester.tap(calculate);
-    await tester.pumpAndSettle();
-    expect(find.text('4.0 KiB (4096 bytes)'), findsOneWidget);
-    expect(client.inspections.last, ('src', false, true));
-    final copy = find.byKey(const ValueKey('file-details-copy-full-path'));
-    await tester.ensureVisible(copy);
-    await tester.pumpAndSettle();
-    await tester.tap(copy);
-    await tester.pumpAndSettle();
-    expect(copied, [r'D:\Workspace\repo\note.txt', r'D:\Workspace\repo\src']);
-    expect(client.inspections.last, ('src', false, false));
     expect(client.folderReads, [('', 0, false)]);
-    expect(client.fileReads, isEmpty);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('disposing Explorer while resolving a full path never changes the clipboard', (tester) async {
-    final client = _DetailsClient()..pendingDetails = Completer<WorkspaceEntryDetails>();
-    final copied = <String>[];
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copied.add((call.arguments as Map)['text'] as String);
-      }
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
-    await tester.pumpWidget(ProviderScope(
-      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
-      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
-        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
-      )),
-    ));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Actions for note.txt'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Copy full Host path'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(client.inspections.length, 1);
-    await tester.pumpWidget(const SizedBox.shrink());
-    final file = client.entries.last;
-    client.pendingDetails!.complete(details_sample.parse(file, details_sample.detailJson(file)));
-    await tester.pumpAndSettle();
-    expect(copied, isEmpty);
-    expect(tester.takeException(), isNull);
-  });
-  testWidgets('Explorer multi-selection creates Host ZIP and refreshes without downloading', (tester) async {
-    final client = _ZipClient();
-    tester.view.physicalSize = const Size(320, 740);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
-      child: MaterialApp(
-        builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.25)), child: child!),
-        home: const WorkspaceDirectoryBrowserScreen(hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace'),
-      ),
-    ));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Actions for src'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Select items'));
-    await tester.tap(find.text('Select items'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('note.txt'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('directory-batch-zip')));
-    await tester.pumpAndSettle();
-    if (find.text('Review ZIP').evaluate().isEmpty) {
-      await tester.tap(find.text('Create ZIP on Host'));
-      await tester.pumpAndSettle();
+    client.changed('another');
+    await tester.pump(const Duration(seconds: 1));
+    expect(client.folderReads.length, 1);
+    client.delayRoot = true;
+    for (var i = 0; i < 1000; i++) {
+      client.changed('workspace');
     }
-    expect(find.text('Review ZIP'), findsOneWidget);
-    expect(client.archives, isEmpty);
-    await tester.tap(find.text('Review ZIP'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump();
+    expect(client.folderReads.length, 2);
+    final old = find.byKey(const ValueKey('old-needle.txt'));
+    expect(old, findsOneWidget);
+    expect(tester.widget<ListTile>(old).onTap, isNull);
+    client.entries
+      ..clear()
+      ..add(_entry('new-needle.txt'));
+    client.pendingRoot!.complete(_page(client.entries));
+    client.delayRoot = false;
     await tester.pumpAndSettle();
-    expect(client.reviewedRoots.toSet(), {'src', 'note.txt'});
-    expect(client.archives, isEmpty);
-    await tester.tap(find.text('Create ZIP'));
+    expect(old, findsNothing);
+    final next = find.byKey(const ValueKey('new-needle.txt'));
+    expect(next, findsOneWidget);
+    expect(tester.widget<ListTile>(next).onTap, isNotNull);
+    await tester.enterText(
+      find.byKey(const ValueKey('directory-inline-name-filter')),
+      'needle',
+    );
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
-    expect(client.archives, ['workspace-selection.zip']);
-    expect(client.fileReads, isEmpty);
-    await tester.tap(find.text('Done'));
+    final before = client.folderReads.length;
+    client.delayRoot = true;
+    client.changed('workspace');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump();
+    expect(client.folderReads.length, before + 1);
+    expect(next, findsOneWidget);
+    expect(tester.widget<ListTile>(next).onTap, isNull);
+    client.entries
+      ..clear()
+      ..add(_entry('latest-needle.txt'));
+    client.pendingRoot!.complete(_page(client.entries));
+    client.delayRoot = false;
     await tester.pumpAndSettle();
-    expect(find.text('workspace-selection.zip'), findsOneWidget);
-    expect(client.folderReads, [('', 0, false), ('', 0, false)]);
-    expect(tester.takeException(), isNull);
+    expect(next, findsNothing);
+    expect(find.byKey(const ValueKey('latest-needle.txt')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    client.changed('workspace');
+    await tester.pump(const Duration(seconds: 1));
+    expect(client.folderReads.length, before + 1);
   });
+  testWidgets(
+    'Explorer uses only the selected nested folder root and never downloads or falls back',
+    (tester) async {
+      final client = _NestedGitClient();
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Actions for src'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Use as Source Control Root'));
+      await tester.tap(find.text('Use as Source Control Root'));
+      await tester.pumpAndSettle();
+      expect(client.scopes, ['src']);
+      expect(find.text('/src'), findsOneWidget);
+      expect(find.text('inner-main'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('nested-git-staged-note.txt')),
+      );
+      await tester.pumpAndSettle();
+      expect(client.patches, [('src', 'note.txt', MobileGitDiffArea.staged)]);
+      expect(find.text('/src · Staged'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(client.fileReads, isEmpty);
+      expect(client.folderReads, [('', 0, false)]);
+      await tester.tap(find.byTooltip('Folder places'));
+      await tester.pumpAndSettle();
+      expect(find.text('Last nested repository'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('directory-place-nested-git')),
+      );
+      await tester.pumpAndSettle();
+      expect(client.scopes, ['src', 'src']);
+      expect(find.text('inner-main'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      client.unavailable = true;
+      await tester.tap(find.byTooltip('Folder places'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('directory-place-nested-git')),
+      );
+      await tester.pumpAndSettle();
+      expect(client.scopes, ['src', 'src', 'src']);
+      expect(
+        find.textContaining(
+          'Cannot inspect this folder as an independent Git repository',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('inner-main'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Folder places'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Forget last nested repository'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('directory-place-nested-git')),
+        findsNothing,
+      );
+      expect(client.fileReads, isEmpty);
+      expect(client.folderReads, [('', 0, false)]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'Explorer desktop navigation sends only the explicitly selected file and no file bytes',
+    (tester) async {
+      final client = _DesktopClient();
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Actions for note.txt'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Open / reveal on desktop'));
+      await tester.tap(find.text('Open / reveal on desktop'));
+      await tester.pumpAndSettle();
+      expect(client.navigations, isEmpty);
+      expect(find.text('GPUI · native-123-456'), findsOneWidget);
+      await tester.tap(find.text('Send to desktop'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 550));
+      await tester.pumpAndSettle();
+      expect(find.text('Desktop confirmed the file is open.'), findsOneWidget);
+      expect(client.navigations.single.workspaceId, 'workspace');
+      expect(client.navigations.single.relativePath, 'note.txt');
+      expect(client.navigations.single.action, DesktopNavigationAction.open);
+      expect(client.polls, 1);
+      expect(client.fileReads, isEmpty);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('note.txt'), findsOneWidget);
+      expect(client.folderReads, [('', 0, false)]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'Explorer full path and folder details use metadata only and copy the native Host path',
+    (tester) async {
+      final client = _DetailsClient();
+      final copied = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(1.25)),
+              child: child!,
+            ),
+            home: const WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(client.inspections, isEmpty);
+      await tester.tap(find.byTooltip('Actions for note.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy full Host path'));
+      await tester.pumpAndSettle();
+      expect(copied, [r'D:\Workspace\repo\note.txt']);
+      expect(client.inspections, [('note.txt', false, false)]);
+      await tester.tap(find.byTooltip('Actions for src'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Folder details'));
+      await tester.pumpAndSettle();
+      expect(client.inspections.length, 1);
+      final calculate = find.byKey(
+        const ValueKey('file-details-host-metadata'),
+      );
+      await tester.ensureVisible(calculate);
+      await tester.tap(calculate);
+      await tester.pumpAndSettle();
+      expect(find.text('4.0 KiB (4096 bytes)'), findsOneWidget);
+      expect(client.inspections.last, ('src', false, true));
+      final copy = find.byKey(const ValueKey('file-details-copy-full-path'));
+      await tester.ensureVisible(copy);
+      await tester.pumpAndSettle();
+      await tester.tap(copy);
+      await tester.pumpAndSettle();
+      expect(copied, [r'D:\Workspace\repo\note.txt', r'D:\Workspace\repo\src']);
+      expect(client.inspections.last, ('src', false, false));
+      expect(client.folderReads, [('', 0, false)]);
+      expect(client.fileReads, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'disposing Explorer while resolving a full path never changes the clipboard',
+    (tester) async {
+      final client = _DetailsClient()
+        ..pendingDetails = Completer<WorkspaceEntryDetails>();
+      final copied = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Actions for note.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy full Host path'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(client.inspections.length, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      final file = client.entries.last;
+      client.pendingDetails!.complete(
+        details_sample.parse(file, details_sample.detailJson(file)),
+      );
+      await tester.pumpAndSettle();
+      expect(copied, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'Explorer multi-selection creates Host ZIP and refreshes without downloading',
+    (tester) async {
+      final client = _ZipClient();
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(1.25)),
+              child: child!,
+            ),
+            home: const WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Actions for src'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Select items'));
+      await tester.tap(find.text('Select items'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('note.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('directory-batch-zip')));
+      await tester.pumpAndSettle();
+      if (find.text('Review ZIP').evaluate().isEmpty) {
+        await tester.tap(find.text('Create ZIP on Host'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Review ZIP'), findsOneWidget);
+      expect(client.archives, isEmpty);
+      await tester.tap(find.text('Review ZIP'));
+      await tester.pumpAndSettle();
+      expect(client.reviewedRoots.toSet(), {'src', 'note.txt'});
+      expect(client.archives, isEmpty);
+      await tester.tap(find.text('Create ZIP'));
+      await tester.pumpAndSettle();
+      expect(client.archives, ['workspace-selection.zip']);
+      expect(client.fileReads, isEmpty);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('workspace-selection.zip'), findsOneWidget);
+      expect(client.folderReads, [('', 0, false), ('', 0, false)]);
+      expect(tester.takeException(), isNull);
+    },
+  );
   test(
     'browse cache is bounded, isolated by source and contains no edit SHA',
     () {
@@ -887,109 +1173,163 @@ void main() {
     },
   );
 
-  testWidgets('warm filename hints are immediate and read-only until the Host verifies them', (tester) async {
-    final client = _Client();
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
-      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
-        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
-      )),
-    ));
-    await tester.pumpAndSettle();
-    final filter = find.byKey(const ValueKey('directory-inline-name-filter'));
-    final result = find.byKey(const ValueKey('src/readme.txt'));
-    await tester.enterText(filter, 'readme');
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.pumpAndSettle();
-    expect(result, findsOneWidget);
-    expect(tester.widget<ListTile>(result).onLongPress, isNotNull);
+  testWidgets(
+    'warm filename hints are immediate and read-only until the Host verifies them',
+    (tester) async {
+      final client = _Client();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final filter = find.byKey(const ValueKey('directory-inline-name-filter'));
+      final result = find.byKey(const ValueKey('src/readme.txt'));
+      await tester.enterText(filter, 'readme');
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(result, findsOneWidget);
+      expect(tester.widget<ListTile>(result).onLongPress, isNotNull);
 
-    final before = client.folderReads.length;
-    final gate = Completer<void>();
-    client.gatedDirectory = 'src';
-    client.directoryGate = gate;
-    await tester.enterText(filter, 'readm');
-    await tester.pump();
-    expect(result, findsOneWidget);
-    expect(tester.widget<ListTile>(result).onLongPress, isNull);
-    expect(tester.widget<ListTile>(result).onTap, isNull);
-    expect(client.folderReads.length, before);
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.pump();
-    expect(client.folderReads.skip(before), [('src', 0, false)]);
-    expect(result, findsOneWidget);
-    expect(tester.widget<ListTile>(result).onLongPress, isNull);
-    gate.complete();
-    await tester.pumpAndSettle();
-    expect(tester.widget<ListTile>(result).onLongPress, isNotNull);
-    await tester.longPress(result);
-    await tester.pumpAndSettle();
-    expect(find.text('Copy relative path'), findsOneWidget);
-    expect(client.fileReads, isEmpty);
-    expect(tester.takeException(), isNull);
-  });
+      final before = client.folderReads.length;
+      final gate = Completer<void>();
+      client.gatedDirectory = 'src';
+      client.directoryGate = gate;
+      await tester.enterText(filter, 'readm');
+      await tester.pump();
+      expect(result, findsOneWidget);
+      expect(tester.widget<ListTile>(result).onLongPress, isNull);
+      expect(tester.widget<ListTile>(result).onTap, isNull);
+      expect(client.folderReads.length, before);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+      expect(client.folderReads.skip(before), [('src', 0, false)]);
+      expect(result, findsOneWidget);
+      expect(tester.widget<ListTile>(result).onLongPress, isNull);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<ListTile>(result).onLongPress, isNotNull);
+      await tester.longPress(result);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy relative path'), findsOneWidget);
+      expect(client.fileReads, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('capable Host uses filename cursor pages without directory scans', (tester) async {
-    final client = _FilenameCursorClient();
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
-      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
-        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
-      )),
-    ));
-    await tester.pumpAndSettle();
-    final before = client.folderReads.length;
-    await tester.enterText(find.byKey(const ValueKey('directory-inline-name-filter')), 'needle');
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.pumpAndSettle();
-    expect(client.filenameCalls, ['start:needle', 'next:1']);
-    expect(client.folderReads.length, before);
-    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
-    await tester.pumpAndSettle();
-    expect(client.filenameCalls, ['start:needle', 'next:1', 'fresh:needle', 'next:1']);
-    expect(client.folderReads.length, before);
-    final first = find.byKey(const ValueKey('src/needle.txt'));
-    expect(first, findsOneWidget);
-    expect(find.byKey(const ValueKey('other/needle2.txt')), findsOneWidget);
-    expect(tester.widget<ListTile>(first).onLongPress, isNotNull);
-    await tester.longPress(first);
-    await tester.pumpAndSettle();
-    expect(find.text('Copy relative path'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'capable Host uses filename cursor pages without directory scans',
+    (tester) async {
+      final client = _FilenameCursorClient();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final before = client.folderReads.length;
+      await tester.enterText(
+        find.byKey(const ValueKey('directory-inline-name-filter')),
+        'needle',
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(client.filenameCalls, ['start:needle', 'next:1']);
+      expect(client.folderReads.length, before);
+      await tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh();
+      await tester.pumpAndSettle();
+      expect(client.filenameCalls, [
+        'start:needle',
+        'next:1',
+        'fresh:needle',
+        'next:1',
+      ]);
+      expect(client.folderReads.length, before);
+      final first = find.byKey(const ValueKey('src/needle.txt'));
+      expect(first, findsOneWidget);
+      expect(find.byKey(const ValueKey('other/needle2.txt')), findsOneWidget);
+      expect(tester.widget<ListTile>(first).onLongPress, isNotNull);
+      await tester.longPress(first);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy relative path'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('refresh falls back to uncached folder traversal on an older cursor Host', (tester) async {
-    final client = _FilenameCursorClient()..refreshSupported = false;
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [hostConnectionControllerProvider.overrideWith2((_) => _Connection(client))],
-      child: const MaterialApp(home: WorkspaceDirectoryBrowserScreen(
-        hostId: 'host', workspaceId: 'workspace', workspaceName: 'Workspace',
-      )),
-    ));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('directory-inline-name-filter')), 'needle');
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.pumpAndSettle();
-    expect(client.filenameCalls, ['start:needle', 'next:1']);
-    final before = client.folderReads.length;
-    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
-    await tester.pumpAndSettle();
-    expect(client.filenameCalls, ['start:needle', 'next:1']);
-    expect(client.folderReads.length, greaterThan(before));
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'refresh falls back to uncached folder traversal on an older cursor Host',
+    (tester) async {
+      final client = _FilenameCursorClient()..refreshSupported = false;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('directory-inline-name-filter')),
+        'needle',
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(client.filenameCalls, ['start:needle', 'next:1']);
+      final before = client.folderReads.length;
+      await tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh();
+      await tester.pumpAndSettle();
+      expect(client.filenameCalls, ['start:needle', 'next:1']);
+      expect(client.folderReads.length, greaterThan(before));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('folder breadcrumbs jump directly to root on a narrow phone', (
     tester,
@@ -1036,7 +1376,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.folderReads.map((r) => r.$1), ['', 'src', 'src/deep', '']);
     expect(scroll.offset, closeTo(650, 1));
-    expect(find.byKey(const ValueKey('directory-inline-name-filter')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('directory-inline-name-filter')),
+      findsOneWidget,
+    );
     expect(find.byTooltip('Quick Open File'), findsNothing);
     expect(find.byTooltip('Folder actions'), findsOneWidget);
     await tester.tap(find.byTooltip('Folder actions'));

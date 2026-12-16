@@ -150,9 +150,9 @@ use alera_gpui_desktop::git_history::{
     MAX_HISTORY_PAGE,
 };
 use alera_gpui_desktop::git_inspect::{
-    classic_primary_action, git_history_file_filter, read_all_changes_diff, read_file_diff,
+    status_first_primary_action, git_history_file_filter, read_all_changes_diff, read_file_diff,
     read_file_diff_for_area, read_git_original_for_area, GitChangeArea, GitPrimaryAction,
-    GitRefreshGate, GitSnapshot, ALL_CHANGES_PREVIEW_PATH,
+    GitRefreshGate, GitSnapshot, GitMetadataQueue, GitMetadataRead, ALL_CHANGES_PREVIEW_PATH,
 };
 use alera_gpui_desktop::git_inspect::{read_file_diff_page, read_file_diff_page_for_area};
 use alera_gpui_desktop::git_original_tabs::GitOriginalTabs;
@@ -1011,6 +1011,10 @@ struct Workbench {
     host_tab_closing: HashSet<(String, String, String)>,
     host_tab_close_review_pending: bool,
     tree: Option<WorkspaceTree>,
+    explorer_warm_cache: alera_gpui_desktop::workspace_warm_cache::WorkspaceWarmCache,
+    explorer_cache_identity: Option<alera_gpui_desktop::workspace_warm_cache::WorkspaceCacheIdentity>,
+    explorer_watch_loading: bool,
+    explorer_watch_pending: bool,
     tree_mode: bool,
     explorer_visibility: ExplorerVisibilityOptions,
     explorer_selection: Option<PathBuf>,
@@ -1110,6 +1114,7 @@ struct Workbench {
     explorer_filter_input: Entity<QuickOpenInput>,
     file_index: Option<Arc<WorkspaceFileIndex>>,
     file_index_loading: bool,
+    file_index_dirty: bool,
     file_index_request: u64,
     content_query: Option<Entity<QuickOpenInput>>,
     content_include_input: Entity<QuickOpenInput>,
@@ -1129,6 +1134,7 @@ struct Workbench {
     content_worktrees_searched: usize,
     content_worktrees_skipped: usize,
     content_loading: bool,
+    content_watch_pending: bool,
     content_matches: Arc<Vec<WorktreeContentMatch>>,
     content_results_scroll: UniformListScrollHandle,
     content_truncated: bool,
@@ -1236,6 +1242,8 @@ struct Workbench {
     git_action_status: String,
     git_loading: bool,
     git_refresh_gate: GitRefreshGate,
+    git_metadata_queue: GitMetadataQueue,
+    git_metadata_error: Option<String>,
     git_watch_service: Option<GitWatchService>,
     git_error: Option<String>,
     git_diff: Option<String>,
@@ -3615,6 +3623,29 @@ impl Workbench {
             .as_mut()
             .map(|watch| watch.poll(Instant::now()))
             .unwrap_or_default();
+        if changes.files {
+            self.explorer_watch_pending = true;
+            self.file_index_dirty = true;
+        }
+        if changes.contents {
+            self.content_watch_pending = true;
+        }
+        if self.explorer_watch_pending && !self.explorer_watch_loading {
+            self.refresh_watched_explorer(cx);
+        }
+        if self.file_index_dirty && (self.quick_open.is_some()
+            || !self.explorer_filter_input.read(cx).query().trim().is_empty()) {
+            self.ensure_file_index(cx);
+        }
+        if self.content_watch_pending
+            && self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Search
+            && self.content_search_scope == WorktreeContentScope::Current
+            && self.workspace_replace.is_none()
+            && !self.content_loading && !self.content_search_inputs_composing(cx)
+            && self.content_query.as_ref().is_some_and(|input| !input.read(cx).query().trim().is_empty())
+        {
+            self.search_project_contents_inner(true, cx);
+        }
         if changes.status {
             self.refresh_git(cx);
         }
@@ -3629,9 +3660,45 @@ impl Workbench {
         }
     }
 
+    /// Reconcile visible rows and the flat listing off the UI thread.
+    /// Keep the active model, tabs, and scroll position while I/O runs.
+    fn refresh_watched_explorer(&mut self, cx: &mut Context<Self>) {
+        self.explorer_watch_pending = false;
+        self.explorer_watch_loading = true;
+        let tree = self.tree.as_ref().map(WorkspaceTree::prepare_refresh);
+        let listing = self.model.prepare_listing_refresh();
+        let generation = self.workspace_generation;
+        cx.spawn(async move |view, cx| {
+            let (tree, listing) = cx.background_spawn(async move {
+                (tree.map(|request| request.load()), listing.load())
+            }).await;
+            view.update(cx, |view, cx| {
+                if view.workspace_generation != generation { return; }
+                view.explorer_watch_loading = false;
+                if let (Some(current), Some(Ok(fresh))) = (&mut view.tree, tree) {
+                    if !current.apply_refresh(fresh) {
+                        view.explorer_watch_pending = true;
+                    }
+                }
+                if let Ok(fresh) = listing {
+                    if !view.model.apply_listing_refresh(fresh) {
+                        view.explorer_watch_pending = true;
+                    }
+                }
+                // The next pump consumes one trailing dirty bit, not one
+                // background task for every watcher notification.
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
     fn refresh_git(&mut self, cx: &mut Context<Self>) {
-        // A second manual click during a running refresh must not disappear.
-        // Coalesce repeated requests and reread after the first snapshot.
+        // A mutation always requests a fresh read when it completes. Do not
+        // publish reads captured while its index/HEAD may be changing.
+        if self.git_action_busy { return; }
+        self.git_metadata_queue.invalidate();
+        self.git_metadata_error = None;
+        self.git_sensitive_armed = None;
         if !self.git_refresh_gate.request() {
             return;
         }
@@ -3641,44 +3708,83 @@ impl Workbench {
     fn spawn_git_refresh(&mut self, cx: &mut Context<Self>) {
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
+        let action_ticket = self.git_action_request;
         self.git_loading = true;
         self.git_error = None;
         cx.spawn(async move |view, cx| {
-            let (result, local_branches) = cx
-                .background_spawn(async move {
-                    let snapshot = GitSnapshot::load(&root);
-                    let branches = alera_gpui_desktop::git_inspect::local_branch_names(&root);
-                    (snapshot, branches)
-                })
-                .await;
+            let result = cx.background_spawn(async move {
+                GitSnapshot::load_status(&root)
+            }).await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation {
-                    return;
+                if view.workspace_generation != generation { return; }
+                let trailing = view.git_refresh_gate.complete();
+                // Never let a read preceding a mutation republish its old
+                // index. Repeated filesystem hints need one trailing scan.
+                if view.git_action_request == action_ticket && !view.git_action_busy {
+                    match result {
+                        Ok(read) => {
+                            view.git_snapshot = Some(read.snapshot);
+                            view.git_error = None;
+                            if !trailing {
+                                view.git_metadata_queue.enqueue(read.identity);
+                            }
+                        }
+                        Err(error) if !trailing => {
+                            view.git_snapshot = None;
+                            view.git_local_branches.clear();
+                            view.git_error = Some(error);
+                        }
+                        Err(_) => {}
+                    }
                 }
-                if view.git_refresh_gate.complete() {
-                    // Suppress an obsolete result; the queued refresh must be
-                    // the visible state after any in-flight file change.
+                if trailing && !view.git_action_busy {
                     view.spawn_git_refresh(cx);
-                    return;
-                }
-                view.git_loading = false;
-                view.git_local_branches = if result.is_ok() { local_branches.unwrap_or_default() } else { Vec::new() };
-                match result {
-                    Ok(snapshot) => {
-                        view.git_snapshot = Some(snapshot);
-                        view.git_error = None;
-                    }
-                    Err(error) => {
-                        view.git_snapshot = None;
-                        view.git_error = Some(error);
-                    }
+                } else {
+                    if trailing { view.git_refresh_gate.reset(); }
+                    view.git_loading = false;
+                    view.spawn_git_metadata(cx);
                 }
                 cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+            }).ok();
+        }).detach();
         cx.notify();
+    }
+
+    fn spawn_git_metadata(&mut self, cx: &mut Context<Self>) {
+        if self.git_action_busy || self.git_loading { return; }
+        let Some(request) = self.git_metadata_queue.next() else { return; };
+        let root = self.model.root().to_path_buf();
+        let generation = self.workspace_generation;
+        let action_ticket = self.git_action_request;
+        cx.spawn(async move |view, cx| {
+            let result = cx.background_spawn(async move {
+                GitMetadataRead::load(&root)
+            }).await;
+            view.update(cx, |view, cx| {
+                if view.workspace_generation != generation { return; }
+                let mut accepted = false;
+                if view.git_metadata_queue.is_current(&request)
+                    && view.git_action_request == action_ticket && !view.git_action_busy
+                {
+                    if let Some(snapshot) = view.git_snapshot.as_mut() {
+                        match result.and_then(|metadata| metadata.apply_to(&request.identity, snapshot)) {
+                            Ok(branches) => {
+                                view.git_local_branches = branches;
+                                view.git_metadata_error = None;
+                                accepted = true;
+                            }
+                            Err(error) => {
+                                view.git_local_branches.clear();
+                                view.git_metadata_error = Some(error);
+                            }
+                        }
+                    }
+                }
+                view.git_metadata_queue.complete(&request, accepted);
+                view.spawn_git_metadata(cx);
+                cx.notify();
+            }).ok();
+        }).detach();
     }
 
     fn refresh_git_history(&mut self, cx: &mut Context<Self>) {
@@ -4607,6 +4713,16 @@ impl Workbench {
             cx.notify();
             return;
         }
+        if !self.git_metadata_queue.ready() && matches!(action,
+            GitSourceControlMenuAction::CommitPush | GitSourceControlMenuAction::CommitSync |
+            GitSourceControlMenuAction::Pull | GitSourceControlMenuAction::Push |
+            GitSourceControlMenuAction::Sync | GitSourceControlMenuAction::PublishBranch |
+            GitSourceControlMenuAction::StashApply)
+        {
+            self.git_action_status = "Refresh Git metadata before this action".into();
+            cx.notify();
+            return;
+        }
         match action {
             GitSourceControlMenuAction::Commit
             | GitSourceControlMenuAction::CommitPush
@@ -4744,10 +4860,11 @@ impl Workbench {
     /// Classic primary action: check the current Git snapshot again on click.
     fn run_classic_primary_git_action(&mut self, cx: &mut Context<Self>) {
         let message = self.git_commit_input.read(cx).query().trim().to_owned();
-        let action = classic_primary_action(
+        let action = status_first_primary_action(
             self.git_snapshot.as_ref(),
             &message,
             self.git_action_busy || self.git_loading,
+            self.git_metadata_queue.ready(),
         );
         match action {
             Some(GitPrimaryAction::Commit) => {
@@ -4788,6 +4905,7 @@ impl Workbench {
             Some(GitPrimaryAction::Sync) => {
                 self.confirm_sensitive_git_action(ConfirmGitAction::Sync, cx);
             }
+            None if self.git_snapshot.is_some() && !self.git_metadata_queue.ready() && !self.git_loading && !self.git_action_busy => self.refresh_git(cx),
             None => {}
         }
     }
@@ -4894,6 +5012,17 @@ impl Workbench {
             cx.notify();
             return;
         }
+        // Remote operations require current tracking metadata. The native
+        // writer still revalidates every mutation against the live repository.
+        if !self.git_metadata_queue.ready() && matches!(&action,
+            GitUiAction::CommitPush(_) | GitUiAction::CommitSync(_) |
+            GitUiAction::PullFfOnly | GitUiAction::PushUpstream |
+            GitUiAction::Sync | GitUiAction::PublishBranch)
+        {
+            self.git_action_status = "Refresh Git metadata before this action".into();
+            cx.notify();
+            return;
+        }
         // Classic routing: when another worktree already owns this branch,
         // opening that workspace replaces checkout in the current worktree.
         if let GitUiAction::SwitchBranch(branch) = &action {
@@ -4944,6 +5073,8 @@ impl Workbench {
         self.git_ai_prompt_loading = false;
         self.git_ai_auto_generate_after_preview = false;
         self.cancel_ai_commit_generation();
+        self.git_metadata_queue.invalidate();
+        self.git_metadata_error = None;
         self.git_action_busy = true;
         let favorite_migration = renamed_graph_ref.as_ref().map(|(reference,name)| {
             self.git_favorites_busy=true;
@@ -6305,10 +6436,10 @@ impl Workbench {
     /// Shared, bounded asynchronous index for Ctrl+P and Classic Explorer's
     /// persistent fuzzy filter. The render pass never scans the filesystem.
     fn ensure_file_index(&mut self, cx: &mut Context<Self>) {
-        if self
+        if (self.file_index_dirty || self
             .file_index
             .as_ref()
-            .is_none_or(|index| index.root() != self.model.root())
+            .is_none_or(|index| index.root() != self.model.root()))
             && !self.file_index_loading
         {
             let root = self.model.root().to_path_buf();
@@ -6317,6 +6448,7 @@ impl Workbench {
             self.file_index_request = self.file_index_request.wrapping_add(1);
             let request = self.file_index_request;
             self.file_index_loading = true;
+            self.file_index_dirty = false;
             cx.spawn(async move |view, cx| {
                 let result = cx
                     .background_spawn(async move {
@@ -6332,7 +6464,19 @@ impl Workbench {
                     }
                     view.file_index_loading = false;
                     match result {
-                        Ok(index) => view.file_index = Some(Arc::new(index)),
+                        Ok(index) => {
+                            let selection = view.quick_open.as_ref().and_then(|input| {
+                                let query = input.read(cx).query().to_owned();
+                                view.quick_open_matches(&query).get(view.quick_open_selected_index).cloned()
+                                    .map(|path| (query, path))
+                            });
+                            view.file_index = Some(Arc::new(index));
+                            if let Some((query, path)) = selection {
+                                let matches = view.quick_open_matches(&query);
+                                view.quick_open_selected_index = matches.iter().position(|candidate| candidate == &path)
+                                    .unwrap_or_else(|| view.quick_open_selected_index.min(matches.len().saturating_sub(1)));
+                            }
+                        }
                         Err(error) => view
                             .model
                             .set_status(format!("Quick Open scan failed: {error}")),
@@ -6794,12 +6938,17 @@ impl Workbench {
     }
 
     fn search_project_contents(&mut self, cx: &mut Context<Self>) {
+        self.search_project_contents_inner(false, cx);
+    }
+
+    fn search_project_contents_inner(&mut self, retain: bool, cx: &mut Context<Self>) {
         if self.workspace_replace.is_some() {
             self.request_workspace_replace_preview(cx);
             return;
         }
         if self.content_search_inputs_composing(cx) { return; }
         self.content_input_snapshot = self.content_search_input_snapshot(cx);
+        self.content_watch_pending = false;
         self.cancel_content_search_worker();
         let Some(query) = self
             .content_query
@@ -6810,11 +6959,14 @@ impl Workbench {
         };
         self.content_request = self.content_request.wrapping_add(1);
         let ticket = self.content_request;
-        self.clear_content_search_matches();
-        self.content_truncated = false;
+        let retain = retain && self.content_searched_query == query && !query.is_empty();
+        if !retain {
+            self.clear_content_search_matches();
+            self.content_truncated = false;
+            self.content_worktrees_searched = 0;
+            self.content_worktrees_skipped = 0;
+        }
         self.content_error = None;
-        self.content_worktrees_searched = 0;
-        self.content_worktrees_skipped = 0;
         self.content_searched_query = query.clone();
         if query.is_empty() {
             self.content_loading = false;
@@ -6856,8 +7008,10 @@ impl Workbench {
                         view.content_error = None;
                     }
                     Err(error) => {
-                        view.clear_content_search_matches();
-                        view.content_truncated = false;
+                        if !retain {
+                            view.clear_content_search_matches();
+                            view.content_truncated = false;
+                        }
                         view.content_error = Some(format!("Content search failed: {error}"));
                     }
                 }
@@ -7569,6 +7723,7 @@ impl Workbench {
                 view.worktree_removals.remove(&completed_target);
                 match result {
                     Ok(()) => {
+                        view.explorer_warm_cache.forget(&completed_target);
                         if view.workspace_generation == generation {
                             view.model.set_status("Clean managed Worktree removed (Git branch kept)");
                         }
@@ -7722,6 +7877,34 @@ impl Workbench {
         if history.len() > 128 {
             history.pop_front();
         }
+        // Take the destination first so admitting the departing snapshot
+        // cannot evict the workspace we are about to display.
+        use alera_gpui_desktop::workspace_warm_cache::{WorkspaceCacheIdentity, WarmExplorerState};
+        let now = Instant::now();
+        let next_identity = WorkspaceCacheIdentity::capture(next.root());
+        let warm = self.explorer_warm_cache.take(
+            next_identity.as_ref(), next.branch(), self.explorer_visibility, now,
+        );
+        if let Some(tree) = self.tree.take() {
+            let branch = self.git_snapshot.as_ref()
+                .filter(|snapshot| snapshot.repository_root == self.model.root())
+                .map_or(self.model.branch(), |snapshot| snapshot.branch.as_str());
+            self.explorer_warm_cache.remember(
+                self.explorer_cache_identity.as_ref(),
+                branch,
+                WarmExplorerState {
+                    tree: tree.into_warm_snapshot(),
+                    index: self.file_index.take(),
+                },
+                now,
+            );
+        }
+        self.explorer_cache_identity = next_identity;
+        let (warm_tree, warm_index) = match warm {
+            Some(state) => (Some(state.tree), state.index),
+            None => (None, None),
+        };
+        let restored_warm_tree = warm_tree.is_some();
         self.model = next;
         self.refresh_review_browser_url();
         self.center_view = CenterView::Terminal;
@@ -7753,7 +7936,12 @@ impl Workbench {
             .reset(self.workspace_generation.wrapping_add(1));
         self.mixed_panes.reset();
         self.mixed_tab_context = None;
-        self.tree = WorkspaceTree::new_with_persisted_expansion(&canonical, self.explorer_visibility, self.session_store.as_ref()).ok();
+        self.tree = match warm_tree {
+            Some(snapshot) => Some(snapshot.restore(self.session_store.as_ref())),
+            None => WorkspaceTree::new_with_persisted_expansion(&canonical, self.explorer_visibility, self.session_store.as_ref()).ok(),
+        };
+        self.explorer_watch_loading = false;
+        self.explorer_watch_pending = restored_warm_tree;
         self.explorer_multi_selection = ExplorerMultiSelection::new(&canonical);
         // Never inherit a remote worktree's vertical list position.
         self.explorer_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
@@ -7777,8 +7965,9 @@ impl Workbench {
         self.load_mixed_pane_layout();
         self.restore_file_tabs_from_pane_layout(cx);
         self.quick_open = None;
-        self.file_index = None;
+        self.file_index = warm_index;
         self.file_index_loading = false;
+        self.file_index_dirty = self.file_index.is_some();
         self.file_index_request = self.file_index_request.wrapping_add(1);
         self.cancel_content_search_worker();
         self.content_search_subscriptions.clear();
@@ -7796,6 +7985,7 @@ impl Workbench {
         self.content_worktrees_searched = 0;
         self.content_worktrees_skipped = 0;
         self.content_loading = false;
+        self.content_watch_pending = false;
         self.clear_content_search_matches();
         self.content_error = None;
         self.content_truncated = false;
@@ -7828,6 +8018,8 @@ impl Workbench {
         self.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.git_loading = false;
         self.git_refresh_gate.reset();
+        self.git_metadata_queue.reset();
+        self.git_metadata_error = None;
         self.git_history = None;
         self.git_sidebar_ref_projection = None;
         self.git_ref_lookup.get_mut().take();
@@ -8012,6 +8204,14 @@ impl Workbench {
         self.refresh_worktrees(cx);
         self.restore_scoped_git_root(cx);
         self.start_git_watch(cx);
+        // Retained rows/index can be painted before the background workers
+        // reconcile changes that happened while the workspace was inactive.
+        if self.explorer_watch_pending {
+            self.refresh_watched_explorer(cx);
+        }
+        if self.file_index_dirty {
+            self.ensure_file_index(cx);
+        }
         self.refresh_git(cx);
         self.refresh_shared_git_favorites(cx);
         cx.notify();
@@ -14848,15 +15048,17 @@ impl Render for Workbench {
         let git_sensitive_armed = self.git_sensitive_armed;
         let git_action_status = self.git_action_status.clone();
         let git_commit_input = self.git_commit_input.clone();
-        let git_primary_action = classic_primary_action(
+        let git_metadata_ready = self.git_metadata_queue.ready();
+        let git_primary_action = status_first_primary_action(
             self.git_snapshot.as_ref(),
             self.git_commit_input.read(cx).query(),
             git_action_busy || self.git_loading,
+            git_metadata_ready,
         );
         let git_ai_prompt_loading = self.git_ai_prompt_loading;
         let git_ai_generate_loading = self.git_ai_generate_loading;
         let git_menu_has_snapshot = self.git_snapshot.is_some();
-        let git_menu_has_stashes = self.git_snapshot.as_ref().is_some_and(|snapshot| snapshot.has_stashes);
+        let git_menu_has_stashes = git_metadata_ready && self.git_snapshot.as_ref().is_some_and(|snapshot| snapshot.has_stashes);
         let git_menu_has_head_commit = self.git_snapshot.as_ref().is_some_and(|snapshot| snapshot.has_head_commit);
         let git_menu_external_editor = self.settings_extra_values
             .get("editor.externalEditor")
@@ -14892,8 +15094,8 @@ impl Render for Workbench {
         let git_menu_can_stash = git_all_changes.iter().any(|row| {
             matches!(row.area, GitChangeArea::Changes | GitChangeArea::Staged)
         });
-        let git_menu_has_upstream = self.git_snapshot.as_ref().is_some_and(|snapshot| snapshot.upstream_configured);
-        let git_menu_can_publish = self.git_snapshot.as_ref().is_some_and(|snapshot| {
+        let git_menu_has_upstream = git_metadata_ready && self.git_snapshot.as_ref().is_some_and(|snapshot| snapshot.upstream_configured);
+        let git_menu_can_publish = git_metadata_ready && self.git_snapshot.as_ref().is_some_and(|snapshot| {
             !snapshot.upstream_configured
                 && snapshot.has_head_commit
                 && !snapshot.branch.is_empty()
@@ -14969,10 +15171,13 @@ impl Render for Workbench {
             "Reading Git status…".to_string()
         } else if let Some(snapshot) = &self.git_snapshot {
             format!(
-                "{} · {} change(s){}",
+                "{} · {} change(s){}{}",
                 snapshot.branch,
                 snapshot.changed_files.len(),
-                if snapshot.truncated { " (limited)" } else { "" }
+                if snapshot.truncated { " (limited)" } else { "" },
+                if git_metadata_ready { String::new() }
+                else if let Some(error) = &self.git_metadata_error { format!(" · metadata unavailable: {error}") }
+                else { " · reading metadata…".into() }
             )
         } else {
             self.git_error
@@ -16239,6 +16444,7 @@ impl Render for Workbench {
                                                 Some(GitPrimaryAction::Push) => "Push",
                                                 Some(GitPrimaryAction::Sync) if git_sensitive_armed == Some(ConfirmGitAction::Sync) => "Confirm Sync",
                                                 Some(GitPrimaryAction::Sync) => "Sync",
+                                                None if git_menu_has_snapshot && !git_metadata_ready => "Refresh",
                                                 None => "Git status loading",
                                             }))
                                             .primary()
@@ -16263,7 +16469,7 @@ impl Render for Workbench {
                                                     let groups: &[&[(&str, GitSourceControlMenuAction, bool)]] = &[
                                                         &[
                                                             ("Commit", GitSourceControlMenuAction::Commit, git_menu_has_staged && !git_menu_has_conflicts),
-                                                            ("Commit & Push", GitSourceControlMenuAction::CommitPush, git_menu_has_staged && !git_menu_has_conflicts),
+                                                            ("Commit & Push", GitSourceControlMenuAction::CommitPush, git_metadata_ready && git_menu_has_staged && !git_menu_has_conflicts),
                                                             ("Commit & Sync", GitSourceControlMenuAction::CommitSync, git_menu_has_staged && !git_menu_has_conflicts && git_menu_has_upstream),
                                                             ("Commit Amend", GitSourceControlMenuAction::Amend, git_menu_has_staged && !git_menu_has_conflicts && git_menu_has_head_commit),
                                                         ],
@@ -16277,8 +16483,8 @@ impl Render for Workbench {
                                                         ],
                                                         &[
                                                             ("Fetch", GitSourceControlMenuAction::Fetch, git_menu_has_snapshot),
-                                                            ("Pull", GitSourceControlMenuAction::Pull, git_menu_has_snapshot),
-                                                            ("Push", GitSourceControlMenuAction::Push, git_menu_has_snapshot && !git_menu_has_conflicts),
+                                                            ("Pull", GitSourceControlMenuAction::Pull, git_metadata_ready && git_menu_has_snapshot),
+                                                            ("Push", GitSourceControlMenuAction::Push, git_metadata_ready && git_menu_has_snapshot && !git_menu_has_conflicts),
                                                             ("Sync", GitSourceControlMenuAction::Sync, git_menu_has_snapshot && !git_menu_has_conflicts && git_menu_has_upstream),
                                                             ("Publish Branch", GitSourceControlMenuAction::PublishBranch, git_menu_can_publish),
                                                         ],
@@ -19918,6 +20124,10 @@ fn main() {
                             management_panel: None,
                             tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
                                 .ok(),
+                            explorer_warm_cache: Default::default(),
+                            explorer_cache_identity: alera_gpui_desktop::workspace_warm_cache::WorkspaceCacheIdentity::capture(model.root()),
+                            explorer_watch_loading: false,
+                            explorer_watch_pending: false,
                             tree_mode: true,
                             explorer_visibility: initial_visibility,
                             explorer_selection: None,
@@ -20039,6 +20249,7 @@ fn main() {
                             explorer_filter_input,
                             file_index: None,
                             file_index_loading: false,
+                            file_index_dirty: false,
                             file_index_request: 0,
                             content_query: Some(cx.new(|cx| {
                                 QuickOpenInput::with_placeholder("Search in files…", cx)
@@ -20060,6 +20271,7 @@ fn main() {
                             content_worktrees_searched: 0,
                             content_worktrees_skipped: 0,
                             content_loading: false,
+                            content_watch_pending: false,
                             content_matches: Arc::default(),
                             content_results_scroll: UniformListScrollHandle::new(),
                             content_truncated: false,
@@ -20163,6 +20375,8 @@ fn main() {
                             git_action_status: String::new(),
                             git_loading: false,
                             git_refresh_gate: GitRefreshGate::default(),
+                            git_metadata_queue: GitMetadataQueue::default(),
+                            git_metadata_error: None,
                             git_watch_service: None,
                             git_error: None,
                             git_diff: None,

@@ -19,6 +19,17 @@ use super::ServerActor;
 /// really is broader than one workspace or project: the wildcard is the safe
 /// value, never guess a scope.
 impl ServerActor {
+    /// Additive mobile notification: no path, contents, or wildcard scope.
+    /// Older clients ignore the unknown event.
+    pub(super) fn broadcast_workspace_files_changed(&self, workspace_id: &str) {
+        if !workspace_id.is_empty() {
+            self.broadcast_authenticated_mobile(event(
+                "workspaceFilesChanged",
+                json!({ "workspaceId": workspace_id }),
+            ));
+        }
+    }
+
     pub(super) fn broadcast_workspace_tabs_changed(&self, workspace_id: Option<&str>) {
         self.broadcast_authenticated(event(
             "workspaceTabsChanged",

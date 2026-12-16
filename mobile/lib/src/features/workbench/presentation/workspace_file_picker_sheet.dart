@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_change_observer.dart';
 import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
@@ -24,6 +27,8 @@ class const WorkspaceFilePickerSheet({
   search,
   required final Future<void> Function(MobileWorkspaceQuickOpenSession session)
   stop,
+  final MobileCodexWorkspaceClient? watchClient = null,
+  final String? workspaceId = null,
 }) extends StatefulWidget {
   @override
   State<WorkspaceFilePickerSheet> createState() =>
@@ -39,7 +44,39 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
   Object? _error;
   var _loading = true;
   var _generation = 0;
+  var _scopeGeneration = 0;
   String _queryText = '';
+  bool _starting = false;
+  bool _indexDirty = false;
+  bool _stale = false;
+  bool _refreshScheduled = false;
+  late final _changeObserver = MobileWorkspaceChangeObserver(
+    onChanged: () {
+      if (!mounted) return;
+      setState(() {
+        _indexDirty = true;
+        _stale = true;
+      });
+      _scheduleRefresh();
+    },
+  );
+
+  void _scheduleRefresh() {
+    if (!mounted || _refreshScheduled || !_indexDirty || _loading || _starting)
+      return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    _refreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _refreshScheduled = false;
+      if (mounted &&
+          _indexDirty &&
+          !_loading &&
+          !_starting &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        unawaited(_start(retain: true));
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -49,7 +86,26 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
   }
 
   @override
+  void didUpdateWidget(covariant WorkspaceFilePickerSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.workspaceId != widget.workspaceId ||
+        !identical(oldWidget.watchClient, widget.watchClient)) {
+      _scopeGeneration++;
+      _generation++;
+      _debounce?.cancel();
+      final old = _session;
+      _session = null;
+      if (old != null) unawaited(_stop(old, stop: oldWidget.stop));
+      _starting = false;
+      unawaited(_start());
+    }
+  }
+
+  @override
   void dispose() {
+    _scopeGeneration++;
+    _generation++;
+    _changeObserver.dispose();
     _query.removeListener(_scheduleSearch);
     _query.dispose();
     _debounce?.cancel();
@@ -60,9 +116,12 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
     super.dispose();
   }
 
-  Future<void> _stop(MobileWorkspaceQuickOpenSession session) async {
+  Future<void> _stop(
+    MobileWorkspaceQuickOpenSession session, {
+    Future<void> Function(MobileWorkspaceQuickOpenSession)? stop,
+  }) async {
     try {
-      await widget.stop(session);
+      await (stop ?? widget.stop)(session);
     } on Object catch (error, stackTrace) {
       _logger.warning(
         'Could not stop a mobile Quick Open session.',
@@ -72,22 +131,48 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
     }
   }
 
-  Future<void> _start() async {
+  Future<void> _start({bool retain = false}) async {
+    if (_starting) return;
+    final scope = _scopeGeneration;
+    final start = widget.start;
+    final stop = widget.stop;
+    bool current() => mounted && scope == _scopeGeneration;
+    _starting = true;
+    _indexDirty = false;
+    _debounce?.cancel();
+    _generation++;
+    final old = _session;
+    _session = null;
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _stale = retain;
+        _error = null;
+        if (!retain) _matches = const [];
+      });
+    }
     try {
-      final session = await widget.start();
-      if (!mounted) {
-        await _stop(session);
+      if (old != null) await _stop(old, stop: stop);
+      if (!current()) return;
+      final session = await start();
+      if (!current()) {
+        await _stop(session, stop: stop);
         return;
       }
       _session = session;
       await _search();
     } on Object catch (error, stackTrace) {
       _logger.warning('Quick Open indexing failed.', error, stackTrace);
-      if (mounted) {
+      if (current()) {
         setState(() {
           _error = error;
           _loading = false;
         });
+      }
+    } finally {
+      if (current()) {
+        _starting = false;
+        _scheduleRefresh();
       }
     }
   }
@@ -109,7 +194,11 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
     });
     if (_session != null) {
       _debounce = Timer(const Duration(milliseconds: 180), () {
-        unawaited(_search());
+        if (_indexDirty && !_starting) {
+          unawaited(_start(retain: true));
+        } else {
+          unawaited(_search());
+        }
       });
     }
   }
@@ -130,6 +219,7 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
       setState(() {
         _matches = matches;
         _loading = false;
+        _stale = _indexDirty;
       });
     } on Object catch (error, stackTrace) {
       _logger.warning('Quick Open search failed.', error, stackTrace);
@@ -141,106 +231,130 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
         setState(() {
           _error = error;
           _loading = false;
+          _stale = true;
         });
       }
+    } finally {
+      _scheduleRefresh();
     }
   }
 
   void _retry() {
-    if (_session == null) {
-      setState(() {
-        _error = null;
-        _loading = true;
-      });
-      unawaited(_start());
+    if (_session == null || _indexDirty || _stale) {
+      unawaited(_start(retain: true));
       return;
     }
     unawaited(_search());
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Column(
-      children: <Widget>[
-        Padding(
-          padding: AleraTokens.contentPadding,
-          child: TextField(
-            controller: _query,
-            autofocus: true,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              labelText: 'Workspace File',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _queryText.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Clear file search',
-                      onPressed: _query.clear,
-                      icon: const Icon(Icons.close),
-                    ),
-            ),
-            onSubmitted: (_) {
-              if (_session == null) return;
-              _debounce?.cancel();
-              unawaited(_search());
-            },
-          ),
-        ),
-        if (_loading)
-          const LinearProgressIndicator(minHeight: AleraTokens.space2),
-        Expanded(
-          child: _error != null
-              ? Center(
-                  child: Padding(
-                    padding: AleraTokens.contentPadding,
-                    child: Column(
-                      mainAxisSize: .min,
-                      children: <Widget>[
-                        const Text(
-                          'Workspace files could not be loaded.',
-                          textAlign: .center,
-                        ),
-                        const SizedBox(height: AleraTokens.space12),
-                        FilledButton(
-                          onPressed: _retry,
-                          child: const Text('Retry'),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : _loading
-              ? const Center(child: Text('Finding files…'))
-              : _matches.isEmpty
-              ? const Center(child: Text('No matching files'))
-              : ListView.builder(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  itemCount: _matches.length,
-                  itemBuilder: (context, index) {
-                    final match = _matches[index];
-                    return ListTile(
-                      minTileHeight: AleraTokens.minTapTarget,
-                      leading: Icon(workspaceFileIcon(match.relativePath)),
-                      title: Text(
-                        match.relativePath,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) {
+    final client = widget.watchClient;
+    _changeObserver.bind(
+      client is MobileRuntimeClient ? client : null,
+      widget.workspaceId ?? '',
+      active: ModalRoute.of(context)?.isCurrent ?? true,
+    );
+    _scheduleRefresh();
+    return SafeArea(
+      child: Column(
+        children: <Widget>[
+          Padding(
+            padding: AleraTokens.contentPadding,
+            child: TextField(
+              controller: _query,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                labelText: 'Workspace File',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _queryText.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear file search',
+                        onPressed: _query.clear,
+                        icon: const Icon(Icons.close),
                       ),
-                      onTap: () {
-                        if (!_loading &&
-                            _matches.contains(match) &&
-                            _query.text == _queryText) {
-                          Navigator.of(context).pop(match.relativePath);
-                        }
-                      },
-                    );
-                  },
-                ),
-        ),
-      ],
-    ),
-  );
+              ),
+              onSubmitted: (_) {
+                if (_session == null) return;
+                _debounce?.cancel();
+                if (_indexDirty && !_starting) {
+                  unawaited(_start(retain: true));
+                } else {
+                  unawaited(_search());
+                }
+              },
+            ),
+          ),
+          if (_loading)
+            const LinearProgressIndicator(minHeight: AleraTokens.space2),
+          if (_error != null && _matches.isNotEmpty)
+            Row(
+              children: [
+                const Expanded(child: Text('File list may be out of date.')),
+                TextButton(onPressed: _retry, child: const Text('Retry')),
+              ],
+            ),
+          Expanded(
+            child: _error != null && _matches.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: AleraTokens.contentPadding,
+                      child: Column(
+                        mainAxisSize: .min,
+                        children: <Widget>[
+                          const Text(
+                            'Workspace files could not be loaded.',
+                            textAlign: .center,
+                          ),
+                          const SizedBox(height: AleraTokens.space12),
+                          FilledButton(
+                            onPressed: _retry,
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : _loading && _matches.isEmpty
+                ? const Center(child: Text('Finding files…'))
+                : _matches.isEmpty
+                ? const Center(child: Text('No matching files'))
+                : ListView.builder(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    itemCount: _matches.length,
+                    itemBuilder: (context, index) {
+                      final match = _matches[index];
+                      return ListTile(
+                        key: ValueKey(match.relativePath),
+                        enabled: !_loading && !_stale,
+                        minTileHeight: AleraTokens.minTapTarget,
+                        leading: Icon(workspaceFileIcon(match.relativePath)),
+                        title: Text(
+                          match.relativePath,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: _loading || _stale
+                            ? null
+                            : () {
+                                if (!_loading &&
+                                    !_stale &&
+                                    _matches.contains(match) &&
+                                    _query.text == _queryText) {
+                                  Navigator.of(context).pop(match.relativePath);
+                                }
+                              },
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Shows [WorkspaceFilePickerSheet] and resolves with the chosen relative path.
@@ -253,6 +367,8 @@ Future<String?> showWorkspaceFilePickerSheet(
   )
   search,
   required Future<void> Function(MobileWorkspaceQuickOpenSession session) stop,
+  MobileCodexWorkspaceClient? watchClient,
+  String? workspaceId,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -267,6 +383,8 @@ Future<String?> showWorkspaceFilePickerSheet(
           start: start,
           search: search,
           stop: stop,
+          watchClient: watchClient,
+          workspaceId: workspaceId,
         ),
       ),
     ),

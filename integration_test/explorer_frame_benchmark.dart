@@ -115,6 +115,7 @@ class _ProfileFileService extends WorkspaceFileService {
   void scheduleQuickOpenRefresh({
     required String workspacePath,
     Duration debounce = const Duration(milliseconds: 120),
+    bool allowIncremental = false,
   }) {}
 
   @override

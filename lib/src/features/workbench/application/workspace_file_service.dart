@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:alera/src/features/workbench/application/workbench_replaceable_tab_editor_sessions.dart';
+import 'package:alera/src/features/workbench/application/workspace_explorer_warm_cache.dart';
+import 'package:alera/src/features/workbench/application/workspace_search_watch_pool.dart';
 import 'package:alera/src/rust/api/clipboard.dart' as clipboard_native;
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
 import 'package:alera/src/rust/api/merman_viewer.dart' as merman_native;
@@ -52,6 +54,12 @@ bool _entryMatches(
     previous.gitStatus == effectiveStatus;
 
 class WorkspaceFileService {
+  final explorerWarmCache = WorkspaceExplorerWarmCache();
+  late final searchWatchPool = WorkspaceSearchWatchPool(
+    start: startExplorerWatcher,
+    events: watchExplorerEvents,
+    stop: stopExplorerWatcher,
+  );
   static const _quickOpenQueryLimit = 24;
   static const _quickOpenResultLimit = 500;
   static const _quickOpenResultAge = Duration(seconds: 2);
@@ -329,6 +337,23 @@ class WorkspaceFileService {
     );
   }
 
+  /// A retained index may have missed changes before the watch attached.
+  /// Cold consumers build a fresh index and need no extra startup scan.
+  void reconcileQuickOpenOnWatchAttach(String workspacePath) {
+    if (_disposed ||
+        !_quickOpenCache.values.any(
+          (entry) =>
+              entry.workspacePath == workspacePath &&
+              (entry.session != null || entry.pendingSession != null),
+        )) {
+      return;
+    }
+    scheduleQuickOpenRefresh(
+      workspacePath: workspacePath,
+      debounce: Duration.zero,
+    );
+  }
+
   /// An explorer filter can search files in collapsed, unwatched directories.
   /// Refresh its index in the background on demand, but do not reindex the
   /// entire workspace for every keystroke.
@@ -365,6 +390,8 @@ class WorkspaceFileService {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    explorerWarmCache.clear();
+    searchWatchPool.dispose();
     for (final timer in _quickOpenRefreshTimers.values) {
       timer.cancel();
     }

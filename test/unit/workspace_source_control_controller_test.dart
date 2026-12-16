@@ -50,6 +50,159 @@ Future<(ProviderContainer, WorkspaceSourceControlController)> _boot(
 
 void main() {
   test(
+    'watcher status publishes even when repository and stash reads block',
+    () async {
+      final backend = _BlockingMetadataGitBackend()
+        ..gitStatusResult = _statusWith(1);
+      final watcher = FakeSourceControlWatcher();
+      addTearDown(watcher.dispose);
+      final (container, controller) = await _boot(backend, watcher);
+      final provider = workspaceSourceControlControllerProvider(_workspacePath);
+      final repoGate = Completer<void>();
+      final stashGate = Completer<void>();
+      addTearDown(() {
+        if (!repoGate.isCompleted) repoGate.complete();
+        if (!stashGate.isCompleted) stashGate.complete();
+      });
+      backend.beforeRepositoryState = (_) => repoGate.future;
+      backend.stashGate = stashGate;
+      final initial = container.read(provider).requireValue;
+      backend.gitStatusResult = _statusWith(2);
+      watcher.emitChange();
+      await _eventually(
+        () => container.read(provider).requireValue.status.entries.length == 2,
+      );
+      final first = container.read(provider).requireValue;
+      expect(first.repositoryState, same(initial.repositoryState));
+      expect(first.stashes, same(initial.stashes));
+      expect(first.isBusy, isFalse);
+      expect(repoGate.isCompleted, isFalse);
+      expect(stashGate.isCompleted, isFalse);
+      expect(
+        backend.calls.where((call) => call.method == 'repositoryState').length,
+        2,
+      );
+      expect(
+        backend.calls.where((call) => call.method == 'listStashes').length,
+        2,
+      );
+
+      // Neither an external edit nor a foreground stage waits behind metadata.
+      backend.gitStatusResult = _statusWith(3);
+      watcher.emitChange();
+      await _eventually(
+        () => container.read(provider).requireValue.status.entries.length == 3,
+      );
+      backend.gitStatusResult = _statusWith(4);
+      await controller.stage('file_0.dart').timeout(const Duration(seconds: 3));
+      expect(
+        container.read(provider).requireValue.status.entries,
+        hasLength(4),
+      );
+      expect(
+        backend.calls.where((call) => call.method == 'repositoryState').length,
+        2,
+      );
+      expect(
+        backend.calls.where((call) => call.method == 'listStashes').length,
+        2,
+      );
+
+      backend.gitRepositoryStateResult = const GitRepositoryState(
+        branch: 'new-branch',
+      );
+      backend.gitStashEntries = const [
+        GitStashEntry(
+          index: 0,
+          reference: 'stash@{0}',
+          message: 'new',
+          oid: 'new-oid',
+        ),
+      ];
+      // The old stash read captures its old data before blocking. Its
+      // completion must not erase the later stage or publish stale metadata.
+      repoGate.complete();
+      stashGate.complete();
+      await _eventually(
+        () =>
+            container.read(provider).requireValue.repositoryState.branch ==
+            'new-branch',
+      );
+      final finalState = container.read(provider).requireValue;
+      expect(finalState.status.entries, hasLength(4));
+      expect(finalState.stashes.single.oid, 'new-oid');
+      expect(
+        backend.calls.where((call) => call.method == 'repositoryState').length,
+        3,
+      );
+      expect(
+        backend.calls.where((call) => call.method == 'listStashes').length,
+        3,
+      );
+    },
+  );
+
+  test(
+    'continuous watcher notifications cannot starve the status scan',
+    () async {
+      final backend = FakeGitBackend()..gitStatusResult = _statusWith(1);
+      final watcher = FakeSourceControlWatcher();
+      addTearDown(watcher.dispose);
+      final (container, _) = await _boot(backend, watcher);
+      final provider = workspaceSourceControlControllerProvider(_workspacePath);
+      backend.gitStatusResult = _statusWith(5);
+      final storm = Timer.periodic(const Duration(milliseconds: 30), (_) {
+        watcher.emitChange();
+      });
+      try {
+        await _eventually(
+          () =>
+              container.read(provider).requireValue.status.entries.length == 5,
+        );
+        expect(storm.isActive, isTrue);
+      } finally {
+        storm.cancel();
+      }
+    },
+  );
+
+  test(
+    'watch notifications during initial load queue a fresh status read',
+    () async {
+      final backend = FakeGitBackend()..gitStatusResult = _statusWith(1);
+      final watcher = FakeSourceControlWatcher();
+      final gate = Completer<void>();
+      backend.beforeRepositoryState = (_) => gate.future;
+      final container = ProviderContainer(
+        overrides: [
+          gitBackendProvider.overrideWithValue(backend),
+          sourceControlWatcherProvider.overrideWithValue(watcher),
+        ],
+      );
+      addTearDown(() async {
+        if (!gate.isCompleted) gate.complete();
+        container.dispose();
+        await watcher.dispose();
+      });
+      final provider = workspaceSourceControlControllerProvider(_workspacePath);
+      container.listen(provider, (_, _) {});
+      final initial = container.read(provider.future);
+      await _eventually(() => watcher.startCount == 1);
+      await Future.pause(const Duration(milliseconds: 20));
+      backend.gitStatusResult = _statusWith(3);
+      watcher.emitChange();
+      await Future.pause(const Duration(milliseconds: 300));
+      expect(backend.calls.where((call) => call.method == 'status').length, 1);
+      gate.complete();
+      expect((await initial).status.entries, hasLength(1));
+      await _eventually(
+        () => container.read(provider).requireValue.status.entries.length == 3,
+      );
+      expect(backend.calls.where((call) => call.method == 'status').length, 2);
+    },
+  );
+
+  test(
     'unchanged watcher summary publishes revision with reused payloads',
     () async {
       final backend = FakeGitBackend()..gitStatusResult = _statusWith(4);
@@ -658,6 +811,27 @@ void main() {
       },
     );
   });
+}
+
+Future<void> _eventually(bool Function() predicate) async {
+  final clock = Stopwatch()..start();
+  while (!predicate()) {
+    if (clock.elapsed > const Duration(seconds: 4)) {
+      fail('Timed out awaiting current source control state');
+    }
+    await Future.pause(const Duration(milliseconds: 10));
+  }
+}
+
+class _BlockingMetadataGitBackend extends FakeGitBackend {
+  Completer<void>? stashGate;
+
+  @override
+  Future<List<GitStashEntry>> listStashes(String path) async {
+    final result = await super.listStashes(path);
+    await stashGate?.future;
+    return result;
+  }
 }
 
 class _BlockingFetchGitBackend extends FakeGitBackend {

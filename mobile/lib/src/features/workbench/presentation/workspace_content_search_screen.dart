@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_groups.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_change_observer.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_search_history.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_replace_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_replace_preview_screen.dart';
@@ -12,7 +13,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_searc
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_search_result_browser.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
-    show MobileRuntimeConflictException;
+    show MobileRuntimeClient, MobileRuntimeConflictException;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -43,6 +44,7 @@ class WorkspaceContentSearchScreen extends StatefulWidget {
     required this.quickOpen,
     this.workspaceId,
     this.cursorClient,
+    this.changeSource,
     this.readForReplace,
     this.writeForReplace,
     this.historyRepository,
@@ -51,6 +53,7 @@ class WorkspaceContentSearchScreen extends StatefulWidget {
 
   final String? workspaceId;
   final MobileWorkspaceContentCursorClient? cursorClient;
+  final MobileRuntimeClient? changeSource;
   final MobileReplaceSnapshotReader? readForReplace;
   final MobileReplaceFileWriter? writeForReplace;
   final MobileWorkspaceSearchHistoryRepository? historyRepository;
@@ -165,6 +168,7 @@ class _WorkspaceContentSearchScreenState
     if (!mounted ||
         _loading ||
         _opening ||
+        _resultStale ||
         _error != null ||
         _session == null ||
         !_scroll.hasClients ||
@@ -311,9 +315,63 @@ class _WorkspaceContentSearchScreenState
   int _generation = 0;
   MobileWorkspaceContentSearchResult? _result;
   String? _error;
+  MobileWorkspaceSearchRecipe? _submittedRecipe;
+  bool _resultStale = false;
+  bool _pendingLiveRefresh = false;
+  bool _liveRefreshScheduled = false;
+  late final _changeObserver = MobileWorkspaceChangeObserver(
+    onChanged: _onHostFilesChanged,
+  );
+
+  void _onHostFilesChanged() {
+    if (!mounted || _submittedRecipe == null) return;
+    setState(() {
+      _resultStale = true;
+      // An explicit Stop is not a request to restart in the background.
+      _pendingLiveRefresh = !_stopped;
+    });
+  }
+
+  bool get _canLiveRefresh =>
+      _pendingLiveRefresh &&
+      !_loading &&
+      !_opening &&
+      !_stopped &&
+      _routeCurrent &&
+      _validQuery &&
+      _submittedRecipe?.sameAs(_currentRecipe) == true;
+
+  void _scheduleLiveRefresh() {
+    if (_liveRefreshScheduled || !_canLiveRefresh) return;
+    _liveRefreshScheduled = true;
+    final generation = _generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _liveRefreshScheduled = false;
+      if (_current(generation) && _canLiveRefresh) {
+        unawaited(_run(recordHistory: false, retain: true));
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkspaceContentSearchScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.workspaceId != widget.workspaceId ||
+        !identical(oldWidget.cursorClient, widget.cursorClient) ||
+        !identical(oldWidget.changeSource, widget.changeSource)) {
+      // Retire an old workspace's cursor on its original connection.
+      final session = _session;
+      _session = null;
+      if (session != null) {
+        _closing = _close(session, client: oldWidget.cursorClient);
+      }
+      _invalidate();
+    }
+  }
 
   @override
   void dispose() {
+    _changeObserver.dispose();
     _generation++;
     final session = _session;
     _session = null;
@@ -326,9 +384,14 @@ class _WorkspaceContentSearchScreenState
     super.dispose();
   }
 
-  Future<void> _close(MobileWorkspaceContentCursorSession session) async {
+  Future<void> _close(
+    MobileWorkspaceContentCursorSession session, {
+    MobileWorkspaceContentCursorClient? client,
+  }) async {
     try {
-      await widget.cursorClient!.cancelWorkspaceContentCursor(session);
+      await (client ?? widget.cursorClient)!.cancelWorkspaceContentCursor(
+        session,
+      );
     } on Object {
       // Disconnect and idle expiry also release Host cursors. Do not apply
       // an obsolete response or claim a failed cancellation was acknowledged.
@@ -345,7 +408,10 @@ class _WorkspaceContentSearchScreenState
     setState(() {
       _stopped = !clear;
       _loading = false;
+      _pendingLiveRefresh = false;
       if (clear) {
+        _submittedRecipe = null;
+        _resultStale = false;
         _result = null;
         _resetGroups();
       }
@@ -373,19 +439,8 @@ class _WorkspaceContentSearchScreenState
     while (_current(generation) && identical(_session, session)) {
       final page = await client.nextWorkspaceContentCursor(session, _nextPage);
       if (!_current(generation) || !identical(_session, session)) return;
-      final previous = _result;
       final result = page.result;
-      if (page.totalMatches != _hits.length + result.items.length ||
-          result.scannedFiles < (previous?.scannedFiles ?? 0) ||
-          result.skippedFiles < (previous?.skippedFiles ?? 0) ||
-          result.omittedMatches < (previous?.omittedMatches ?? 0) ||
-          result.pathFilteredFiles < (previous?.pathFilteredFiles ?? 0) ||
-          (previous?.readBytes != null &&
-              (result.readBytes == null ||
-                  result.readBytes! < previous!.readBytes! ||
-                  result.indexSkippedFiles! < previous.indexSkippedFiles!))) {
-        throw const FormatException('Workspace search page is inconsistent');
-      }
+      _validatePage(page, _hits.length, _result);
       final anchor = result.items.isNotEmpty ? _captureAnchor() : null;
       setState(() {
         _appendGroups(result.items);
@@ -409,6 +464,100 @@ class _WorkspaceContentSearchScreenState
       }
       if (result.items.isNotEmpty) return;
     }
+  }
+
+  void _validatePage(
+    MobileWorkspaceContentCursorPage page,
+    int loaded,
+    MobileWorkspaceContentSearchResult? previous,
+  ) {
+    final result = page.result;
+    if (page.totalMatches != loaded + result.items.length ||
+        result.scannedFiles < (previous?.scannedFiles ?? 0) ||
+        result.skippedFiles < (previous?.skippedFiles ?? 0) ||
+        result.omittedMatches < (previous?.omittedMatches ?? 0) ||
+        result.pathFilteredFiles < (previous?.pathFilteredFiles ?? 0) ||
+        (previous?.readBytes != null &&
+            (result.readBytes == null ||
+                result.readBytes! < previous!.readBytes! ||
+                result.indexSkippedFiles! < previous.indexSkippedFiles!))) {
+      throw const FormatException('Workspace search page is inconsistent');
+    }
+  }
+
+  /// A new cursor has its own page/count invariants. Keep the old projection
+  /// until the new cursor has at least the previous loaded count or is done.
+  /// Do not eagerly drain the entire search if the user loaded only one page.
+  Future<void> _loadRetainedPages(int generation, int desired) async {
+    final client = widget.cursorClient!;
+    final session = _session!;
+    final fresh = <MobileWorkspaceContentHit>[];
+    MobileWorkspaceContentSearchResult? previous;
+    while (_current(generation) && identical(_session, session)) {
+      final page = await client.nextWorkspaceContentCursor(session, _nextPage);
+      if (!_current(generation) || !identical(_session, session)) return;
+      _validatePage(page, fresh.length, previous);
+      final result = page.result;
+      fresh.addAll(result.items);
+      previous = result;
+      _nextPage++;
+      if (page.done || fresh.length >= desired) {
+        if (page.done) _session = null;
+        _publishRetainedResult(
+          MobileWorkspaceContentSearchResult(
+            items: fresh,
+            scannedFiles: result.scannedFiles,
+            skippedFiles: result.skippedFiles,
+            limited: result.limited,
+            readBytes: result.readBytes,
+            indexSkippedFiles: result.indexSkippedFiles,
+            omittedMatches: result.omittedMatches,
+            pathFilteredFiles: result.pathFilteredFiles,
+          ),
+        );
+        if (page.done) await _close(session, client: client);
+        return;
+      }
+    }
+  }
+
+  void _publishRetainedResult(MobileWorkspaceContentSearchResult result) {
+    final anchor = _captureAnchor();
+    final selectedIndex = _selectedHit;
+    final selected = selectedIndex != null && selectedIndex < _hits.length
+        ? _hits[selectedIndex]
+        : null;
+    setState(() {
+      // Replace, never clear the previous backing array. The old keyed frame
+      // and any open viewer may still hold its read-only view.
+      _hits = [];
+      _hitView = UnmodifiableListView(_hits);
+      _groups = null;
+      _appendGroups(result.items);
+      _refreshRows();
+      final index = selected == null
+          ? -1
+          : _hits.indexWhere(
+              (hit) =>
+                  hit.relativePath == selected.relativePath &&
+                  hit.line == selected.line &&
+                  hit.column == selected.column &&
+                  hit.matched == selected.matched,
+            );
+      _selectedHit = index < 0 ? null : index;
+      _result = MobileWorkspaceContentSearchResult(
+        items: _hitView,
+        scannedFiles: result.scannedFiles,
+        skippedFiles: result.skippedFiles,
+        limited: result.limited,
+        readBytes: result.readBytes,
+        indexSkippedFiles: result.indexSkippedFiles,
+        omittedMatches: result.omittedMatches,
+        pathFilteredFiles: result.pathFilteredFiles,
+      );
+      _resultStale = _pendingLiveRefresh;
+    });
+    _restoreAnchor(anchor);
   }
 
   MobileWorkspaceSearchRecipe get _currentRecipe => MobileWorkspaceSearchRecipe(
@@ -478,10 +627,14 @@ class _WorkspaceContentSearchScreenState
     }
   }
 
-  Future<void> _run({bool recordHistory = true}) async {
+  Future<void> _run({bool recordHistory = true, bool retain = false}) async {
     if (_loading || !_validQuery) return;
-    _focus.unfocus();
+    retain = retain && _submittedRecipe?.sameAs(_currentRecipe) == true;
+    if (!retain) _focus.unfocus();
     final generation = ++_generation;
+    final cursorClient = widget.cursorClient;
+    final desired = _hits.isEmpty ? 1 : _hits.length;
+    _submittedRecipe = _currentRecipe;
     final query = _query.text;
     final caseSensitive = _caseSensitive;
     final options = _options;
@@ -492,8 +645,12 @@ class _WorkspaceContentSearchScreenState
     setState(() {
       _loading = true;
       _stopped = false;
-      _result = null;
-      _resetGroups();
+      _pendingLiveRefresh = false;
+      _resultStale = retain;
+      if (!retain) {
+        _result = null;
+        _resetGroups();
+      }
       _error = null;
     });
     try {
@@ -508,29 +665,43 @@ class _WorkspaceContentSearchScreenState
                 caseSensitive: caseSensitive,
                 options: options,
               )
-            : await widget.cursorClient!.startWorkspaceContentCursor(
+            : await cursorClient!.startWorkspaceContentCursor(
                 workspaceId: widget.workspaceId!,
                 query: query,
                 caseSensitive: caseSensitive,
               );
         if (!_current(generation)) {
-          await _close(session);
+          await _close(session, client: cursorClient);
           return;
         }
         _session = session;
         _nextPage = 0;
-        await _loadPages(generation);
+        if (retain) {
+          await _loadRetainedPages(generation, desired);
+        } else {
+          await _loadPages(generation);
+        }
       } else {
         final result = await widget.search(query, caseSensitive);
         if (_current(generation)) {
-          setState(() {
-            _result = result;
-            _appendGroups(result.items);
-          });
+          if (retain) {
+            _publishRetainedResult(result);
+          } else {
+            setState(() {
+              _result = result;
+              _appendGroups(result.items);
+            });
+          }
         }
       }
     } on Object catch (error) {
       if (_current(generation)) {
+        // A failed retained refresh cannot use the new cursor with old rows.
+        if (retain) {
+          final session = _session;
+          _session = null;
+          if (session != null) _closing = _close(session, client: cursorClient);
+        }
         setState(
           () => _error =
               error is MobileRuntimeConflictException &&
@@ -545,7 +716,7 @@ class _WorkspaceContentSearchScreenState
   }
 
   Future<void> _more() async {
-    if (_loading || _session == null) return;
+    if (_loading || _resultStale || _session == null) return;
     final generation = _generation;
     setState(() {
       _loading = true;
@@ -569,6 +740,7 @@ class _WorkspaceContentSearchScreenState
     final read = widget.readForReplace;
     if (_loading ||
         _opening ||
+        _resultStale ||
         result == null ||
         result.items.isEmpty ||
         read == null) {
@@ -604,7 +776,7 @@ class _WorkspaceContentSearchScreenState
   }
 
   Future<void> _openMatch(int index) async {
-    if (_opening || index < 0 || index >= _hits.length) return;
+    if (_opening || _resultStale || index < 0 || index >= _hits.length) return;
     final hit = _hits[index];
     setState(() => _selectedHit = index);
     _focus.unfocus();
@@ -621,9 +793,11 @@ class _WorkspaceContentSearchScreenState
           builder: (_) => WorkspaceSearchResultBrowser(
             hits: hits,
             initialIndex: index,
-            canLoadMore: () => _current(generation) && _session != null,
+            canLoadMore: () =>
+                _current(generation) && !_resultStale && _session != null,
             loadMore: () async {
-              if (!_current(generation)) throw StateError('Search changed');
+              if (!_current(generation) || _resultStale)
+                throw StateError('Search changed');
               if (_loading) throw StateError('Search page already loading');
               await _more();
               if (!_current(generation) || _error != null) {
@@ -641,7 +815,7 @@ class _WorkspaceContentSearchScreenState
   }
 
   Future<void> _nextMatch() async {
-    if (_opening || _loading) return;
+    if (_opening || _loading || _resultStale) return;
     final selected = _selectedHit;
     final target = (selected ?? -1) + 1;
     final generation = _generation;
@@ -674,6 +848,12 @@ class _WorkspaceContentSearchScreenState
 
   @override
   Widget build(BuildContext context) {
+    _changeObserver.bind(
+      widget.changeSource,
+      widget.workspaceId ?? '',
+      active: WorkspacePanelScope.watchIsCurrent(context),
+    );
+    _scheduleLiveRefresh();
     final result = _result;
     final rows = _rowIndex;
     final colors = Theme.of(context).colorScheme;
@@ -694,7 +874,9 @@ class _WorkspaceContentSearchScreenState
             IconButton(
               tooltip: 'Preview replacements',
               icon: const Icon(Icons.find_replace),
-              onPressed: _opening || _loading ? null : _replacePreview,
+              onPressed: _opening || _loading || _resultStale
+                  ? null
+                  : _replacePreview,
             ),
           IconButton(
             tooltip: 'Quick Open File',
@@ -714,7 +896,10 @@ class _WorkspaceContentSearchScreenState
                       tooltip: 'Previous match',
                       icon: const Icon(Icons.keyboard_arrow_up),
                       onPressed:
-                          !_opening && !_loading && (_selectedHit ?? 0) > 0
+                          !_opening &&
+                              !_loading &&
+                              !_resultStale &&
+                              (_selectedHit ?? 0) > 0
                           ? () => _openMatch(_selectedHit! - 1)
                           : null,
                     ),
@@ -733,6 +918,7 @@ class _WorkspaceContentSearchScreenState
                       onPressed:
                           !_opening &&
                               !_loading &&
+                              !_resultStale &&
                               ((_selectedHit ?? -1) + 1 < result.items.length ||
                                   _session != null)
                           ? _nextMatch
@@ -909,7 +1095,9 @@ class _WorkspaceContentSearchScreenState
                     vertical: 8,
                   ),
                   child: Text(
-                    _stopped
+                    _resultStale && !_stopped && _error == null
+                        ? 'Files changed · ${result?.items.length ?? 0} previous matches · updating…'
+                        : _stopped
                         ? 'Search stopped on device · ${result?.items.length ?? 0} partial matches'
                         : _error ??
                               (result == null
@@ -1065,7 +1253,7 @@ class _WorkspaceContentSearchScreenState
                     return ListTile(
                       key: ValueKey(row.key),
                       selected: row.hitIndex == _selectedHit,
-                      enabled: !_opening,
+                      enabled: !_opening && !_resultStale,
                       dense: true,
                       contentPadding: EdgeInsetsDirectional.fromSTEB(
                         16 + indent,
@@ -1096,11 +1284,13 @@ class _WorkspaceContentSearchScreenState
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      onTap: () => _openMatch(row.hitIndex!),
+                      onTap: _resultStale
+                          ? null
+                          : () => _openMatch(row.hitIndex!),
                     );
                   },
                 ),
-              if (_session != null && !_loading)
+              if (_session != null && !_loading && !_resultStale)
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.all(12),

@@ -81,12 +81,14 @@ enum WorkspaceSourceControlAction {
 class WorkspaceSourceControlController
     extends _$WorkspaceSourceControlController {
   static const Duration _watcherReloadDebounce = Duration(milliseconds: 120);
+  static const Duration _watcherReloadMaxWait = Duration(milliseconds: 750);
   static const Duration _watcherReloadCooldown = Duration(milliseconds: 250);
 
   SourceControlWatcher? _watcher;
   StreamSubscription<native.SourceControlWatchSignal>? _watchSubscription;
   native.SourceControlWatcherHandle? _watcherHandle;
   Timer? _watcherReloadDebounceTimer;
+  Timer? _watcherReloadDeadlineTimer;
   Timer? _watcherRestartTimer;
   int _watcherRestartFailures = 0;
   bool _watcherStarting = false;
@@ -96,7 +98,9 @@ class WorkspaceSourceControlController
   bool _watcherReloadWaitingForSlot = false;
   bool _watcherReloadQueued = false;
   late WorkbenchBackgroundTaskPool _watcherRefreshPool;
+  late WorkbenchBackgroundTaskPool _metadataPool;
   final _watcherRefreshOwner = Object();
+  final _metadataOwner = Object();
   Completer<void>? _queuedManualRefresh;
   int _queuedWatcherReloads = 0;
   int _loadGeneration = 0;
@@ -114,11 +118,16 @@ class WorkspaceSourceControlController
     // providers via `ref` is disallowed.
     _watcher = ref.read(sourceControlWatcherProvider);
     _watcherRefreshPool = ref.read(sourceControlRefreshPoolProvider);
+    _metadataPool = ref.read(sourceControlMetadataPoolProvider);
     ref.onDispose(_stopWatching);
     // Best-effort: file watching keeps the panel live without blocking the
     // initial load; manual refresh remains available if it fails to start.
     unawaited(_startWatching());
-    return _load();
+    return _load().whenComplete(() {
+      // A notification during the first load is not allowed to publish a
+      // competing snapshot before Riverpod installs the initial result.
+      if (!_disposed) _scheduleQueuedWatcherReload();
+    });
   }
 
   /// Explicit refresh is never dropped while another Git action is busy.
@@ -422,13 +431,14 @@ class WorkspaceSourceControlController
     try {
       final backend = ref.read(gitBackendProvider);
       await operation(backend);
+      if (!ref.mounted || loadGeneration != _loadGeneration) return;
       final next = statusFirst && previous != null
           ? await _loadStatusOnly(previous, backend)
           : await _load();
       // `_disposed` only gates watcher callbacks: `ref.onDispose` also runs
       // when `build()` rejects, so a failed initial load leaves the flag set
       // while the element stays alive. Checking it here would brick refresh.
-      if (loadGeneration != _loadGeneration) {
+      if (!ref.mounted || loadGeneration != _loadGeneration) {
         _staleCompletionCount += 1;
         debugPrint('[stale-completion] sc generation=$loadGeneration');
         return;
@@ -444,7 +454,9 @@ class WorkspaceSourceControlController
         _fastMetadataNeedsStashes = false;
       }
     } catch (error, stackTrace) {
+      if (!ref.mounted || loadGeneration != _loadGeneration) rethrow;
       final recovered = await _recoverAfterFailure(previous);
+      if (!ref.mounted || loadGeneration != _loadGeneration) rethrow;
       if (recovered != null) {
         state = AsyncData(recovered);
       } else {
@@ -489,14 +501,21 @@ class WorkspaceSourceControlController
     _fastMetadataInFlight = true;
     try {
       while (ref.mounted && _pendingFastMetadata != null) {
-        final request = _pendingFastMetadata!;
-        _pendingFastMetadata = null;
-        if (request.generation != _loadGeneration) continue;
-        await _refreshRepositoryStateAfterFastAction(
-          backend: request.backend,
-          loadGeneration: request.generation,
-          includeStashes: _fastMetadataNeedsStashes,
-        );
+        await _metadataPool.run(_metadataOwner, () async {
+          // Take the latest request only after admission. Repeated updates
+          // while this worktree waits for a metadata slot need one read.
+          if (!ref.mounted) return;
+          final request = _pendingFastMetadata;
+          _pendingFastMetadata = null;
+          if (request == null || request.generation != _loadGeneration) {
+            return;
+          }
+          await _refreshRepositoryStateAfterFastAction(
+            backend: request.backend,
+            loadGeneration: request.generation,
+            includeStashes: _fastMetadataNeedsStashes,
+          );
+        });
       }
     } finally {
       _fastMetadataInFlight = false;
@@ -623,8 +642,11 @@ class WorkspaceSourceControlController
     _watcherReloadQueued = false;
     _watcherReloadNotBefore = null;
     _watcherRefreshPool.cancelPending(_watcherRefreshOwner);
+    _metadataPool.cancelPending(_metadataOwner);
     _watcherReloadDebounceTimer?.cancel();
     _watcherReloadDebounceTimer = null;
+    _watcherReloadDeadlineTimer?.cancel();
+    _watcherReloadDeadlineTimer = null;
     _watcherRestartTimer?.cancel();
     _watcherRestartTimer = null;
     final pendingManualRefresh = _queuedManualRefresh;
@@ -656,10 +678,21 @@ class WorkspaceSourceControlController
         delay = remaining;
       }
     }
-    _watcherReloadDebounceTimer = Timer(
-      delay,
-      () => unawaited(_reloadFromWatcher()),
+    _watcherReloadDebounceTimer = Timer(delay, _watcherReloadDue);
+    // A continuous stream of file notifications cannot indefinitely postpone
+    // the first scan. Preserve the existing sustained-churn cooldown floor.
+    _watcherReloadDeadlineTimer ??= Timer(
+      delay > _watcherReloadMaxWait ? delay : _watcherReloadMaxWait,
+      _watcherReloadDue,
     );
+  }
+
+  void _watcherReloadDue() {
+    _watcherReloadDebounceTimer?.cancel();
+    _watcherReloadDebounceTimer = null;
+    _watcherReloadDeadlineTimer?.cancel();
+    _watcherReloadDeadlineTimer = null;
+    unawaited(_reloadFromWatcher());
   }
 
   Future<void> _reloadFromWatcher() async {
@@ -672,7 +705,8 @@ class WorkspaceSourceControlController
     }
     // Defer while an action runs: `_run` reloads when it finishes, and skipping
     // here avoids clobbering its optimistic busy state.
-    if (state.asData?.value.isBusy ?? false) {
+    if ((state.asData?.value.isBusy ?? false) ||
+        (state.isLoading && state.asData == null)) {
       _watcherReloadQueued = true;
       return;
     }
@@ -684,12 +718,17 @@ class WorkspaceSourceControlController
         if (_disposed) return;
         // A foreground action can start while this worktree is queued.
         // Allocate the generation only when the authoritative scan begins.
-        if (state.asData?.value.isBusy ?? false) {
+        final previous = state.asData?.value;
+        if ((previous?.isBusy ?? false) ||
+            (state.isLoading && previous == null)) {
           _watcherReloadQueued = true;
           return;
         }
         final loadGeneration = ++_loadGeneration;
-        final next = await _load();
+        final backend = ref.read(gitBackendProvider);
+        final next = previous == null
+            ? await _load()
+            : await _loadStatusOnly(previous, backend);
         if (_disposed ||
             loadGeneration != _loadGeneration ||
             (state.asData?.value.isBusy ?? false)) {
@@ -697,12 +736,20 @@ class WorkspaceSourceControlController
           debugPrint('[stale-completion] watcher generation=$loadGeneration');
           return;
         }
-        _fastMetadataNeedsStashes = false;
         // Equal status/branch/stash summaries do not prove that the history or
         // file contents stayed the same. Publish the coalesced load revision so
         // history and expanded submodules can invalidate; the reconciled
         // status/group instances still stay hot for the tree's grouping caches.
         state = AsyncData(next);
+        if (previous != null) {
+          _queueRepositoryStateAfterFastAction(
+            backend: backend,
+            loadGeneration: loadGeneration,
+            includeStashes: true,
+          );
+        } else {
+          _fastMetadataNeedsStashes = false;
+        }
       });
     } catch (_) {
       // Best-effort background refresh: keep the current state on failure.
@@ -733,6 +780,10 @@ class WorkspaceSourceControlController
         _watcherReloadCooldown * (1 << _queuedWatcherReloads.clamp(0, 3));
     _queuedWatcherReloads += 1;
     _watcherReloadNotBefore = DateTime.now().add(delay);
+    // The trailing cooldown can be longer than an already armed deadline.
+    // Recompute it instead of allowing a previous deadline to bypass it.
+    _watcherReloadDeadlineTimer?.cancel();
+    _watcherReloadDeadlineTimer = null;
     _scheduleWatcherReload();
   }
 

@@ -105,6 +105,85 @@ Future<void> _eventually(bool Function() condition) async {
 }
 
 void main() {
+  test('blocked metadata slots do not occupy file status slots', () async {
+    const count = 12;
+    final backend = _MeasuredGitBackend();
+    final watcher = _PathWatcher();
+    final gate = Completer<void>();
+    final metadataStarts = <String>[];
+    var active = 0;
+    var peak = 0;
+    final container = ProviderContainer(
+      overrides: [
+        gitBackendProvider.overrideWithValue(backend),
+        sourceControlWatcherProvider.overrideWithValue(watcher),
+      ],
+    );
+    addTearDown(() async {
+      if (!gate.isCompleted) gate.complete();
+      container.dispose();
+      await watcher.dispose();
+    });
+    final paths = [for (var i = 0; i < count; i++) '/repo/metadata-$i'];
+    final providers = [
+      for (final path in paths) workspaceSourceControlControllerProvider(path),
+    ];
+    final subscriptions = [
+      for (final provider in providers) container.listen(provider, (_, _) {}),
+    ];
+    await Future.wait(
+      providers.map((provider) => container.read(provider.future)),
+    );
+    await _eventually(() => watcher.streams.length == count);
+    await Future.pause(const Duration(milliseconds: 20));
+    backend.beforeRepositoryState = (path) async {
+      metadataStarts.add(path);
+      active++;
+      if (active > peak) peak = active;
+      try {
+        await gate.future;
+      } finally {
+        active--;
+      }
+    };
+    backend.measure = true;
+    for (final path in paths) {
+      backend.versions[path] = 2;
+      watcher.emit(path);
+    }
+    await _eventually(
+      () => providers.every(
+        (provider) =>
+            container.read(provider).requireValue.status.entries.single.added ==
+            2,
+      ),
+    );
+    expect(backend.completed, hasLength(count));
+    expect(metadataStarts, hasLength(4));
+    expect(active, 4);
+    expect(peak, 4);
+    expect(backend.active, 0);
+
+    // The queued metadata request reads only the latest generation after
+    // admission. Closing another workspace removes its queued read.
+    final queued = providers[count - 2];
+    backend.versions[paths[count - 2]] = 3;
+    await container.read(queued.notifier).refresh();
+    expect(container.read(queued).requireValue.status.entries.single.added, 3);
+    subscriptions.last.close();
+    await container.pump();
+    await _eventually(() => !watcher.streams.containsKey(paths.last));
+    expect(metadataStarts, hasLength(4));
+    gate.complete();
+    await _eventually(() => metadataStarts.length == count - 1 && active == 0);
+    expect(peak, 4);
+    expect(metadataStarts.toSet(), paths.take(count - 1).toSet());
+    expect(
+      metadataStarts.where((path) => path == paths[count - 2]),
+      hasLength(1),
+    );
+  });
+
   test(
     '100 worktrees share four background slots; queued changes coalesce',
     () async {

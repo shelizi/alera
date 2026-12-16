@@ -122,6 +122,8 @@ extension _TerminalAttachmentActions on _TerminalTabViewState {
     }
     final path = await showWorkspaceFilePickerSheet(
       context,
+      watchClient: client,
+      workspaceId: widget.workspaceId,
       start: () => client.startWorkspaceQuickOpen(widget.workspaceId),
       search: client.searchWorkspaceQuickOpen,
       stop: client.stopWorkspaceQuickOpen,

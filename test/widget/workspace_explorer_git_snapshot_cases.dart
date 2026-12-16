@@ -1,6 +1,40 @@
 part of 'workspace_explorer_test.dart';
 
 void _registerWorkspaceExplorerGitSnapshotTests() {
+  testWidgets('file creation is visible before a blocked Git snapshot', (
+    tester,
+  ) async {
+    final service = _FakeWorkspaceFileService()
+      ..childrenByDirectory[''] = [_file('old.dart')];
+    final git = _BlockingSnapshotGitBackend();
+    await _pumpExplorer(tester, service, gitBackend: git);
+    final gate = Completer<void>();
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    git.snapshotGates.add(gate);
+    final reads = service.listChildrenCalls.length;
+    service.childrenByDirectory[''] = [_file('new.dart')];
+    service.emitWatchBatch(
+      [''],
+      changedRelativePaths: ['old.dart', 'new.dart'],
+    );
+    await _pumpWatchedRefresh(tester);
+    expect(find.text('new.dart'), findsOneWidget);
+    expect(find.text('old.dart'), findsNothing);
+    expect(find.text('U'), findsNothing);
+    expect(service.listChildrenCalls, hasLength(reads + 1));
+
+    git.gitExplorerStatusSnapshot = GitExplorerStatusSnapshot({
+      'new.dart': GitExplorerStatus.untracked,
+    });
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('new.dart'), findsOneWidget);
+    expect(find.text('U'), findsOneWidget);
+    expect(service.listChildrenCalls, hasLength(reads + 1));
+  });
+
   testWidgets('overlapping folder refreshes use one fresh trailing Git scan', (
     tester,
   ) async {

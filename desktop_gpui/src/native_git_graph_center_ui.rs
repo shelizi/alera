@@ -383,7 +383,7 @@ impl Workbench {
         let current = self.git_snapshot.as_ref().map(|snapshot| snapshot.branch.as_str());
         let mut rows = Vec::new();
         let available;
-        let loading = if mode.local_inventory() { self.git_loading } else { self.git_history_loading };
+        let loading = if mode.local_inventory() { self.git_loading || !self.git_metadata_queue.ready() } else { self.git_history_loading };
         if mode.local_inventory() {
             available = self.git_local_branches.len();
             if !loading && self.git_snapshot.is_some() {
@@ -509,7 +509,7 @@ impl Workbench {
 
     fn picker_branch_is_current(&self, name: &str, remote: bool, mode: GitGraphBranchPickerMode) -> bool {
         if mode.local_inventory() {
-            !remote && !self.git_loading && self.git_snapshot.is_some()
+            !remote && !self.git_loading && self.git_metadata_queue.ready() && self.git_snapshot.is_some()
                 && self.git_local_branches.iter().any(|branch| branch == name)
         } else {
             !self.git_history_loading && self.git_history.as_ref().is_some_and(|history| {

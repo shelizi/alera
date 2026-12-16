@@ -829,6 +829,7 @@ abstract interface class MobileWorkspaceContentCursorClient {
 
 const mobileWorkspaceFilenameCursorCapability = 'mobileWorkspaceFilenameCursorV1';
 const mobileWorkspaceFilenameRefreshCapability = 'mobileWorkspaceFilenameRefreshV1';
+const mobileWorkspaceWatchCapability = 'mobileWorkspaceWatchV1';
 
 abstract interface class MobileWorkspaceFilenameCursorClient {
   bool get supportsWorkspaceFilenameCursor;

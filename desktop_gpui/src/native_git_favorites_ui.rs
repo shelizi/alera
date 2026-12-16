@@ -177,6 +177,10 @@ impl Workbench {
     }
 
     fn persist_git_favorite_in_scope(&mut self,branch:String,directory:Option<String>,cx:&mut Context<Self>){
+        if directory.is_none() && branch.starts_with("refs/remotes/") && !self.git_metadata_queue.ready() {
+            self.model.set_status("Refresh the local branch inventory before saving this favorite");
+            cx.notify();return;
+        }
         let Some(bridge)=self.runtime_bridge.clone()else{return;};
         let observed=if let Some(dir)=directory.as_deref(){
             self.git_history_options.active_scoped_favorites().filter(|scope|scope.directory==dir)
