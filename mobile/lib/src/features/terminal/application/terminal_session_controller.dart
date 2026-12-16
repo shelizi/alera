@@ -801,7 +801,10 @@ class TerminalSessionController extends _$TerminalSessionController {
     if (input && observedRevision == null) {
       throw StateError('Terminal input attachment is not ready.');
     }
-    final session = await future;
+    // An already-ready session must be read without awaiting. Await yields
+    // even when `future` is complete, which lets a same-turn composed write
+    // overtake keys that flush() has already started.
+    final session = state.asData?.value ?? await future;
     if (_disposed) {
       return;
     }

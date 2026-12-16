@@ -244,8 +244,9 @@ class MobileRuntimeClient._(
     String workspaceId,
     String watchId,
   ) async {
-    if (!supportsWorkspaceWatch)
+    if (!supportsWorkspaceWatch) {
       throw UnsupportedError('Workspace watch is unavailable');
+    }
     final reply = await requestMap('mobile.workspaceWatch.start', {
       'workspaceId': workspaceId,
       'watchId': watchId,

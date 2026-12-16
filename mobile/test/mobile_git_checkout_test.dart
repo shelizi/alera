@@ -147,8 +147,9 @@ Future<void> _mount(WidgetTester tester, _Client client, Widget screen) async {
 }
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
-  final list = find.byType(ListView).last;
-  if (list.evaluate().isNotEmpty && finder.evaluate().isEmpty) {
+  final lists = find.byType(ListView);
+  if (lists.evaluate().isNotEmpty && finder.evaluate().isEmpty) {
+    final list = lists.last;
     await tester.scrollUntilVisible(
       finder,
       180,

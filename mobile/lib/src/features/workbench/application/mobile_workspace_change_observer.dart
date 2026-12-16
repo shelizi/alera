@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter/widgets.dart';
 import 'package:uuid/uuid.dart';
@@ -72,8 +71,9 @@ class MobileWorkspaceChangeObserver with WidgetsBindingObserver {
         (event) {
           if (generation != _generation ||
               event.name != 'workspaceFilesChanged' ||
-              event.payload['workspaceId'] != workspace)
+              event.payload['workspaceId'] != workspace) {
             return;
+          }
           if (event.payload['watchStopped'] == true) {
             _releaseWatch();
             _scheduleRetry();
@@ -104,8 +104,9 @@ class MobileWorkspaceChangeObserver with WidgetsBindingObserver {
         source == null ||
         workspace == null ||
         _watchId != null ||
-        _attempts >= 4)
+        _attempts >= 4) {
       return;
+    }
     try {
       if (!source.supportsWorkspaceWatch) return;
     } on NoSuchMethodError {

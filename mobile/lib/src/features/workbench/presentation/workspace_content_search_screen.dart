@@ -796,8 +796,9 @@ class _WorkspaceContentSearchScreenState
             canLoadMore: () =>
                 _current(generation) && !_resultStale && _session != null,
             loadMore: () async {
-              if (!_current(generation) || _resultStale)
+              if (!_current(generation) || _resultStale) {
                 throw StateError('Search changed');
+              }
               if (_loading) throw StateError('Search page already loading');
               await _more();
               if (!_current(generation) || _error != null) {
