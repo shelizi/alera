@@ -25,8 +25,32 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
 
   Future<void> _bootstrapExplorer() async {
     final initialGeneration = _nativeProjectionGeneration;
+    final warm = _hasProjection && _workspaceUiStateReady;
     await _startNativeWatcher();
     if (!mounted || initialGeneration != _nativeProjectionGeneration) return;
+    if (warm) {
+      // Keep the cached rows usable while the filesystem and Git refresh.
+      // Use the same generation-guarded watcher path, including deletion
+      // pruning and non-blocking Git badge reconciliation.
+      final paths = _childrenByDirectory.keys.toList(growable: false)
+        ..sort(_compareDirectoryDepth);
+      _workspaceFiles.scheduleQuickOpenRefresh(
+        workspacePath: widget.workspace.path,
+        debounce: Duration.zero,
+      );
+      await _refreshWatchedDirectories(paths);
+      if (!mounted || initialGeneration != _nativeProjectionGeneration) {
+        return;
+      }
+      _expandedDirectoryPaths.removeWhere(
+        (path) => !_isDirectoryEntry(_entryByPath[path]),
+      );
+      if (!_entryByPath.containsKey(_selectedRelativePath)) {
+        _selectedRelativePath = null;
+      }
+      await _revealPendingPath();
+      return;
+    }
     final saved = await _readWorkspaceUiState();
     if (!mounted || initialGeneration != _nativeProjectionGeneration) return;
     final rootLoad = _reloadRoot(initialSnapshot: saved);
@@ -36,6 +60,64 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
     if (!isCurrent()) return;
     _workspaceUiStateReady = true;
     await _revealPendingPath();
+  }
+
+  void _saveWarmProjection(WorkspaceExplorer owner) {
+    if (!_workspaceUiStateReady ||
+        _loading ||
+        !_hasProjection ||
+        !owner.workspace.isActive ||
+        !_childrenByDirectory.containsKey('')) {
+      return;
+    }
+    final cache = _workspaceFiles.explorerWarmCache;
+    if (_entryByPath.length > cache.maxRecords ||
+        _childrenByDirectory.length > cache.maxRecords) {
+      return;
+    }
+    cache.put(
+      workspaceExplorerCacheKey(
+        owner.workspace,
+        owner.mode,
+        owner.showHiddenFiles,
+      ),
+      WorkspaceExplorerCachedProjection(
+        index: _projectionIndex.snapshotForCache(),
+        nodes: _treeNodesById.snapshot(),
+        expandedPaths: _expandedDirectoryPaths,
+        selectedPath: _selectedRelativePath,
+      ),
+    );
+  }
+
+  void _restoreWarmProjection() {
+    if (!widget.workspace.isActive) return;
+    final snapshot = _workspaceFiles.explorerWarmCache.take(
+      workspaceExplorerCacheKey(
+        widget.workspace,
+        widget.mode,
+        widget.showHiddenFiles,
+      ),
+    );
+    if (snapshot == null) return;
+    _projectionIndex.replace(snapshot.index);
+    _treeNodesById.replace(snapshot.nodes.entries);
+    _hasProjection = true;
+    _treeStructureRevision++;
+    _entryProjectionRevision++;
+    _expandedDirectoryPaths
+      ..clear()
+      ..addAll(snapshot.expandedPaths);
+    _selectedRelativePath = snapshot.selectedPath;
+    _rebuildTree(tryPreserveState: false);
+    restoreWorkspaceExplorerControllerState(
+      controller: _controller,
+      index: _projectionIndex,
+      expandedPaths: _expandedDirectoryPaths,
+      selectedPath: _selectedRelativePath,
+    );
+    _loading = false;
+    _workspaceUiStateReady = true;
   }
 
   Future<void> _restartExplorer() async {
@@ -98,13 +180,18 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
   Future<void> _replaceDirectoryChildren(
     String relativePath,
     List<native.WorkspaceFileEntry> rawChildren,
-    GitExplorerStatusSnapshot snapshot,
-  ) {
+    GitExplorerStatusSnapshot snapshot, {
+    bool Function()? accept,
+  }) {
     final generation = _nativeProjectionGeneration;
     // A watcher event can overlap user-triggered refreshes; serialize native
     // versions so a later directory replacement never races an earlier one.
     final update = _nativeProjectionQueue.then((_) async {
-      if (!mounted || generation != _nativeProjectionGeneration) return;
+      if (!mounted ||
+          generation != _nativeProjectionGeneration ||
+          (accept != null && !accept())) {
+        return;
+      }
       final children = _workspaceFiles.prepareExplorerDirectoryRefresh(
         rawChildren,
         snapshot,
@@ -183,6 +270,34 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
     return handle;
   }
 
+  // Overflow recovery does not request another Git scan. Keep the existing
+  // rows visible and re-read only directories that are already loaded.
+  Future<void> _reconcileAllLoadedGitBadges() async {
+    final generation = _nativeProjectionGeneration;
+    final directories = _childrenByDirectory.keys.toList(growable: false)
+      ..sort(_compareDirectoryDepth);
+    bool isCurrent() => mounted && generation == _nativeProjectionGeneration;
+    try {
+      for (final path in directories) {
+        if (!isCurrent()) return;
+        if (!_childrenByDirectory.containsKey(path)) continue;
+        await _refreshDirectory(
+          path,
+          refreshGitStatus: false,
+          refreshQuickOpen: false,
+          deferTreeRebuild: true,
+        );
+      }
+    } finally {
+      if (isCurrent()) _publishPendingTreeStructure();
+    }
+  }
+
+  void _forgetRemovedDirectory(String path) {
+    _directoryReadRevisions.remove(path);
+    _gitBadgeQueue.remove(path);
+  }
+
   void _applyNativeProjectionDelta(
     native.WorkspaceExplorerProjectionDelta delta,
   ) {
@@ -196,6 +311,11 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
     if (!structural && delta.changedDirectories.isEmpty) return;
 
     _projectionIndex.apply(delta);
+    for (final path in delta.removedDirectoryPaths) {
+      if (!_childrenByDirectory.containsKey(path)) {
+        _forgetRemovedDirectory(path);
+      }
+    }
     _entryProjectionRevision += 1;
     if (structural) {
       // Native includes the root on the first projection, even for an
@@ -218,6 +338,8 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
     if (bumpGeneration) {
       _nativeProjectionGeneration += 1;
       _directoryReadBatch.clear();
+      _directoryReadRevisions.clear();
+      _gitBadgeQueue.clear();
       _cancelBatchedTreeRebuild();
       _publishedTreeStructureRevision = _treeStructureRevision;
       _gitSnapshotRefresh.clear();
@@ -259,7 +381,15 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
   }
 
   void _applyProjection(native.WorkspaceExplorerTreeProjection projection) {
+    final previousDirectories = _childrenByDirectory.keys.toList(
+      growable: false,
+    );
     _projectionIndex.replace(projection);
+    for (final path in previousDirectories) {
+      if (!_childrenByDirectory.containsKey(path)) {
+        _forgetRemovedDirectory(path);
+      }
+    }
     _hasProjection = true;
     _treeStructureRevision += 1;
     _entryProjectionRevision += 1;

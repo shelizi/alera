@@ -1,49 +1,38 @@
-//! Bounded event-driven Git status invalidation. The notify callback never
-//! reads Git or touches GPUI. A one-item channel coalesces bursts; callers
-//! schedule a single asynchronous Git snapshot via GitRefreshGate.
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+//! One bounded native event source for Git and workspace file changes.
+//! Callbacks never read the filesystem or touch GPUI. Separate debounce
+//! lanes keep filename/content invalidation independent of Git scans.
+use notify::event::{AccessKind, AccessMode, ModifyKind};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::{Component, Path, PathBuf};
-use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::time::{Duration, Instant};
 
 const QUIET_PERIOD: Duration = Duration::from_millis(250);
 const MAX_DELAY: Duration = Duration::from_millis(1400);
+const FILE_QUIET_PERIOD: Duration = Duration::from_millis(120);
+const FILE_MAX_DELAY: Duration = Duration::from_millis(750);
 
-/// The status snapshot and Graph history have different invalidation costs.
-/// File edits refresh Source Control; ref/HEAD metadata also refreshes Graph.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GitWatchInvalidation {
     pub status: bool,
     pub graph: bool,
+    /// Names, visibility, or directory structure may have changed.
+    pub files: bool,
+    /// Saved content matches may have changed.
+    pub contents: bool,
 }
 
 fn affects_graph_history(path: &Path) -> bool {
-    let first = path.components().next();
-    match first {
-        Some(Component::Normal(name)) => {
-            matches!(
-                name.to_string_lossy().as_ref(),
-                "HEAD" | "packed-refs" | "refs" | "logs" | "shallow" | "FETCH_HEAD"
-            )
-        }
+    match path.components().next() {
+        Some(Component::Normal(name)) => matches!(
+            name.to_string_lossy().as_ref(),
+            "HEAD" | "packed-refs" | "refs" | "logs" | "shallow" | "FETCH_HEAD"
+        ),
         _ => false,
     }
 }
 
-pub struct GitWatchService {
-    _watcher: RecommendedWatcher,
-    inbox: Receiver<()>,
-    graph_inbox: Receiver<()>,
-    pending_status: bool,
-    pending_graph: bool,
-    first_event: Option<Instant>,
-    last_event: Option<Instant>,
-    watched_root: PathBuf,
-}
-
 fn interesting_path(path: &Path) -> bool {
-    // Git status ignores build output and dependency caches in the normal
-    // workspace. Do not wake the renderer for those high-churn subtrees.
     !path.components().any(|c| match c {
         Component::Normal(name) => matches!(
             name.to_string_lossy().as_ref(),
@@ -53,91 +42,213 @@ fn interesting_path(path: &Path) -> bool {
     })
 }
 
+fn git_metadata(relative: &Path) -> bool {
+    !relative.components().next().is_some_and(|part| match part {
+        Component::Normal(name) => matches!(
+            name.to_string_lossy().as_ref(),
+            "objects" | "hooks" | "lfs" | "worktrees"
+        ),
+        _ => false,
+    })
+}
+
+fn affects_visibility(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name == ".gitignore" || name == ".ignore")
+        || path == Path::new("info/exclude")
+        || path == Path::new("config")
+        || path == Path::new("config.worktree")
+}
+
+fn classify_event(
+    event: Option<&Event>,
+    root: &Path,
+    gitdir: Option<&Path>,
+    common: Option<&Path>,
+) -> GitWatchInvalidation {
+    let git = gitdir.is_some();
+    let all = GitWatchInvalidation {
+        status: git,
+        graph: git,
+        files: true,
+        contents: true,
+    };
+    let Some(event) = event else {
+        return all;
+    };
+    if event.need_rescan() || event.paths.is_empty() {
+        return all;
+    }
+    let (structural, content) = match event.kind {
+        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Any => (true, true),
+        EventKind::Modify(ModifyKind::Data(_)) => (false, true),
+        EventKind::Modify(_) => (true, true),
+        EventKind::Access(AccessKind::Close(AccessMode::Write)) => (false, true),
+        _ => return GitWatchInvalidation::default(),
+    };
+    let mut changes = GitWatchInvalidation::default();
+    for path in &event.paths {
+        // Private worktree metadata takes precedence over the shared Git dir.
+        let metadata = gitdir
+            .and_then(|dir| path.strip_prefix(dir).ok())
+            .or_else(|| common.and_then(|dir| path.strip_prefix(dir).ok()));
+        if let Some(relative) = metadata {
+            if !git_metadata(relative) {
+                continue;
+            }
+            changes.status = git;
+            changes.graph |= affects_graph_history(relative);
+            if affects_visibility(relative) {
+                changes.files = true;
+                changes.contents = true;
+            }
+            continue;
+        }
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        if relative.as_os_str().is_empty() {
+            return all;
+        }
+        if !interesting_path(relative) {
+            continue;
+        }
+        if relative
+            .components()
+            .any(|c| matches!(c, Component::Normal(name) if name == ".git"))
+        {
+            // A linked worktree's .git pointer or a nested Git metadata
+            // change can affect ignore rules and repository identity.
+            if relative == Path::new(".git") {
+                return all;
+            }
+            continue;
+        }
+        changes.status |= git;
+        changes.files |= structural || affects_visibility(relative);
+        changes.contents |= content;
+    }
+    changes
+}
+
+struct DebouncedSignal {
+    inbox: Receiver<()>,
+    first: Option<Instant>,
+    last: Option<Instant>,
+}
+impl DebouncedSignal {
+    fn channel() -> (SyncSender<()>, Self) {
+        let (tx, inbox) = sync_channel(1);
+        (
+            tx,
+            Self {
+                inbox,
+                first: None,
+                last: None,
+            },
+        )
+    }
+
+    fn poll(&mut self, now: Instant, quiet: Duration, max: Duration) -> bool {
+        if self.inbox.try_iter().next().is_some() {
+            self.first.get_or_insert(now);
+            self.last = Some(now);
+        }
+        if let (Some(first), Some(last)) = (self.first, self.last) {
+            if now.saturating_duration_since(last) >= quiet
+                || now.saturating_duration_since(first) >= max
+            {
+                self.first = None;
+                self.last = None;
+                return true;
+            }
+        }
+        false
+    }
+}
+
+pub struct GitWatchService {
+    _watcher: RecommendedWatcher,
+    status: DebouncedSignal,
+    graph: DebouncedSignal,
+    files: DebouncedSignal,
+    contents: DebouncedSignal,
+    watched_root: PathBuf,
+}
+
 impl GitWatchService {
     pub fn start(workspace: &Path) -> Result<Self, String> {
         let root = dunce::canonicalize(workspace).map_err(|e| e.to_string())?;
-        let repo = git2::Repository::discover(&root).map_err(|e| e.to_string())?;
-        let workdir = dunce::canonicalize(repo.workdir().ok_or("Bare Git repository")?)
-            .map_err(|e| e.to_string())?;
-        if workdir != root {
-            return Err("Watchers require an exact worktree root".into());
+        if !root.is_dir() {
+            return Err("Workspace is not a directory".into());
         }
-        let gitdir = dunce::canonicalize(repo.path()).map_err(|e| e.to_string())?;
-        let common_dir = dunce::canonicalize(repo.commondir()).map_err(|e| e.to_string())?;
-        let (tx, inbox) = sync_channel(1);
-        let (graph_tx, graph_inbox) = sync_channel(1);
+        // Plain folders (or subdirectories of a repository) still need file
+        // and search updates. Only exact checkout roots own Git invalidation.
+        let dirs = git2::Repository::discover(&root).ok().and_then(|repo| {
+            let workdir = dunce::canonicalize(repo.workdir()?).ok()?;
+            if workdir != root {
+                return None;
+            }
+            Some((
+                dunce::canonicalize(repo.path()).ok()?,
+                dunce::canonicalize(repo.commondir()).ok()?,
+            ))
+        });
+        let (gitdir, common) = dirs.map_or((None, None), |(g, c)| (Some(g), Some(c)));
+        let (status_tx, status) = DebouncedSignal::channel();
+        let (graph_tx, graph) = DebouncedSignal::channel();
+        let (files_tx, files) = DebouncedSignal::channel();
+        let (contents_tx, contents) = DebouncedSignal::channel();
         let event_root = root.clone();
         let event_gitdir = gitdir.clone();
-        let event_common = common_dir.clone();
-        let mut watcher =
-            notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
-                if let Ok(event) = result {
-                    if matches!(
-                        event.kind,
-                        EventKind::Create(_)
-                            | EventKind::Modify(_)
-                            | EventKind::Remove(_)
-                            | EventKind::Any
-                    ) && (event.paths.is_empty()
-                        || event.paths.iter().any(|path| {
-                            let relative = path
-                                .strip_prefix(&event_common)
-                                .or_else(|_| path.strip_prefix(&event_gitdir))
-                                .or_else(|_| path.strip_prefix(&event_root))
-                                .unwrap_or(path);
-                            interesting_path(relative)
-                        }))
-                    {
-                        let _ = tx.try_send(());
-                        if event.paths.is_empty()
-                            || event.paths.iter().any(|path| {
-                                path.strip_prefix(&event_gitdir)
-                                    .ok()
-                                    .filter(|relative| affects_graph_history(relative))
-                                    .or_else(|| {
-                                        path.strip_prefix(&event_common)
-                                            .ok()
-                                            .filter(|relative| affects_graph_history(relative))
-                                    })
-                                    .or_else(|| {
-                                        path.strip_prefix(&event_root)
-                                            .ok()
-                                            .and_then(|relative| relative.strip_prefix(".git").ok())
-                                            .filter(|relative| affects_graph_history(relative))
-                                    })
-                                    .is_some()
-                            })
-                        {
-                            let _ = graph_tx.try_send(());
-                        }
-                    }
-                }
-            })
-            .map_err(|e| format!("Git filesystem watcher unavailable: {e}"))?;
+        let event_common = common.clone();
+        let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
+            let changes = classify_event(
+                result.as_ref().ok(),
+                &event_root,
+                event_gitdir.as_deref(),
+                event_common.as_deref(),
+            );
+            if changes.status {
+                let _ = status_tx.try_send(());
+            }
+            if changes.graph {
+                let _ = graph_tx.try_send(());
+            }
+            if changes.files {
+                let _ = files_tx.try_send(());
+            }
+            if changes.contents {
+                let _ = contents_tx.try_send(());
+            }
+        })
+        .map_err(|e| format!("Workspace filesystem watcher unavailable: {e}"))?;
         watcher
             .watch(&root, RecursiveMode::Recursive)
-            .map_err(|e| format!("Cannot watch worktree: {e}"))?;
-        // In linked worktrees, refs live under the common .git directory,
-        // not under .git/worktrees/<name>; watching only repo.path() misses
-        // branch/tag changes performed by other worktrees.
-        if !common_dir.starts_with(&root) {
+            .map_err(|e| format!("Cannot watch workspace: {e}"))?;
+        // Shared branch refs live outside a linked checkout. Exclude the
+        // unrelated worktree metadata and object churn in classify_event.
+        if let Some(common_dir) = common.as_ref().filter(|dir| !dir.starts_with(&root)) {
             watcher
-                .watch(&common_dir, RecursiveMode::Recursive)
+                .watch(common_dir, RecursiveMode::Recursive)
                 .map_err(|e| format!("Cannot watch common Git refs: {e}"))?;
         }
-        if !gitdir.starts_with(&root) && !gitdir.starts_with(&common_dir) {
+        if let Some(private) = gitdir.as_ref().filter(|dir| {
+            !dir.starts_with(&root)
+                && !common
+                    .as_ref()
+                    .is_some_and(|common| dir.starts_with(common))
+        }) {
             watcher
-                .watch(&gitdir, RecursiveMode::Recursive)
+                .watch(private, RecursiveMode::Recursive)
                 .map_err(|e| format!("Cannot watch Git worktree metadata: {e}"))?;
         }
         Ok(Self {
             _watcher: watcher,
-            inbox,
-            graph_inbox,
-            pending_status: false,
-            pending_graph: false,
-            first_event: None,
-            last_event: None,
+            status,
+            graph,
+            files,
+            contents,
             watched_root: root,
         })
     }
@@ -146,49 +257,12 @@ impl GitWatchService {
         &self.watched_root
     }
 
-    /// Polling is cheap and never touches Git. Debounce short bursts and cap
-    /// starvation when events arrive continuously.
     pub fn poll(&mut self, now: Instant) -> GitWatchInvalidation {
-        let mut changed = false;
-        loop {
-            match self.inbox.try_recv() {
-                Ok(()) => changed = true,
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-            }
-        }
-        if changed {
-            self.pending_status = true;
-        }
-        let mut graph_changed = false;
-        loop {
-            match self.graph_inbox.try_recv() {
-                Ok(()) => graph_changed = true,
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-            }
-        }
-        if graph_changed {
-            self.pending_graph = true;
-        }
-        if changed || graph_changed {
-            self.first_event.get_or_insert(now);
-            self.last_event = Some(now);
-        }
-        match (self.first_event, self.last_event) {
-            (Some(first), Some(last))
-                if now.duration_since(last) >= QUIET_PERIOD
-                    || now.duration_since(first) >= MAX_DELAY =>
-            {
-                self.first_event = None;
-                self.last_event = None;
-                let result = GitWatchInvalidation {
-                    status: self.pending_status,
-                    graph: self.pending_graph,
-                };
-                self.pending_status = false;
-                self.pending_graph = false;
-                result
-            }
-            _ => GitWatchInvalidation::default(),
+        GitWatchInvalidation {
+            status: self.status.poll(now, QUIET_PERIOD, MAX_DELAY),
+            graph: self.graph.poll(now, QUIET_PERIOD, MAX_DELAY),
+            files: self.files.poll(now, FILE_QUIET_PERIOD, FILE_MAX_DELAY),
+            contents: self.contents.poll(now, FILE_QUIET_PERIOD, FILE_MAX_DELAY),
         }
     }
 }
@@ -196,6 +270,109 @@ impl GitWatchService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn separates_content_edits_from_structure_and_git_metadata() {
+        use notify::event::{CreateKind, DataChange, RenameMode};
+        let root = Path::new("/repo");
+        let git = root.join(".git");
+        let classify = |event: &Event| classify_event(Some(event), root, Some(&git), Some(&git));
+        let edit = Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Content)))
+            .add_path(root.join("src/main.rs"));
+        assert_eq!(
+            classify(&edit),
+            GitWatchInvalidation {
+                status: true,
+                contents: true,
+                ..Default::default()
+            }
+        );
+        let rename = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+            .add_path(root.join("old.rs"))
+            .add_path(root.join("new.rs"));
+        assert_eq!(
+            classify(&rename),
+            GitWatchInvalidation {
+                status: true,
+                files: true,
+                contents: true,
+                graph: false
+            }
+        );
+        let ignore = Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Content)))
+            .add_path(root.join(".gitignore"));
+        assert!(classify(&ignore).files);
+        let git_ref =
+            Event::new(EventKind::Create(CreateKind::File)).add_path(git.join("refs/heads/new"));
+        assert_eq!(
+            classify(&git_ref),
+            GitWatchInvalidation {
+                status: true,
+                graph: true,
+                ..Default::default()
+            }
+        );
+        let object = Event::new(EventKind::Create(CreateKind::File))
+            .add_path(git.join("objects/pack/a.pack"));
+        assert_eq!(classify(&object), GitWatchInvalidation::default());
+        let read = Event::new(EventKind::Access(AccessKind::Close(AccessMode::Read)))
+            .add_path(root.join("src/main.rs"));
+        assert_eq!(classify(&read), GitWatchInvalidation::default());
+        assert_eq!(
+            classify_event(None, root, Some(&git), Some(&git)),
+            GitWatchInvalidation {
+                status: true,
+                graph: true,
+                files: true,
+                contents: true
+            }
+        );
+    }
+
+    #[test]
+    fn ordinary_folder_watcher_observes_external_file_creation() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let mut watcher = GitWatchService::start(&root).unwrap();
+        std::fs::write(root.join("new.txt"), "hello").unwrap();
+        let mut observed = GitWatchInvalidation::default();
+        for _ in 0..35 {
+            std::thread::sleep(Duration::from_millis(70));
+            let result = watcher.poll(Instant::now());
+            observed.files |= result.files;
+            observed.contents |= result.contents;
+            assert!(!result.status && !result.graph);
+            if observed.files && observed.contents {
+                break;
+            }
+        }
+        assert!(observed.files && observed.contents);
+    }
+
+    #[test]
+    fn continuous_file_events_have_a_bounded_deadline() {
+        let (tx, mut signal) = DebouncedSignal::channel();
+        let now = Instant::now();
+        for i in 0..8 {
+            let _ = tx.try_send(());
+            assert!(!signal.poll(
+                now + Duration::from_millis(i * 100),
+                FILE_QUIET_PERIOD,
+                FILE_MAX_DELAY
+            ));
+        }
+        let _ = tx.try_send(());
+        assert!(signal.poll(
+            now + Duration::from_millis(800),
+            FILE_QUIET_PERIOD,
+            FILE_MAX_DELAY
+        ));
+        assert!(!signal.poll(
+            now + Duration::from_millis(801),
+            FILE_QUIET_PERIOD,
+            FILE_MAX_DELAY
+        ));
+    }
+
     #[test]
     fn skips_high_churn_build_paths() {
         assert!(!interesting_path(Path::new("repo/node_modules/pkg/a.js")));

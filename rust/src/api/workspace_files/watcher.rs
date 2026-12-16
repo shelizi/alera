@@ -174,6 +174,20 @@ impl Drop for WatcherSession {
     }
 }
 
+fn explorer_read_only_event(event: &notify::Event) -> bool {
+    use notify::event::{AccessKind, AccessMode};
+    !event.need_rescan()
+        && !event.paths.is_empty()
+        && matches!(
+            event.kind,
+            notify::EventKind::Access(
+                AccessKind::Read
+                    | AccessKind::Open(AccessMode::Read | AccessMode::Execute)
+                    | AccessKind::Close(AccessMode::Read | AccessMode::Execute)
+            )
+        )
+}
+
 fn record_quick_open_event(
     journal: &alera_core::workspace_files::QuickOpenWatchJournal,
     result: &notify::Result<notify::Event>,
@@ -209,7 +223,12 @@ pub(super) fn start_workspace_explorer_watcher(
     let sink = Arc::new(Mutex::new(None));
     let quick_open_journal = alera_core::workspace_files::QuickOpenWatchJournal::new(root.clone());
     let callback_journal = quick_open_journal.clone();
-    let mut watcher = notify::recommended_watcher(move |result| {
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        // Search itself reads files. Do not feed read-only notifications
+        // back into Explorer or live text search, particularly on Linux.
+        if result.as_ref().is_ok_and(explorer_read_only_event) {
+            return;
+        }
         // Record before batching/transport so a concurrent index build
         // cannot consume the notification before its journal revision.
         record_quick_open_event(&callback_journal, &result);
@@ -473,6 +492,25 @@ mod tests {
     use notify::{Event, EventKind};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn read_only_events_do_not_trigger_a_search_feedback_loop() {
+        use notify::event::{AccessKind, AccessMode};
+        let path = PathBuf::from("src/main.rs");
+        for kind in [
+            AccessKind::Read,
+            AccessKind::Open(AccessMode::Read),
+            AccessKind::Close(AccessMode::Read),
+        ] {
+            let event = Event::new(EventKind::Access(kind)).add_path(path.clone());
+            assert!(explorer_read_only_event(&event));
+        }
+        let write = Event::new(EventKind::Access(AccessKind::Close(AccessMode::Write)))
+            .add_path(path.clone());
+        assert!(!explorer_read_only_event(&write));
+        let unknown = Event::new(EventKind::Access(AccessKind::Read));
+        assert!(!explorer_read_only_event(&unknown));
+    }
 
     fn batch_from_events(
         root: &Path,

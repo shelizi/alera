@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_change_observer.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename_search.dart';
@@ -354,6 +355,16 @@ class _WorkspaceDirectoryBrowserScreenState
   bool _requiresFullRefresh = false;
   bool _pendingPanelRefresh = false;
   bool _panelRefreshScheduled = false;
+  late final _changeObserver = MobileWorkspaceChangeObserver(onChanged: _onHostFilesChanged);
+
+  void _onHostFilesChanged() {
+    if (!mounted) return;
+    _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+    setState(() {
+      _verified = false;
+      _pendingPanelRefresh = true;
+    });
+  }
 
   @override
   void didUpdateWidget(covariant WorkspaceDirectoryBrowserScreen oldWidget) {
@@ -379,6 +390,7 @@ class _WorkspaceDirectoryBrowserScreenState
 
   @override
   void dispose() {
+    _changeObserver.dispose();
     _generation++;
     _nameFilterTimer?.cancel();
     _dropFilenameSearch();
@@ -668,6 +680,8 @@ class _WorkspaceDirectoryBrowserScreenState
       if (!mounted) return;
       final path = await showWorkspaceFilePickerSheet(
         context,
+        watchClient: client,
+        workspaceId: widget.workspaceId,
         start: () => client.startWorkspaceQuickOpen(widget.workspaceId),
         search: (session, query) =>
             client.searchWorkspaceQuickOpen(session, query, limit: 100),
@@ -697,6 +711,7 @@ class _WorkspaceDirectoryBrowserScreenState
               workspaceId: widget.workspaceId,
             ),
             cursorClient: client.supportsWorkspaceContentCursor ? client : null,
+            changeSource: client,
             readForReplace: (path) => loadWorkspaceTextPreview(
               (offset, length) => client.readWorkspaceFile(
                 workspaceId: widget.workspaceId,
@@ -2544,10 +2559,13 @@ class _WorkspaceDirectoryBrowserScreenState
     await _openFile(path);
   }
 
-  Future<void> _loadProjectSearch({required bool reset, bool fresh = false}) async {
+  Future<void> _loadProjectSearch({required bool reset, bool fresh = false,
+      bool retainVisible = false}) async {
     final generation = reset ? ++_generation : _generation;
     final query = _searchQuery;
     final hidden = _showHidden;
+    final retain = reset && retainVisible && identical(_source, _currentSource());
+    final retainedOffset = retain && _scroll.hasClients ? _scroll.offset : 0.0;
     bool active() => mounted && generation == _generation &&
         query == _searchQuery && hidden == _showHidden;
     setState(() {
@@ -2561,14 +2579,14 @@ class _WorkspaceDirectoryBrowserScreenState
         _thumbnails = null;
         _source = _currentSource();
         _filenamePreview = fresh ? const [] : _cachedFilenames(query, _source);
-        _items = [];
+        if (!retain) _items = [];
         _selectedPaths.clear();
         _selecting = false;
         _verified = false;
         _hasMore = false;
       }
     });
-    if (reset) _restoreScroll(generation, 0);
+    if (reset && !retain) _restoreScroll(generation, 0);
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
@@ -2605,11 +2623,12 @@ class _WorkspaceDirectoryBrowserScreenState
       }
       if (!current()) return;
       setState(() {
-        _items = [..._items, ...page];
-        _verified = true;
+        _items = reset ? [...page] : [..._items, ...page];
+        _verified = !_pendingPanelRefresh;
         _hasMore = more;
         if (_items.isNotEmpty || !_hasMore) _filenamePreview = const [];
       });
+      if (retain) _restoreScroll(generation, retainedOffset);
     } on Object catch (error, trace) {
       _logger.warning('Workspace filename search failed', error, trace);
       if (active()) {
@@ -2638,14 +2657,14 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   Future<void> _load({required bool reset, bool fallbackToRoot = false,
-      bool freshFilenameSearch = false}) async {
+      bool freshFilenameSearch = false, bool retainVisible = false}) async {
     if (!_placesReady || _nameFilterPending ||
         (!reset && (_loading || _searchPageLoading || !_verified || !_hasMore))) {
       return;
     }
     if (_projectSearchActive) {
       if (_validFilenameQuery(_searchQuery)) {
-        await _loadProjectSearch(reset: reset, fresh: freshFilenameSearch);
+        await _loadProjectSearch(reset: reset, fresh: freshFilenameSearch, retainVisible: retainVisible);
       }
       return;
     }
@@ -2659,8 +2678,9 @@ class _WorkspaceDirectoryBrowserScreenState
     final requestedView = _view;
     final cacheAllowed = _usesDefaultCache;
     final previous = reset && cacheAllowed ? _cache.directory(scope, current) : null;
-    final restoreOffset = previous?.offset ?? 0.0;
-    final desiredCount = previous?.entries.length ?? 0;
+    final retain = reset && retainVisible && current != null && identical(_source, current);
+    final restoreOffset = retain && _scroll.hasClients ? _scroll.offset : previous?.offset ?? 0.0;
+    final desiredCount = retain ? _items.length.clamp(0, MobileWorkspaceBrowseCache.maxDirectoryEntries) : previous?.entries.length ?? 0;
     final items = reset ? <MobileWorkspaceDirectoryEntry>[] : [..._items];
     final paths = {for (final entry in items) entry.relativePath};
     var offset = reset ? 0 : _nextOffset;
@@ -2674,12 +2694,12 @@ class _WorkspaceDirectoryBrowserScreenState
         _selectedPaths.clear();
         _verified = false;
         _source = current;
-        _items = previous == null ? [] : [...previous.entries];
+        if (!retain) _items = previous == null ? [] : [...previous.entries];
         _nextOffset = 0;
         _hasMore = false;
       }
     });
-    if (reset) _restoreScroll(generation, restoreOffset);
+    if (reset && !retain) _restoreScroll(generation, restoreOffset);
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
@@ -2739,7 +2759,7 @@ class _WorkspaceDirectoryBrowserScreenState
       setState(() {
         _source = client;
         _items = items;
-        _verified = true;
+        _verified = !_pendingPanelRefresh;
         _nextOffset = offset;
         _hasMore = more;
       });
@@ -2763,7 +2783,7 @@ class _WorkspaceDirectoryBrowserScreenState
       if (currentRequest()) {
         setState(() {
           if (reset) {
-            _items = [];
+            if (!retain) _items = [];
             _verified = false;
           }
           _error = error.toString();
@@ -3467,17 +3487,17 @@ class _WorkspaceDirectoryBrowserScreenState
   @override
   Widget build(BuildContext context) {
     if (_pendingPanelRefresh && !_panelRefreshScheduled &&
-        _placesReady && !_loading && !_copyBusy && !_pasteDialogOpen &&
+        _placesReady && !_loading && !_searchPageLoading && !_nameFilterPending && !_copyBusy && !_pasteDialogOpen && !_showingActions &&
         WorkspacePanelScope.routeIsCurrent(context)) {
       _panelRefreshScheduled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _panelRefreshScheduled = false;
-        if (!mounted || !_pendingPanelRefresh || _loading || _copyBusy ||
+        if (!mounted || !_pendingPanelRefresh || _loading || _searchPageLoading || _nameFilterPending || _copyBusy ||
             _showingActions || _pasteDialogOpen || !WorkspacePanelScope.routeIsCurrent(context)) {
           return;
         }
         _pendingPanelRefresh = false;
-        unawaited(_load(reset: true));
+        unawaited(_load(reset: true, freshFilenameSearch: true, retainVisible: true));
       });
     }
     final connectionProvider = hostConnectionControllerProvider(widget.hostId);
@@ -3485,6 +3505,8 @@ class _WorkspaceDirectoryBrowserScreenState
     final client = connection is AsyncData && !connection.isLoading
         ? connection.value
         : null;
+    _changeObserver.bind(client, widget.workspaceId,
+      active: WorkspacePanelScope.watchIsCurrent(context));
     ref.listen(connectionProvider, (previous, next) {
       if (!_placesReady) return;
       final nextClient = next is AsyncData && !next.isLoading

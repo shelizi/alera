@@ -28,6 +28,8 @@ Future<void> openMobileWorkspaceFiles(
   }
   final path = await showWorkspaceFilePickerSheet(
     context,
+    watchClient: client,
+    workspaceId: workspace.id,
     start: () => client.startWorkspaceQuickOpen(workspace.id),
     search: (session, query) =>
         client.searchWorkspaceQuickOpen(session, query, limit: 150),

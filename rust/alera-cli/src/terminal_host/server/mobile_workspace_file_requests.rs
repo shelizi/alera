@@ -98,6 +98,8 @@ mod mobile_workspace_filename_cursor;
 mod mobile_workspace_content_options;
 #[path = "mobile_workspace_content_index.rs"]
 mod mobile_workspace_content_index;
+#[path = "mobile_workspace_watch.rs"]
+mod mobile_workspace_watch;
 
 pub(super) fn note_workspace_content_change(root: &Path, event: Option<&notify::Event>) {
     mobile_workspace_git_status_preview::note_event(root, event);
@@ -109,6 +111,29 @@ static MOBILE_CONTENT_SEARCH_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::
 // Serialize mobile Git writes across devices, including linked worktrees.
 static MOBILE_GIT_WRITE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Successful writes with an explicitly resolved workspace scope only.
+/// Reviews, reads, session-only requests and failed writes do not emit.
+fn changed_mobile_workspace(
+    operation: MobileWorkspaceFileOperation,
+    payload: &Value,
+    result: &HostResult<Value>,
+) -> Option<String> {
+    use MobileWorkspaceFileOperation::*;
+    if result.is_err() || !matches!(operation,
+        WorkspaceDirectoryCreate | WorkspaceFileCreate | WorkspaceFileWrite |
+        WorkspaceFileRename | WorkspaceFileMove | WorkspaceFileTrash |
+        WorkspaceTrashRestore | WorkspaceGitStage | WorkspaceGitStageBatch |
+        WorkspaceGitCommit | WorkspaceGitSync | WorkspaceGitStashSave |
+        WorkspaceGitStashApply | WorkspaceGitStashDrop | WorkspaceGitStashPop |
+        WorkspaceGitDiscard | WorkspaceGitIgnore | WorkspaceGitBranchMutate |
+        WorkspaceGitCheckoutApply | WorkspaceGitIntegrate
+    ) {
+        return None;
+    }
+    payload.get("workspaceId").and_then(Value::as_str)
+        .filter(|id| !id.is_empty()).map(str::to_owned)
+}
+
 impl ServerActor {
     pub(super) fn start_mobile_workspace_file_request(
         &self,
@@ -118,6 +143,10 @@ impl ServerActor {
         request_type: &str,
         payload: &Value,
     ) -> HostResult<()> {
+        let watch_reservation = if operation == MobileWorkspaceFileOperation::WorkspaceWatchStart {
+            self.require_auth(client_id)?;
+            Some(mobile_workspace_watch::reserve(client_id, require_string_key(payload, "watchId")?)?)
+        } else { None };
         let runtime_store = self.runtime_store.clone();
         let runtime_dir = self.runtime_dir.clone();
         let payload = payload.clone();
@@ -133,12 +162,15 @@ impl ServerActor {
                     runtime_dir,
                     operation,
                     &payload,
+                    inbox.clone(),
+                    watch_reservation,
                 )
                 .await;
                 let _ = inbox.send(ServerCommand::MobileWorkspaceFileFinished {
                     client_id,
                     request_id,
                     operation,
+                    changed_workspace: changed_mobile_workspace(operation, &payload, &result),
                     result,
                 });
             },
@@ -166,6 +198,28 @@ impl ServerActor {
         }
     }
 
+    pub(super) fn handle_mobile_workspace_watch_changed(&self, root: &Path, generation: uuid::Uuid) {
+        let Some((subscribers, failed)) = mobile_workspace_watch::notice(root, generation) else { return; };
+        for (owner, workspace) in subscribers {
+            if self.require_auth(owner).is_ok() {
+                let _ = self.try_client_write(owner, crate::terminal_host::protocol::event(
+                    "workspaceFilesChanged",
+                    json!({ "workspaceId": workspace, "watchStopped": failed }),
+                ));
+            }
+        }
+    }
+
+    pub(super) fn stop_mobile_workspace_watch(&self, client_id: u64, payload: &Value) -> HostResult<Value> {
+        self.require_auth(client_id)?;
+        let id = require_string_key(payload, "watchId")?;
+        if uuid::Uuid::parse_str(&id).is_err() {
+            return Err(HostError::format("Invalid workspace watchId"));
+        }
+        mobile_workspace_watch::stop(client_id, &id);
+        Ok(json!({}))
+    }
+
     pub(super) fn stop_mobile_workspace_quick_open(&self, payload: &Value) -> HostResult<Value> {
         let session_id = require_string_key(payload, "sessionId")?;
         stop_workspace_quick_open_session(WorkspaceQuickOpenSession {
@@ -184,6 +238,7 @@ impl ServerActor {
     }
 
     pub(super) fn disconnect_mobile_workspace_content(&self, client_id: u64) {
+        mobile_workspace_watch::disconnect(client_id);
         mobile_workspace_content_cursor::disconnect(client_id);
         mobile_workspace_filename_cursor::registry().disconnect(client_id);
         mobile_workspace_git_archive::disconnect(client_id);
@@ -211,6 +266,8 @@ async fn handle_mobile_workspace_file_request(
     runtime_dir: PathBuf,
     operation: MobileWorkspaceFileOperation,
     payload: &Value,
+    inbox: tokio::sync::mpsc::UnboundedSender<ServerCommand>,
+    watch_reservation: Option<mobile_workspace_watch::Reservation>,
 ) -> HostResult<Value> {
     let _git_write = if matches!(operation, MobileWorkspaceFileOperation::WorkspaceGitStage |
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitCommit |
@@ -225,6 +282,18 @@ async fn handle_mobile_workspace_file_request(
     } else { None };
     let _preview_write = _git_write.as_ref().map(|_| mobile_workspace_git_status_preview::WriteGuard::new());
     match operation {
+        MobileWorkspaceFileOperation::WorkspaceWatchStart => {
+            if payload.get("cwd").is_some() || payload.get("path").is_some() {
+                return Err(HostError::format("Workspace watch accepts only a registered workspaceId"));
+            }
+            let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
+            let roots = known_workspace_paths(&runtime_store).await?;
+            let reservation = watch_reservation.ok_or_else(|| HostError::state("Workspace watch start unavailable"))?;
+            spawn_blocking_workspace("Workspace file watch", move || {
+                let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+                mobile_workspace_watch::start(&reservation, &workspace.id, root.canonical_path().to_path_buf(), inbox)
+            }).await
+        }
         MobileWorkspaceFileOperation::QuickOpenStart => {
             let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
             let root = mobile_workspace_file_root(&runtime_store, payload, &workspace).await?;
@@ -538,6 +607,12 @@ fn cleanup_orphaned_workspace_file_result(
     operation: MobileWorkspaceFileOperation,
     result: &HostResult<Value>,
 ) {
+    if operation == MobileWorkspaceFileOperation::WorkspaceWatchStart {
+        if let Some(id) = result.as_ref().ok().and_then(|value| value["watchId"].as_str()) {
+            mobile_workspace_watch::stop(client_id, id);
+        }
+        return;
+    }
     if operation == MobileWorkspaceFileOperation::WorkspaceUploadStart {
         if let Some(id) = result.as_ref().ok().and_then(|value| value["uploadId"].as_str()) {
             mobile_workspace_upload::release(client_id, id);
@@ -2881,6 +2956,24 @@ mod tests {
     use serde_json::json;
     use std::collections::HashMap;
     use std::path::Path;
+
+    #[test]
+    fn mobile_write_notifications_require_success_and_explicit_scope() {
+        use MobileWorkspaceFileOperation::*;
+        use super::changed_mobile_workspace;
+        let payload = json!({ "workspaceId": "workspace-1" });
+        let ok = Ok(json!({}));
+        assert_eq!(changed_mobile_workspace(WorkspaceFileWrite, &payload, &ok).as_deref(), Some("workspace-1"));
+        assert_eq!(changed_mobile_workspace(WorkspaceGitStageBatch, &payload, &ok).as_deref(), Some("workspace-1"));
+        for operation in [WorkspaceDirectoryList, WorkspaceFileRead, WorkspaceContentNext,
+            WorkspaceGitStatus, WorkspaceGitDiscardReview, WorkspaceUploadChunk] {
+            assert!(changed_mobile_workspace(operation, &payload, &ok).is_none());
+        }
+        assert!(changed_mobile_workspace(WorkspaceFileCreate, &json!({}), &ok).is_none());
+        assert!(changed_mobile_workspace(WorkspaceFileCreate, &json!({ "workspaceId": "" }), &ok).is_none());
+        let failed = Err(super::HostError::state("failed"));
+        assert!(changed_mobile_workspace(WorkspaceFileWrite, &payload, &failed).is_none());
+    }
 
     #[tokio::test]
     async fn mobile_git_status_root_candidates_use_path_only_and_preserve_active_filter() {

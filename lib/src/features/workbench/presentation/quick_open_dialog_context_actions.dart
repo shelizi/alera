@@ -7,7 +7,7 @@ extension _QuickOpenContextActions on _QuickOpenDialogState {
     if (!mounted) return;
     final workspace = ref.read(workbenchControllerProvider).activeWorkspace;
     if (workspace == null || workspace.path != workspacePath) return;
-    _updateQuery(_queryController.text);
+    _updateQuery(_queryController.text, preserveResults: true);
   }
 
   void _selectQuickOpenContextTarget(int index) {

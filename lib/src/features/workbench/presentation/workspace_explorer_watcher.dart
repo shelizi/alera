@@ -54,7 +54,6 @@ enum WorkspaceExplorerWatchSearchRefresh { none, deferred, incremental, full }
 /// Classify once per batch. An empty/root hint always requires full
 /// reconciliation. Otherwise a relevant prompt change takes priority over
 /// deferred ordinary-file changes; excluded paths never trigger refresh.
-@visibleForTesting
 WorkspaceExplorerWatchSearchRefresh workspaceExplorerWatchSearchRefresh({
   required List<String> changedRelativePaths,
   required List<String>? deferredQuickOpenPaths,
@@ -286,7 +285,7 @@ extension _WorkspaceExplorerWatcher on _WorkspaceExplorerState {
         workspacePath == widget.workspace.path;
     bool isCurrent() =>
         projectionIsCurrent() && generation == _watcherGeneration;
-    await _refreshGitStatusSnapshot();
+    final gitRefresh = _refreshGitStatusSnapshot();
     if (!isCurrent()) return;
     try {
       for (final relativePath in relativePaths) {
@@ -297,6 +296,7 @@ extension _WorkspaceExplorerWatcher on _WorkspaceExplorerState {
           refreshGitStatus: false,
           refreshQuickOpen: false,
           deferTreeRebuild: true,
+          pendingGitRefresh: gitRefresh,
         );
       }
     } finally {

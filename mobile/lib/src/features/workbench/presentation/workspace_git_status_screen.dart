@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart'
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_change_selection.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_change_observer.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_list_projection.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_switch.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
@@ -49,6 +50,13 @@ class _WorkspaceGitStatusScreenState
   bool _confirmingIgnore = false;
   bool _pendingPanelRefresh = false;
   bool _panelRefreshScheduled = false;
+  late final _changeObserver = MobileWorkspaceChangeObserver(onChanged: _onHostFilesChanged);
+
+  void _onHostFilesChanged() {
+    if (!mounted) return;
+    _readCache.invalidate(_cacheKey);
+    setState(() => _pendingPanelRefresh = true);
+  }
 
   @override
   void didUpdateWidget(covariant WorkspaceGitStatusScreen oldWidget) {
@@ -79,6 +87,7 @@ class _WorkspaceGitStatusScreenState
   bool get _busy =>
       _mutating ||
       _refreshing ||
+      _pendingPanelRefresh ||
       !_statusReady ||
       !identical(
         _displaySource,
@@ -87,6 +96,7 @@ class _WorkspaceGitStatusScreenState
 
   @override
   void dispose() {
+    _changeObserver.dispose();
     _filter.dispose();
     super.dispose();
   }
@@ -163,7 +173,10 @@ class _WorkspaceGitStatusScreenState
     final generation = ++_readGeneration;
     _statusReady = false;
     final future = _fetchStatus(generation, initial: initial);
-    future.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    void wakePending() {
+      if (mounted && generation == _readGeneration && _pendingPanelRefresh) setState(() {});
+    }
+    future.then<void>((_) => wakePending(), onError: (Object _, StackTrace _) => wakePending());
     return future;
   }
 
@@ -954,12 +967,12 @@ class _WorkspaceGitStatusScreenState
   @override
   Widget build(BuildContext context) {
     if (_pendingPanelRefresh && !_panelRefreshScheduled &&
-        !_busy && !_confirmingBatch && !_confirmingIgnore &&
+        !_mutating && !_refreshing && _statusReady && !_confirmingBatch && !_confirmingIgnore &&
         WorkspacePanelScope.routeIsCurrent(context)) {
       _panelRefreshScheduled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _panelRefreshScheduled = false;
-        if (!mounted || !_pendingPanelRefresh || _busy ||
+        if (!mounted || !_pendingPanelRefresh || _mutating || _refreshing || !_statusReady ||
             _confirmingBatch || _confirmingIgnore ||
             !WorkspacePanelScope.routeIsCurrent(context)) {
           return;
@@ -972,6 +985,8 @@ class _WorkspaceGitStatusScreenState
         .watch(hostConnectionControllerProvider(widget.hostId))
         .asData
         ?.value;
+    _changeObserver.bind(source, widget.workspaceId,
+      active: WorkspacePanelScope.watchIsCurrent(context));
     final canDiffArea =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))

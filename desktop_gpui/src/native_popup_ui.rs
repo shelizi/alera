@@ -1565,7 +1565,7 @@ impl Workbench {
     }
 
     pub(super) fn native_branch_choices(&self) -> Vec<String> {
-        if self.git_snapshot.is_none() || self.git_loading { return Vec::new(); }
+        if self.git_snapshot.is_none() || self.git_loading || !self.git_metadata_queue.ready() { return Vec::new(); }
         let current = self.git_snapshot.as_ref().map(|snapshot| snapshot.branch.as_str());
         let favorites = &self.git_history_options.favorites;
         let mut branches = self.git_local_branches.clone();
