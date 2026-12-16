@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter/material.dart';
 
@@ -24,7 +25,8 @@ class _WorkspaceNestedGitRemoteTagScreenState
     extends State<WorkspaceNestedGitRemoteTagScreen> {
   Timer? _guard;
   List<String> _remotes = const [];
-  String? _remote, _error, _notice;
+  String? _remote, _error;
+  Widget? _notice;
   String _query = '';
   final _searchController = TextEditingController();
   MobileNestedRemoteTagCatalog? _catalog;
@@ -64,7 +66,7 @@ class _WorkspaceNestedGitRemoteTagScreenState
   Future<void> _load({
     bool initial = false,
     String? remote,
-    String? notice,
+    Widget? notice,
   }) async {
     if (!_current || _busy || _confirming) return;
     setState(() {
@@ -164,23 +166,44 @@ class _WorkspaceNestedGitRemoteTagScreenState
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text('Confirm ${_label(selection.action)}?'),
+          title: Text(
+            mobileText(context, 'Confirm {action}?', {
+              'action': mobileText(context, _label(selection.action)),
+            }),
+          ),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('/${selection.catalog.anchor.scope.gitRoot}'),
-              Text('Remote: ${selection.catalog.remote}'),
+              Text(
+                mobileText(context, 'Remote: {name}', {
+                  'name': selection.catalog.remote,
+                }),
+              ),
               const SizedBox(height: 8),
               Text(
                 deleting
-                    ? 'Delete only the reviewed remote tag. The local tag, if present, is retained.'
+                    ? mobileText(
+                        context,
+                        'Delete only the reviewed remote tag. The local tag, if present, is retained.',
+                      )
                     : pushing
-                    ? 'Create the exact remote tag. Existing remote tags are never overwritten.'
-                    : 'Fetch exact tag objects and create missing local tags only. Branches and existing tags are preserved.',
+                    ? mobileText(
+                        context,
+                        'Create the exact remote tag. Existing remote tags are never overwritten.',
+                      )
+                    : mobileText(
+                        context,
+                        'Fetch exact tag objects and create missing local tags only. Branches and existing tags are preserved.',
+                      ),
               ),
-              Text('${selection.changes.length} tag changes'),
+              Text(
+                mobileText(context, '{count} tag changes', {
+                  'count': selection.changes.length,
+                }),
+              ),
               for (final change in selection.changes) ...[
                 const Divider(),
                 Text(
@@ -197,7 +220,7 @@ class _WorkspaceNestedGitRemoteTagScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               key: const ValueKey('nested-remote-tag-confirm'),
@@ -208,7 +231,11 @@ class _WorkspaceNestedGitRemoteTagScreenState
                     )
                   : null,
               onPressed: () => Navigator.pop(context, true),
-              child: Text(deleting ? 'Delete remote tag' : 'Apply'),
+              child: Text(
+                deleting
+                    ? mobileText(context, 'Delete remote tag')
+                    : mobileText(context, 'Apply'),
+              ),
             ),
           ],
         ),
@@ -245,7 +272,14 @@ class _WorkspaceNestedGitRemoteTagScreenState
       }
     }
     if (applied && _current) {
-      await _load(notice: '${_label(selection.action)} completed.');
+      await _load(
+        notice: Builder(
+          builder: (context) => MobileText(
+            '{action} completed.',
+            values: {'action': mobileText(context, _label(selection.action))},
+          ),
+        ),
+      );
     }
   }
 
@@ -268,12 +302,12 @@ class _WorkspaceNestedGitRemoteTagScreenState
   ) {
     final local = row.local, remote = row.remote;
     final status = row.matches
-        ? 'Same object'
+        ? mobileText(context, 'Same object')
         : local == null
-        ? 'Remote only'
+        ? mobileText(context, 'Remote only')
         : remote == null
-        ? 'Local only'
-        : 'Different objects (no overwrite)';
+        ? mobileText(context, 'Local only')
+        : mobileText(context, 'Different objects (no overwrite)');
     return Card(
       key: ValueKey('nested-remote-tag-row-${row.name}'),
       child: Padding(
@@ -285,12 +319,12 @@ class _WorkspaceNestedGitRemoteTagScreenState
             Text(status),
             if (local != null)
               SelectableText(
-                'Local: ${local.oid}',
+                mobileText(context, 'Local: {name}', {'name': local.oid}),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             if (remote != null)
               SelectableText(
-                'Remote: ${remote.oid}',
+                mobileText(context, 'Remote: {name}', {'name': remote.oid}),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             Wrap(
@@ -306,7 +340,7 @@ class _WorkspaceNestedGitRemoteTagScreenState
                             row,
                           )
                         : null,
-                    child: const Text('Fetch'),
+                    child: const MobileText('Fetch'),
                   ),
                 if (catalog.canPush(row))
                   OutlinedButton(
@@ -318,7 +352,7 @@ class _WorkspaceNestedGitRemoteTagScreenState
                             row,
                           )
                         : null,
-                    child: const Text('Push'),
+                    child: const MobileText('Push'),
                   ),
                 if (catalog.canDelete(row))
                   TextButton(
@@ -333,7 +367,7 @@ class _WorkspaceNestedGitRemoteTagScreenState
                             row,
                           )
                         : null,
-                    child: const Text('Delete remote'),
+                    child: const MobileText('Delete remote'),
                   ),
               ],
             ),
@@ -361,11 +395,11 @@ class _WorkspaceNestedGitRemoteTagScreenState
       canPop: !_applying,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Remote tags'),
+          title: const MobileText('Remote tags'),
           actions: [
             IconButton(
               key: const ValueKey('nested-remote-tag-refresh'),
-              tooltip: 'Refresh remote tags',
+              tooltip: mobileText(context, 'Refresh remote tags'),
               onPressed: _current && !_busy && !_confirming ? _load : null,
               icon: const Icon(Icons.refresh),
             ),
@@ -374,7 +408,7 @@ class _WorkspaceNestedGitRemoteTagScreenState
         body: SafeArea(
           child: !_current
               ? const Center(
-                  child: Text(
+                  child: MobileText(
                     'Repository scope changed. Return to Source Control.',
                   ),
                 )
@@ -395,7 +429,9 @@ class _WorkspaceNestedGitRemoteTagScreenState
                                 key: const ValueKey('nested-remote-tag-remote'),
                                 isExpanded: true,
                                 value: _remote,
-                                hint: const Text('Select configured remote'),
+                                hint: const MobileText(
+                                  'Select configured remote',
+                                ),
                                 items: _remotes
                                     .map(
                                       (remote) => DropdownMenuItem(
@@ -413,16 +449,22 @@ class _WorkspaceNestedGitRemoteTagScreenState
                                       }
                                     : null,
                               ),
-                              if (_notice != null) Text(_notice!),
-                              if (_error != null) Text(_error!),
+                              ?_notice,
+                              if (_error != null) MobileText(_error!),
                               if (_remotes.isEmpty && !_busy && _error == null)
-                                const Text('No supported configured remotes.'),
+                                const MobileText(
+                                  'No supported configured remotes.',
+                                ),
                               if (catalog != null) ...[
                                 Text(
-                                  '${catalog.rows.length} local or remote tags',
+                                  mobileText(
+                                    context,
+                                    '{count} local or remote tags',
+                                    {'count': catalog.rows.length},
+                                  ),
                                 ),
                                 if (!catalog.canMutate || !widget.allowWrites)
-                                  const Text(
+                                  const MobileText(
                                     'Tag writes unavailable in this Git state.',
                                   ),
                                 FilledButton.icon(
@@ -438,10 +480,14 @@ class _WorkspaceNestedGitRemoteTagScreenState
                                       : null,
                                   icon: const Icon(Icons.download_outlined),
                                   label: Text(
-                                    'Fetch missing tags (${catalog.fetchable.length})',
+                                    mobileText(
+                                      context,
+                                      'Fetch missing tags ({count})',
+                                      {'count': catalog.fetchable.length},
+                                    ),
                                   ),
                                 ),
-                                const Text(
+                                const MobileText(
                                   'Different objects with the same tag name are never overwritten.',
                                 ),
                                 TextField(
@@ -450,9 +496,12 @@ class _WorkspaceNestedGitRemoteTagScreenState
                                   ),
                                   controller: _searchController,
                                   enabled: !_busy,
-                                  decoration: const InputDecoration(
-                                    prefixIcon: Icon(Icons.search),
-                                    hintText: 'Search tag or OID',
+                                  decoration: InputDecoration(
+                                    prefixIcon: const Icon(Icons.search),
+                                    hintText: mobileText(
+                                      context,
+                                      'Search tag or OID',
+                                    ),
                                   ),
                                   onChanged: (value) =>
                                       setState(() => _query = value),
@@ -460,7 +509,7 @@ class _WorkspaceNestedGitRemoteTagScreenState
                                 if (rows.isEmpty)
                                   const Padding(
                                     padding: EdgeInsets.all(12),
-                                    child: Text('No matching tags'),
+                                    child: MobileText('No matching tags'),
                                   ),
                               ],
                             ],

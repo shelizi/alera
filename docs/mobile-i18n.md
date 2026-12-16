@@ -67,4 +67,11 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - The branch test client now declares its lack of committed AI review support. At 320 logical pixels and 1.25 text scaling the file count overflowed by 40 pixels. Placing the count below the filter fixed the overflow at the original test size.
 - All 194 tests across 12 suites passed. Targeted Dart analysis passed for 13 files.
 
-Remaining work includes the full branch manager, nested Git operations beyond conflict editing, other editor dialogs and device acceptance.
+## Tenth slice: branch management and nested Git
+
+- Localized branch management, nested history and comparison, remote synchronization, local and remote tags, and stash actions. Branch names, object IDs, paths, and user messages retain their original values.
+- Added 261 templates for a total of 2084. The four revision kinds have individual diff labels covered by literal catalog checks.
+- At 320 logical pixels and 1.25 text scaling, changing locale preserves the stash query and both selected entries, including a filtered entry. The fake client receives no mutation before confirmation and then receives the two reviewed object IDs.
+- All 159 tests across eight suites passed. Targeted analysis passed for nine Dart files.
+
+Remaining work includes nested repository scope, staging, recovery, integration, file revisions, additional editor dialogs and device acceptance.

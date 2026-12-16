@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_preview_screen.dart';
 import 'package:flutter/material.dart';
@@ -27,7 +28,8 @@ class _WorkspaceNestedGitStashScreenState
   MobileNestedGitStashCatalog? _catalog;
   Timer? _guard;
   bool _retired = false, _busy = false, _interacting = false, _applying = false;
-  String? _error, _notice;
+  String? _error;
+  Widget? _notice;
   String _query = '';
   final Set<String> _selected = {};
   bool _selecting = false;
@@ -92,7 +94,9 @@ class _WorkspaceNestedGitStashScreenState
       setState(() {
         if (_selectionToken != null && _selectionToken != catalog.token) {
           if (_selected.isNotEmpty && !keepNotice) {
-            _notice = 'Stash catalog changed. Selection cleared; review again.';
+            _notice = const MobileText(
+              'Stash catalog changed. Selection cleared; review again.',
+            );
           }
           _selected.clear();
           _selecting = false;
@@ -157,27 +161,29 @@ class _WorkspaceNestedGitStashScreenState
               utf8.encode(text).length <= 512 &&
               !text.runes.any((r) => r < 32 || (r >= 127 && r <= 159));
           return AlertDialog(
-            title: const Text('Save tracked stash'),
+            title: const MobileText('Save tracked stash'),
             content: TextField(
               key: const ValueKey('nested-stash-description'),
               autofocus: true,
               decoration: InputDecoration(
-                labelText: 'Description (optional)',
-                errorText: valid ? null : 'Use at most 512 bytes.',
+                labelText: mobileText(context, 'Description (optional)'),
+                errorText: valid
+                    ? null
+                    : mobileText(context, 'Use at most 512 bytes.'),
               ),
               onChanged: (value) => setDialogState(() => text = value),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 key: const ValueKey('nested-stash-description-next'),
                 onPressed: valid
                     ? () => Navigator.pop(dialogContext, text)
                     : null,
-                child: const Text('Review'),
+                child: const MobileText('Review'),
               ),
             ],
           );
@@ -253,19 +259,31 @@ class _WorkspaceNestedGitStashScreenState
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text('Review ${_label(action)}'),
+          title: Text(
+            mobileText(context, 'Review {action}', {
+              'action': mobileText(context, _label(action)),
+            }),
+          ),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('/${catalog.scope.gitRoot}'),
-              Text('Branch: ${catalog.scope.branch}'),
+              Text(
+                mobileText(context, 'Branch: {name}', {
+                  'name': catalog.scope.branch,
+                }),
+              ),
               if (item != null) ...[
                 Text(item.message),
                 SelectableText(item.oid),
               ],
               if (batch.isNotEmpty) ...[
-                Text('${selection.batch.length} selected stashes'),
+                Text(
+                  mobileText(context, '{count} selected stashes', {
+                    'count': selection.batch.length,
+                  }),
+                ),
                 for (final row in selection.batch) ...[
                   const SizedBox(height: 8),
                   Text(row.message),
@@ -274,16 +292,20 @@ class _WorkspaceNestedGitStashScreenState
               ],
               if (message != null && message.isNotEmpty) Text(message),
               const SizedBox(height: 8),
-              Text(_detail(action)),
+              MobileText(_detail(action)),
               const SizedBox(height: 8),
-              Text('Reviewed paths (${review.paths.length})'),
+              Text(
+                mobileText(context, 'Reviewed paths ({count})', {
+                  'count': review.paths.length,
+                }),
+              ),
               for (final path in review.paths) Text(path),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               key: const ValueKey('nested-stash-confirm'),
@@ -299,8 +321,8 @@ class _WorkspaceNestedGitStashScreenState
               child: Text(
                 action == MobileNestedGitStashAction.drop ||
                         action == MobileNestedGitStashAction.dropBatch
-                    ? 'Drop'
-                    : 'Confirm',
+                    ? mobileText(context, 'Drop')
+                    : mobileText(context, 'Confirm'),
               ),
             ),
           ],
@@ -320,8 +342,16 @@ class _WorkspaceNestedGitStashScreenState
         _selected.clear();
         _selecting = false;
         _notice = action == MobileNestedGitStashAction.dropBatch
-            ? 'Dropped ${selection.batch.length} selected stashes.'
-            : '${_label(action)} completed.';
+            ? MobileText(
+                'Dropped {count} selected stashes.',
+                values: {'count': selection.batch.length},
+              )
+            : Builder(
+                builder: (context) => MobileText(
+                  '{action} completed.',
+                  values: {'action': mobileText(context, _label(action))},
+                ),
+              );
       });
     } on Object {
       if (_current) {
@@ -387,12 +417,14 @@ class _WorkspaceNestedGitStashScreenState
       canPop: !_applying,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Nested stashes'),
+          title: const MobileText('Nested stashes'),
           actions: [
             if (_batchSupported)
               IconButton(
                 key: const ValueKey('nested-stash-select-mode'),
-                tooltip: _selecting ? 'Clear selection' : 'Select stashes',
+                tooltip: _selecting
+                    ? mobileText(context, 'Clear selection')
+                    : mobileText(context, 'Select stashes'),
                 icon: Icon(_selecting ? Icons.close : Icons.checklist),
                 onPressed: batchAllowed
                     ? () => setState(() {
@@ -403,7 +435,7 @@ class _WorkspaceNestedGitStashScreenState
               ),
             IconButton(
               key: const ValueKey('nested-stash-refresh'),
-              tooltip: 'Refresh stashes',
+              tooltip: mobileText(context, 'Refresh stashes'),
               onPressed: _current && !_busy ? _load : null,
               icon: const Icon(Icons.refresh),
             ),
@@ -412,7 +444,7 @@ class _WorkspaceNestedGitStashScreenState
         body: SafeArea(
           child: !_current
               ? const Center(
-                  child: Text(
+                  child: MobileText(
                     'Repository scope changed. Return to Source Control.',
                   ),
                 )
@@ -420,7 +452,7 @@ class _WorkspaceNestedGitStashScreenState
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Text(_error!),
+                    child: MobileText(_error!),
                   ),
                 )
               : catalog == null
@@ -439,25 +471,28 @@ class _WorkspaceNestedGitStashScreenState
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            '${catalog.scope.branch} · ${catalog.items.length} stashes',
+                            mobileText(context, '{branch} · {count} stashes', {
+                              'branch': catalog.scope.branch,
+                              'count': catalog.items.length,
+                            }),
                           ),
                           if (catalog.state.truncated)
-                            const Text(
+                            const MobileText(
                               'List limited to 100. Use desktop for changes.',
                             ),
                           if (catalog.state.operationInProgress)
-                            const Text(
+                            const MobileText(
                               'Resolve current Git operation on desktop.',
                             ),
                           if (catalog.state.trackedChanges && !_selecting)
-                            const Text(
+                            const MobileText(
                               'Tracked changes present. Apply and Pop require a clean tracked working tree.',
                             ),
                           if (!_selecting)
                             FilledButton.icon(
                               key: const ValueKey('nested-stash-save'),
                               icon: const Icon(Icons.inventory_2_outlined),
-                              label: const Text('Save tracked stash'),
+                              label: const MobileText('Save tracked stash'),
                               onPressed:
                                   _eligible(
                                     catalog,
@@ -472,9 +507,12 @@ class _WorkspaceNestedGitStashScreenState
                           TextField(
                             key: const ValueKey('nested-stash-search'),
                             enabled: !_busy,
-                            decoration: const InputDecoration(
-                              prefixIcon: Icon(Icons.search),
-                              hintText: 'Search description or OID',
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(Icons.search),
+                              hintText: mobileText(
+                                context,
+                                'Search description or OID',
+                              ),
                             ),
                             onChanged: (value) =>
                                 setState(() => _query = value),
@@ -484,7 +522,14 @@ class _WorkspaceNestedGitStashScreenState
                               children: [
                                 Expanded(
                                   child: Text(
-                                    '${_selected.length} / $maxNestedStashBatch selected',
+                                    mobileText(
+                                      context,
+                                      '{count} / {limit} selected',
+                                      {
+                                        'count': _selected.length,
+                                        'limit': maxNestedStashBatch,
+                                      },
+                                    ),
                                     key: const ValueKey(
                                       'nested-stash-selected-count',
                                     ),
@@ -509,7 +554,7 @@ class _WorkspaceNestedGitStashScreenState
                                           ),
                                         )
                                       : null,
-                                  child: const Text('Select visible'),
+                                  child: const MobileText('Select visible'),
                                 ),
                               ],
                             ),
@@ -523,7 +568,7 @@ class _WorkspaceNestedGitStashScreenState
                                     )
                                   : null,
                               icon: const Icon(Icons.delete_outline),
-                              label: const Text('Review selected drop'),
+                              label: const MobileText('Review selected drop'),
                             ),
                           ],
                         ],
@@ -533,11 +578,13 @@ class _WorkspaceNestedGitStashScreenState
                     if (_notice != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(_notice!),
+                        child: _notice!,
                       ),
                     Expanded(
                       child: rows.isEmpty
-                          ? const Center(child: Text('No matching stashes'))
+                          ? const Center(
+                              child: MobileText('No matching stashes'),
+                            )
                           : ListView.builder(
                               itemCount: rows.length,
                               itemBuilder: (context, index) {
@@ -576,7 +623,10 @@ class _WorkspaceNestedGitStashScreenState
                                   subtitle: Text(
                                     item.trackedOnly
                                         ? item.oid.substring(0, 12)
-                                        : 'Contains untracked files · use desktop',
+                                        : mobileText(
+                                            context,
+                                            'Contains untracked files · use desktop',
+                                          ),
                                   ),
                                   onTap: !_busy && item.trackedOnly
                                       ? () => _preview(catalog, item)
@@ -589,7 +639,10 @@ class _WorkspaceNestedGitStashScreenState
                                           key: ValueKey(
                                             'nested-stash-actions-${item.oid}',
                                           ),
-                                          tooltip: 'Stash actions',
+                                          tooltip: mobileText(
+                                            context,
+                                            'Stash actions',
+                                          ),
                                           enabled:
                                               !_busy &&
                                               widget.allowWrites &&
@@ -615,7 +668,9 @@ class _WorkspaceNestedGitStashScreenState
                                                   action,
                                                   item: item,
                                                 ),
-                                                child: Text(_label(action)),
+                                                child: MobileText(
+                                                  _label(action),
+                                                ),
                                               ),
                                           ],
                                         ),

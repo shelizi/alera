@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_remote_tag_screen.dart';
@@ -160,7 +161,7 @@ class _WorkspaceNestedGitTagScreenState
             message: annotated ? message : null,
           );
           return AlertDialog(
-            title: const Text('Create local tag'),
+            title: const MobileText('Create local tag'),
             scrollable: true,
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -170,15 +171,15 @@ class _WorkspaceNestedGitTagScreenState
                 TextField(
                   key: const ValueKey('nested-tag-name'),
                   decoration: InputDecoration(
-                    labelText: 'Tag name',
+                    labelText: mobileText(context, 'Tag name'),
                     errorText: name.isNotEmpty && !validNestedGitTagName(name)
-                        ? 'Invalid tag name'
+                        ? mobileText(context, 'Invalid tag name')
                         : null,
                   ),
                   onChanged: (value) => setDialogState(() => name = value),
                 ),
                 const SizedBox(height: 8),
-                const Text('Commit (recent history)'),
+                const MobileText('Commit (recent history)'),
                 DropdownButton<MobileNestedGitCommit>(
                   key: const ValueKey('nested-tag-commit'),
                   isExpanded: true,
@@ -202,15 +203,15 @@ class _WorkspaceNestedGitTagScreenState
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   key: const ValueKey('nested-tag-annotated'),
-                  title: const Text('Annotated tag'),
+                  title: const MobileText('Annotated tag'),
                   value: annotated,
                   onChanged: (value) => setDialogState(() => annotated = value),
                 ),
                 if (annotated)
                   TextField(
                     key: const ValueKey('nested-tag-message'),
-                    decoration: const InputDecoration(
-                      labelText: 'Annotation (required)',
+                    decoration: InputDecoration(
+                      labelText: mobileText(context, 'Annotation (required)'),
                     ),
                     minLines: 2,
                     maxLines: 4,
@@ -221,14 +222,14 @@ class _WorkspaceNestedGitTagScreenState
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 key: const ValueKey('nested-tag-create-review'),
                 onPressed: selection != null
                     ? () => Navigator.pop(dialogContext, selection)
                     : null,
-                child: const Text('Review'),
+                child: const MobileText('Review'),
               ),
             ],
           );
@@ -270,7 +271,11 @@ class _WorkspaceNestedGitTagScreenState
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(creating ? 'Create local tag?' : 'Delete local tag?'),
+          title: Text(
+            creating
+                ? mobileText(context, 'Create local tag?')
+                : mobileText(context, 'Delete local tag?'),
+          ),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -281,32 +286,38 @@ class _WorkspaceNestedGitTagScreenState
                 selection.name,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
-              const Text('Commit OID'),
+              const MobileText('Commit OID'),
               SelectableText(selection.commitOid),
               if (selection.tagOid != null) ...[
-                const Text('Tag object OID'),
+                const MobileText('Tag object OID'),
                 SelectableText(selection.tagOid!),
               ],
               if (creating) ...[
                 Text(
                   selection.message == null
-                      ? 'Lightweight tag'
-                      : 'Annotated tag',
+                      ? mobileText(context, 'Lightweight tag')
+                      : mobileText(context, 'Annotated tag'),
                 ),
                 if (selection.message != null) Text(selection.message!),
               ],
               const SizedBox(height: 8),
               Text(
                 creating
-                    ? 'Create only this local tag. Existing tags, HEAD, staged changes and working files are preserved.'
-                    : 'Delete only this local tag. The commit and working files remain. No remote tag is deleted.',
+                    ? mobileText(
+                        context,
+                        'Create only this local tag. Existing tags, HEAD, staged changes and working files are preserved.',
+                      )
+                    : mobileText(
+                        context,
+                        'Delete only this local tag. The commit and working files remain. No remote tag is deleted.',
+                      ),
               ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               key: const ValueKey('nested-tag-confirm'),
@@ -317,7 +328,11 @@ class _WorkspaceNestedGitTagScreenState
                       foregroundColor: Theme.of(context).colorScheme.onError,
                     ),
               onPressed: () => Navigator.pop(context, true),
-              child: Text(creating ? 'Create' : 'Delete'),
+              child: Text(
+                creating
+                    ? mobileText(context, 'Create')
+                    : mobileText(context, 'Delete'),
+              ),
             ),
           ],
         ),
@@ -375,7 +390,7 @@ class _WorkspaceNestedGitTagScreenState
       canPop: !_applying,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Git tags'),
+          title: const MobileText('Git tags'),
           actions: [
             if (catalog != null && widget.client.supportsNestedGitRemoteTags)
               TextButton(
@@ -383,11 +398,11 @@ class _WorkspaceNestedGitTagScreenState
                 onPressed: _current && !_busy
                     ? () => _openRemoteTags(catalog)
                     : null,
-                child: const Text('Remote'),
+                child: const MobileText('Remote'),
               ),
             IconButton(
               key: const ValueKey('nested-tag-refresh'),
-              tooltip: 'Refresh tags',
+              tooltip: mobileText(context, 'Refresh tags'),
               onPressed: _current && !_busy ? _load : null,
               icon: const Icon(Icons.refresh),
             ),
@@ -396,7 +411,7 @@ class _WorkspaceNestedGitTagScreenState
         body: SafeArea(
           child: !_current
               ? const Center(
-                  child: Text(
+                  child: MobileText(
                     'Repository scope changed. Return to Source Control.',
                   ),
                 )
@@ -404,7 +419,7 @@ class _WorkspaceNestedGitTagScreenState
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Text(_error!),
+                    child: MobileText(_error!),
                   ),
                 )
               : catalog == null
@@ -423,16 +438,32 @@ class _WorkspaceNestedGitTagScreenState
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            '${catalog.items.length} local tags · HEAD ${catalog.anchor.scope.localBranches!.headOid!.substring(0, 8)}',
+                            mobileText(
+                              context,
+                              '{count} local tags · HEAD {id}',
+                              {
+                                'count': catalog.items.length,
+                                'id': catalog
+                                    .anchor
+                                    .scope
+                                    .localBranches!
+                                    .headOid!
+                                    .substring(0, 8),
+                              },
+                            ),
                           ),
                           if (catalog.truncated || catalog.omitted > 0)
                             Text(
-                              'Some tags are omitted or truncated (${catalog.omitted} omitted). Use desktop for mutations.',
+                              mobileText(
+                                context,
+                                'Some tags are omitted or truncated ({count} omitted). Use desktop for mutations.',
+                                {'count': catalog.omitted},
+                              ),
                             ),
                           if (!catalog.canMutate &&
                               !catalog.truncated &&
                               catalog.omitted == 0)
-                            const Text(
+                            const MobileText(
                               'Tag changes unavailable in this Git state.',
                             ),
                           FilledButton.icon(
@@ -441,14 +472,17 @@ class _WorkspaceNestedGitTagScreenState
                                 ? () => _mutate(catalog)
                                 : null,
                             icon: const Icon(Icons.add),
-                            label: const Text('Create tag'),
+                            label: const MobileText('Create tag'),
                           ),
                           TextField(
                             key: const ValueKey('nested-tag-search'),
                             enabled: !_busy,
-                            decoration: const InputDecoration(
-                              prefixIcon: Icon(Icons.search),
-                              hintText: 'Search tag or OID',
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(Icons.search),
+                              hintText: mobileText(
+                                context,
+                                'Search tag or OID',
+                              ),
                             ),
                             onChanged: (value) =>
                                 setState(() => _query = value),
@@ -460,11 +494,11 @@ class _WorkspaceNestedGitTagScreenState
                     if (_notice != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(_notice!),
+                        child: MobileText(_notice!),
                       ),
                     Expanded(
                       child: rows.isEmpty
-                          ? const Center(child: Text('No matching tags'))
+                          ? const Center(child: MobileText('No matching tags'))
                           : ListView.builder(
                               itemCount: rows.length,
                               itemBuilder: (context, index) {
@@ -478,7 +512,7 @@ class _WorkspaceNestedGitTagScreenState
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   subtitle: Text(
-                                    '${tag.annotated ? 'Annotated' : 'Lightweight'} · ${tag.commitOid.substring(0, 12)}\n${tag.summary}',
+                                    '${tag.annotated ? mobileText(context, 'Annotated') : mobileText(context, 'Lightweight')} · ${tag.commitOid.substring(0, 12)}\n${tag.summary}',
                                     maxLines: 3,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -489,7 +523,10 @@ class _WorkspaceNestedGitTagScreenState
                                     key: ValueKey(
                                       'nested-tag-delete-${tag.name}',
                                     ),
-                                    tooltip: 'Delete local tag',
+                                    tooltip: mobileText(
+                                      context,
+                                      'Delete local tag',
+                                    ),
                                     onPressed: _writable
                                         ? () => _mutate(catalog, tag: tag)
                                         : null,

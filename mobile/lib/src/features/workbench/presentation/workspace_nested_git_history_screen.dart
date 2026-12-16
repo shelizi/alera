@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_file_screen.dart';
@@ -126,11 +127,11 @@ class _WorkspaceNestedGitHistoryScreenState
     final chosen = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('File history / blame'),
+        title: const MobileText('File history / blame'),
         content: TextField(
           key: const ValueKey('nested-file-history-path'),
-          decoration: const InputDecoration(
-            labelText: 'Repository-relative file path',
+          decoration: InputDecoration(
+            labelText: mobileText(context, 'Repository-relative file path'),
             hintText: 'src/file.dart',
           ),
           autocorrect: false,
@@ -140,11 +141,11 @@ class _WorkspaceNestedGitHistoryScreenState
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, path),
-            child: const Text('Open file'),
+            child: const MobileText('Open file'),
           ),
         ],
       ),
@@ -154,7 +155,7 @@ class _WorkspaceNestedGitHistoryScreenState
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Enter a safe repository-relative file path.'),
+          content: MobileText('Enter a safe repository-relative file path.'),
         ),
       );
       return;
@@ -183,7 +184,7 @@ class _WorkspaceNestedGitHistoryScreenState
       context: context,
       builder: (context) => _BranchComparisonPicker(
         branches: branches,
-        current: widget.scope.branch ?? 'Detached HEAD',
+        current: widget.scope.branch ?? mobileText(context, 'Detached HEAD'),
         truncated: widget.scope.localBranches!.truncated,
       ),
     );
@@ -207,12 +208,12 @@ class _WorkspaceNestedGitHistoryScreenState
     ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Git history'),
+        title: const MobileText('Git history'),
         actions: [
           if (_pages.isNotEmpty && widget.client.supportsNestedGitFileHistory)
             IconButton(
               key: const ValueKey('nested-file-history-open'),
-              tooltip: 'File history / blame',
+              tooltip: mobileText(context, 'File history / blame'),
               onPressed: _busy ? null : _openFileHistory,
               icon: const Icon(Icons.manage_search),
             ),
@@ -220,12 +221,12 @@ class _WorkspaceNestedGitHistoryScreenState
       ),
       body: SafeArea(
         child: !_current
-            ? const Center(child: Text(_retiredMessage))
+            ? const Center(child: MobileText(_retiredMessage))
             : _error != null
             ? Center(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Text(_error!),
+                  child: MobileText(_error!),
                 ),
               )
             : Column(
@@ -242,21 +243,30 @@ class _WorkspaceNestedGitHistoryScreenState
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          'History of ${widget.scope.branch ?? "Detached HEAD"}',
+                          mobileText(context, 'History of {branch}', {
+                            'branch':
+                                widget.scope.branch ??
+                                mobileText(context, "Detached HEAD"),
+                          }),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                         TextField(
                           key: const ValueKey('nested-history-search'),
-                          decoration: const InputDecoration(
-                            labelText: 'Search loaded commits',
-                            prefixIcon: Icon(Icons.search),
+                          decoration: InputDecoration(
+                            labelText: mobileText(
+                              context,
+                              'Search loaded commits',
+                            ),
+                            prefixIcon: const Icon(Icons.search),
                           ),
                           onChanged: (value) => setState(() => _query = value),
                         ),
                         if (_pages.isNotEmpty)
                           Text(
-                            '${_seen.length} commits loaded',
+                            mobileText(context, '{count} commits loaded', {
+                              'count': _seen.length,
+                            }),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                       ],
@@ -272,14 +282,14 @@ class _WorkspaceNestedGitHistoryScreenState
                         key: const ValueKey('nested-history-compare'),
                         onPressed: _busy ? null : _compare,
                         icon: const Icon(Icons.compare_arrows),
-                        label: const Text('Compare local branch'),
+                        label: const MobileText('Compare local branch'),
                       ),
                     ),
                   if (_busy) const LinearProgressIndicator(),
                   Expanded(
                     child: entries.isEmpty && !_busy
                         ? const Center(
-                            child: Text('No matching loaded commits.'),
+                            child: MobileText('No matching loaded commits.'),
                           )
                         : ListView.builder(
                             itemCount: entries.length,
@@ -290,14 +300,17 @@ class _WorkspaceNestedGitHistoryScreenState
                                 leading: const Icon(Icons.commit),
                                 title: Text(
                                   commit.summary.isEmpty
-                                      ? '(No commit message)'
+                                      ? mobileText(
+                                          context,
+                                          '(No commit message)',
+                                        )
                                       : commit.summary,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: Text(
                                   '${commit.oid.substring(0, 12)} · ${commit.author}'
-                                  '${commit.parentCount > 1 ? " · Merge" : ""}',
+                                  '${commit.parentCount > 1 ? " · ${mobileText(context, 'Merge')}" : ""}',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -317,7 +330,7 @@ class _WorkspaceNestedGitHistoryScreenState
                   if (_pages.isNotEmpty && _pages.last.truncated)
                     const Padding(
                       padding: EdgeInsets.all(12),
-                      child: Text('First 2,000 commits only.'),
+                      child: MobileText('First 2,000 commits only.'),
                     ),
                   if (_pages.isNotEmpty && _pages.last.nextOffset != null)
                     Padding(
@@ -325,7 +338,7 @@ class _WorkspaceNestedGitHistoryScreenState
                       child: OutlinedButton(
                         key: const ValueKey('nested-history-more'),
                         onPressed: _busy ? null : _more,
-                        child: const Text('Load more commits'),
+                        child: const MobileText('Load more commits'),
                       ),
                     ),
                 ],
@@ -357,7 +370,7 @@ class _BranchComparisonPickerState extends State<_BranchComparisonPicker> {
         .where((item) => item.name.toLowerCase().contains(_query.toLowerCase()))
         .toList(growable: false);
     return AlertDialog(
-      title: const Text('Compare local branch'),
+      title: const MobileText('Compare local branch'),
       content: SizedBox(
         width: 420,
         height: 300,
@@ -365,15 +378,20 @@ class _BranchComparisonPickerState extends State<_BranchComparisonPicker> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Base: ${widget.current} (HEAD)',
+              mobileText(context, 'Base: {name} (HEAD)', {
+                'name': widget.current,
+              }),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            const Text('Select target branch'),
-            if (widget.truncated) const Text('First 512 local branches only.'),
+            const MobileText('Select target branch'),
+            if (widget.truncated)
+              const MobileText('First 512 local branches only.'),
             TextField(
               key: const ValueKey('nested-compare-branch-search'),
-              decoration: const InputDecoration(labelText: 'Search branches'),
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Search branches'),
+              ),
               onChanged: (value) => setState(() => _query = value),
             ),
             Expanded(
@@ -401,7 +419,7 @@ class _BranchComparisonPickerState extends State<_BranchComparisonPicker> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
       ],
     );
@@ -500,27 +518,28 @@ class _NestedRevisionScreenState
         [];
     final compare =
         sel.kind == 'branch' || sel.kind == 'remote' || sel.kind == 'tag';
-    final base = sel.baseCommit?.substring(0, 12) ?? 'Empty tree';
+    final base =
+        sel.baseCommit?.substring(0, 12) ?? mobileText(context, 'Empty tree');
     return Scaffold(
       appBar: AppBar(
         title: Text(
           sel.kind == 'remote'
-              ? 'Remote branch comparison'
+              ? mobileText(context, 'Remote branch comparison')
               : compare
-              ? 'Branch comparison'
-              : 'Commit changes',
+              ? mobileText(context, 'Branch comparison')
+              : mobileText(context, 'Commit changes'),
         ),
       ),
       body: SafeArea(
         child: !_current
-            ? const Center(child: Text(_retiredMessage))
+            ? const Center(child: MobileText(_retiredMessage))
             : _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
             ? Center(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Text(_error!),
+                  child: MobileText(_error!),
                 ),
               )
             : Column(
@@ -537,36 +556,61 @@ class _NestedRevisionScreenState
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          'Base: ${compare ? "${sel.page.scope.branch ?? 'HEAD'} · " : ""}$base',
+                          mobileText(context, 'Base: {name}', {
+                            'name': compare
+                                ? '${sel.page.scope.branch ?? "HEAD"} · $base'
+                                : base,
+                          }),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          'Target: ${compare ? "${sel.targetBranch} · " : ""}${sel.targetCommit.substring(0, 12)}',
+                          mobileText(context, 'Target: {name}', {
+                            'name': compare
+                                ? '${sel.targetBranch} · ${sel.targetCommit.substring(0, 12)}'
+                                : sel.targetCommit.substring(0, 12),
+                          }),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
                           sel.kind == 'remote'
-                              ? 'HEAD → remote-tracking branch'
+                              ? mobileText(
+                                  context,
+                                  'HEAD → remote-tracking branch',
+                                )
                               : sel.kind == 'tag'
-                              ? 'HEAD → selected tag'
+                              ? mobileText(context, 'HEAD → selected tag')
                               : compare
-                              ? 'HEAD → selected branch'
-                              : 'Commit versus first parent (or empty tree)',
+                              ? mobileText(context, 'HEAD → selected branch')
+                              : mobileText(
+                                  context,
+                                  'Commit versus first parent (or empty tree)',
+                                ),
                         ),
-                        Text('${files?.items.length ?? 0} changed files'),
+                        Text(
+                          mobileText(context, '{count} changed files', {
+                            'count': files?.items.length ?? 0,
+                          }),
+                        ),
                         if (files?.truncated == true)
-                          const Text('First 200 eligible changes only.'),
+                          const MobileText('First 200 eligible changes only.'),
                         if ((files?.omitted ?? 0) > 0)
                           Text(
-                            '${files!.omitted} unsupported or protected paths omitted.',
+                            mobileText(
+                              context,
+                              '{count} unsupported or protected paths omitted.',
+                              {'count': files!.omitted},
+                            ),
                           ),
                         TextField(
                           key: const ValueKey('nested-revision-search'),
-                          decoration: const InputDecoration(
-                            labelText: 'Search changed files',
-                            prefixIcon: Icon(Icons.search),
+                          decoration: InputDecoration(
+                            labelText: mobileText(
+                              context,
+                              'Search changed files',
+                            ),
+                            prefixIcon: const Icon(Icons.search),
                           ),
                           onChanged: (value) => setState(() => _query = value),
                         ),
@@ -576,7 +620,7 @@ class _NestedRevisionScreenState
                   Expanded(
                     child: items.isEmpty
                         ? const Center(
-                            child: Text('No matching eligible changes.'),
+                            child: MobileText('No matching eligible changes.'),
                           )
                         : ListView.builder(
                             itemCount: items.length,
@@ -590,14 +634,17 @@ class _NestedRevisionScreenState
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                subtitle: Text(file.status),
+                                subtitle: MobileText(file.status),
                                 trailing:
                                     widget.client.supportsNestedGitFileHistory
                                     ? IconButton(
                                         key: ValueKey(
                                           'nested-revision-file-history-${file.path}',
                                         ),
-                                        tooltip: 'File history / blame',
+                                        tooltip: mobileText(
+                                          context,
+                                          'File history / blame',
+                                        ),
                                         icon: const Icon(Icons.history),
                                         onPressed: () {
                                           if (!_current ||
@@ -698,19 +745,27 @@ class _NestedRevisionPatchScreenState
     }
   }
 
+  String _diffLabel(BuildContext context) =>
+      switch (widget.files.selection.kind) {
+        'branch' => mobileText(context, 'branch diff'),
+        'remote' => mobileText(context, 'remote diff'),
+        'tag' => mobileText(context, 'tag diff'),
+        'commit' => mobileText(context, 'commit diff'),
+        final kind => '$kind diff',
+      };
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.path, overflow: TextOverflow.ellipsis)),
     body: SafeArea(
       child: !_current
-          ? const Center(child: Text(_retiredMessage))
+          ? const Center(child: MobileText(_retiredMessage))
           : _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Text(_error!),
+                child: MobileText(_error!),
               ),
             )
           : Column(
@@ -719,7 +774,7 @@ class _NestedRevisionPatchScreenState
                 Padding(
                   padding: const EdgeInsets.all(12),
                   child: Text(
-                    '/${widget.files.selection.page.scope.gitRoot} · ${widget.files.selection.kind} diff',
+                    '/${widget.files.selection.page.scope.gitRoot} · ${_diffLabel(context)}',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),

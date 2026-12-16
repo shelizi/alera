@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_history_screen.dart';
 import 'package:flutter/material.dart';
@@ -31,7 +32,7 @@ class _WorkspaceNestedGitRemoteScreenState
   bool _interacting = false;
   bool _retired = false;
   String? _error;
-  String? _notice;
+  Widget? _notice;
   String _query = '';
   String? _filter;
   Timer? _guard;
@@ -129,11 +130,15 @@ class _WorkspaceNestedGitRemoteScreenState
 
   String _status(MobileNestedGitRemoteCatalog catalog) =>
       switch (catalog.upstreamState) {
-        'tracking' => 'Upstream: ${catalog.upstreamName}',
-        'missing' => 'Upstream not fetched: ${catalog.upstreamName}',
-        'noUpstream' => 'No upstream configured',
-        'detached' => 'Detached HEAD',
-        _ => 'Unsupported upstream mapping',
+        'tracking' => mobileText(context, 'Upstream: {name}', {
+          'name': catalog.upstreamName,
+        }),
+        'missing' => mobileText(context, 'Upstream not fetched: {name}', {
+          'name': catalog.upstreamName,
+        }),
+        'noUpstream' => mobileText(context, 'No upstream configured'),
+        'detached' => mobileText(context, 'Detached HEAD'),
+        _ => mobileText(context, 'Unsupported upstream mapping'),
       };
 
   bool get _syncSupported =>
@@ -207,7 +212,7 @@ class _WorkspaceNestedGitRemoteScreenState
               )
               .toList();
           return AlertDialog(
-            title: Text(_label(action)),
+            title: MobileText(_label(action)),
             content: SizedBox(
               width: 300,
               height: 300,
@@ -215,8 +220,8 @@ class _WorkspaceNestedGitRemoteScreenState
                 children: [
                   TextField(
                     key: const ValueKey('nested-sync-target-search'),
-                    decoration: const InputDecoration(
-                      labelText: 'Search targets',
+                    decoration: InputDecoration(
+                      labelText: mobileText(context, 'Search targets'),
                     ),
                     onChanged: (value) => setDialogState(
                       () => query = value.trim().toLowerCase(),
@@ -249,7 +254,7 @@ class _WorkspaceNestedGitRemoteScreenState
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
             ],
           );
@@ -292,34 +297,54 @@ class _WorkspaceNestedGitRemoteScreenState
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text('Review ${_label(action)}'),
+          title: Text(
+            mobileText(context, 'Review {action}', {
+              'action': mobileText(context, _label(action)),
+            }),
+          ),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('/${catalog.anchor.scope.gitRoot}'),
-              Text('Branch: ${catalog.anchor.scope.branch}'),
+              Text(
+                mobileText(context, 'Branch: {name}', {
+                  'name': catalog.anchor.scope.branch,
+                }),
+              ),
               const SizedBox(height: 8),
-              Text('Remote: ${selection.remote}'),
+              Text(
+                mobileText(context, 'Remote: {name}', {
+                  'name': selection.remote,
+                }),
+              ),
               if (selection.remoteTarget != null)
-                Text('Target: ${selection.remoteTarget}'),
+                Text(
+                  mobileText(context, 'Target: {name}', {
+                    'name': selection.remoteTarget,
+                  }),
+                ),
               if (action == MobileNestedGitSyncAction.checkoutRemote)
-                Text('New local branch: ${selection.resultBranch}'),
+                Text(
+                  mobileText(context, 'New local branch: {name}', {
+                    'name': selection.resultBranch,
+                  }),
+                ),
               const SizedBox(height: 8),
-              const Text('Local HEAD'),
+              const MobileText('Local HEAD'),
               SelectableText(selection.head),
               if (selection.target != null) ...[
-                const Text('Reviewed remote commit'),
+                const MobileText('Reviewed remote commit'),
                 SelectableText(selection.target!.oid),
               ],
               const SizedBox(height: 8),
-              Text(_description(action)),
+              MobileText(_description(action)),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               key: const ValueKey('nested-sync-confirm'),
@@ -332,8 +357,8 @@ class _WorkspaceNestedGitRemoteScreenState
                   : null,
               child: Text(
                 action == MobileNestedGitSyncAction.deleteRemote
-                    ? 'Delete'
-                    : 'Confirm',
+                    ? mobileText(context, 'Delete')
+                    : mobileText(context, 'Confirm'),
               ),
             ),
           ],
@@ -351,7 +376,14 @@ class _WorkspaceNestedGitRemoteScreenState
       if (result != selection.resultHead) {
         throw const FormatException('Unexpected synchronization receipt.');
       }
-      setState(() => _notice = '${_label(action)} completed.');
+      setState(
+        () => _notice = Builder(
+          builder: (context) => MobileText(
+            '{action} completed.',
+            values: {'action': mobileText(context, _label(action))},
+          ),
+        ),
+      );
       completed = true;
     } on Object {
       if (_current) {
@@ -362,8 +394,9 @@ class _WorkspaceNestedGitRemoteScreenState
           });
         } else {
           setState(
-            () => _notice =
-                'Cannot review synchronization. Refresh repository state.',
+            () => _notice = const MobileText(
+              'Cannot review synchronization. Refresh repository state.',
+            ),
           );
         }
       }
@@ -397,12 +430,12 @@ class _WorkspaceNestedGitRemoteScreenState
       canPop: !_applying,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Remote branches'),
+          title: const MobileText('Remote branches'),
           actions: [
             if (_syncSupported && catalog != null)
               PopupMenuButton<MobileNestedGitSyncAction>(
                 key: const ValueKey('nested-remote-sync-menu'),
-                tooltip: 'Synchronize nested repository',
+                tooltip: mobileText(context, 'Synchronize nested repository'),
                 icon: const Icon(Icons.sync),
                 enabled: _current && !_busy,
                 onSelected: (action) => _runSync(catalog, action),
@@ -414,13 +447,13 @@ class _WorkspaceNestedGitRemoteScreenState
                         key: ValueKey('nested-sync-${action.name}'),
                         value: action,
                         enabled: _choices(catalog, action).isNotEmpty,
-                        child: Text(_label(action)),
+                        child: MobileText(_label(action)),
                       ),
                 ],
               ),
             IconButton(
               key: const ValueKey('nested-remote-refresh'),
-              tooltip: 'Refresh remote-tracking refs',
+              tooltip: mobileText(context, 'Refresh remote-tracking refs'),
               onPressed: _current && !_busy ? _load : null,
               icon: const Icon(Icons.refresh),
             ),
@@ -429,7 +462,7 @@ class _WorkspaceNestedGitRemoteScreenState
         body: SafeArea(
           child: !_current
               ? const Center(
-                  child: Text(
+                  child: MobileText(
                     'Repository scope changed. Return to Source Control.',
                   ),
                 )
@@ -437,7 +470,7 @@ class _WorkspaceNestedGitRemoteScreenState
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Text(_error!),
+                    child: MobileText(_error!),
                   ),
                 )
               : catalog == null
@@ -456,7 +489,9 @@ class _WorkspaceNestedGitRemoteScreenState
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            'Local: ${catalog.anchor.scope.branch ?? 'HEAD'}',
+                            mobileText(context, 'Local: {name}', {
+                              'name': catalog.anchor.scope.branch ?? "HEAD",
+                            }),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -467,31 +502,50 @@ class _WorkspaceNestedGitRemoteScreenState
                           ),
                           if (catalog.upstreamState == 'tracking')
                             Text(
-                              'Ahead ${catalog.ahead} · Behind ${catalog.behind}',
+                              mobileText(
+                                context,
+                                'Ahead {ahead} · Behind {behind}',
+                                {
+                                  'ahead': catalog.ahead,
+                                  'behind': catalog.behind,
+                                },
+                              ),
                               key: const ValueKey('nested-remote-divergence'),
                               style: Theme.of(context).textTheme.titleSmall,
                             ),
                           Text(
                             _syncSupported
-                                ? 'Cached tracking refs · Fetch to refresh'
-                                : 'Cached tracking refs · no network refresh',
+                                ? mobileText(
+                                    context,
+                                    'Cached tracking refs · Fetch to refresh',
+                                  )
+                                : mobileText(
+                                    context,
+                                    'Cached tracking refs · no network refresh',
+                                  ),
                           ),
                           if (catalog.truncated)
-                            const Text('First 512 supported branches only.'),
+                            const MobileText(
+                              'First 512 supported branches only.',
+                            ),
                           if (catalog.omitted > 0)
                             Text(
-                              '${catalog.omitted} unsupported refs omitted.',
+                              mobileText(
+                                context,
+                                '{count} unsupported refs omitted.',
+                                {'count': catalog.omitted},
+                              ),
                             ),
                           if (catalog.remotes.isNotEmpty)
                             DropdownButton<String?>(
                               key: const ValueKey('nested-remote-filter'),
-                              hint: const Text('All remotes'),
+                              hint: const MobileText('All remotes'),
                               value: _filter,
                               isExpanded: true,
                               items: [
                                 const DropdownMenuItem<String?>(
                                   value: null,
-                                  child: Text('All remotes'),
+                                  child: MobileText('All remotes'),
                                 ),
                                 for (final remote in catalog.remotes)
                                   DropdownMenuItem<String?>(
@@ -510,9 +564,12 @@ class _WorkspaceNestedGitRemoteScreenState
                           TextField(
                             key: const ValueKey('nested-remote-search'),
                             enabled: !_busy,
-                            decoration: const InputDecoration(
-                              labelText: 'Search remote branches',
-                              prefixIcon: Icon(Icons.search),
+                            decoration: InputDecoration(
+                              labelText: mobileText(
+                                context,
+                                'Search remote branches',
+                              ),
+                              prefixIcon: const Icon(Icons.search),
                             ),
                             onChanged: (value) =>
                                 setState(() => _query = value),
@@ -527,7 +584,7 @@ class _WorkspaceNestedGitRemoteScreenState
                           horizontal: 12,
                           vertical: 4,
                         ),
-                        child: Text(_notice!),
+                        child: _notice!,
                       ),
                     Expanded(
                       child: items.isEmpty
@@ -536,8 +593,14 @@ class _WorkspaceNestedGitRemoteScreenState
                                 padding: const EdgeInsets.all(16),
                                 child: Text(
                                   catalog.remotes.isEmpty
-                                      ? 'No configured remotes.'
-                                      : 'No matching remote-tracking branches.',
+                                      ? mobileText(
+                                          context,
+                                          'No configured remotes.',
+                                        )
+                                      : mobileText(
+                                          context,
+                                          'No matching remote-tracking branches.',
+                                        ),
                                 ),
                               ),
                             )
@@ -560,7 +623,7 @@ class _WorkspaceNestedGitRemoteScreenState
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   subtitle: Text(
-                                    '${branch.oid.substring(0, 12)}${upstream ? ' · Upstream' : ''}',
+                                    '${branch.oid.substring(0, 12)}${upstream ? ' · ${mobileText(context, 'Upstream')}' : ''}',
                                   ),
                                   trailing: const Icon(Icons.compare_arrows),
                                   onTap: _busy

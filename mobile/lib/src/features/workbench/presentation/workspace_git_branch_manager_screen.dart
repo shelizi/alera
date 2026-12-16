@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
@@ -49,7 +50,7 @@ class _WorkspaceGitBranchManagerScreenState
   String? _favoriteNotice;
   MobileLocalBranchCatalog? _catalog;
   MobileWorkspaceClient? _connection;
-  String? _notice;
+  Widget? _notice;
   bool _loading = true;
   bool _reviewing = false;
   bool _mutating = false;
@@ -171,7 +172,9 @@ class _WorkspaceGitBranchManagerScreenState
       if (mounted && generation == _loadGeneration) {
         setState(() {
           _fresh = false;
-          _notice = 'Could not load local branches. Check the paired Host and refresh.';
+          _notice = const MobileText(
+            'Could not load local branches. Check the paired Host and refresh.',
+          );
           _favoritesOnly = false;
         });
       }
@@ -276,15 +279,17 @@ class _WorkspaceGitBranchManagerScreenState
       );
       if (mounted) {
         setState(
-          () => _notice = commitId ? 'Commit ID copied' : 'Branch name copied',
+          () => _notice = commitId
+              ? const MobileText('Commit ID copied')
+              : const MobileText('Branch name copied'),
         );
       }
     } on Object {
       if (mounted) {
         setState(
           () => _notice = commitId
-              ? 'Could not copy commit ID'
-              : 'Could not copy branch name',
+              ? const MobileText('Could not copy commit ID')
+              : const MobileText('Could not copy branch name'),
         );
       }
     }
@@ -372,8 +377,9 @@ class _WorkspaceGitBranchManagerScreenState
     } on Object {
       if (mounted) {
         setState(
-          () =>
-              _notice = 'Worktree changed or is unavailable. Refresh branches.',
+          () => _notice = const MobileText(
+            'Worktree changed or is unavailable. Refresh branches.',
+          ),
         );
       }
     } finally {
@@ -448,17 +454,23 @@ class _WorkspaceGitBranchManagerScreenState
           (await showDialog<bool>(
                 context: context,
                 builder: (dialogContext) => AlertDialog(
-                  title: const Text('Open in new worktree?'),
+                  title: const MobileText('Open in new worktree?'),
                   scrollable: true,
                   content: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Branch: ${item.name}'),
+                      Text(
+                        mobileText(context, 'Branch: {name}', {
+                          'name': item.name,
+                        }),
+                      ),
                       const SizedBox(height: 8),
-                      SelectableText('Commit: ${item.oid}'),
+                      SelectableText(
+                        mobileText(context, 'Commit: {id}', {'id': item.oid}),
+                      ),
                       const SizedBox(height: 8),
-                      const Text(
+                      const MobileText(
                         'Create a separate workspace using this existing branch. Your current workspace and terminals stay open. No branch is reset, fetched or pushed.',
                       ),
                     ],
@@ -466,11 +478,11 @@ class _WorkspaceGitBranchManagerScreenState
                   actions: [
                     TextButton(
                       onPressed: () => Navigator.pop(dialogContext, false),
-                      child: const Text('Cancel'),
+                      child: const MobileText('Cancel'),
                     ),
                     FilledButton(
                       onPressed: () => Navigator.pop(dialogContext, true),
-                      child: const Text('Create worktree'),
+                      child: const MobileText('Create worktree'),
                     ),
                   ],
                 ),
@@ -528,7 +540,7 @@ class _WorkspaceGitBranchManagerScreenState
       if (setup.hasSetupWarnings) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Worktree created with setup warnings.'),
+            content: MobileText('Worktree created with setup warnings.'),
           ),
         );
       }
@@ -545,7 +557,9 @@ class _WorkspaceGitBranchManagerScreenState
       if (mounted) {
         setState(() {
           if (requested) _catalog = null;
-          _notice = 'Worktree creation not confirmed. Refresh before retrying.';
+          _notice = const MobileText(
+            'Worktree creation not confirmed. Refresh before retrying.',
+          );
         });
       }
     } finally {
@@ -606,8 +620,9 @@ class _WorkspaceGitBranchManagerScreenState
     } on Object {
       if (mounted) {
         setState(
-          () => _notice =
-              'Branch changed or could not be verified. Refresh branches.',
+          () => _notice = const MobileText(
+            'Branch changed or could not be verified. Refresh branches.',
+          ),
         );
       }
     } finally {
@@ -667,20 +682,34 @@ class _WorkspaceGitBranchManagerScreenState
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Checkout remote branch?'),
+          title: const MobileText('Checkout remote branch?'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Remote: ${review.sourceBranch}'),
-              Text('New local branch: ${review.localBranch}'),
+              Text(
+                mobileText(context, 'Remote: {name}', {
+                  'name': review.sourceBranch,
+                }),
+              ),
+              Text(
+                mobileText(context, 'New local branch: {name}', {
+                  'name': review.localBranch,
+                }),
+              ),
               const SizedBox(height: 8),
-              SelectableText('Commit: ${review.sourceOid}'),
+              SelectableText(
+                mobileText(context, 'Commit: {id}', {'id': review.sourceOid}),
+              ),
               const SizedBox(height: 8),
-              Text('Switch from ${review.previousBranch} in this worktree.'),
+              Text(
+                mobileText(context, 'Switch from {branch} in this worktree.', {
+                  'branch': review.previousBranch,
+                }),
+              ),
               const SizedBox(height: 8),
-              const Text(
+              const MobileText(
                 'Create a tracking branch at the locally known commit. Requires a clean working tree. Existing branches are not reset; terminals stay open. No fetch or push.',
               ),
             ],
@@ -688,11 +717,11 @@ class _WorkspaceGitBranchManagerScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Checkout'),
+              child: const MobileText('Checkout'),
             ),
           ],
         ),
@@ -745,8 +774,10 @@ class _WorkspaceGitBranchManagerScreenState
         _remote = false;
         _filter = MobileGitBranchFilter.all;
         _query.text = review.localBranch;
-        _notice =
-            'Checked out ${review.localBranch} tracking ${review.sourceBranch}.';
+        _notice = MobileText(
+          'Checked out {local} tracking {remote}.',
+          values: {'local': review.localBranch, 'remote': review.sourceBranch},
+        );
       });
     } on Object {
       if (mounted) {
@@ -756,8 +787,12 @@ class _WorkspaceGitBranchManagerScreenState
             _connection = null;
           }
           _notice = _mutating
-              ? 'Checkout not confirmed. Refresh Git and workspace state before retrying.'
-              : 'Remote checkout unavailable. Check for local branch conflicts, uncommitted changes, and upstream configuration.';
+              ? const MobileText(
+                  'Checkout not confirmed. Refresh Git and workspace state before retrying.',
+                )
+              : const MobileText(
+                  'Remote checkout unavailable. Check for local branch conflicts, uncommitted changes, and upstream configuration.',
+                );
         });
       }
     } finally {
@@ -823,23 +858,47 @@ class _WorkspaceGitBranchManagerScreenState
           ModalRoute.of(context)?.isCurrent != true) {
         throw StateError('Branch changed');
       }
-      final detail = selectedUpstream != null
-          ? 'Fetch the latest tip of ${selectedUpstream.name} and fast-forward the current worktree (${source.name}). The remote tip may be newer than the cached branch list. The upstream stays unchanged; local changes and divergent history are rejected.'
+      String detail(BuildContext context) => selectedUpstream != null
+          ? mobileText(
+              context,
+              'Fetch the latest tip of {upstream} and fast-forward the current worktree ({branch}). The remote tip may be newer than the cached branch list. The upstream stays unchanged; local changes and divergent history are rejected.',
+              {'upstream': selectedUpstream.name, 'branch': source.name},
+            )
           : switch (action) {
               MobileGitBranchRemoteAction.pull =>
                 review.targetWorkspaceName == null
-                    ? 'Fetch and fast-forward only the selected local branch. No checkout or changes to the current worktree.'
-                    : 'Fetch and fast-forward the selected worktree: ${review.targetWorkspaceName}. Local changes and divergent history are rejected.',
+                    ? mobileText(
+                        context,
+                        'Fetch and fast-forward only the selected local branch. No checkout or changes to the current worktree.',
+                      )
+                    : mobileText(
+                        context,
+                        'Fetch and fast-forward the selected worktree: {name}. Local changes and divergent history are rejected.',
+                        {'name': review.targetWorkspaceName},
+                      ),
               MobileGitBranchRemoteAction.push =>
                 review.publish
-                    ? 'Publish the reviewed commit and set its upstream. No checkout or force push.'
-                    : 'Push the reviewed commit to its upstream. No checkout or force push.',
-              MobileGitBranchRemoteAction.deleteRemote => 'Permanently remove the reviewed remote branch. Local branches are preserved. The Host refuses deletion if the remote tip has changed.',
+                    ? mobileText(
+                        context,
+                        'Publish the reviewed commit and set its upstream. No checkout or force push.',
+                      )
+                    : mobileText(
+                        context,
+                        'Push the reviewed commit to its upstream. No checkout or force push.',
+                      ),
+              MobileGitBranchRemoteAction.deleteRemote => mobileText(
+                context,
+                'Permanently remove the reviewed remote branch. Local branches are preserved. The Host refuses deletion if the remote tip has changed.',
+              ),
             };
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: Text('$label?'),
+          title: Text(
+            mobileText(dialogContext, '{action}?', {
+              'action': mobileText(dialogContext, label),
+            }),
+          ),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -850,22 +909,34 @@ class _WorkspaceGitBranchManagerScreenState
                 style: Theme.of(dialogContext).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
-              Text('Remote: ${review.remote}'),
-              Text('Remote branch: ${review.remoteBranch}'),
+              Text(
+                mobileText(dialogContext, 'Remote: {name}', {
+                  'name': review.remote,
+                }),
+              ),
+              Text(
+                mobileText(dialogContext, 'Remote branch: {name}', {
+                  'name': review.remoteBranch,
+                }),
+              ),
               const SizedBox(height: 8),
               SelectableText(
                 selectedUpstream == null
-                    ? 'Commit: ${review.sourceOid}'
-                    : 'Current HEAD: ${review.sourceOid}',
+                    ? mobileText(dialogContext, 'Commit: {id}', {
+                        'id': review.sourceOid,
+                      })
+                    : mobileText(dialogContext, 'Current HEAD: {id}', {
+                        'id': review.sourceOid,
+                      }),
               ),
               const SizedBox(height: 12),
-              Text(detail),
+              Text(detail(dialogContext)),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               style: action == MobileGitBranchRemoteAction.deleteRemote
@@ -879,7 +950,7 @@ class _WorkspaceGitBranchManagerScreenState
                     )
                   : null,
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(label),
+              child: MobileText(label),
             ),
           ],
         ),
@@ -942,14 +1013,34 @@ class _WorkspaceGitBranchManagerScreenState
       }
       setState(
         () => _notice = selectedUpstream != null
-            ? 'Pulled ${selectedUpstream.name} into ${source.name} · ${result!.substring(0, 12)}.'
+            ? MobileText(
+                'Pulled {upstream} into {branch} · {id}.',
+                values: {
+                  'upstream': selectedUpstream.name,
+                  'branch': source.name,
+                  'id': result!.substring(0, 12),
+                },
+              )
             : switch (action) {
-                MobileGitBranchRemoteAction.pull =>
-                  'Pulled ${source.name} · ${result!.substring(0, 12)}.',
-                MobileGitBranchRemoteAction.push =>
-                  'Pushed ${source.name} to ${review.remote}/${review.remoteBranch}.',
-                MobileGitBranchRemoteAction.deleteRemote =>
-                  'Deleted remote branch ${source.name}.',
+                MobileGitBranchRemoteAction.pull => MobileText(
+                  'Pulled {branch} · {id}.',
+                  values: {
+                    'branch': source.name,
+                    'id': result!.substring(0, 12),
+                  },
+                ),
+                MobileGitBranchRemoteAction.push => MobileText(
+                  'Pushed {branch} to {remote}/{target}.',
+                  values: {
+                    'branch': source.name,
+                    'remote': review.remote,
+                    'target': review.remoteBranch,
+                  },
+                ),
+                MobileGitBranchRemoteAction.deleteRemote => MobileText(
+                  'Deleted remote branch {name}.',
+                  values: {'name': source.name},
+                ),
               },
       );
     } on Object {
@@ -960,8 +1051,12 @@ class _WorkspaceGitBranchManagerScreenState
             _connection = null;
           }
           _notice = _mutating
-              ? 'Remote branch operation not confirmed. Refresh and review before retrying.'
-              : 'Branch remote operation unavailable. Check the upstream, worktree and branch state, then refresh.';
+              ? const MobileText(
+                  'Remote branch operation not confirmed. Refresh and review before retrying.',
+                )
+              : const MobileText(
+                  'Branch remote operation unavailable. Check the upstream, worktree and branch state, then refresh.',
+                );
         });
       }
     } finally {
@@ -1050,7 +1145,9 @@ class _WorkspaceGitBranchManagerScreenState
     } on Object {
       if (mounted) {
         setState(() {
-          _notice = 'Branch selection changed or could not be verified. Refresh branches.';
+          _notice = const MobileText(
+            'Branch selection changed or could not be verified. Refresh branches.',
+          );
         });
       }
     } finally {
@@ -1106,19 +1203,28 @@ class _WorkspaceGitBranchManagerScreenState
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Delete merged branch?'),
+            title: const MobileText('Delete merged branch?'),
             scrollable: true,
             content: Text(
-              'Remove the local branch "${source.name}" at ${source.oid} only if its commits are reachable from ${observed.branch} (${observed.headOid.substring(0, 12)}). No force delete, remote deletion, or worktree changes.',
+              mobileText(
+                context,
+                'Remove the local branch "{name}" at {oid} only if its commits are reachable from {branch} ({head}). No force delete, remote deletion, or worktree changes.',
+                {
+                  'name': source.name,
+                  'oid': source.oid,
+                  'branch': observed.branch,
+                  'head': observed.headOid.substring(0, 12),
+                },
+              ),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Delete branch'),
+                child: const MobileText('Delete branch'),
               ),
             ],
           ),
@@ -1182,13 +1288,22 @@ class _WorkspaceGitBranchManagerScreenState
       setState(() {
         _catalog = result;
         _notice = switch (action) {
-          MobileLocalBranchAction.create =>
-            'Created $newName. Current checkout unchanged.',
-          MobileLocalBranchAction.rename =>
-            'Renamed ${source.name} to $newName.',
-          MobileLocalBranchAction.delete => 'Deleted ${source.name}.',
-          MobileLocalBranchAction.track =>
-            'Created $newName tracking ${source.name}. Current checkout unchanged.',
+          MobileLocalBranchAction.create => MobileText(
+            'Created {name}. Current checkout unchanged.',
+            values: {'name': newName},
+          ),
+          MobileLocalBranchAction.rename => MobileText(
+            'Renamed {old} to {name}.',
+            values: {'old': source.name, 'name': newName},
+          ),
+          MobileLocalBranchAction.delete => MobileText(
+            'Deleted {name}.',
+            values: {'name': source.name},
+          ),
+          MobileLocalBranchAction.track => MobileText(
+            'Created {name} tracking {source}. Current checkout unchanged.',
+            values: {'name': newName, 'source': source.name},
+          ),
         };
         if (newName != null) {
           _query.text = newName;
@@ -1202,7 +1317,9 @@ class _WorkspaceGitBranchManagerScreenState
         setState(() {
           _catalog = null;
           _connection = null;
-          _notice = 'Branch operation not confirmed. Refresh and review before retrying.';
+          _notice = const MobileText(
+            'Branch operation not confirmed. Refresh and review before retrying.',
+          );
         });
       }
     } finally {
@@ -1243,11 +1360,13 @@ class _WorkspaceGitBranchManagerScreenState
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            catalog?.remoteItems == null ? 'Local branches' : 'Branches',
+            catalog?.remoteItems == null
+                ? mobileText(context, 'Local branches')
+                : mobileText(context, 'Branches'),
           ),
           actions: [
             IconButton(
-              tooltip: 'Refresh branches',
+              tooltip: mobileText(context, 'Refresh branches'),
               onPressed: _requestBusy ? null : _reload,
               icon: const Icon(Icons.refresh),
             ),
@@ -1265,10 +1384,13 @@ class _WorkspaceGitBranchManagerScreenState
                     children: [
                       if (catalog != null) ...[
                         Text(
-                          'Current: ${catalog.branch} · ${catalog.headOid.substring(0, 12)}',
+                          mobileText(context, 'Current: {branch} · {id}', {
+                            'branch': catalog.branch,
+                            'id': catalog.headOid.substring(0, 12),
+                          }),
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
-                        const Text(
+                        const MobileText(
                           'Local branches shared by all worktrees. Operations apply to the selected branch.',
                         ),
                         if (catalog.remoteItems != null) ...[
@@ -1276,14 +1398,14 @@ class _WorkspaceGitBranchManagerScreenState
                             spacing: 6,
                             children: [
                               ChoiceChip(
-                                label: const Text('Local'),
+                                label: const MobileText('Local'),
                                 selected: !remote,
                                 onSelected: _mutating || _reviewing
                                     ? null
                                     : (_) => setState(() => _remote = false),
                               ),
                               ChoiceChip(
-                                label: const Text('Remote'),
+                                label: const MobileText('Remote'),
                                 selected: remote,
                                 onSelected: _mutating || _reviewing
                                     ? null
@@ -1292,7 +1414,7 @@ class _WorkspaceGitBranchManagerScreenState
                             ],
                           ),
                           if (remote)
-                            const Text(
+                            const MobileText(
                               'Remote-tracking refs from the last fetch. Creating a local tracking branch does not switch the current worktree.',
                             ),
                         ],
@@ -1313,7 +1435,7 @@ class _WorkspaceGitBranchManagerScreenState
                                   )
                                 : null,
                             icon: const Icon(Icons.add),
-                            label: const Text('New branch from HEAD'),
+                            label: const MobileText('New branch from HEAD'),
                           ),
                         const SizedBox(height: 8),
                         TextField(
@@ -1323,13 +1445,22 @@ class _WorkspaceGitBranchManagerScreenState
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
                             hintText: remote
-                                ? 'Find remote branch or commit'
-                                : 'Find local branch or commit',
+                                ? mobileText(
+                                    context,
+                                    'Find remote branch or commit',
+                                  )
+                                : mobileText(
+                                    context,
+                                    'Find local branch or commit',
+                                  ),
                             prefixIcon: const Icon(Icons.search),
                             suffixIcon: _query.text.isEmpty
                                 ? null
                                 : IconButton(
-                                    tooltip: 'Clear branch filter',
+                                    tooltip: mobileText(
+                                      context,
+                                      'Clear branch filter',
+                                    ),
                                     onPressed: _mutating || _reviewing
                                         ? null
                                         : () => setState(_query.clear),
@@ -1344,9 +1475,16 @@ class _WorkspaceGitBranchManagerScreenState
                               for (final filter in MobileGitBranchFilter.values)
                                 ChoiceChip(
                                   label: Text(switch (filter) {
-                                    MobileGitBranchFilter.all => 'All',
-                                    MobileGitBranchFilter.available => 'Unused',
-                                    MobileGitBranchFilter.merged => 'Merged',
+                                    MobileGitBranchFilter.all => mobileText(
+                                      context,
+                                      'All',
+                                    ),
+                                    MobileGitBranchFilter.available =>
+                                      mobileText(context, 'Unused'),
+                                    MobileGitBranchFilter.merged => mobileText(
+                                      context,
+                                      'Merged',
+                                    ),
                                   }),
                                   selected: _filter == filter,
                                   onSelected: _mutating || _reviewing
@@ -1355,7 +1493,7 @@ class _WorkspaceGitBranchManagerScreenState
                                 ),
                             if (favorites != null)
                               FilterChip(
-                                label: const Text('Favorites'),
+                                label: const MobileText('Favorites'),
                                 selected: _favoritesOnly,
                                 onSelected: _busy
                                     ? null
@@ -1365,35 +1503,48 @@ class _WorkspaceGitBranchManagerScreenState
                               ),
                           ],
                         ),
-                        Text('${visible.length} of ${projection.allCount} branches'),
+                        Text(
+                          mobileText(context, '{count} of {total} branches', {
+                            'count': visible.length,
+                            'total': projection.allCount,
+                          }),
+                        ),
                         if (!_fresh)
                           Text(
-                            _loading ? 'Showing previous branches · Updating…' : 'Previous branch snapshot · Refresh to enable actions.',
+                            _loading
+                                ? mobileText(
+                                    context,
+                                    'Showing previous branches · Updating…',
+                                  )
+                                : mobileText(
+                                    context,
+                                    'Previous branch snapshot · Refresh to enable actions.',
+                                  ),
                           ),
                         if (remote
                             ? catalog.remoteTruncated
                             : catalog.truncated)
-                          const Text(
+                          const MobileText(
                             'Showing up to 512 branches. Refresh from the Host; editing requires a complete catalog.',
                           ),
                         if (catalog.operationInProgress)
-                          const Text(
+                          const MobileText(
                             'Finish the current Git operation before changing branches.',
                           ),
                       ],
                       if (_catalog != null && catalog == null)
-                        const Text(
+                        const MobileText(
                           'Host connection changed. Refresh branches.',
                         ),
                       if (_notice != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
-                          child: Text(_notice!),
+                          child: _notice!,
                         ),
                       if (_favoriteNotice != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
-                          child: Text(_favoriteNotice!),
+                          child: MobileText(_favoriteNotice!),
                         ),
                       if (_loading || _mutating || _favoriteBusy)
                         const LinearProgressIndicator(),
@@ -1408,12 +1559,12 @@ class _WorkspaceGitBranchManagerScreenState
                     child: Center(
                       child: Text(
                         _loading
-                            ? 'Loading branches…'
+                            ? mobileText(context, 'Loading branches…')
                             : catalog == null
-                            ? 'Refresh branch list'
+                            ? mobileText(context, 'Refresh branch list')
                             : remote
-                            ? 'No matching remote branches'
-                            : 'No matching local branches',
+                            ? mobileText(context, 'No matching remote branches')
+                            : mobileText(context, 'No matching local branches'),
                       ),
                     ),
                   ),
@@ -1445,15 +1596,24 @@ class _WorkspaceGitBranchManagerScreenState
                       subtitle: Text(
                         [
                           item.oid.substring(0, 12),
-                          if (item.remote) 'Remote tracking ref',
+                          if (item.remote)
+                            mobileText(context, 'Remote tracking ref'),
                           if (selected)
-                            'Current'
+                            mobileText(context, 'Current')
                           else if (item.protected && !item.remote)
-                            'In use / protected',
+                            mobileText(context, 'In use / protected'),
                           if (item.workspaceName != null && !selected)
-                            'Worktree: ${item.workspaceName}',
-                          if (item.upstream != null) 'Tracks ${item.upstream}',
-                          if (item.merged) 'Merged into HEAD' else 'Unmerged',
+                            mobileText(context, 'Worktree: {name}', {
+                              'name': item.workspaceName,
+                            }),
+                          if (item.upstream != null)
+                            mobileText(context, 'Tracks {name}', {
+                              'name': item.upstream,
+                            }),
+                          if (item.merged)
+                            mobileText(context, 'Merged into HEAD')
+                          else
+                            mobileText(context, 'Unmerged'),
                         ].join(' · '),
                       ),
                       onTap: !_busy && _canOpenWorktree(connection, item)
@@ -1465,8 +1625,14 @@ class _WorkspaceGitBranchManagerScreenState
                           if (favorites != null)
                             IconButton(
                               tooltip: favorite
-                                  ? 'Remove favorite ${item.name}'
-                                  : 'Favorite ${item.name}',
+                                  ? mobileText(
+                                      context,
+                                      'Remove favorite {branch}',
+                                      {'branch': item.name},
+                                    )
+                                  : mobileText(context, 'Favorite {branch}', {
+                                      'branch': item.name,
+                                    }),
                               icon: Icon(
                                 favorite ? Icons.star : Icons.star_border,
                               ),
@@ -1476,8 +1642,14 @@ class _WorkspaceGitBranchManagerScreenState
                             ),
                           PopupMenuButton<String>(
                             tooltip: item.remote
-                                ? 'Actions for remote ${item.name}'
-                                : 'Actions for ${item.name}',
+                                ? mobileText(
+                                    context,
+                                    'Actions for remote {name}',
+                                    {'name': item.name},
+                                  )
+                                : mobileText(context, 'Actions for {name}', {
+                                    'name': item.name,
+                                  }),
                             enabled: !_busy,
                             onSelected: (value) {
                               if (value == 'copy') {
@@ -1553,12 +1725,14 @@ class _WorkspaceGitBranchManagerScreenState
                                         catalog,
                                         item,
                                       ),
-                                  child: const Text('Checkout Remote Branch'),
+                                  child: const MobileText(
+                                    'Checkout Remote Branch',
+                                  ),
                                 ),
                               if (_canOpenWorktree(connection, item))
                                 const PopupMenuItem(
                                   value: 'worktree',
-                                  child: Text('Open existing worktree'),
+                                  child: MobileText('Open existing worktree'),
                                 ),
                               if (item.remote
                                   ? _remoteWorktreeClient(connection) != null &&
@@ -1567,29 +1741,29 @@ class _WorkspaceGitBranchManagerScreenState
                                         catalog.canOpenNewWorktree(item))
                                 const PopupMenuItem(
                                   value: 'newWorktree',
-                                  child: Text('Open in new worktree'),
+                                  child: MobileText('Open in new worktree'),
                                 ),
                               if (_canArchive(connection))
                                 const PopupMenuItem(
                                   value: 'archive',
-                                  child: Text('Export branch archive'),
+                                  child: MobileText('Export branch archive'),
                                 ),
                               if (canRemote &&
                                   !catalog.operationInProgress) ...[
                                 if (!item.remote)
                                   const PopupMenuItem(
                                     value: 'pullRemote',
-                                    child: Text('Pull branch'),
+                                    child: MobileText('Pull branch'),
                                   ),
                                 if (!item.remote)
                                   const PopupMenuItem(
                                     value: 'pushRemote',
-                                    child: Text('Push branch'),
+                                    child: MobileText('Push branch'),
                                   ),
                                 if (item.remote)
                                   const PopupMenuItem(
                                     value: 'deleteRemote',
-                                    child: Text('Delete remote branch'),
+                                    child: MobileText('Delete remote branch'),
                                   ),
                                 if (item.remote)
                                   PopupMenuItem(
@@ -1599,7 +1773,7 @@ class _WorkspaceGitBranchManagerScreenState
                                           item,
                                         ) !=
                                         null,
-                                    child: const Text(
+                                    child: const MobileText(
                                       'Pull into Current Branch',
                                     ),
                                   ),
@@ -1607,13 +1781,13 @@ class _WorkspaceGitBranchManagerScreenState
                               if (_canBrowseHistory(connection))
                                 const PopupMenuItem(
                                   value: 'history',
-                                  child: Text('View branch history'),
+                                  child: MobileText('View branch history'),
                                 ),
                               if (_canCompare(connection))
                                 PopupMenuItem(
                                   value: 'compare',
                                   enabled: item.oid != catalog.headOid,
-                                  child: const Text(
+                                  child: const MobileText(
                                     'Compare with current HEAD',
                                   ),
                                 ),
@@ -1623,22 +1797,24 @@ class _WorkspaceGitBranchManagerScreenState
                                   !catalog.operationInProgress) ...[
                                 const PopupMenuItem(
                                   value: 'merge',
-                                  child: Text('Merge into current branch'),
+                                  child: MobileText(
+                                    'Merge into current branch',
+                                  ),
                                 ),
                                 const PopupMenuItem(
                                   value: 'rebase',
-                                  child: Text(
+                                  child: MobileText(
                                     'Rebase current branch onto this',
                                   ),
                                 ),
                               ],
                               const PopupMenuItem(
                                 value: 'copy',
-                                child: Text('Copy branch name'),
+                                child: MobileText('Copy branch name'),
                               ),
                               const PopupMenuItem(
                                 value: 'copyCommit',
-                                child: Text('Copy full commit ID'),
+                                child: MobileText('Copy full commit ID'),
                               ),
                               if (item.remote)
                                 PopupMenuItem(
@@ -1648,7 +1824,7 @@ class _WorkspaceGitBranchManagerScreenState
                                     item,
                                     MobileLocalBranchAction.track,
                                   ),
-                                  child: const Text(
+                                  child: const MobileText(
                                     'Create local tracking branch',
                                   ),
                                 ),
@@ -1660,7 +1836,9 @@ class _WorkspaceGitBranchManagerScreenState
                                     item,
                                     MobileLocalBranchAction.create,
                                   ),
-                                  child: const Text('Create branch from here'),
+                                  child: const MobileText(
+                                    'Create branch from here',
+                                  ),
                                 ),
                               if (!item.remote)
                                 PopupMenuItem(
@@ -1670,7 +1848,7 @@ class _WorkspaceGitBranchManagerScreenState
                                     item,
                                     MobileLocalBranchAction.rename,
                                   ),
-                                  child: const Text('Rename branch'),
+                                  child: const MobileText('Rename branch'),
                                 ),
                               if (!item.remote)
                                 PopupMenuItem(
@@ -1679,7 +1857,9 @@ class _WorkspaceGitBranchManagerScreenState
                                     MobileLocalBranchAction.delete,
                                     item,
                                   ),
-                                  child: const Text('Delete merged branch'),
+                                  child: const MobileText(
+                                    'Delete merged branch',
+                                  ),
                                 ),
                             ],
                           ),
@@ -1732,12 +1912,12 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
     final create = widget.action == MobileLocalBranchAction.create;
     final tracking = widget.action == MobileLocalBranchAction.track;
     final label = widget.openWorktree
-        ? 'Create worktree'
+        ? mobileText(context, 'Create worktree')
         : tracking
-        ? 'Create tracking branch'
+        ? mobileText(context, 'Create tracking branch')
         : create
-        ? 'Create branch'
-        : 'Rename branch';
+        ? mobileText(context, 'Create branch')
+        : mobileText(context, 'Rename branch');
     final name = _name.text;
     final valid = widget.openWorktree
         ? widget.catalog.permitsRemoteWorktree(widget.source, name)
@@ -1748,9 +1928,9 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
                 name == widget.source.name)
         ? null
         : !validMobileLocalBranchName(name)
-        ? 'Invalid Git branch name'
+        ? mobileText(context, 'Invalid Git branch name')
         : widget.catalog.find(name) != null
-        ? 'Branch already exists'
+        ? mobileText(context, 'Branch already exists')
         : null;
     return Scaffold(
       appBar: AppBar(title: Text(label)),
@@ -1774,19 +1954,33 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          'Source: ${widget.source.name}',
+                          mobileText(context, 'Source: {name}', {
+                            'name': widget.source.name,
+                          }),
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         SelectableText(widget.source.oid),
                         const SizedBox(height: 12),
                         Text(
                           widget.openWorktree
-                              ? 'Create a separate workspace with a new local tracking branch at this exact cached commit. The current workspace and terminals stay open. No fetch or push.'
+                              ? mobileText(
+                                  context,
+                                  'Create a separate workspace with a new local tracking branch at this exact cached commit. The current workspace and terminals stay open. No fetch or push.',
+                                )
                               : tracking
-                              ? 'Create a local branch at this exact remote-tracking commit and configure its upstream. The current branch, index and working files stay unchanged.'
+                              ? mobileText(
+                                  context,
+                                  'Create a local branch at this exact remote-tracking commit and configure its upstream. The current branch, index and working files stay unchanged.',
+                                )
                               : create
-                              ? 'Create a new local branch at this exact commit. The current branch, index and working files stay unchanged.'
-                              : 'Rename the selected unused local branch, retaining its commit and tracking configuration. Existing worktrees are protected.',
+                              ? mobileText(
+                                  context,
+                                  'Create a new local branch at this exact commit. The current branch, index and working files stay unchanged.',
+                                )
+                              : mobileText(
+                                  context,
+                                  'Rename the selected unused local branch, retaining its commit and tracking configuration. Existing worktrees are protected.',
+                                ),
                         ),
                         const SizedBox(height: 16),
                         TextField(
@@ -1800,7 +1994,7 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
                           onSubmitted: (_) =>
                               FocusManager.instance.primaryFocus?.unfocus(),
                           decoration: InputDecoration(
-                            labelText: 'New branch name',
+                            labelText: mobileText(context, 'New branch name'),
                             errorText: error,
                             hintText: 'feature/my-change',
                           ),

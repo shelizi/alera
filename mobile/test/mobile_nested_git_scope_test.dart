@@ -5,7 +5,9 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_scope_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -1991,8 +1993,11 @@ class _Connection extends HostConnectionController {
 Future<void> _mount(
   WidgetTester tester,
   _Client client,
-  bool Function() current,
-) async {
+  bool Function() current, {
+  ValueNotifier<Locale>? language,
+}) async {
+  final locale = language ?? ValueNotifier<Locale>(const Locale('en'));
+  if (language == null) addTearDown(locale.dispose);
   tester.view.physicalSize = const Size(320, 740);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -2004,19 +2009,25 @@ Future<void> _mount(
           (_) => _Connection(client),
         ),
       ],
-      child: MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(1.25)),
-          child: child!,
-        ),
-        home: WorkspaceNestedGitScopeScreen(
-          hostId: 'host',
-          workspaceId: 'ws',
-          workspaceName: 'Workspace',
-          gitRoot: 'packages/inner',
-          client: client,
-          isCurrent: current,
+      child: ValueListenableBuilder<Locale>(
+        valueListenable: locale,
+        builder: (_, value, _) => MaterialApp(
+          locale: value,
+          supportedLocales: mobileSupportedLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.25)),
+            child: child!,
+          ),
+          home: WorkspaceNestedGitScopeScreen(
+            hostId: 'host',
+            workspaceId: 'ws',
+            workspaceName: 'Workspace',
+            gitRoot: 'packages/inner',
+            client: client,
+            isCurrent: current,
+          ),
         ),
       ),
     ),
@@ -3745,7 +3756,9 @@ void main() {
         'message': 'Third retained stash',
         'trackedOnly': true,
       });
-      await _mount(tester, client, () => true);
+      final language = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(language.dispose);
+      await _mount(tester, client, () => true, language: language);
       await tester.tap(find.byKey(const ValueKey('nested-git-stashes')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('nested-stash-select-mode')));
@@ -3763,6 +3776,13 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('nested-stash-select-visible')),
       );
+      await tester.pumpAndSettle();
+      language.value = const Locale('zh', 'TW');
+      await tester.pumpAndSettle();
+      expect(find.text('已選 2 / 50'), findsOneWidget);
+      expect(find.text('second'), findsOneWidget);
+      expect(client.applies, isEmpty);
+      language.value = const Locale('en');
       await tester.pumpAndSettle();
       expect(find.text('2 / 50 selected'), findsOneWidget);
       await tester.tap(
