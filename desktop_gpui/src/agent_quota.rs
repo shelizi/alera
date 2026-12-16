@@ -583,6 +583,11 @@ pub struct AgentUsageDay {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentUsageSummary {
+    // Older CLI builds omit these aggregates. Keep unknown distinct from zero.
+    pub sessions: Option<u64>,
+    pub input_tokens: Option<u64>,
+    pub cached_input_tokens: Option<u64>,
+    pub cache_savings_usd: Option<f64>,
     pub since_day: String,
     pub until_day: String,
     pub total_tokens: u64,
@@ -593,13 +598,20 @@ pub struct AgentUsageSummary {
     pub days: Vec<AgentUsageDay>,
 }
 
+impl AgentUsageSummary {
+    pub fn cached_percent(&self) -> Option<f64> {
+        let (cached, input) = (self.cached_input_tokens?, self.input_tokens?);
+        Some(if input == 0 { 0.0 } else { cached as f64 / input as f64 * 100.0 })
+    }
+}
+
 pub fn parse_agent_usage_summary(payload: &Value) -> Result<AgentUsageSummary, &'static str> {
-    let summary: AgentUsageSummary =
+    let mut summary: AgentUsageSummary =
         serde_json::from_value(payload.clone()).map_err(|_| "Invalid Host usage summary")?;
     if summary.since_day.len() != 10
         || summary.until_day.len() != 10
         || summary.providers.len() > 3
-        || summary.days.len() > 30
+        || summary.days.len() > 90
         || !summary.cost_usd.is_finite()
         || summary.cost_usd < 0.0
         || summary.providers.iter().any(|row| {
@@ -617,6 +629,33 @@ pub fn parse_agent_usage_summary(payload: &Value) -> Result<AgentUsageSummary, &
     {
         return Err("Host usage summary exceeds limits or has invalid values");
     }
+    if summary.cache_savings_usd.is_some_and(|n| !n.is_finite() || n < 0.0)
+        || summary.input_tokens.is_some_and(|n| n > summary.total_tokens)
+        || summary.cached_input_tokens.is_some_and(|n| summary.input_tokens.is_none_or(|input| n > input))
+    {
+        return Err("Invalid cache metrics");
+    }
+    // A sparse Host series must preserve calendar spacing in the activity chart.
+    let date = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        .map_err(|_| "Invalid usage date");
+    let start = date(&summary.since_day)?;
+    let end = date(&summary.until_day)?;
+    let span = (end - start).num_days();
+    if !(0..90).contains(&span) {
+        return Err("Usage interval exceeds 90 days");
+    }
+    let mut rows = std::collections::BTreeMap::new();
+    for row in summary.days {
+        if rows.insert(date(&row.day)?, row).is_some() {
+            return Err("Duplicate usage day");
+        }
+    }
+    summary.days = (0..=span).map(|offset| {
+        let day = start + chrono::Duration::days(offset);
+        rows.remove(&day).unwrap_or_else(|| AgentUsageDay {
+            day: day.to_string(), tokens: 0, cost_usd: 0.0,
+        })
+    }).collect();
     Ok(summary)
 }
 
@@ -706,6 +745,34 @@ mod tests {
     }
 
     #[test]
+    fn usage_preserves_calendar_gaps_and_normalizes_cached_input() {
+        let mut data = json!({
+            "sinceDay":"2024-02-28", "untilDay":"2024-03-01",
+            "totalTokens":100, "costUsd":1.0, "unpricedRecords":0,
+            "incompleteSources":false, "providers":[], "sessions":2,
+            "inputTokens":80, "cachedInputTokens":20, "cacheSavingsUsd":0.5,
+            "days":[{"day":"2024-03-01","tokens":100,"costUsd":1.0}]
+        });
+        let summary = parse_agent_usage_summary(&data).unwrap();
+        assert_eq!(summary.cached_percent(), Some(25.0));
+        assert_eq!(summary.days.len(), 3);
+        assert_eq!(summary.days[1].day, "2024-02-29");
+        assert_eq!(summary.days[1].tokens, 0);
+        assert_eq!(summary.days[2].tokens, 100);
+        let mut quarter = data.clone();
+        quarter["untilDay"] = json!("2024-05-27");
+        assert_eq!(parse_agent_usage_summary(&quarter).unwrap().days.len(), 90);
+        for (key, invalid) in [("cachedInputTokens", json!(81)), ("cacheSavingsUsd", json!(-1)),
+            ("untilDay", json!("2024-05-28")), ("sinceDay", json!("2024-02-31"))] {
+            let mut broken = data.clone();
+            broken[key] = invalid;
+            assert!(parse_agent_usage_summary(&broken).is_err());
+        }
+        data["days"] = json!([data["days"][0], data["days"][0]]);
+        assert!(parse_agent_usage_summary(&data).is_err());
+    }
+
+    #[test]
     fn u05_usage_summary_is_bounded_and_cannot_inject_provider_metadata() {
         let sample = json!({
             "sinceDay":"2026-11-08","untilDay":"2026-11-14",
@@ -716,6 +783,8 @@ mod tests {
         });
         let parsed = parse_agent_usage_summary(&sample).unwrap();
         assert_eq!(parsed.total_tokens, 111);
+        assert_eq!(parsed.cached_percent(), None);
+        assert_eq!(parsed.sessions, None);
         assert_eq!(parsed.providers[0].provider, "claude");
         let mut invalid = sample.clone();
         invalid["providers"][0]["provider"] = json!("private");

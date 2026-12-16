@@ -659,7 +659,7 @@ pub enum AgentQuotaAction {
     },
     /// Read a bounded, aggregated Host-owned usage summary; never starts Host.
     Usage {
-        /// Only the last 7 or 30 days, including today.
+        /// Only the last 7, 30 or 90 days, including today.
         #[arg(long, default_value_t = 7)]
         days: u8,
     },

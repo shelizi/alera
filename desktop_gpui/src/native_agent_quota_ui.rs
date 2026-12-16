@@ -8,7 +8,7 @@ use alera_gpui_desktop::agent_quota::{
 };
 use alera_gpui_desktop::agent_status_visual::{AgentStateSummary, AgentVisualState};
 use alera_gpui_desktop::native_i18n::tr;
-use alera_gpui_desktop::visual_tokens::FAINT;
+use alera_gpui_desktop::visual_tokens::{AGENT_WORKING, FAINT};
 use gpui_kit::component::{hover_card::HoverCard, popover::Popover, progress::Progress, spinner::Spinner, Sizable as _};
 use std::io;
 use std::sync::OnceLock;
@@ -1133,15 +1133,17 @@ impl Workbench {
     }
 
     /// Read a Host-owned, secret-free usage summary in a background task.
-    /// Selection changes invalidate older requests so 7d/30d cannot race.
+    /// Selection changes invalidate older requests across all three periods.
     fn refresh_agent_usage(&mut self, days: u8, cx: &mut Context<Self>) {
-        if !matches!(days, 7 | 30) || (self.quota_usage_loading && self.quota_usage_days == days) {
+        if !matches!(days, 7 | 30 | 90) || (self.quota_usage_loading && self.quota_usage_days == days) {
             return;
+        }
+        if self.quota_usage_days != days {
+            self.quota_usage_summary = None;
         }
         self.quota_usage_days = days;
         self.quota_usage_loading = true;
         self.quota_usage_error = None;
-        self.quota_usage_summary = None;
         self.quota_usage_request = self.quota_usage_request.wrapping_add(1);
         let request = self.quota_usage_request;
         let bridge = self.runtime_bridge.clone();
@@ -1168,7 +1170,6 @@ impl Workbench {
                         view.quota_usage_error = None;
                     }
                     Err(error) => {
-                        view.quota_usage_summary = None;
                         view.quota_usage_error = Some(error.to_string());
                     }
                 }
@@ -1341,6 +1342,28 @@ impl Workbench {
             .into_any_element()
     }
 
+    fn usage_activity(&self, usage: &AgentUsageSummary) -> gpui::AnyElement {
+        let peak = usage.days.iter().map(|d| d.tokens).max().unwrap_or(0).max(1);
+        let bars = usage.days.iter().enumerate().map(|(i, day)| {
+            let detail = format!("{} · {} tokens · USD {:.2}", day.day, day.tokens, day.cost_usd);
+            let height = if day.tokens == 0 { 1.0 } else {
+                (day.tokens as f32 / peak as f32 * 60.0).max(2.0)
+            };
+            div().id(("native-usage-bar", i)).flex_1().min_w_0().h(px(62.))
+                .flex().items_end().justify_center()
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx)
+                })
+                .child(div().w_full().max_w(px(30.)).h(px(height))
+                    .bg(rgb(if day.tokens == 0 { BORDER } else { AGENT_WORKING })))
+        });
+        div().flex().flex_col().gap_1().flex_shrink_0()
+            .child(div().flex().items_end().gap(px(if usage.days.len() > 30 { 1. } else { 2. })).children(bars))
+            .child(div().flex().justify_between().text_xs().text_color(rgb(MUTED))
+                .child(usage.since_day.clone()).child(usage.until_day.clone()))
+            .into_any_element()
+    }
+
     fn render_native_usage_overview(
         &self,
         height: f32,
@@ -1348,6 +1371,7 @@ impl Workbench {
     ) -> gpui::AnyElement {
         let loading = self.quota_usage_loading;
         let period = self.quota_usage_days;
+        let locale = self.settings_menu_locale;
         let summary = self.quota_usage_summary.clone();
         let error = self.quota_usage_error.clone();
         let empty = !loading && summary.is_none() && error.is_none();
@@ -1368,10 +1392,10 @@ impl Workbench {
                             .text_sm()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(TEXT))
-                            .child("Agent Usage"),
+                            .child(tr(locale, "Agent Usage")),
                     )
                     .child(
-                        native_components::compact_action("native-usage-back-to-quotas", "Quotas", true)
+                        native_components::compact_action("native-usage-back-to-quotas", tr(locale, "Quotas"), true)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.quota_usage_open = false;
                                 view.quota_popover_account = None;
@@ -1397,12 +1421,14 @@ impl Workbench {
                     .child(
                         gpui_kit::component::button::ButtonGroup::new("native-usage-period")
                             .small().outline().disabled(loading)
-                            .child(Button::new("native-usage-7days").label("7 days").selected(period == 7))
-                            .child(Button::new("native-usage-30days").label("30 days").selected(period == 30))
+                            .child(Button::new("native-usage-7days").label(tr(locale, "7 days")).selected(period == 7))
+                            .child(Button::new("native-usage-30days").label(tr(locale, "30 days")).selected(period == 30))
+                            .child(Button::new("native-usage-90days").label(tr(locale, "90 days")).selected(period == 90))
                             .on_click(cx.listener(|view, selected: &Vec<usize>, _, cx| {
                                 let days = match selected.as_slice() {
                                     [0] => 7,
                                     [1] => 30,
+                                    [2] => 90,
                                     _ => return,
                                 };
                                 if !view.quota_usage_loading && view.quota_usage_days != days {
@@ -1411,7 +1437,7 @@ impl Workbench {
                             })),
                     )
                     .child(
-                        native_components::compact_action("native-usage-refresh", "Refresh", !loading).loading(loading)
+                        native_components::compact_action("native-usage-refresh", tr(locale, "Refresh"), !loading).loading(loading)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if !view.quota_usage_loading {
                                     let days = view.quota_usage_days;
@@ -1433,7 +1459,7 @@ impl Workbench {
                             div()
                                 .text_xs()
                                 .text_color(rgb(MUTED))
-                                .child("Reading usage from existing Runtime Host…"),
+                                .child(tr(locale, "Reading usage from existing Runtime Host…")),
                         )
                     })
                     .children(error.into_iter().map(|message| {
@@ -1447,11 +1473,19 @@ impl Workbench {
                             div()
                                 .text_xs()
                                 .text_color(rgb(MUTED))
-                                .child("No usage data loaded"),
+                                .child(tr(locale, "No usage data loaded")),
                         )
                     })
                     .children(summary.into_iter().map(|usage| {
                         let has_usage = usage.total_tokens > 0;
+                        let activity = self.usage_activity(&usage);
+                        let cached = usage.cached_input_tokens.zip(usage.cached_percent())
+                            .map(|(n, pct)| format!("{n} tokens · {pct:.1}%"));
+                        let metrics = [
+                            ("Sessions", usage.sessions.map(|n| n.to_string())),
+                            ("Cached Input", cached),
+                            ("Cache Savings", usage.cache_savings_usd.map(|n| format!("USD {n:.2}"))),
+                        ];
                         div()
                             .flex()
                             .flex_col()
@@ -1482,8 +1516,17 @@ impl Workbench {
                                         div()
                                             .text_xs()
                                             .text_color(rgb(MUTED))
-                                            .child("Estimated cost; not actual billed charges"),
+                                            .child(tr(locale, "Estimated cost only")),
                                     )
+                                    .children(metrics.into_iter().filter_map(|(label, value)| {
+                                        value.map(|text| div().flex().justify_between().text_xs()
+                                            .child(div().text_color(rgb(MUTED)).child(tr(locale, label)))
+                                            .child(text))
+                                    }))
+                                    .when(self.quota_usage_error.is_some(), |panel| panel.child(
+                                        div().text_xs().text_color(rgb(AGENT_WAITING))
+                                            .child(tr(locale, "Showing previous usage"))
+                                    ))
                                     .when(
                                         usage.incomplete_sources || usage.unpriced_records > 0,
                                         |panel| {
@@ -1509,7 +1552,7 @@ impl Workbench {
                                     div()
                                         .text_xs()
                                         .text_color(rgb(MUTED))
-                                        .child("No recorded Agent usage for this period"),
+                                        .child(tr(locale, "No recorded Agent usage for this period")),
                                 )
                             })
                             .children(usage.providers.into_iter().enumerate().map(|(i, row)| {
@@ -1540,8 +1583,9 @@ impl Workbench {
                                     .text_xs()
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(rgb(MUTED))
-                                    .child("Daily usage"),
+                                    .child(tr(locale, "Daily Activity")),
                             )
+                            .when(has_usage, |panel| panel.child(activity))
                             .children(usage.days.into_iter().rev().enumerate().map(|(i, day)| {
                                 div()
                                     .id(("native-usage-day", i))
@@ -1670,13 +1714,13 @@ impl Workbench {
             .child(
                 div().p(px(8.0)).child(
                     Button::new("native-quota-open-usage")
-                        .outline().w_full().label("Open Usage").child(quota_gauge_icon())
+                        .outline().w_full().label(tr(self.settings_menu_locale, "Open Usage")).child(quota_gauge_icon())
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.quota_hover_target = None;
                             view.quota_popover_open = true;
                             view.quota_usage_open = true;
                             view.quota_popover_account = None;
-                            view.refresh_agent_usage(7, cx);
+                            view.refresh_agent_usage(view.quota_usage_days, cx);
                         })),
                 ),
             )
