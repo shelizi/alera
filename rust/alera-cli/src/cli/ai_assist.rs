@@ -16,6 +16,10 @@ pub struct AiAssistCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum AiAssistAction {
+    ReadingDiff {
+        #[arg(long)] expected_revision: i64,
+        #[arg(long, required = true)] confirm: bool,
+    },
     /// Generate a draft from a preapproved staged HEAD/index snapshot.
     #[command(name = "commit-message")]
     CommitMessage(AiCommitMessageArgs),

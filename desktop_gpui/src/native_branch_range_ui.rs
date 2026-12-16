@@ -12,6 +12,9 @@ use alera_gpui_desktop::git_committed_preview_queue::{CommittedPreviewQueue, Com
 use alera_gpui_desktop::native_i18n::tr;
 use std::rc::Rc;
 
+#[path = "native_branch_reading_ui.rs"]
+mod reading_ui;
+
 pub(super) struct NativeBranchRangeTab {
     pub instance: u64,
     base: String,
@@ -34,6 +37,7 @@ pub(super) struct NativeBranchRangeTab {
     file_filter: Rc<InlineComparedFileFilter>,
     patch_scroll: UniformListScrollHandle,
     hunk: Option<usize>,
+    reading: reading_ui::Reading,
 }
 
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
@@ -336,6 +340,7 @@ impl Workbench {
             file_error: None, patch: Arc::new(CenterBranchPatch::default()),
             text: None, full: false, split: false, preview_queue: Default::default(), preview_cache: Default::default(),
             files_scroll: UniformListScrollHandle::new(), file_filter, patch_scroll: UniformListScrollHandle::new(), hunk: None,
+            reading: Default::default(),
         });
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
@@ -418,6 +423,7 @@ impl Workbench {
         if index >= snapshot.files.len()
             || (tab.selected == Some(index) && (tab.file_loading || tab.text.is_some())) { return; }
         tab.preview_queue.cancel();
+        tab.reading = Default::default();
         tab.file_request = tab.file_request.wrapping_add(1);
         let ticket = tab.file_request;
         tab.selected = Some(index);
@@ -652,7 +658,9 @@ impl Workbench {
         let filter = tab.file_filter.clone();
         let hunk = tab.hunk;
         let locale = self.settings_menu_locale;
-        let shared_patch = if ready { self.render_committed_projection(&patch, full, split, owner, !inline_files, window, cx) } else { None };
+        let (reading_bar, reading_body) = if ready { self.reading_ui(tab, cx) } else { (None, None) };
+        let reading_visible = reading_body.is_some();
+        let shared_patch = if ready && !reading_visible { self.render_committed_projection(&patch, full, split, owner, !inline_files, window, cx) } else { None };
         let patch_count = if ready && shared_patch.is_none() { patch.rows.len() } else { 0 };
         let previous = patch.hunk_target(hunk, false).is_some();
         let next = patch.hunk_target(hunk, true).is_some();
@@ -701,10 +709,12 @@ impl Workbench {
                 .child(icon_button(("branch-range-tab-close", instance as usize), UiIcon::Close, "Close comparison", false)
                     .on_click(cx.listener(move |view, _, _, cx| view.close_mixed_tab(&WorkbenchTabIdentity::GitBranchCompare(instance), cx)))))
             .child(div().h(px(28.)).px_3().flex_shrink_0().flex().items_center().text_xs().text_color(rgb(MUTED)).truncate().child(summary))
+            .when_some(reading_bar, |panel, bar| panel.child(bar))
+            .when_some(reading_body, |panel, body| panel.child(body))
             .when(loading, |panel| panel.child(div().p_3().text_sm().child("Loading immutable comparison…")))
             .when_some(error.clone(), |panel, error| panel.child(div().p_3().text_sm().child(error)))
             .when(!loading && count == 0 && error.is_none(), |panel| panel.child(div().p_3().text_sm().child("No changed files")))
-            .when(count > 0, |panel| panel.child(div().flex_1().min_h_0().min_w_0().flex()
+            .when(count > 0 && !reading_visible, |panel| panel.child(div().flex_1().min_h_0().min_w_0().flex()
                 .when(inline_files, |panel| panel.child(div().min_h_0().min_w_0().flex().flex_col().border_color(rgb(BORDER))
                     .w(px(if compact { 144. } else { 248. })).max_w(gpui::relative(if compact { 0.32 } else { 0.4 }))
                     .flex_shrink_0().border_r_1()

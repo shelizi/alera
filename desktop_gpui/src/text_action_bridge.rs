@@ -530,6 +530,16 @@ impl RuntimeCliBridge {
 
     // Blocking worker only. Write the frame concurrently with stdout drain,
     // and retain the stdin pipe as a cancellation lease after the write.
+    pub fn reading_diff_plan(&self, revision: i64, prompt: &str, canceled: &AtomicBool) -> io::Result<String> {
+        let mut args = args_for(self.agent_cli_paths().1, None);
+        args.pop();
+        args.extend(["reading-diff".into(), "--expected-revision".into(), revision.to_string().into(), "--confirm".into()]);
+        let bytes = self.text_action_request(args, Some(frame(prompt)?), canceled, Duration::from_secs(650))?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+        value["plan"].as_str().map(str::to_owned)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Missing reading diff plan"))
+    }
+
     fn text_action_request(
         &self,
         args: Vec<OsString>,
