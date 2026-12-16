@@ -22,8 +22,13 @@ impl ServerActor {
     /// Additive mobile notification: no path, contents, or wildcard scope.
     /// Older clients ignore the unknown event.
     pub(super) fn broadcast_workspace_files_changed(&self, workspace_id: &str) {
+        self.broadcast_workspace_files_fallback(workspace_id, false);
+    }
+
+    pub(super) fn broadcast_workspace_files_fallback(&self, workspace_id: &str, mutation: bool) {
         if !workspace_id.is_empty() {
-            self.broadcast_authenticated_mobile(event(
+            let covered = super::mobile_workspace_file_requests::mobile_workspace_watch::covered(workspace_id, mutation);
+            self.broadcast_mobile_except(&covered, event(
                 "workspaceFilesChanged",
                 json!({ "workspaceId": workspace_id }),
             ));

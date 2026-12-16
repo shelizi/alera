@@ -556,8 +556,8 @@ impl ServerActor {
                 request_id,
                 result,
             } => self.handle_ai_dictation_finished(client_id, request_id, result),
-            ServerCommand::MobileWorkspaceWatchChanged { root, generation } => {
-                self.handle_mobile_workspace_watch_changed(&root, generation);
+            ServerCommand::MobileWorkspaceWatchChanged { root, generation, filenames_changed } => {
+                self.handle_mobile_workspace_watch_changed(&root, generation, filenames_changed);
             }
             ServerCommand::MobileWorkspaceFileFinished {
                 client_id,
@@ -568,7 +568,7 @@ impl ServerActor {
             } => {
                 self.handle_mobile_workspace_file_finished(client_id, request_id, operation, result);
                 if let Some(workspace_id) = changed_workspace {
-                    self.broadcast_workspace_files_changed(&workspace_id);
+                    self.broadcast_workspace_files_fallback(&workspace_id, true);
                 }
             }
             ServerCommand::MobilePromptFileFinished {

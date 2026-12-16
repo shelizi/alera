@@ -170,6 +170,7 @@ pub enum ServerCommand {
         result: HostResult<Value>,
     },
     MobileWorkspaceWatchChanged {
+        filenames_changed: bool,
         root: std::path::PathBuf,
         generation: uuid::Uuid,
     },

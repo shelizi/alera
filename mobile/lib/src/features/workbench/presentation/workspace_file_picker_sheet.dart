@@ -50,6 +50,7 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
   bool _stale = false;
   bool _refreshScheduled = false;
   late final _changeObserver = MobileWorkspaceChangeObserver(
+    filenamesOnly: true,
     onChanged: () {
       if (!mounted) return;
       setState(() {
@@ -141,6 +142,7 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
     final start = widget.start;
     final stop = widget.stop;
     bool current() => mounted && scope == _scopeGeneration;
+    final refreshIndex = retain && _indexDirty;
     _starting = true;
     _indexDirty = false;
     _debounce?.cancel();
@@ -156,9 +158,27 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
       });
     }
     try {
-      if (old != null) await _stop(old, stop: stop);
-      if (!current()) return;
-      final session = await start();
+      final client = widget.watchClient;
+      final workspace = widget.workspaceId;
+      final MobileWorkspaceQuickOpenSession session;
+      if (refreshIndex &&
+          old != null &&
+          client is MobileRuntimeClient &&
+          workspace != null) {
+        // Keep the previous Host snapshot alive only while the delta is built.
+        try {
+          session = await client.startWorkspaceQuickOpen(
+            workspace,
+            previousSessionId: old.id,
+          );
+        } finally {
+          unawaited(_stop(old, stop: stop));
+        }
+      } else {
+        if (old != null) await _stop(old, stop: stop);
+        if (!current()) return;
+        session = await start();
+      }
       if (!current()) {
         await _stop(session, stop: stop);
         return;

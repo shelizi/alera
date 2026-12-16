@@ -2856,11 +2856,13 @@ mixin MobileRuntimeCodexWorkspaceRequests
   Future<MobileWorkspaceQuickOpenSession> startWorkspaceQuickOpen(
     String workspaceId, {
     String? cwd,
+    String? previousSessionId,
   }) async {
     _requireWorkspaceFiles();
     final normalizedCwd = cwd?.trim();
     return MobileWorkspaceQuickOpenSession.fromJson(
       await requestMap('mobile.workspaceQuickOpen.start', <String, Object?>{
+        'previousSessionId': ?previousSessionId,
         'workspaceId': workspaceId,
         if (normalizedCwd != null && normalizedCwd.isNotEmpty)
           'cwd': normalizedCwd,

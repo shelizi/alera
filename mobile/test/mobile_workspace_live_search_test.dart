@@ -9,6 +9,18 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _Source implements MobileRuntimeClient {
   final changes = StreamController<MobileRuntimeEvent>.broadcast();
+  late Future<MobileWorkspaceQuickOpenSession> Function() refresh;
+  final previous = <String?>[];
+
+  @override
+  Future<MobileWorkspaceQuickOpenSession> startWorkspaceQuickOpen(
+    String workspaceId, {
+    String? cwd,
+    String? previousSessionId,
+  }) {
+    previous.add(previousSessionId);
+    return refresh();
+  }
 
   @override
   Stream<MobileRuntimeEvent> get events => changes.stream;
@@ -16,10 +28,13 @@ class _Source implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceWatch => false;
 
-  void changed(String workspace, {int count = 1}) {
+  void changed(String workspace, {int count = 1, bool? filenamesChanged}) {
     for (var i = 0; i < count; i++) {
       changes.add(
-        MobileRuntimeEvent('workspaceFilesChanged', {'workspaceId': workspace}),
+        MobileRuntimeEvent('workspaceFilesChanged', {
+          'workspaceId': workspace,
+          'filenamesChanged': ?filenamesChanged,
+        }),
       );
     }
   }
@@ -223,6 +238,11 @@ void main() {
       final source = _Source();
       addTearDown(source.changes.close);
       final starts = <Completer<MobileWorkspaceQuickOpenSession>>[];
+      source.refresh = () {
+        final pending = Completer<MobileWorkspaceQuickOpenSession>();
+        starts.add(pending);
+        return pending.future;
+      };
       final searches = <(String, String)>[];
       final replies = <Completer<List<MobileWorkspaceQuickOpenMatch>>>[];
       final stopped = <String>[];
@@ -261,13 +281,18 @@ void main() {
       await tester.pumpAndSettle();
       final old = find.byKey(const ValueKey('old.dart'));
       expect(old, findsOneWidget);
+      source.changed('ws', count: 1000, filenamesChanged: false);
+      await _event(tester);
+      expect(starts.length, 1);
+      expect(stopped, isEmpty);
       source.changed('other');
       await _event(tester);
       expect(starts.length, 1);
       source.changed('ws', count: 1000);
       await _event(tester);
       expect(starts.length, 2);
-      expect(stopped, ['index-1']);
+      expect(stopped, isEmpty);
+      expect(source.previous, ['index-1']);
       expect(old, findsOneWidget);
       expect(tester.widget<ListTile>(old).onTap, isNull);
       source.changed('ws', count: 1000);
@@ -283,9 +308,11 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(starts.length, 3);
-      expect(stopped, ['index-1', 'index-2']);
+      expect(stopped, ['index-1']);
+      expect(source.previous, ['index-1', 'index-2']);
       starts[2].complete(session(3));
       await tester.pump();
+      expect(stopped, ['index-1', 'index-2']);
       expect(searches.last, ('index-3', 'latest'));
       replies[2].complete(matches('latest.dart'));
       await tester.pumpAndSettle();
