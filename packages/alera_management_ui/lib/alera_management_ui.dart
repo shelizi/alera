@@ -1272,7 +1272,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
 
   Future<void> _create({
     bool chooseAgent = false,
-    bool quickChooseAgent = false,
+    BuildContext? quickAgentAnchor,
   }) async {
     // Freeze the actual default provider and MCP policy in the retry ticket.
     // A failed response must never create a second conversation.
@@ -1284,7 +1284,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       if (!mounted || !_canControl) return;
       var defaultProvider = values['defaultProvider'] as String?;
       ManagementJson? proposal;
-      if (quickChooseAgent) {
+      if (quickAgentAnchor != null) {
         final source = _sessionId;
         final epoch = _selectionEpoch;
         await _loadPreferences();
@@ -1302,19 +1302,33 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
           setState(() => _error = 'No available management Agent.');
           return;
         }
-        final label = managementText(context, 'Choose Agent (new session)');
-        final selected = await showDialog<String>(
+        if (!quickAgentAnchor.mounted) return;
+        final anchor = quickAgentAnchor.findRenderObject();
+        final overlay = Navigator.of(context).overlay?.context
+            .findRenderObject();
+        if (anchor is! RenderBox ||
+            overlay is! RenderBox ||
+            !anchor.attached ||
+            !overlay.attached)
+          return;
+        final origin = anchor.localToGlobal(Offset.zero, ancestor: overlay);
+        final menuHeight = providers.length * 48.0 + 16.0;
+        final top = (origin.dy - menuHeight)
+            .clamp(0.0, overlay.size.height)
+            .toDouble();
+        final selected = await showMenu<String>(
           context: context,
-          builder: (dialogContext) => SimpleDialog(
-            title: Text(label),
-            children: [
-              for (final provider in providers)
-                SimpleDialogOption(
-                  onPressed: () => Navigator.of(dialogContext).pop(provider),
-                  child: Text(_providerName(provider)),
-                ),
-            ],
+          position: RelativeRect.fromSize(
+            Rect.fromLTWH(origin.dx, top, anchor.size.width, 0),
+            overlay.size,
           ),
+          items: [
+            for (final provider in providers)
+              PopupMenuItem(
+                value: provider,
+                child: Text(_providerName(provider)),
+              ),
+          ],
         );
         if (!mounted ||
             !_canControl ||
@@ -2162,7 +2176,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
               const ManagementText(
                 'Incomplete or changed review. Cancel this permission.',
               ),
-            const ManagementText('Only one-time decisions are available.'),
             if (details.isNotEmpty)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
@@ -2199,6 +2212,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                             !const [
                               'allow_once',
                               'reject_once',
+                              'allow_always',
+                              'reject_always',
                             ].contains(rawOption['kind']) ||
                             permission['submitted'] == true
                         ? null
@@ -2409,6 +2424,57 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
     );
   }
 
+  Future<void> _sessionRowMenu(String id, Offset position) async {
+    if (!_fresh || !_canControl || _busy) return;
+    final overlay = Navigator.of(context).overlay?.context.findRenderObject();
+    if (overlay is! RenderBox) return;
+    final point = overlay.globalToLocal(position);
+    final row = _sessions
+        .where((row) => managementJson(row['record'])['id'] == id)
+        .firstOrNull;
+    if (row == null) return;
+    final record = managementJson(row['record']);
+    final live = managementJson(row['live']);
+    final archived = record['archived'] == true;
+    final inactive = const ['stopped', 'failed'].contains(live['phase']);
+    final operation = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromSize(
+        Rect.fromLTWH(point.dx, point.dy, 0, 0),
+        overlay.size,
+      ),
+      items: [
+        PopupMenuItem(
+          value: 'archive',
+          enabled: archived || inactive,
+          child: Text(
+            managementText(
+              context,
+              archived ? 'Restore archived session' : 'Archive',
+            ),
+          ),
+        ),
+      ],
+    );
+    if (!mounted || !_fresh || !_canControl || _busy || operation != 'archive')
+      return;
+    final latest = _sessions
+        .where((row) => managementJson(row['record'])['id'] == id)
+        .firstOrNull;
+    if (latest == null) return;
+    final current = managementJson(latest['record']);
+    if (current['revision'] != record['revision'] ||
+        current['archived'] != record['archived'])
+      return;
+    if (!archived &&
+        !const [
+          'stopped',
+          'failed',
+        ].contains(managementJson(latest['live'])['phase']))
+      return;
+    await _run(() => _editSession(current, 'archive'));
+  }
+
   Widget _sidebar({bool compact = false}) {
     final query = _search.text.toLowerCase().trim();
     final rows = _sessions.where((row) {
@@ -2495,34 +2561,43 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
                       final live = managementJson(row['live']);
                       final id = record['id'] as String;
                       final pending = live['pendingApprovals'] as int? ?? 0;
-                      return ListTile(
-                        dense: true,
-                        selected: id == _sessionId,
-                        selectedTileColor: Theme.of(context)
-                            .colorScheme
-                            .secondaryContainer,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onSecondaryTapDown: (details) => unawaited(
+                          _sessionRowMenu(id, details.globalPosition),
                         ),
-                        key: ValueKey(id),
-                        title: Text(
-                          _sessionLabel(row),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        onLongPressStart: (details) => unawaited(
+                          _sessionRowMenu(id, details.globalPosition),
                         ),
-                        subtitle: Text(
-                          "${_providerName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: ListTile(
+                          dense: true,
+                          selected: id == _sessionId,
+                          selectedTileColor: Theme.of(context)
+                              .colorScheme
+                              .secondaryContainer,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          key: ValueKey(id),
+                          title: Text(
+                            _sessionLabel(row),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            "${_providerName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: pending > 0
+                              ? Icon(
+                                  Icons.notification_important_outlined,
+                                  size: 16,
+                                  color: Theme.of(context).colorScheme.error,
+                                )
+                              : null,
+                          onTap: () => _select(id),
                         ),
-                        trailing: pending > 0
-                            ? Icon(
-                                Icons.notification_important_outlined,
-                                size: 16,
-                                color: Theme.of(context).colorScheme.error,
-                              )
-                            : null,
-                        onTap: () => _select(id),
                       );
                     },
                   ),
@@ -2668,16 +2743,26 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel> {
       ],
     );
     final controls = <Widget>[
-      Tooltip(
-        message: agentLabel,
-        child: OutlinedButton(
-          key: const ValueKey('management-quick-agent'),
-          onPressed:
-              _fresh && _canControl && !_busy && _memory.pendingCreate == null
-              ? () => unawaited(_run(() => _create(quickChooseAgent: true)))
-              : null,
-          style: chipStyle,
-          child: dropdownLabel(agentLabel),
+      Builder(
+        builder: (anchorContext) => Tooltip(
+          message: agentLabel,
+          child: OutlinedButton(
+            key: const ValueKey('management-quick-agent'),
+            onPressed:
+                _fresh && _canControl && !_busy && _memory.pendingCreate == null
+                ? () => unawaited(
+                    _run(() => _create(quickAgentAnchor: anchorContext)),
+                  )
+                : null,
+            style: chipStyle,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: label(agentLabel)),
+                const Icon(Icons.arrow_drop_up, size: 16),
+              ],
+            ),
+          ),
         ),
       ),
       if (!hasModel)

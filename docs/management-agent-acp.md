@@ -442,6 +442,23 @@ Stop/Resume identity and forced-exit warning. Earlier Host cargo check
 including test sources passed before the graceful-stop changes; current
 integrated Host and GPUI verification is still required.
 
+### Native model selection and session controls
+
+For a new session the Host requests Devin Smart (`smart`) or Antigravity
+Auto (`auto`) only if the adapter advertises the corresponding mode.
+It leaves resumed sessions untouched and reports an unconfirmed mode
+in the panel. A missing mode never triggers a fallback to bypass.
+
+The model selector uses the adapter's advertised `configOptions`.
+Older adapters can supply `models` and accept `session/set_model`.
+A native model configuration takes precedence when both are present.
+Switching models keeps the same session and draft.
+
+The Agent selector below the composer opens upward. Choosing another
+Agent creates a new session. Right-click a stopped or failed session in
+the sidebar to archive it, or long-press on mobile. Show archived sessions
+to restore one through the same menu.
+
 ### Turn-local native permission review
 
 Actual Devin permission diagnostics showed a request with toolCallId
@@ -455,23 +472,21 @@ native prompt's tool_call / tool_call_update events. Missing permission
 details may be filled from the observed matching call; explicit
 conflicts, orphan updates, duplicate creation, oversized data and cache
 overflow fail closed. The original request options remain authoritative
-for the ACP response. The review snapshot exposes only explicit valid
-one-time options, never persistent approval or rejection. A changed
+for the ACP response. The review snapshot exposes all valid native
+options, including persistent approval and rejection when explicitly
+selected by the operator. Automatic management approval remains limited
+to one-time approval for verified Alera MCP calls. A changed
 snapshot invalidates the presented choice rather than silently replacing
 the details, and the Host rechecks the review and turn before sending a
 queued selection. Cancel remains available even if review is incomplete.
 Classic, GPUI and mobile display the correlated details and disable
-unreviewable or persistent options. Missing review metadata does not
+unreviewable options. Missing review metadata does not
 authorize any option.
 
-The review helper passed four independent Rust tests against its actual
-source using the existing serde_json build dependency. The shared
-Flutter suite passed 12/12, including exact scoped one-time submission,
-disabled persistent options and changed-review rejection. Host and GPUI
-cargo checks passed. The Host management_ regression passed 48 tests
-(three opt-in tests skipped), including the in-memory ACP roundtrip
-for exact once-only approval, turn isolation, changed-evidence
-cancellation, and stop/EOF. The opt-in Node EOF fixture also passed.
+Each option is addressed by its native option ID. For example, if Devin
+offers five different scopes with the same `allow_always` kind, all five
+remain distinct. An operator can select exactly one. Changing the evidence
+or submitting the choice invalidates further selections for that request.
 
 Live empty-session loading passed for Antigravity and Grok. Devin
 returned -32016 after graceful shutdown; Claude and Codex adapters were

@@ -1222,13 +1222,28 @@ async fn run_process(
             } else {
                 "sessionNew"
             };
-            let replay = process
+            let mut replay = process
                 .session
                 .open(&cwd, &servers, resume.as_deref())
                 .await?;
             if let Some(p) = &persistence {
                 state(&shared).stage = "historyBind";
                 bind_opened_management_session(p, &generation, &process.session, &replay).await?;
+            }
+            if resume.is_none() && provider.preferred_management_mode().is_some() {
+                if state(&shared).phase == Phase::Stopping {
+                    return Err(AcpError::Failed);
+                }
+                state(&shared).stage = "sessionConfig";
+                let (confirmed, updates) = process.session.apply_preferred_management_mode().await?;
+                replay.extend(updates);
+                if !confirmed {
+                    state(&shared).config_change_error = Some(match provider {
+                        ManagementProvider::Devin => "Devin Smart mode is unavailable or not confirmed by the Agent.",
+                        ManagementProvider::Antigravity => "Antigravity Auto mode is unavailable or not confirmed by the Agent.",
+                        _ => "Preferred mode is unavailable or not confirmed by the Agent.",
+                    });
+                }
             }
             {
                 let mut s = state(&shared);
@@ -1240,7 +1255,7 @@ async fn run_process(
                 s.native_bound = persistence.is_some();
                 s.load_session = process.session.capabilities.load_session;
                 for update in replay {
-                    if update["sessionUpdate"] == "config_option_update" {
+                    if acp::is_management_config_update(&update) {
                         continue;
                     }
                     s.push(json!({"kind":"update","replay":true,"update":update}));
@@ -1544,7 +1559,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.config_change_pending=false;
                         s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.")};
                         for update in updates {
-                            if update["sessionUpdate"]!="config_option_update" {
+                            if !acp::is_management_config_update(&update) {
                                 s.push(json!({"kind":"update","update":update}));
                             }
                         }
@@ -1591,7 +1606,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             }
                         }
                         let mut s=state(shared);
-                        if update["sessionUpdate"] == "config_option_update" {
+                        if acp::is_management_config_update(&update) {
                             s.config_options=session.config_options().to_vec();
                             continue;
                         }
@@ -2547,7 +2562,7 @@ mod tests {
                     assert_eq!(reply, json!({
                         "jsonrpc":"2.0","id":request_id,"result":{"outcome":
                             if changed { json!({"outcome":"cancelled"}) }
-                            else { json!({"outcome":"selected","optionId":"once"}) }
+                            else { json!({"outcome":"selected","optionId":"always"}) }
                         }
                     }));
                     write_rpc(&mut adapter_write, json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":"end_turn"}})).await;
@@ -2597,13 +2612,13 @@ mod tests {
                 if let Some(old) = &previous_turn {
                     assert_eq!(manager.permission(&generation, old, key, None), Err(ManagerError::Stale));
                 }
-                assert_eq!(manager.permission(&generation, &turn, key, Some("always".into())), Err(ManagerError::Input));
                 if changed {
+                    assert_eq!(manager.permission(&generation, &turn, key, Some("always".into())), Err(ManagerError::Input));
                     assert_eq!(manager.permission(&generation, &turn, key, Some("once".into())), Err(ManagerError::Input));
                     manager.permission(&generation, &turn, key, None).unwrap();
                 } else {
-                    assert_eq!(review["review"]["selectableOptionIds"], json!(["once"]));
-                    manager.permission(&generation, &turn, key, Some("once".into())).unwrap();
+                    assert_eq!(review["review"]["selectableOptionIds"], json!(["once","always"]));
+                    manager.permission(&generation, &turn, key, Some("always".into())).unwrap();
                 }
                 while manager.status()["phase"] != "ready" {
                     tokio::task::yield_now().await;
@@ -2619,7 +2634,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn permissions_are_one_time_and_bound_to_exact_turn_and_option() {
+    async fn permissions_are_single_submission_and_bound_to_exact_turn_and_option() {
         let shared = Arc::new(Mutex::new(State::new(ManagementProvider::Claude)));
         {
             let mut s = state(&shared);
@@ -2654,12 +2669,8 @@ mod tests {
             manager.permission(&generation, "turn", "permission", Some("allow".into())),
             Err(ManagerError::Input)
         );
-        assert_eq!(
-            manager.permission(&generation, "turn", "permission", Some("always".into())),
-            Err(ManagerError::Input)
-        );
         manager
-            .permission(&generation, "turn", "permission", Some("deny".into()))
+            .permission(&generation, "turn", "permission", Some("always".into()))
             .unwrap();
         assert_eq!(
             manager.permission(&generation, "turn", "permission", None),

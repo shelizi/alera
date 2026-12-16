@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -65,6 +66,8 @@ class Fixture {
   bool includeSavedMessage = false;
   bool wrongLiveIdentity = false;
   bool includeSecondSession = false;
+  bool secondStopped = false;
+  bool secondArchived = false;
   bool loseNextCreateResponse = false;
   String? titleOverride;
   int? revisionOverride;
@@ -78,12 +81,14 @@ class Fixture {
       ...record(),
       'id': secondSession,
       'title': 'Second conversation',
+      'archived': secondArchived,
     },
     'live': {
       ...live(),
       'managementSessionId': secondSession,
       'generation': secondGeneration,
       'pendingApprovals': 0,
+      if (secondStopped) 'phase': 'stopped',
     },
     'canResume': true,
     'recoveryRequired': false,
@@ -164,6 +169,13 @@ class Fixture {
       }
       return result;
     }
+    if (method == 'mobile.management.updateSession') {
+      if (payload['managementSessionId'] != secondSession) {
+        throw StateError('Unexpected update target');
+      }
+      secondArchived = payload['archived'] == true;
+      return secondView();
+    }
     if (method == 'mobile.management.sessionStatus' &&
         payload['managementSessionId'] == session &&
         delayedStatus != null) {
@@ -189,7 +201,9 @@ class Fixture {
       'mobile.management.sessions' => {
         'items': [
           currentView(),
-          if (includeSecondSession) secondView(),
+          if (includeSecondSession &&
+              (!secondArchived || payload['includeArchived'] == true))
+            secondView(),
           ...createdSessions.values,
         ],
       },
@@ -598,9 +612,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('management-quick-agent')));
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 350));
-    expect(find.widgetWithText(SimpleDialogOption, 'Pi Agent'), findsOneWidget);
-    expect(find.widgetWithText(SimpleDialogOption, 'Codex'), findsNothing);
-    await tester.tap(find.widgetWithText(SimpleDialogOption, 'Pi Agent'));
+    expect(
+      find.widgetWithText(PopupMenuItem<String>, 'Pi Agent'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(PopupMenuItem<String>, 'Codex'), findsNothing);
+    await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Pi Agent'));
     await tester.pumpAndSettle();
     final call = f.requests
         .where((r) => r.$1 == 'mobile.management.createSession')
@@ -639,9 +656,14 @@ void main() {
     await tester.tap(selector);
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 350));
-    expect(find.byType(SimpleDialog), findsOneWidget);
-    expect(find.text('Choose Agent (new session)'), findsOneWidget);
-    await tester.tap(find.widgetWithText(SimpleDialogOption, 'Codex'));
+    expect(find.byType(SimpleDialog), findsNothing);
+    final codex = find.widgetWithText(PopupMenuItem<String>, 'Codex');
+    expect(codex, findsOneWidget);
+    expect(
+      tester.getBottomLeft(codex).dy,
+      lessThanOrEqualTo(tester.getTopLeft(selector).dy),
+    );
+    await tester.tap(codex);
     await tester.pumpAndSettle();
     final call = f.requests
         .where((r) => r.$1 == 'mobile.management.createSession')
@@ -652,6 +674,71 @@ void main() {
     expect(call['managementSessionId'], isNot(session));
     expect(f.memory.selectedId, call['managementSessionId']);
     expect(f.requests.where((r) => r.$1.endsWith('.prompt')), isEmpty);
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+
+  testWidgets(
+    'session right-click archives the exact stopped row without switching',
+    (tester) async {
+      final f = Fixture()
+        ..includeSecondSession = true
+        ..secondStopped = true;
+      tester.view.physicalSize = const Size(1024, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(panel(f, policy: access, expanded: true));
+      await settle(tester);
+      final row = find.byKey(const ValueKey(secondSession));
+      if (row.evaluate().isEmpty) {
+        await tester.tap(find.byKey(const Key('management-session-selector')));
+        await settle(tester);
+      }
+      expect(row, findsOneWidget);
+      await tester.tap(
+        row,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Archive'));
+      await settle(tester);
+      expect(
+        f.requests
+            .where((r) => r.$1 == 'mobile.management.updateSession')
+            .single
+            .$2['managementSessionId'],
+        secondSession,
+      );
+      expect(f.secondArchived, isTrue);
+      expect(f.memory.selectedId, session);
+      expect(tester.takeException(), isNull);
+      await disposePanel(tester);
+    },
+  );
+
+  testWidgets('long press restores an archived session without selecting it', (
+    tester,
+  ) async {
+    final f = Fixture()
+      ..includeSecondSession = true
+      ..secondStopped = true
+      ..secondArchived = true;
+    f.memory.includeArchived = true;
+    await tester.pumpWidget(panel(f, policy: access));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-session-selector')));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byKey(const ValueKey(secondSession)));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(PopupMenuItem<String>, 'Restore archived session'),
+    );
+    await tester.pumpAndSettle();
+    expect(f.secondArchived, isFalse);
+    expect(f.memory.selectedId, session);
     expect(tester.takeException(), isNull);
     await disposePanel(tester);
   });
@@ -1680,7 +1767,55 @@ void main() {
     expect(tester.takeException(), isNull);
     await disposePanel(tester);
   });
-  testWidgets('correlated permission allows only exact one-time decision', (
+  testWidgets('Devin preserves each same-kind permission scope', (tester) async {
+    final ids = [for (var i = 1; i <= 5; i++) 'scope-$i'];
+    final f = Fixture()
+      ..permission = {
+        'key': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        'params': {
+          'toolCall': {'toolCallId': 'call'},
+          'options': [
+            for (final id in ids)
+              {'optionId': id, 'name': id, 'kind': 'allow_always'},
+          ],
+        },
+        'review': {
+          'toolCall': {
+            'toolCallId': 'call',
+            'title': 'diagnostic_ping',
+            'rawInput': <String, Object?>{},
+          },
+          'source': 'sameTurnToolUpdate',
+          'reason': 'ready',
+          'selectableOptionIds': ids,
+        },
+        'submitted': false,
+      };
+    await tester.pumpWidget(
+      panel(
+        f,
+        policy: {...access, 'mode': 'review', 'canReview': true},
+        expanded: true,
+      ),
+    );
+    await settle(tester);
+    for (final id in ids) {
+      final button = find.widgetWithText(OutlinedButton, '$id (allow_always)');
+      expect(tester.widget<OutlinedButton>(button).onPressed, isNotNull);
+    }
+    final last = find.widgetWithText(OutlinedButton, 'scope-5 (allow_always)');
+    await tester.ensureVisible(last);
+    await tester.tap(last);
+    await settle(tester);
+    final reply = f.requests
+        .where((r) => r.$1 == 'mobile.management.permission')
+        .single;
+    expect(reply.$2['optionId'], 'scope-5');
+    expect(tester.takeException(), isNull);
+    await disposePanel(tester);
+  });
+
+  testWidgets('correlated permission allows all exact native decisions', (
     tester,
   ) async {
     final f = Fixture()
@@ -1696,6 +1831,11 @@ void main() {
               'kind': 'allow_always',
             },
             {'optionId': 'deny', 'name': 'Reject once', 'kind': 'reject_once'},
+            {
+              'optionId': 'never',
+              'name': 'Reject always',
+              'kind': 'reject_always',
+            },
           ],
         },
         'review': {
@@ -1706,7 +1846,7 @@ void main() {
           },
           'source': 'sameTurnToolUpdate',
           'reason': 'ready',
-          'selectableOptionIds': ['once', 'deny'],
+          'selectableOptionIds': ['once', 'always', 'deny', 'never'],
         },
         'submitted': false,
       };
@@ -1729,10 +1869,21 @@ void main() {
       OutlinedButton,
       'Always allow (allow_always)',
     );
-    expect(tester.widget<OutlinedButton>(always).onPressed, isNull);
+    expect(tester.widget<OutlinedButton>(always).onPressed, isNotNull);
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.widgetWithText(
+              OutlinedButton,
+              'Reject always (reject_always)',
+            ),
+          )
+          .onPressed,
+      isNotNull,
+    );
     expect(tester.widget<OutlinedButton>(once).onPressed, isNotNull);
-    await tester.ensureVisible(once);
-    await tester.tap(once);
+    await tester.ensureVisible(always);
+    await tester.tap(always);
     await settle(tester);
     expect(
       f.requests.where((r) => r.$1 == 'mobile.management.permission').single.$2,
@@ -1741,7 +1892,7 @@ void main() {
         'generation': generation,
         'turnId': turn,
         'permissionKey': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-        'optionId': 'once',
+        'optionId': 'always',
       },
     );
     f.permission!['review'] = {
