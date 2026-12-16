@@ -1,15 +1,20 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 enum MobileGitPatchLineKind { header, hunk, added, removed, context }
+
+typedef MobileGitPatchRange = ({int start, int end});
 
 class const MobileGitPatchLine({
   required final String text,
   required final MobileGitPatchLineKind kind,
-  final int? changedStart,
-  final int? changedEnd,
+  final List<MobileGitPatchRange> changedRanges = const [],
   final int? oldLineNumber,
   final int? newLineNumber,
-});
+}) {
+  int? get changedStart => changedRanges.firstOrNull?.start;
+  int? get changedEnd => changedRanges.lastOrNull?.end;
+}
 
 /// Keep the original line markers for accurate copy/paste. File headers
 /// `+++` and `---` are not actual added/removed source lines.
@@ -63,6 +68,7 @@ List<MobileGitPatchLine> classifyMobileGitPatchLines(String patch) {
   }
   // Only equal-size, small contiguous -/+ groups have unambiguous line pairs.
   // Unequal groups, moves and long lines retain the existing whole-line colors.
+  final budget = _IntralineBudget(1024 * 1024);
   for (var index = 0; index < lines.length;) {
     if (lines[index].kind != MobileGitPatchLineKind.removed) {
       index++;
@@ -83,21 +89,19 @@ List<MobileGitPatchLine> classifyMobileGitPatchLines(String patch) {
       for (var pair = 0; pair < count; pair++) {
         final removed = lines[index + pair];
         final added = lines[firstAdded + pair];
-        final bounds = _changedUnicodeBounds(removed.text, added.text);
+        final bounds = _changedUnicodeRanges(removed.text, added.text, budget);
         if (bounds == null) continue;
         lines[index + pair] = MobileGitPatchLine(
           text: removed.text,
           kind: removed.kind,
-          changedStart: bounds.$1,
-          changedEnd: bounds.$2,
+          changedRanges: bounds.$1,
           oldLineNumber: removed.oldLineNumber,
           newLineNumber: removed.newLineNumber,
         );
         lines[firstAdded + pair] = MobileGitPatchLine(
           text: added.text,
           kind: added.kind,
-          changedStart: bounds.$3,
-          changedEnd: bounds.$4,
+          changedRanges: bounds.$2,
           oldLineNumber: added.oldLineNumber,
           newLineNumber: added.newLineNumber,
         );
@@ -108,9 +112,28 @@ List<MobileGitPatchLine> classifyMobileGitPatchLines(String patch) {
   return lines;
 }
 
-/// Indices include the +/- prefix (always one UTF-16 code unit) and never
-/// split Unicode surrogate pairs. Each input line has a hard work limit.
-(int, int, int, int)? _changedUnicodeBounds(String oldLine, String newLine) {
+final class _IntralineBudget {
+  _IntralineBudget(this.remaining);
+  int remaining;
+}
+
+List<int> _utf16Offsets(List<int> runes) {
+  final offsets = <int>[1]; // Include the original diff marker.
+  for (final rune in runes) {
+    offsets.add(offsets.last + (rune > 0xffff ? 2 : 1));
+  }
+  return offsets;
+}
+
+/// Match common prefix/suffix, then use a bounded LCS to retain equal runs
+/// inside multiple distinct edits. One patch has a shared work budget; long
+/// or highly complex pairs fall back to a single changed interval. The
+/// original UTF-16 strings and line numbers are never altered.
+(List<MobileGitPatchRange>, List<MobileGitPatchRange>)? _changedUnicodeRanges(
+  String oldLine,
+  String newLine,
+  _IntralineBudget budget,
+) {
   if (oldLine.length > 4096 || newLine.length > 4096) return null;
   final oldRunes = oldLine.substring(1).runes.toList(growable: false);
   final newRunes = newLine.substring(1).runes.toList(growable: false);
@@ -130,15 +153,79 @@ List<MobileGitPatchLine> classifyMobileGitPatchLines(String patch) {
           newRunes[newRunes.length - 1 - commonSuffix]) {
     commonSuffix++;
   }
-  final oldStart = 1 + String.fromCharCodes(oldRunes.take(commonPrefix)).length;
-  final newStart = 1 + String.fromCharCodes(newRunes.take(commonPrefix)).length;
-  final oldEnd =
-      oldLine.length -
-      String.fromCharCodes(oldRunes.skip(oldRunes.length - commonSuffix))
-          .length;
-  final newEnd =
-      newLine.length -
-      String.fromCharCodes(newRunes.skip(newRunes.length - commonSuffix))
-          .length;
-  return (oldStart, oldEnd, newStart, newEnd);
+  final oldOffsets = _utf16Offsets(oldRunes);
+  final newOffsets = _utf16Offsets(newRunes);
+  final oldLength = oldRunes.length - commonPrefix - commonSuffix;
+  final newLength = newRunes.length - commonPrefix - commonSuffix;
+
+  List<MobileGitPatchRange> range(List<int> offsets, int start, int length) =>
+      length == 0
+      ? const []
+      : List.unmodifiable([
+          (start: offsets[start], end: offsets[start + length]),
+        ]);
+  final fallback = (
+    range(oldOffsets, commonPrefix, oldLength),
+    range(newOffsets, commonPrefix, newLength),
+  );
+  final cells = (oldLength + 1) * (newLength + 1);
+  if (oldLength == 0 ||
+      newLength == 0 ||
+      cells > 65536 ||
+      cells > budget.remaining) {
+    return fallback;
+  }
+  budget.remaining -= cells;
+  final width = newLength + 1;
+  final lcs = Uint16List(cells);
+  for (var i = oldLength - 1; i >= 0; i--) {
+    for (var j = newLength - 1; j >= 0; j--) {
+      final cell = i * width + j;
+      final down = lcs[cell + width];
+      final right = lcs[cell + 1];
+      lcs[cell] = oldRunes[commonPrefix + i] == newRunes[commonPrefix + j]
+          ? 1 + lcs[cell + width + 1]
+          : down >= right
+          ? down
+          : right;
+    }
+  }
+  final oldRanges = <MobileGitPatchRange>[];
+  final newRanges = <MobileGitPatchRange>[];
+  void add(
+    List<MobileGitPatchRange> ranges,
+    List<int> offsets,
+    int from,
+    int to,
+  ) {
+    if (from < to) {
+      ranges.add((
+        start: offsets[commonPrefix + from],
+        end: offsets[commonPrefix + to],
+      ));
+    }
+  }
+
+  var i = 0;
+  var j = 0;
+  var oldStart = 0;
+  var newStart = 0;
+  while (i < oldLength && j < newLength) {
+    if (oldRunes[commonPrefix + i] == newRunes[commonPrefix + j]) {
+      add(oldRanges, oldOffsets, oldStart, i);
+      add(newRanges, newOffsets, newStart, j);
+      i++;
+      j++;
+      oldStart = i;
+      newStart = j;
+    } else if (lcs[(i + 1) * width + j] >= lcs[i * width + j + 1]) {
+      i++;
+    } else {
+      j++;
+    }
+    if (oldRanges.length + newRanges.length > 128) return fallback;
+  }
+  add(oldRanges, oldOffsets, oldStart, oldLength);
+  add(newRanges, newOffsets, newStart, newLength);
+  return (List.unmodifiable(oldRanges), List.unmodifiable(newRanges));
 }

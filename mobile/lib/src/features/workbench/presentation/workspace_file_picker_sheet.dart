@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
-import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_change_observer.dart';
 import 'package:flutter/material.dart';
@@ -27,8 +26,8 @@ class const WorkspaceFilePickerSheet({
   search,
   required final Future<void> Function(MobileWorkspaceQuickOpenSession session)
   stop,
-  final MobileCodexWorkspaceClient? watchClient = null,
-  final String? workspaceId = null,
+  final MobileCodexWorkspaceClient? watchClient,
+  final String? workspaceId,
 }) extends StatefulWidget {
   @override
   State<WorkspaceFilePickerSheet> createState() =>
@@ -62,8 +61,13 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
   );
 
   void _scheduleRefresh() {
-    if (!mounted || _refreshScheduled || !_indexDirty || _loading || _starting)
+    if (!mounted ||
+        _refreshScheduled ||
+        !_indexDirty ||
+        _loading ||
+        _starting) {
       return;
+    }
     if (ModalRoute.of(context)?.isCurrent == false) return;
     _refreshScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {

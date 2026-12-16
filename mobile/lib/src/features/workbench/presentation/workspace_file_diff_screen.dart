@@ -1,6 +1,8 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_working_tree_patch_pane.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_compare_screen.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_history.dart';
@@ -16,6 +18,7 @@ class const WorkspaceFileDiffScreen({
   required final String workspaceId,
   required final String relativePath,
   final MobileGitDiffArea? area,
+  final bool Function(String path)? editTargetBlocked,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceFileDiffScreen> createState() =>
@@ -43,10 +46,20 @@ class _WorkspaceFileDiffScreenState
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          '${widget.area?.label ?? 'Changes'}: ${workspaceFileBaseName(widget.relativePath)}',
+          mobileText(context, '{area}: {path}', {
+            'area': mobileText(context, widget.area?.label ?? 'Changes'),
+            'path': workspaceFileBaseName(widget.relativePath),
+          }),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (client?.supportsWorkingTreeReadingDiff == true)
+            MobileWorkingTreeReadingDiffMenu(
+              hostId: widget.hostId,
+              workspaceId: widget.workspaceId,
+              relativePath: widget.relativePath,
+              area: widget.area,
+            ),
           if (ref
                       .watch(hostConnectionControllerProvider(widget.hostId))
                       .value
@@ -54,7 +67,7 @@ class _WorkspaceFileDiffScreenState
                   true &&
               isMobileGitFileHistoryPath(widget.relativePath))
             IconButton(
-              tooltip: 'Compare With Branch',
+              tooltip: mobileText(context, 'Compare With Branch'),
               icon: const Icon(Icons.compare_arrows),
               onPressed: () => Navigator.of(context).push<void>(
                 MaterialPageRoute<void>(
@@ -73,7 +86,7 @@ class _WorkspaceFileDiffScreenState
                   true &&
               isMobileGitFileHistoryPath(widget.relativePath))
             IconButton(
-              tooltip: 'View File History',
+              tooltip: mobileText(context, 'View File History'),
               icon: const Icon(Icons.history),
               onPressed: () => Navigator.of(context).push<void>(
                 MaterialPageRoute<void>(
@@ -91,12 +104,15 @@ class _WorkspaceFileDiffScreenState
                   ?.supportsWorkspaceGitFullContext ==
               true)
             IconButton(
-              tooltip: _fullContext ? 'Show patch context' : 'Show full file',
+              tooltip: mobileText(
+                context,
+                _fullContext ? 'Show patch context' : 'Show full file',
+              ),
               icon: Icon(_fullContext ? Icons.unfold_less : Icons.unfold_more),
               onPressed: () => _selectContext(!_fullContext),
             ),
           IconButton(
-            tooltip: 'Refresh diff',
+            tooltip: mobileText(context, 'Refresh diff'),
             icon: const Icon(Icons.refresh),
             onPressed: () => _selectContext(_fullContext),
           ),
@@ -106,7 +122,10 @@ class _WorkspaceFileDiffScreenState
         child: client == null
             ? Center(
                 child: connection.hasError
-                    ? Text('Unable to load Git diff: ${connection.error}')
+                    ? MobileText(
+                        'Unable to load Git diff: {error}',
+                        values: {'error': connection.error},
+                      )
                     : const CircularProgressIndicator(),
               )
             : Column(
@@ -118,8 +137,11 @@ class _WorkspaceFileDiffScreenState
                       vertical: 6,
                     ),
                     child: Text(
-                      widget.area?.label ??
-                          'Combined diff · HEAD vs working tree',
+                      mobileText(
+                        context,
+                        widget.area?.label ??
+                            'Combined diff · HEAD vs working tree',
+                      ),
                       style: Theme.of(context).textTheme.labelMedium,
                     ),
                   ),
@@ -140,10 +162,15 @@ class _WorkspaceFileDiffScreenState
                       area: widget.area,
                       fullContext: _fullContext,
                       refreshEpoch: _refreshEpoch,
+                      editTargetBlocked: widget.editTargetBlocked,
                       errorPrefix: 'Unable to load Git diff',
                       emptyMessage: widget.area == null
                           ? 'No tracked changes from HEAD.'
-                          : 'No ${widget.area!.name} changes for this file.',
+                          : mobileText(
+                              context,
+                              'No {area} changes for this file.',
+                              {'area': mobileText(context, widget.area!.name)},
+                            ),
                     ),
                   ),
                 ],

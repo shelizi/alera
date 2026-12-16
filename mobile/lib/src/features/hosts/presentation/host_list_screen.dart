@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/application/host_connection_health.dart';
@@ -35,16 +37,16 @@ class const HostListScreen({super.key}) extends ConsumerWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Remove Host'),
+        title: const MobileText('Remove Host'),
         content: Text(host.displayName),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove'),
+            child: const MobileText('Remove'),
           ),
         ],
       ),
@@ -71,12 +73,12 @@ class const HostListScreen({super.key}) extends ConsumerWidget {
           children: <Widget>[
             ListTile(
               leading: const Icon(Icons.drive_file_rename_outline),
-              title: const Text('Rename Host'),
+              title: const MobileText('Rename Host'),
               onTap: () => Navigator.of(context).pop(_HostAction.rename),
             ),
             ListTile(
               leading: const Icon(Icons.delete_outline),
-              title: const Text('Remove Host'),
+              title: const MobileText('Remove Host'),
               onTap: () => Navigator.of(context).pop(_HostAction.remove),
             ),
           ],
@@ -113,7 +115,7 @@ class const HostListScreen({super.key}) extends ConsumerWidget {
         title: const Text('Alera'),
         actions: <Widget>[
           IconButton(
-            tooltip: 'Settings',
+            tooltip: mobileText(context, 'Settings'),
             onPressed: () {
               Navigator.of(context).push<void>(
                 MaterialPageRoute<void>(
@@ -143,9 +145,9 @@ class const HostListScreen({super.key}) extends ConsumerWidget {
                 AleraTokens.space16,
               ),
               children: <Widget>[
-                const AleraSectionHeader(
-                  label: 'Hosts',
-                  padding: EdgeInsets.only(
+                AleraSectionHeader(
+                  label: mobileText(context, 'Hosts'),
+                  padding: const EdgeInsets.only(
                     left: AleraTokens.space4,
                     right: AleraTokens.space8,
                     bottom: AleraTokens.space4,
@@ -183,7 +185,7 @@ class const HostListScreen({super.key}) extends ConsumerWidget {
         },
       ),
       floatingActionButton: FloatingActionButton(
-        tooltip: 'Pair Host',
+        tooltip: mobileText(context, 'Pair Host'),
         onPressed: () => _pairHost(context),
         child: const Icon(Icons.add_link),
       ),
@@ -200,7 +202,10 @@ class const _HomeLoading() extends StatelessWidget {
         children: <Widget>[
           const CircularProgressIndicator(),
           const SizedBox(height: AleraTokens.spaceMd),
-          Text('Loading Alera', style: Theme.of(context).textTheme.bodyMedium),
+          MobileText(
+            'Loading Alera',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
         ],
       ),
     );
@@ -223,7 +228,7 @@ class const _EmptyHosts({required final VoidCallback onPairHost})
               color: Theme.of(context).colorScheme.primary,
             ),
             const SizedBox(height: AleraTokens.spaceLg),
-            Text(
+            MobileText(
               'No paired hosts',
               style: Theme.of(context).textTheme.titleLarge,
             ),
@@ -231,7 +236,7 @@ class const _EmptyHosts({required final VoidCallback onPairHost})
             FilledButton.icon(
               onPressed: onPairHost,
               icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('Pair Host'),
+              label: const MobileText('Pair Host'),
             ),
           ],
         ),
@@ -301,7 +306,7 @@ class const _HostCard({
                     ),
                     const SizedBox(height: AleraTokens.spaceSm),
                     if (host.discoveryStale)
-                      Text(
+                      MobileText(
                         'Discovery unavailable. Showing the last known host.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
@@ -322,7 +327,7 @@ class const _HostCard({
                 ),
               ),
               IconButton(
-                tooltip: 'Remove Host',
+                tooltip: mobileText(context, 'Remove Host'),
                 onPressed: onRemove,
                 icon: const Icon(Icons.delete_outline),
               ),
@@ -343,22 +348,34 @@ class const _HostConnectionStatus({
   @override
   Widget build(BuildContext context) {
     final label = health.phase == 'blocked'
-        ? 'Sign-in or connection review required'
+        ? mobileText(context, 'Sign-in or connection review required')
         : connecting
-        ? 'Connecting'
+        ? mobileText(context, 'Connecting')
         : ready
-        ? 'Ready${health.transport == null ? '' : ' via ${health.transport}'}'
+        ? health.transport == null
+              ? mobileText(context, 'Ready')
+              : mobileText(context, 'Ready via {transport}', {
+                  'transport': health.transport,
+                })
         : health.nextRetryAt != null
-        ? 'Retrying at ${TimeOfDay.fromDateTime(health.nextRetryAt!.toLocal()).format(context)}'
-        : 'Unavailable';
+        ? mobileText(context, 'Retrying at {time}', {
+            'time': TimeOfDay.fromDateTime(health.nextRetryAt!.toLocal())
+                .format(context),
+          })
+        : mobileText(context, 'Unavailable');
     final rtt = health.diagnostics.lastProbeRtt;
     final recovery = health.diagnostics.lastRecovery;
     final diagnosticsLabel = [
-      if (ready && rtt != null) '${rtt.inMilliseconds} ms RTT',
+      if (ready && rtt != null)
+        mobileText(context, '{ms} ms RTT', {'ms': rtt.inMilliseconds}),
       if (ready && recovery != null)
-        'Recovered in ${(recovery.inMilliseconds / 1000).toStringAsFixed(1)}s',
+        mobileText(context, 'Recovered in {seconds}s', {
+          'seconds': (recovery.inMilliseconds / 1000).toStringAsFixed(1),
+        }),
       if (!ready && health.diagnostics.recovering)
-        'Recovery attempts: ${health.diagnostics.recoveryAttempts}',
+        mobileText(context, 'Recovery attempts: {count}', {
+          'count': health.diagnostics.recoveryAttempts,
+        }),
     ].join(' · ');
     return Row(
       children: <Widget>[
@@ -389,7 +406,7 @@ class const _HostConnectionStatus({
         ),
         if (!connecting && !ready) ...<Widget>[
           const SizedBox(width: AleraTokens.spaceSm),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
+          TextButton(onPressed: onRetry, child: const MobileText('Retry')),
         ],
       ],
     );

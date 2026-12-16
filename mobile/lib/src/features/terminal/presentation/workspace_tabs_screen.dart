@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 import 'dart:math';
 
@@ -5,6 +7,7 @@ import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.d
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/app/horizontal_navigation_edges.dart';
@@ -169,7 +172,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     if (!mounted || _showingDraftDialog) return;
     if (_savingEditors.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Wait for the file save to finish.')),
+        const SnackBar(
+          content: MobileText('Wait for the file save to finish.'),
+        ),
       );
       return;
     }
@@ -179,7 +184,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       final discard = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(
+          title: MobileText(
             leaving ? 'Leave with unsaved files?' : 'Unsaved file edits',
           ),
           content: SizedBox(
@@ -198,7 +203,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                       title: Text(entry.key.path),
                       subtitle: Text(entry.key.workspace),
                       trailing: IconButton(
-                        tooltip: 'Copy draft',
+                        tooltip: mobileText(context, 'Copy draft'),
                         icon: const Icon(Icons.copy),
                         onPressed: () async {
                           await Clipboard.setData(
@@ -206,7 +211,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                           );
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Draft copied')),
+                              const SnackBar(
+                                content: MobileText('Draft copied'),
+                              ),
                             );
                           }
                         },
@@ -219,12 +226,12 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: Text(leaving ? 'Keep editing' : 'Close'),
+              child: MobileText(leaving ? 'Keep editing' : 'Close'),
             ),
             if (leaving)
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Discard & leave'),
+                child: const MobileText('Discard & leave'),
               ),
           ],
         ),
@@ -454,7 +461,12 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       _logger.warning('Could not browse workspace files.', error, stackTrace);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not browse files: $error')),
+          SnackBar(
+            content: MobileText(
+              'Could not browse files: {error}',
+              values: {'error': error},
+            ),
+          ),
         );
       }
     }
@@ -514,7 +526,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       }
       if (observed?.running == true) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Agent open is already in progress.')),
+          const SnackBar(
+            content: MobileText('Agent open is already in progress.'),
+          ),
         );
         return;
       }
@@ -547,18 +561,18 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Discard pending request?'),
-            content: const Text(
+            title: const MobileText('Discard pending request?'),
+            content: const MobileText(
               'This does not close any Agent the Host may already have opened. Check the existing tabs before starting a new Agent.',
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               TextButton(
                 onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('Discard'),
+                child: const MobileText('Discard'),
               ),
             ],
           ),
@@ -576,18 +590,18 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Retry unconfirmed Agent open?'),
-            content: const Text(
+            title: const MobileText('Retry unconfirmed Agent open?'),
+            content: const MobileText(
               'The original Host receipt may have expired or been removed. Retrying can create another Agent if the old receipt is gone. Check existing tabs first.',
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               TextButton(
                 onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('Retry'),
+                child: const MobileText('Retry'),
               ),
             ],
           ),
@@ -678,7 +692,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
             action: pending == null
                 ? null
                 : SnackBarAction(
-                    label: 'Review',
+                    label: mobileText(context, 'Review'),
                     onPressed: () {
                       if (_sameScope(scope, epoch)) unawaited(_createTab());
                     },
@@ -700,8 +714,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     final title = await showDialog<String>(
       context: context,
       builder: (_) => AleraRenameDialog(
-        title: 'Rename Tab',
-        labelText: 'Tab Title',
+        title: mobileText(context, 'Rename Tab'),
+        labelText: mobileText(context, 'Tab Title'),
         initialValue: tab.displayTitle,
       ),
     );
@@ -715,9 +729,14 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     } on Object catch (error, stackTrace) {
       _logger.warning('Could not rename workspace tab.', error, stackTrace);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not rename tab: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: MobileText(
+              'Could not rename tab: {error}',
+              values: {'error': error},
+            ),
+          ),
+        );
       }
     }
   }
@@ -759,7 +778,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
           matches == null ||
           matches.length != 1) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Tab changed. Open the list again.')),
+          const SnackBar(
+            content: MobileText('Tab changed. Open the list again.'),
+          ),
         );
         return;
       }
@@ -869,19 +890,19 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                 ),
                 ListTile(
                   leading: const Icon(Icons.copy),
-                  title: const Text('Copy tab title'),
+                  title: const MobileText('Copy tab title'),
                   onTap: () => Navigator.of(context).pop('copyTitle'),
                 ),
                 if (tab.payload['filePath'] is String)
                   ListTile(
                     leading: const Icon(Icons.copy_all),
-                    title: const Text('Copy file path'),
+                    title: const MobileText('Copy file path'),
                     onTap: () => Navigator.of(context).pop('copyPath'),
                   ),
                 if (tab.contextOwner != null && _supportsContext)
                   ListTile(
                     leading: const Icon(Icons.summarize_outlined),
-                    title: const Text('View Agent Context'),
+                    title: const MobileText('View Agent Context'),
                     onTap: () => Navigator.of(context).pop('context'),
                   ),
                 if (canPin && tab.canPin)
@@ -889,20 +910,20 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                     leading: Icon(
                       tab.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
                     ),
-                    title: Text(tab.isPinned ? 'Unpin Tab' : 'Pin Tab'),
+                    title: MobileText(tab.isPinned ? 'Unpin Tab' : 'Pin Tab'),
                     enabled: !_pinning,
                     onTap: () => Navigator.of(context).pop('pin'),
                   ),
                 if (canRename)
                   ListTile(
                     leading: const Icon(Icons.edit_outlined),
-                    title: const Text('Rename Tab'),
+                    title: const MobileText('Rename Tab'),
                     onTap: () => Navigator.of(context).pop('rename'),
                   ),
                 if (canGenerateTitle && tab.isTerminal)
                   ListTile(
                     leading: const Icon(Icons.auto_awesome_outlined),
-                    title: Text(
+                    title: MobileText(
                       tab.payload['agentTitleStatus'] == 'generating'
                           ? 'Generating title...'
                           : tab.payload['agentTitleSource'] == 'generated'
@@ -915,24 +936,30 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                 if (tab.isTerminal)
                   ListTile(
                     leading: const Icon(Icons.close),
-                    title: const Text('Close Tab'),
+                    title: const MobileText('Close Tab'),
                     onTap: () => Navigator.of(context).pop('close'),
                   ),
                 if (others != null && others.targets.isNotEmpty)
                   ListTile(
                     leading: const Icon(Icons.tab_unselected),
-                    title: const Text('Close Others'),
+                    title: const MobileText('Close Others'),
                     subtitle: Text(
-                      '${others.targets.length} eligible · ${others.skipped} kept',
+                      mobileText(context, '{count} eligible · {kept} kept', {
+                        'count': others.targets.length,
+                        'kept': others.skipped,
+                      }),
                     ),
                     onTap: () => Navigator.of(context).pop('closeOthers'),
                   ),
                 if (right != null && right.targets.isNotEmpty)
                   ListTile(
                     leading: const Icon(Icons.tab),
-                    title: const Text('Close Tabs to the Right'),
+                    title: const MobileText('Close Tabs to the Right'),
                     subtitle: Text(
-                      '${right.targets.length} eligible · ${right.skipped} kept',
+                      mobileText(context, '{count} eligible · {kept} kept', {
+                        'count': right.targets.length,
+                        'kept': right.skipped,
+                      }),
                     ),
                     onTap: () => Navigator.of(context).pop('closeRight'),
                   ),
@@ -966,12 +993,13 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
           await Clipboard.setData(ClipboardData(text: value));
           if (mounted && _sameScope(scope, epoch)) {
             ScaffoldMessenger.of(context)
-                .showSnackBar(const SnackBar(content: Text('Copied')));
+                .showSnackBar(const SnackBar(content: MobileText('Copied')));
           }
         } on Object {
           if (mounted && _sameScope(scope, epoch)) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(const SnackBar(content: Text('Could not copy')));
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: MobileText('Could not copy')),
+            );
           }
         }
       }
@@ -993,7 +1021,12 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         _logger.warning('Could not generate agent title.', error, stackTrace);
         if (messenger.mounted) {
           messenger.showSnackBar(
-            SnackBar(content: Text('Could not generate title: $error')),
+            SnackBar(
+              content: MobileText(
+                'Could not generate title: {error}',
+                values: {'error': error},
+              ),
+            ),
           );
         }
       }
@@ -1034,7 +1067,12 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         _logger.warning('Could not change Terminal pin.', error, stackTrace);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not confirm pin: $error')),
+            SnackBar(
+              content: MobileText(
+                'Could not confirm pin: {error}',
+                values: {'error': error},
+              ),
+            ),
           );
         }
       } finally {
@@ -1074,7 +1112,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       return const Center(
         child: Padding(
           padding: AleraTokens.contentPadding,
-          child: Text(
+          child: MobileText(
             'Invalid or unsupported Markdown tab.',
             textAlign: TextAlign.center,
           ),
@@ -1324,7 +1362,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         if (next case AsyncError(:final error)
             when error is DesktopReclaimedTerminal) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Desktop took back the terminal')),
+            const SnackBar(
+              content: MobileText('Desktop took back the terminal'),
+            ),
           );
           if (!_closingTabs &&
               !_browsingTabs &&
@@ -1376,7 +1416,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                   onSwitch: onSwipe ?? (_) {},
                   child: (tabs.value?.length ?? 0) > 1
                       ? Tooltip(
-                          message: 'All workspace tabs',
+                          message: mobileText(context, 'All workspace tabs'),
                           child: InkWell(
                             onTap: _closingTabs || _savingEditors.isNotEmpty
                                 ? null
@@ -1448,7 +1488,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                 actions: <Widget>[
                   if (_editorDrafts.isNotEmpty)
                     IconButton(
-                      tooltip: 'Unsaved file edits',
+                      tooltip: mobileText(context, 'Unsaved file edits'),
                       icon: const Icon(Icons.edit_note),
                       onPressed: _savingEditors.isEmpty
                           ? () => unawaited(_showEditorDrafts())
@@ -1560,10 +1600,26 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                                     tab.payload['gitDiffCommitOid'],
                                     tab.payload['gitDiffParentOid'],
                                     tab.payload['gitBranchCompareMode'],
+                                    tab.payload['gitDiffPullRequestNumber'],
+                                    tab.payload['gitDiffHostedReviewRetentionId'],
                                   )),
                                   hostId: widget.hostId,
                                   workspaceId: tab.workspaceId,
                                   tab: tab,
+                                  editTargetBlocked: (path) {
+                                    final target = path.toLowerCase();
+                                    return !mounted ||
+                                        !_sameScope(scope, epoch) ||
+                                        [
+                                          ..._editorDrafts.keys,
+                                          ..._savingEditors,
+                                        ].any(
+                                          (key) =>
+                                              key.host == scope.$1 &&
+                                              key.workspace == scope.$2 &&
+                                              key.path.toLowerCase() == target,
+                                        );
+                                  },
                                 ),
                               final WorkspaceTabSummary tab
                                   when tab.kind == 'markdownViewer' =>
@@ -1580,6 +1636,20 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                                   workspaceId: tab.workspaceId,
                                   path: _desktopEditorPath(tab),
                                   draft: _editorDrafts[_editorKey(tab)],
+                                  navigationTargetBlocked: (path) {
+                                    final target = path.toLowerCase();
+                                    return !mounted ||
+                                        !_sameScope(scope, epoch) ||
+                                        [
+                                          ..._editorDrafts.keys,
+                                          ..._savingEditors,
+                                        ].any(
+                                          (key) =>
+                                              key.host == scope.$1 &&
+                                              key.workspace == scope.$2 &&
+                                              key.path.toLowerCase() == target,
+                                        );
+                                  },
                                   onDraftChanged: (draft) =>
                                       _recordEditorDraft((
                                         host: scope.$1,
@@ -1676,7 +1746,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                                     icon: const Icon(Icons.folder_open),
                                     label: const Text('Browse Files'),
                                   )
-                                : const Text('Workspace files unavailable'),
+                                : const MobileText(
+                                    'Workspace files unavailable',
+                                  ),
                           ),
                   WorkspacePanelPage.git =>
                     fileClient?.supportsWorkspaceGitStatus == true
@@ -1686,6 +1758,20 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                             workspaceId: widget.workspace.id,
                             workspaceName: widget.workspace.name,
                             refreshRevision: _panelFileRevision,
+                            editTargetBlocked: (path) {
+                              final target = path.toLowerCase();
+                              return !mounted ||
+                                  !_sameScope(scope, epoch) ||
+                                  [
+                                    ..._editorDrafts.keys,
+                                    ..._savingEditors,
+                                  ].any(
+                                    (key) =>
+                                        key.host == scope.$1 &&
+                                        key.workspace == scope.$2 &&
+                                        key.path.toLowerCase() == target,
+                                  );
+                            },
                           )
                         : const Center(
                             child: Text('Source control unavailable'),

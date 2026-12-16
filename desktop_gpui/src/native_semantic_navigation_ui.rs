@@ -1,6 +1,8 @@
 //! Native semantic navigation and local executable approval UI.
 //! A bounded worker owns all LSP processes and protocol operations.
 use super::*;
+#[path = "native_mobile_language_approval_ui.rs"]
+mod mobile_approval_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 #[path = "native_semantic_navigation_smoke.rs"]
 pub(crate) mod smoke;
@@ -47,6 +49,7 @@ pub(super) struct SemanticNavigationUi {
     import_busy: bool,
     import_preview: Option<Arc<ImportPreview>>,
     import_status: String,
+    mobile_approval: mobile_approval_ui::MobileLanguageApprovalUi,
 }
 
 struct NavigationBufferContext {
@@ -94,6 +97,7 @@ impl SemanticNavigationUi {
             import_busy: false,
             import_preview: None,
             import_status: String::new(),
+            mobile_approval: Default::default(),
         }
     }
 
@@ -102,6 +106,7 @@ impl SemanticNavigationUi {
         self.worker.take();
         self.cancel_discovery();
         self.cancel_classic_import();
+        self.mobile_approval.reset();
         self.request = self.request.wrapping_add(1);
         self.visible = false;
         self.loading = false;
@@ -1091,7 +1096,8 @@ impl Workbench {
         let mut panel = div().id("native-language-server-settings").p_3().flex().flex_col().gap_2()
             .child(div().text_sm().child("Language Intelligence"))
             .child(div().text_xs().text_color(rgb(MUTED)).child("Local language servers are off by default. Enable a reviewed executable to use F12 / Ctrl+F12 / Shift+F12. These paths stay on this device."))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(state.setting_status.clone()));
+            .child(div().text_xs().text_color(rgb(MUTED)).child(state.setting_status.clone()))
+            .child(self.render_mobile_language_approval(cx));
         panel=panel.child(
             div().flex().items_center().gap_2()
                 .child(div().flex_1().text_xs().text_color(rgb(MUTED)).child("Reuse Classic's local language settings. Preview only; existing Native settings are preserved."))

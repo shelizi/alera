@@ -25,18 +25,29 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(title),
+        title: MobileText(title),
         scrollable: true,
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Keep ${plan.anchor.displayTitle}. Close the following ${plan.targets.length} shared Host tabs. Running terminal and Agent processes will stop.',
+              mobileText(
+                dialogContext,
+                'Keep {name}. Close the following {count} shared Host tabs. Running terminal and Agent processes will stop.',
+                {
+                  'name': plan.anchor.displayTitle,
+                  'count': plan.targets.length,
+                },
+              ),
             ),
             const SizedBox(height: 8),
             Text(
-              '${plan.skipped} excluded · pins, unsent work, transferred or unsupported tabs are kept. Editors are kept because desktop unsaved edits cannot be verified.',
+              mobileText(
+                dialogContext,
+                '{count} excluded · pins, unsent work, transferred or unsupported tabs are kept. Editors are kept because desktop unsaved edits cannot be verified.',
+                {'count': plan.skipped},
+              ),
             ),
             const Divider(),
             for (final tab in plan.targets)
@@ -48,7 +59,7 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
                 ),
               ),
             const SizedBox(height: 8),
-            const Text(
+            const MobileText(
               'Closes are sequential. If the list changes or a reply is not confirmed, remaining closes stop.',
             ),
           ],
@@ -56,11 +67,14 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text('Close ${plan.targets.length} tabs'),
+            child: MobileText(
+              'Close {count} tabs',
+              values: {'count': plan.targets.length},
+            ),
           ),
         ],
       ),
@@ -184,8 +198,24 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
           SnackBar(
             content: Text(
               stopped
-                  ? 'Closed $closed of ${plan.targets.length}. ${uncertain ? 'Last close unconfirmed.' : 'Tab list changed or connection unavailable.'} Review before retrying.'
-                  : 'Closed $closed tabs · ${plan.skipped} kept',
+                  ? mobileText(
+                      context,
+                      'Closed {count} of {total}. {reason} Review before retrying.',
+                      {
+                        'count': closed,
+                        'total': plan.targets.length,
+                        'reason': mobileText(
+                          context,
+                          uncertain
+                              ? 'Last close unconfirmed.'
+                              : 'Tab list changed or connection unavailable.',
+                        ),
+                      },
+                    )
+                  : mobileText(context, 'Closed {count} tabs · {kept} kept', {
+                      'count': closed,
+                      'kept': plan.skipped,
+                    }),
             ),
           ),
         );
@@ -200,16 +230,16 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Close Tab'),
+        title: const MobileText('Close Tab'),
         content: Text(tab.displayTitle),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Close'),
+            child: const MobileText('Close'),
           ),
         ],
       ),
@@ -239,9 +269,14 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
         stackTrace,
       );
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not close tab: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: MobileText(
+              'Could not close tab: {error}',
+              values: {'error': error},
+            ),
+          ),
+        );
       }
     }
   }

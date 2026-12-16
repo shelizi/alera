@@ -867,6 +867,52 @@ impl RuntimeCliBridge {
         self.desktop_settings_command(&[OsString::from("shell-environment-reload")])
     }
 
+    /// Read the exact registered current workspace, without creating a Host.
+    pub fn mobile_language_approval_snapshot(&self, root: &Path) -> io::Result<alera_core::language_navigation::approval::DesktopApprovalSnapshot> {
+        use alera_core::language_navigation::approval::{DesktopApprovalSnapshot, WorkspaceRequest};
+        let workspaces = self.list_registered_workspaces()?;
+        let workspace_id = crate::terminal::select_registered_host_workspace(root, &workspaces)?;
+        let request = WorkspaceRequest { workspace_id };
+        request.validate()?;
+        let value = self.mobile_language_approval_command("snapshot", &request)?;
+        let snapshot: DesktopApprovalSnapshot = serde_json::from_value(value)?;
+        snapshot.validate(&request.workspace_id)?;
+        if Path::new(&snapshot.root) != root {
+            return Err(io::Error::other("Host workspace root changed; refresh"));
+        }
+        Ok(snapshot)
+    }
+
+    pub fn review_mobile_language_approval(
+        &self, request: &alera_core::language_navigation::approval::DesktopApprovalEdit,
+    ) -> io::Result<alera_core::language_navigation::approval::DesktopApprovalEdit> {
+        request.validate(false)?;
+        let review: alera_core::language_navigation::approval::DesktopApprovalEdit =
+            serde_json::from_value(self.mobile_language_approval_command("review", request)?)?;
+        review.validate_review(request)?;
+        Ok(review)
+    }
+
+    pub fn apply_mobile_language_approval(
+        &self, request: &alera_core::language_navigation::approval::DesktopApprovalEdit,
+    ) -> io::Result<alera_core::language_navigation::approval::DesktopApprovalSnapshot> {
+        request.validate(true)?;
+        let receipt: alera_core::language_navigation::approval::DesktopApprovalSnapshot =
+            serde_json::from_value(self.mobile_language_approval_command("apply", request)?)?;
+        request.validate_receipt(&receipt)?;
+        Ok(receipt)
+    }
+
+    fn mobile_language_approval_command(&self, operation: &str, request: &impl serde::Serialize) -> io::Result<Value> {
+        let bytes = serde_json::to_vec(request)?;
+        if bytes.len() > 16384 {
+            return Err(io::Error::other("Local language approval request exceeded limit"));
+        }
+        self.desktop_settings_command_with_input(&[
+            OsString::from("mobile-language-approval"), OsString::from("--operation"), OsString::from(operation)
+        ], Some(&bytes))
+    }
+
     pub fn workspace_directory_snapshot(&self) -> io::Result<Value> {
         self.desktop_settings_command(&[OsString::from("workspace-directory-get")])
     }
@@ -1330,6 +1376,7 @@ impl RuntimeCliBridge {
             Some("shell-environment-reload")=>Duration::from_secs(35),
             Some("private-cloud-sign-in-local")=>Duration::from_secs(25),
             Some("private-cloud-preferences")=>Duration::from_secs(70),
+            Some("mobile-language-approval")=>Duration::from_secs(30),
             _=>PROBE_TIMEOUT,
         };
         let status = match wait_with_timeout(&mut child, timeout) {
@@ -2829,6 +2876,11 @@ fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> i
                 && response.get("workspaceDirectory").is_some_and(|value| value.is_null() || value.as_str().is_some_and(|path| !path.trim().is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control)))
         }
         Some("agent-hooks-get") => parse_agent_hook_settings_snapshot(response).is_ok(),
+        Some("mobile-language-approval") => {
+            // The typed operation-specific callers validate identity, review
+            // mode and exact acknowledgement before exposing any result.
+            response.is_object()
+        }
         Some("agent-hooks-cas") => parse_versioned_agent_hook_settings(response).is_ok(),
         Some("publish-agent-executables") => {
             response["published"] == true && response["count"].as_u64().is_some()

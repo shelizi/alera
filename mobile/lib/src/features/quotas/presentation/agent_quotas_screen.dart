@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -26,10 +28,10 @@ class const AgentQuotasScreen({
     final quotaValue = quotas.value;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Quotas'),
+        title: const MobileText('Quotas'),
         actions: <Widget>[
           IconButton(
-            tooltip: 'Configure Quotas',
+            tooltip: mobileText(context, 'Configure Quotas'),
             onPressed: settings == null
                 ? null
                 : () => Navigator.of(context).push<void>(
@@ -40,7 +42,7 @@ class const AgentQuotasScreen({
             icon: const Icon(Icons.tune),
           ),
           IconButton(
-            tooltip: 'Refresh Quotas',
+            tooltip: mobileText(context, 'Refresh Quotas'),
             onPressed: quotas.isLoading
                 ? null
                 : ref
@@ -84,7 +86,9 @@ class const _QuotaList({
         padding: AleraTokens.pagePadding,
         children: <Widget>[
           Text(
-            'Updated ${_relativeTime(state.fetchedAt)}',
+            mobileText(context, 'Updated {time}', {
+              'time': _relativeTime(context, state.fetchedAt),
+            }),
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: AleraTokens.foregroundMuted),
           ),
@@ -162,9 +166,14 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
           .refreshAccount(widget.snapshot);
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Quota refresh failed: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: MobileText(
+            'Quota refresh failed: {error}',
+            values: {'error': error},
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -177,18 +186,18 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
         await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Use Codex Reset'),
-            content: const Text(
+            title: const MobileText('Use Codex Reset'),
+            content: const MobileText(
               'Use one Codex rate-limit reset credit? Alera will re-check the active account and offer before applying it.',
             ),
             actions: <Widget>[
               TextButton(
                 onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('Use Reset'),
+                child: const MobileText('Use Reset'),
               ),
             ],
           ),
@@ -201,12 +210,19 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
           .read(agentQuotaControllerProvider(widget.hostId).notifier)
           .consumeCodexResetCredit(widget.snapshot);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_codexResetMessage(result))));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: MobileText(_codexResetMessage(result))));
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Codex reset failed: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: MobileText(
+            'Codex reset failed: {error}',
+            values: {'error': error},
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _usingReset = false);
     }
@@ -253,7 +269,9 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
                 ),
                 QuotaStatusPill(status: snapshot.status),
                 IconButton(
-                  tooltip: 'Refresh ${snapshot.displayName} quota',
+                  tooltip: mobileText(context, 'Refresh {name} quota', {
+                    'name': snapshot.displayName,
+                  }),
                   onPressed: _refreshing ? null : _refreshAccount,
                   icon: _refreshing
                       ? const SizedBox(
@@ -290,10 +308,19 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
                       crossAxisAlignment: .start,
                       children: <Widget>[
                         Text(
-                          '${credits.availableCount} Rate-Limit ${credits.availableCount == 1 ? 'Reset' : 'Resets'} Available',
+                          mobileText(
+                            context,
+                            credits.availableCount == 1
+                                ? '{count} Rate-Limit Reset Available'
+                                : '{count} Rate-Limit Resets Available',
+                            {'count': credits.availableCount},
+                          ),
                           style: Theme.of(context).textTheme.labelLarge,
                         ),
-                        if (_codexResetExpiryText(credits.nextExpiresAt)
+                        if (_codexResetExpiryText(
+                              context,
+                              credits.nextExpiresAt,
+                            )
                             case final expiry?)
                           Text(
                             expiry,
@@ -311,7 +338,9 @@ class _QuotaCardState extends ConsumerState<_QuotaCard> {
                               !_usingReset
                           ? _useCodexReset
                           : null,
-                      child: Text(_usingReset ? 'Applying...' : 'Use Reset'),
+                      child: MobileText(
+                        _usingReset ? 'Applying...' : 'Use Reset',
+                      ),
                     ),
                 ],
               ),
@@ -366,17 +395,27 @@ String _codexResetMessage(CodexResetConsumeResult result) {
   };
 }
 
-String? _codexResetExpiryText(DateTime? expiry) {
+String? _codexResetExpiryText(BuildContext context, DateTime? expiry) {
   if (expiry == null) return null;
   final remaining = expiry.difference(DateTime.now().toUtc());
-  if (remaining <= Duration.zero) return 'Next reset expired';
+  if (remaining <= Duration.zero) {
+    return mobileText(context, 'Next reset expired');
+  }
   if (remaining.inDays > 0) {
-    return 'Next reset expires in ${remaining.inDays}d ${remaining.inHours % 24}h';
+    return mobileText(context, 'Next reset expires in {days}d {hours}h', {
+      'days': remaining.inDays,
+      'hours': remaining.inHours % 24,
+    });
   }
   if (remaining.inHours > 0) {
-    return 'Next reset expires in ${remaining.inHours}h ${remaining.inMinutes % 60}m';
+    return mobileText(context, 'Next reset expires in {hours}h {minutes}m', {
+      'hours': remaining.inHours,
+      'minutes': remaining.inMinutes % 60,
+    });
   }
-  return 'Next reset expires in ${remaining.inMinutes.clamp(1, 59)}m';
+  return mobileText(context, 'Next reset expires in {minutes}m', {
+    'minutes': remaining.inMinutes.clamp(1, 59),
+  });
 }
 
 class const _QuotaMeterRow({
@@ -401,7 +440,9 @@ class const _QuotaMeterRow({
             ),
             Text(
               meter.displayValue ??
-                  '${remaining.toStringAsFixed(0)}% Remaining',
+                  mobileText(context, '{percent}% Remaining', {
+                    'percent': remaining.toStringAsFixed(0),
+                  }),
             ),
           ],
         ),
@@ -416,7 +457,7 @@ class const _QuotaMeterRow({
               backgroundColor: AleraTokens.surfaceVariant,
             ),
           ),
-        if (_resetLabel(meter) case final label?) ...<Widget>[
+        if (_resetLabel(context, meter) case final label?) ...<Widget>[
           const SizedBox(height: AleraTokens.spaceXs),
           Text(
             label,
@@ -436,7 +477,7 @@ class const _EmptyQuotas() extends StatelessWidget {
     return const Card(
       child: Padding(
         padding: AleraTokens.contentPadding,
-        child: Text('No quota providers are enabled.'),
+        child: MobileText('No quota providers are enabled.'),
       ),
     );
   }
@@ -460,7 +501,7 @@ class const _QuotaError({
               onPressed: ref
                   .read(agentQuotaControllerProvider(hostId).notifier)
                   .refresh,
-              child: const Text('Try Again'),
+              child: const MobileText('Try Again'),
             ),
           ],
         ),
@@ -469,20 +510,30 @@ class const _QuotaError({
   }
 }
 
-String? _resetLabel(QuotaMeter meter) {
+String? _resetLabel(BuildContext context, QuotaMeter meter) {
   final reset = meter.resetsAt;
   if (reset == null) return meter.resetDescription;
   final remaining = reset.difference(DateTime.now().toUtc());
-  if (remaining.isNegative) return 'Reset due';
+  if (remaining.isNegative) return mobileText(context, 'Reset due');
   final days = remaining.inDays;
   final hours = remaining.inHours.remainder(24);
   final minutes = remaining.inMinutes.remainder(60);
-  return 'Resets in ${days > 0 ? '${days}d ' : ''}${hours}h ${minutes}m';
+  return mobileText(
+    context,
+    days > 0
+        ? 'Resets in {days}d {hours}h {minutes}m'
+        : 'Resets in {hours}h {minutes}m',
+    {'days': days, 'hours': hours, 'minutes': minutes},
+  );
 }
 
-String _relativeTime(DateTime value) {
+String _relativeTime(BuildContext context, DateTime value) {
   final difference = DateTime.now().toUtc().difference(value);
-  if (difference.inSeconds < 60) return 'Just now';
-  if (difference.inMinutes < 60) return '${difference.inMinutes}m Ago';
-  return '${difference.inHours}h Ago';
+  if (difference.inSeconds < 60) return mobileText(context, 'Just now');
+  if (difference.inMinutes < 60) {
+    return mobileText(context, '{minutes}m Ago', {
+      'minutes': difference.inMinutes,
+    });
+  }
+  return mobileText(context, '{hours}h Ago', {'hours': difference.inHours});
 }

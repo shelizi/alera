@@ -10,6 +10,9 @@ import 'package:alera/src/design_system/surfaces/alera_panel.dart';
 import 'package:alera/src/features/language_intelligence/application/language_intelligence_activity.dart';
 import 'package:alera/src/features/language_intelligence/application/language_intelligence_status_port.dart';
 import 'package:alera/src/features/language_intelligence/application/language_provider_registry.dart';
+import 'package:alera/src/features/language_intelligence/application/mobile_language_approval_port.dart';
+import 'package:alera/src/features/language_intelligence/presentation/mobile_language_approval_dialog.dart';
+import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/features/settings/domain/alera_settings.dart';
 import 'package:alera/src/features/settings/domain/editor_syntax_theme_catalog.dart';
 import 'package:alera/src/features/settings/presentation/panes/external_editor_settings_group.dart';
@@ -17,6 +20,7 @@ import 'package:alera/src/features/settings/presentation/panes/language_intellig
 import 'package:alera/src/features/settings/presentation/panes/terminal_theme_picker.dart';
 import 'package:alera/src/features/settings/presentation/rows/settings_rows.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class const EditorSettingsPane({
   super.key,
@@ -127,6 +131,37 @@ class const EditorSettingsPane({
           statusPort: languageStatusPort,
           activity: languageActivity,
           onChanged: onChanged,
+        ),
+        const SizedBox(height: AleraTokens.space16),
+        AleraSettingsGroup(
+          title: 'Mobile language navigation',
+          description: 'Review and approve the Host language server for a trusted workspace.',
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.all(AleraTokens.space16),
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.phone_android),
+                  label: Text(context.tr('Manage mobile language navigation')),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => Consumer(
+                      builder: (context, ref, _) =>
+                          MobileLanguageApprovalDialog(
+                            port: MobileLanguageApprovalPort(
+                              ref.read(runtimeHostClientProvider),
+                            ),
+                            registry: languageRegistry,
+                            statusPort: languageStatusPort,
+                            settings: settings,
+                          ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: AleraTokens.space16),
         ExternalEditorSettingsGroup(settings: settings, onChanged: onChanged),

@@ -1,0 +1,50 @@
+# Mobile I18n migration
+
+Mobile now resolves English, Traditional Chinese, Simplified Chinese and Japanese using the same locale choices and script-before-region rules as Classic. The phone-local `alera.mobile.appLanguage` preference is independent of Host and cloud configuration. The app-level Flutter locale and Material/Cupertino/widgets delegates control all routes; language changes keep the existing navigator and connections. Shared Management UI reads that app locale, rather than overriding it with the platform locale. Unsupported system languages and unrecognized stored values fall back to English/system respectively. The locale preference loads asynchronously at startup and saves before publishing a new locale.
+
+## Migrated surfaces in the first slice
+
+- Host home list, empty/loading states, connection status, host actions.
+- App settings top-level entries, language selection, editor tab size, theme, and autosave tiles.
+- Hosted PR list/detail/CI/preview, binding and native diff entry, comment compose, tasks, pagination, and location entry. Provider titles, paths, branch names, bodies, and log/RPC data remain unchanged.
+- Existing shared Management Agent labels use the app-selected locale.
+
+The mobile translation catalog is `mobile/lib/src/app/localization/mobile_strings.dart`, an authored English source-template map with ordered zh-TW, zh-CN and ja-JP values, mirroring the shared management dictionary convention. `MobileText` and `mobileText` translate only explicit UI templates; insert user/provider values once through named placeholders. Missing translations intentionally fall back to the English source. The mobile localization tests check nonempty four-language entries, placeholder parity, and literal localization calls on the migrated screens. They do not imply complete coverage of every app screen.
+
+## Second slice: workspace and file navigation
+
+- Workspace section navigation, list grouping, sorting, pin/active labels, view options and row controls.
+- Explorer navigation, main menus and actions, folder display modes, sort and type/name/extension filters, folder places, filename search, cache and paging states, and common file-action dialog labels.
+- Text search, query controls, path filters, search statistics, result location and navigation, local history and favorites. Locale switching preserves query text, loaded results, and selected folder display mode.
+
+The catalog now has 443 source templates (253 added). Coverage tests also inspect these ten workbench presentation files. Some specialized file operation confirmations, error messages, file viewer/editor controls, and other subpages remain untranslated.
+
+## Third slice: editor, file viewer and primary Git views
+
+- Main editor toolbar, save/discard confirmation, draft status, cursor position, find/replace bar, language-navigation menu and file viewer actions, preview and copy/move/recovery confirmations.
+- Shared Git patch controls and common states, native revision patch file navigation, Git history list/graph scope, paging and commit actions, stash list/manager/preview and common confirmations, and source-control staging/selection controls.
+- User text, paths, branch names, commit and stash messages and original patch bytes remain unchanged. Widget tests exercise dirty editor and patch filter preservation on live locale changes. English remains the fallback for unmigrated labels.
+
+The catalog now contains 820 source templates (377 added in this slice); literal-call and placeholder checks cover eleven additional presentation files. Some specialized Git, LSP/editor, nested repository, confirmation and error surfaces are not yet fully migrated.
+
+## Fourth slice: terminal, Agent and workspace tabs
+
+- Main terminal composer, draft editor, sent-input history, output search, shortcut controls and connection/restore states. Workspace tab creation, navigator, strip, side-panel navigation, pending Agent request safeguards and tab actions/close confirmations.
+- Agent dashboard main controls and actions, launch dialog, history search and historical message viewer, and Context summary controls. Provider names, tab titles, terminal output, commands and conversation messages remain unchanged.
+- Locale-switch widget tests preserve attached terminal identity, raw draft and selection without writes or extra attaches, and loaded historical conversation/query without extra search/read requests.
+
+The catalog now contains 1,135 source templates (315 added); literal-call coverage extends to 19 additional presentation files. Specialized terminal display/key settings, Agent recovery/batch tools and some error/status strings still need migration. No Host protocol change is necessary.
+
+## Fifth slice: pairing, accounts, Host settings and updater
+
+- Pairing scanner/manual offer/confirmation/failure states, countdown and device name; account sign-in/enrollment/removal, notification categories, cloud origin editor and validation; Host rename, dashboard, workspace directory, archive policy, default Agent profile, status hooks, CLI/skill tools and restart confirmations; update prompt and download actions.
+- Preserve original pairing JSON, Host and device names, account identifiers, URLs, provider data and raw diagnostic details. Locale changes do not submit a pairing request, persist an edited cloud origin or open a download. Existing connection and mutation paths remain unchanged.
+- Catalog now contains 1270 source templates (135 added). Literal-call checks cover 14 more presentation files and escaped apostrophes. Regression: 63 tests passed; targeted Dart analysis: 19 files, no issues.
+
+## Sixth slice: advanced settings and diagnostics
+
+- Terminal display preview, draft controls and custom shortcuts; AI dictation engine/location/model and credential settings, remote/online processing consent descriptions and recording controls; quota selection, provider/CCS settings, counters and reset confirmations; configuration synchronization review actions and comparison captions; diagnostics/log export and privacy labels.
+- Keep recognition locale, user/provider/model identifiers, credentials, configuration values and diagnostic payloads unchanged. Locale-switch tests preserve the unsaved terminal display draft and the selected speech recognition locale without saving settings.
+- Catalog now contains 1486 source templates (216 added). Literal-call checks cover 18 more presentation files. Selected regression: 79 passed, 1 skipped, 0 failed; targeted Dart analysis: 23 files, no issues. Fixed an existing quota navigation test by scrolling its target into view before tapping.
+
+Remaining migration: Agent recovery/batch, specialized Git/editor/file workflows and remaining dialogs, tooltips, dynamic/provider-specific labels and raw error/status details. Device acceptance and broader translation inventory remain necessary before claiming complete localization.

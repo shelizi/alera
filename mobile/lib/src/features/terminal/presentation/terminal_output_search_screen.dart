@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_output_search.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -84,13 +85,13 @@ class _TerminalOutputSearchScreenState
       await Clipboard.setData(ClipboardData(text: hit.text));
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Match copied')));
+            .showSnackBar(const SnackBar(content: MobileText('Match copied')));
       }
     } on Object {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Could not copy match')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: MobileText('Could not copy match')),
+        );
       }
     }
   }
@@ -115,7 +116,10 @@ class _TerminalOutputSearchScreenState
                 overflow: TextOverflow.ellipsis,
               ),
               subtitle: Text(
-                'Captured line ${hit.observedLine} · ${hit.preview}',
+                mobileText(context, 'Captured line {line} · {preview}', {
+                  'line': hit.observedLine,
+                  'preview': hit.preview,
+                }),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -138,7 +142,7 @@ class _TerminalOutputSearchScreenState
         : null;
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Search terminal output')),
+      appBar: AppBar(title: const MobileText('Search terminal output')),
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -155,13 +159,13 @@ class _TerminalOutputSearchScreenState
                 onChanged: (_) => _invalidate(),
                 onSubmitted: (_) => _search(),
                 decoration: InputDecoration(
-                  hintText: 'Find in terminal',
+                  hintText: mobileText(context, 'Find in terminal'),
                   prefixIcon: const Icon(Icons.search),
                   counterText: '',
                   suffixIcon: _query.text.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: 'Clear terminal query',
+                          tooltip: mobileText(context, 'Clear terminal query'),
                           icon: const Icon(Icons.close),
                           onPressed: () {
                             _query.clear();
@@ -179,7 +183,7 @@ class _TerminalOutputSearchScreenState
                 alignment: WrapAlignment.spaceBetween,
                 children: [
                   FilterChip(
-                    label: const Text('Match case'),
+                    label: const MobileText('Match case'),
                     selected: _caseSensitive,
                     onSelected: (value) {
                       _caseSensitive = value;
@@ -188,7 +192,7 @@ class _TerminalOutputSearchScreenState
                   ),
                   FilledButton.icon(
                     icon: Icon(result == null ? Icons.search : Icons.refresh),
-                    label: Text(result == null ? 'Search' : 'Refresh'),
+                    label: MobileText(result == null ? 'Search' : 'Refresh'),
                     onPressed: _searching || _query.text.isEmpty
                         ? null
                         : _search,
@@ -223,20 +227,30 @@ class _TerminalOutputSearchScreenState
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       children: [
                         Text(
-                          '${result!.alternateScreen ? 'Alternate screen' : 'Scrollback and screen'} · ${result.lineCount} loaded rows',
+                          mobileText(context, '{scope} · {count} loaded rows', {
+                            'scope': mobileText(
+                              context,
+                              result!.alternateScreen
+                                  ? 'Alternate screen'
+                                  : 'Scrollback and screen',
+                            ),
+                            'count': result.lineCount,
+                          }),
                           style: theme.textTheme.bodySmall,
                         ),
                         if (result.limited)
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
-                            child: Text(
+                            child: MobileText(
                               'Result limit reached. Refine the query for more matches.',
                               style: theme.textTheme.bodySmall,
                             ),
                           ),
                         const SizedBox(height: 12),
                         Text(
-                          'Captured line ${hit.observedLine}',
+                          mobileText(context, 'Captured line {line}', {
+                            'line': hit.observedLine,
+                          }),
                           style: theme.textTheme.titleSmall,
                         ),
                         const SizedBox(height: 6),
@@ -253,7 +267,7 @@ class _TerminalOutputSearchScreenState
                           style: const TextStyle(fontFamily: 'monospace'),
                         ),
                         const SizedBox(height: 8),
-                        Text(
+                        MobileText(
                           'Captured result · refreshed on request. Location is verified again before jumping.',
                           style: theme.textTheme.bodySmall,
                         ),
@@ -271,7 +285,10 @@ class _TerminalOutputSearchScreenState
                       Row(
                         children: [
                           IconButton(
-                            tooltip: 'Previous output match',
+                            tooltip: mobileText(
+                              context,
+                              'Previous output match',
+                            ),
                             icon: const Icon(Icons.keyboard_arrow_up),
                             onPressed: _index > 0
                                 ? () => setState(() => _index--)
@@ -281,13 +298,16 @@ class _TerminalOutputSearchScreenState
                             child: TextButton(
                               onPressed: () => _chooseResult(result),
                               child: Text(
-                                'Match ${_index + 1} / ${result.hits.length}',
+                                mobileText(context, 'Match {index} / {total}', {
+                                  'index': _index + 1,
+                                  'total': result.hits.length,
+                                }),
                                 textAlign: TextAlign.center,
                               ),
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Next output match',
+                            tooltip: mobileText(context, 'Next output match'),
                             icon: const Icon(Icons.keyboard_arrow_down),
                             onPressed: _index < result.hits.length - 1
                                 ? () => setState(() => _index++)
@@ -298,7 +318,7 @@ class _TerminalOutputSearchScreenState
                       Row(
                         children: [
                           IconButton(
-                            tooltip: 'Copy output match',
+                            tooltip: mobileText(context, 'Copy output match'),
                             icon: const Icon(Icons.copy),
                             onPressed: () => _copy(hit),
                           ),
@@ -307,7 +327,7 @@ class _TerminalOutputSearchScreenState
                             child: FilledButton.icon(
                               onPressed: () => Navigator.pop(context, hit),
                               icon: const Icon(Icons.my_location),
-                              label: const Text('Show in terminal'),
+                              label: const MobileText('Show in terminal'),
                             ),
                           ),
                         ],

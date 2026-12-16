@@ -31,11 +31,15 @@ environment:
 dependencies:
   alera_configuration:
     path: ../packages/alera_configuration
+  alera_editor_theme:
+    path: ../packages/alera_editor_theme
   alera_management:
     path: ../packages/alera_management
   alera_management_ui:
     path: ../packages/alera_management_ui
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
 
   cupertino_icons: ^1.0.9

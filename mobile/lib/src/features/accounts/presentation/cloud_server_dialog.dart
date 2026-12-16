@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/accounts/infra/cloud_server_settings.dart';
 import 'package:flutter/material.dart';
@@ -70,13 +71,13 @@ class _CloudServerDialogState extends State<CloudServerDialog> {
   Widget build(BuildContext context) {
     final busy = _loading || _saving;
     return AlertDialog(
-      title: const Text('Cloud Server'),
+      title: const MobileText('Cloud Server'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Active: ${widget.active.baseUri}'),
+            MobileText('Active: {url}', values: {'url': widget.active.baseUri}),
             const SizedBox(height: 12),
             TextField(
               controller: _controller,
@@ -84,9 +85,9 @@ class _CloudServerDialogState extends State<CloudServerDialog> {
               autocorrect: false,
               keyboardType: TextInputType.url,
               decoration: InputDecoration(
-                labelText: 'Server URL',
+                labelText: mobileText(context, 'Server URL'),
                 hintText: 'https://alera.example.com',
-                errorText: _error,
+                errorText: _error == null ? null : mobileText(context, _error!),
               ),
             ),
             const SizedBox(height: 8),
@@ -97,13 +98,11 @@ class _CloudServerDialogState extends State<CloudServerDialog> {
                       _controller.text = AleraCloudConfiguration.defaultBaseUrl;
                       _error = null;
                     }),
-              child: const Text('Disable Cloud'),
+              child: const MobileText('Disable Cloud'),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Save and fully restart Alera Mobile to switch servers. '
-              'Each server has separate accounts and relay keys. '
-              'Existing local host pairings are unchanged.',
+            const MobileText(
+              'Save and fully restart Alera Mobile to switch servers. Each server has separate accounts and relay keys. Existing local host pairings are unchanged.',
             ),
           ],
         ),
@@ -111,9 +110,12 @@ class _CloudServerDialogState extends State<CloudServerDialog> {
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
-        FilledButton(onPressed: busy ? null : _save, child: const Text('Save')),
+        FilledButton(
+          onPressed: busy ? null : _save,
+          child: const MobileText('Save'),
+        ),
       ],
     );
   }

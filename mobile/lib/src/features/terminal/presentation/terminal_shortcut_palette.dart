@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_shortcut_builder.dart';
 import 'package:flutter/material.dart';
 
@@ -53,7 +54,7 @@ class _ShortcutPaletteState extends State<_ShortcutPalette> {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
+              child: MobileText(
                 'Send terminal shortcut',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
@@ -89,7 +90,7 @@ class _ShortcutPaletteState extends State<_ShortcutPalette> {
               child: ListView(
                 padding: const EdgeInsets.all(12),
                 children: [
-                  const Text('Special keys'),
+                  const MobileText('Special keys'),
                   Wrap(
                     spacing: 8,
                     children: [
@@ -98,7 +99,7 @@ class _ShortcutPaletteState extends State<_ShortcutPalette> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  const Text('Characters'),
+                  const MobileText('Characters'),
                   Wrap(
                     spacing: 8,
                     children: [
@@ -132,7 +133,11 @@ class _ShortcutPaletteState extends State<_ShortcutPalette> {
                     : () => Navigator.of(context).pop(binding),
                 icon: const Icon(Icons.keyboard_return),
                 label: Text(
-                  binding == null ? 'Choose a key' : 'Send ${binding.label}',
+                  binding == null
+                      ? mobileText(context, 'Choose a key')
+                      : mobileText(context, 'Send {key}', {
+                          'key': binding.label,
+                        }),
                 ),
               ),
             ),

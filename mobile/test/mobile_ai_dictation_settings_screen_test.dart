@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:io' show Platform;
 
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
@@ -15,6 +18,85 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/fake_ai_dictation_settings.dart';
 
 void main() {
+  testWidgets(
+    'locale switch preserves dictation settings and recognition locale',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const initial = MobileAiDictationSettings(
+        enabled: true,
+        language: 'en-US',
+      );
+      final controller = FakeMobileAiDictationSettingsController(initial);
+      final locale = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(locale.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            mobileAiDictationSettingsControllerProvider.overrideWith(
+              () => controller,
+            ),
+            mobileAiDictationOnDeviceAvailableProvider.overrideWith(
+              (ref, localeId) async => true,
+            ),
+            mobileAiDictationModelTransfersProvider.overrideWith(
+              FakeMobileAiDictationModelTransfers.new,
+            ),
+            mobileAiDictationCredentialStoreProvider.overrideWithValue(
+              MobileAiDictationCredentialStore(store: _MemorySecureStore()),
+            ),
+          ],
+          child: ValueListenableBuilder<Locale>(
+            valueListenable: locale,
+            builder: (_, language, _) => MaterialApp(
+              theme: buildAleraMobileDarkTheme(),
+              locale: language,
+              supportedLocales: mobileSupportedLocales,
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: const MobileAiDictationSettingsScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(MobileAiDictationSettingsScreen)),
+      );
+      final settings = scope
+          .read(mobileAiDictationSettingsControllerProvider)
+          .requireValue;
+      locale.value = const Locale('zh', 'TW');
+      await tester.pumpAndSettle();
+      expect(find.text('啟用 AI 語音輸入'), findsOneWidget);
+      expect(find.text('語音轉文字'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<TextField>(find.byType(TextField))
+            .where((field) => field.controller?.text == 'en-US'),
+        hasLength(1),
+      );
+      expect(
+        scope.read(mobileAiDictationSettingsControllerProvider).requireValue,
+        same(settings),
+      );
+      locale.value = const Locale('ja', 'JP');
+      await tester.pumpAndSettle();
+      expect(find.text('AI 音声入力を有効にする'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<TextField>(find.byType(TextField))
+            .where((field) => field.controller?.text == 'en-US'),
+        hasLength(1),
+      );
+      expect(
+        scope.read(mobileAiDictationSettingsControllerProvider).requireValue,
+        same(settings),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('AI Dictation settings groups transcription and processing', (
     tester,
   ) async {

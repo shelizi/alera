@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
@@ -59,9 +60,9 @@ class const MobileWorkspaceListRow({
       ],
       if (workspace.isMain) ...<Widget>[
         const SizedBox(width: AleraTokens.space6),
-        const Tooltip(
-          message: 'Default workspace',
-          child: Icon(
+        Tooltip(
+          message: mobileText(context, 'Default workspace'),
+          child: const Icon(
             AleraIcons.workspaceMain,
             size: _trayIconSize,
             color: AleraTokens.foregroundMuted,
@@ -70,9 +71,9 @@ class const MobileWorkspaceListRow({
       ],
       if (workspace.isPinned && !row.isPinnedCopy) ...<Widget>[
         const SizedBox(width: AleraTokens.space6),
-        const Tooltip(
-          message: 'Pinned workspace',
-          child: Icon(
+        Tooltip(
+          message: mobileText(context, 'Pinned workspace'),
+          child: const Icon(
             AleraIcons.pin,
             size: _trayIconSize,
             color: AleraTokens.foregroundMuted,
@@ -202,7 +203,7 @@ class const MobileWorkspaceListRow({
                 Align(
                   alignment: Alignment.center,
                   child: AleraIconButton(
-                    tooltip: 'Workspace Actions',
+                    tooltip: mobileText(context, 'Workspace Actions'),
                     onPressed: onMore,
                     icon: AleraIcons.more,
                     iconSize: 16,

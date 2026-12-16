@@ -97,6 +97,49 @@ void main() {
       expect(search.cachedCodeUnits, 0);
     },
   );
+  test('changed file status is an exact filter combined with path search', () {
+    const allFiles = [
+      ...files,
+      MobileWorkspaceGitChangedFile(
+        relativePath: 'src/removed.dart',
+        status: 'deleted',
+      ),
+      MobileWorkspaceGitChangedFile(
+        relativePath: 'src/copy.dart',
+        status: 'copied',
+      ),
+      MobileWorkspaceGitChangedFile(
+        relativePath: 'src/other.dart',
+        status: 'future-status',
+      ),
+    ];
+    expect(filterMobileGitChangedFiles(allFiles, ''), same(allFiles));
+    for (final status in MobileGitChangedFileStatus.values.skip(1)) {
+      expect(
+        filterMobileGitChangedFiles(allFiles, '', status: status),
+        allFiles.where((file) => file.status == status.name),
+      );
+    }
+    expect(
+      filterMobileGitChangedFiles(
+        allFiles,
+        'OLD.dart',
+        status: MobileGitChangedFileStatus.renamed,
+      ),
+      [files.first],
+    );
+    expect(
+      filterMobileGitChangedFiles(
+        allFiles,
+        'OLD.dart',
+        status: MobileGitChangedFileStatus.modified,
+      ),
+      isEmpty,
+    );
+    expect(filterMobileGitChangedFiles(allFiles, 'future-status'), [
+      allFiles.last,
+    ]);
+  });
 
   test('incremental commit search narrows candidates and broadens exactly', () {
     final loaded = List<MobileWorkspaceGitCommit>.generate(

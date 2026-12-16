@@ -54,7 +54,7 @@ final class AgentHookReceiverProvider
   }
 }
 
-String _$agentHookReceiverHash() => r'ea63ae8465f9a04a8a74701313323480d861a1cc';
+String _$agentHookReceiverHash() => r'bffc705b98d5a104dd949995d52cc4adf76e039a';
 
 @ProviderFor(agentHookServer)
 final agentHookServerProvider = AgentHookServerProvider._();
@@ -341,7 +341,7 @@ final class AgentHookReconciliationServiceProvider
 }
 
 String _$agentHookReconciliationServiceHash() =>
-    r'af94230ade79bff92337f7c04764ca7305e77b6a';
+    r'946dd87e0f7024ff527b15887bc9779b3507925a';
 
 @ProviderFor(agentAwakeDisplayLock)
 final agentAwakeDisplayLockProvider = AgentAwakeDisplayLockProvider._();
@@ -570,7 +570,7 @@ final class AgentHookReceiverLifecycleCoordinatorProvider
 }
 
 String _$agentHookReceiverLifecycleCoordinatorHash() =>
-    r'5f06c7f98f6e1b1fe6ebc30e0e190960ae95d933';
+    r'749f6dd06c3aead0d0d1d85786ff2bc87cb9b8d0';
 
 @ProviderFor(agentHookInstallerCoordinator)
 final agentHookInstallerCoordinatorProvider =
@@ -613,7 +613,7 @@ final class AgentHookInstallerCoordinatorProvider
 }
 
 String _$agentHookInstallerCoordinatorHash() =>
-    r'0207645c1b072b7b98e875ec5514a53af1e2a234';
+    r'ade718a489fec2de3d9ef1838c2a9dea6300782f';
 
 @ProviderFor(agentStatusNotificationPresenter)
 final agentStatusNotificationPresenterProvider =
@@ -970,4 +970,4 @@ final class AgentStatusNotificationCoordinatorProvider
 }
 
 String _$agentStatusNotificationCoordinatorHash() =>
-    r'1eefa0ead13485f9a2db70c0af92646bd0c00e7d';
+    r'9058a8c3ffa7583939c5b5d270935627c14f6833';

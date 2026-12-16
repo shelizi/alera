@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -37,6 +40,65 @@ MobileWorkspaceTextPreview previewFor(String text, {bool truncated = false}) =>
     );
 
 void main() {
+  testWidgets(
+    'changing locale preserves search query, loaded hits and request count',
+    (tester) async {
+      final locale = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(locale.dispose);
+      final hit = hitFor('first\n😀needle tail');
+      var requests = 0;
+      final screen = WorkspaceContentSearchScreen(
+        search: (query, caseSensitive) async {
+          requests++;
+          expect(query, 'needle');
+          return MobileWorkspaceContentSearchResult(
+            items: [hit],
+            scannedFiles: 3,
+            skippedFiles: 1,
+            limited: false,
+          );
+        },
+        openHit: (_) async {},
+        quickOpen: () async {},
+      );
+      await tester.pumpWidget(
+        ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, value, _) => MaterialApp(
+            locale: value,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: screen,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'needle');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Search workspace'));
+      await tester.pumpAndSettle();
+      expect(requests, 1);
+      expect(find.text('Line 2 · Column 3'), findsOneWidget);
+      locale.value = const Locale('zh', 'TW');
+      await tester.pumpAndSettle();
+      expect(find.text('在工作區搜尋'), findsOneWidget);
+      expect(find.text('第 2 行 · 第 3 欄'), findsOneWidget);
+      expect(find.textContaining('已搜尋 3 個文字檔'), findsOneWidget);
+      expect(find.text('src/main.txt'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'needle',
+      );
+      locale.value = const Locale('ja', 'JP');
+      await tester.pumpAndSettle();
+      expect(find.text('ワークスペース内を検索'), findsOneWidget);
+      expect(find.text('2 行 · 3 列'), findsOneWidget);
+      expect(requests, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   test('UTF-16 exact match selection and stale snapshot guard', () {
     const text = 'first\r\n😀needle tail\r\nlast';
     final hit = hitFor(text);

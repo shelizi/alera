@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -25,7 +27,10 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
       return;
     }
     if (hosts.isEmpty) {
-      _showMessage(context, 'Pair a host before adding its account');
+      _showMessage(
+        context,
+        mobileText(context, 'Pair a host before adding its account'),
+      );
       return;
     }
     final host = hosts.length == 1
@@ -55,7 +60,7 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
         await client.refreshCloudSubscriptions();
       }
       if (context.mounted) {
-        _showMessage(context, 'Account added');
+        _showMessage(context, mobileText(context, 'Account added'));
       }
     } on Object catch (error) {
       if (context.mounted) {
@@ -80,7 +85,7 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
       if (!context.mounted) return;
       await ref.read(pushCoordinatorProvider.notifier).reconcile();
       if (context.mounted) {
-        _showMessage(context, 'Account added');
+        _showMessage(context, mobileText(context, 'Account added'));
       }
     } on Object catch (error) {
       if (context.mounted) {
@@ -96,7 +101,7 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
     return showDialog<PairedHostProfile>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('Choose A Paired Host'),
+        title: const MobileText('Choose A Paired Host'),
         children: <Widget>[
           for (final host in hosts)
             SimpleDialogOption(
@@ -120,11 +125,15 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AleraConfirmDialog(
-        title: 'Remove Account',
-        message:
-            'Remove ${session.account.email} and its push subscriptions from this phone?',
-        confirmLabel: 'Remove',
+      builder: (context) => AleraConfirmDialog(
+        title: mobileText(context, 'Remove Account'),
+        message: mobileText(
+          context,
+          'Remove {email} and its push subscriptions from this phone?',
+          {'email': session.account.email},
+        ),
+        confirmLabel: mobileText(context, 'Remove'),
+        cancelLabel: mobileText(context, 'Cancel'),
         destructive: true,
       ),
     );
@@ -156,7 +165,7 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
           .read(cloudAccountsControllerProvider.notifier)
           .refreshAccount(accountId);
       if (context.mounted) {
-        _showMessage(context, 'Account refreshed');
+        _showMessage(context, mobileText(context, 'Account refreshed'));
       }
     } on Object catch (error) {
       if (context.mounted) {
@@ -172,10 +181,10 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
     final coordination = ref.watch(pushCoordinatorProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Accounts'),
+        title: const MobileText('Accounts'),
         actions: [
           IconButton(
-            tooltip: 'Cloud Server',
+            tooltip: mobileText(context, 'Cloud Server'),
             icon: const Icon(Icons.dns_outlined),
             onPressed: () async {
               final active = ref.read(aleraCloudConfigurationProvider);
@@ -186,7 +195,10 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
               if (saved == true && context.mounted) {
                 _showMessage(
                   context,
-                  'Server saved. Fully restart Alera Mobile to apply.',
+                  mobileText(
+                    context,
+                    'Server saved. Fully restart Alera Mobile to apply.',
+                  ),
                 );
               }
             },
@@ -204,11 +216,14 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
               ),
               _PushStateBanner(state: coordination.value),
               const SizedBox(height: AleraTokens.space16),
-              const AleraSectionHeader(label: 'Alera Accounts'),
+              AleraSectionHeader(label: mobileText(context, 'Alera Accounts')),
               if (sessions.isEmpty)
                 AleraEmptyState(
-                  title: 'No accounts',
-                  message: 'Sign in directly or add an account from a paired runtime.',
+                  title: mobileText(context, 'No accounts'),
+                  message: mobileText(
+                    context,
+                    'Sign in directly or add an account from a paired runtime.',
+                  ),
                   icon: Icons.person_add_alt_1_outlined,
                   action: Column(
                     mainAxisSize: .min,
@@ -216,19 +231,19 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
                       FilledButton.icon(
                         onPressed: () => _signInDirect(context, ref, 'google'),
                         icon: const Icon(Icons.login),
-                        label: const Text('Sign In With Google'),
+                        label: const MobileText('Sign In With Google'),
                       ),
                       const SizedBox(height: AleraTokens.space8),
                       OutlinedButton.icon(
                         onPressed: () => _signInDirect(context, ref, 'github'),
                         icon: const Icon(Icons.code),
-                        label: const Text('Sign In With GitHub'),
+                        label: const MobileText('Sign In With GitHub'),
                       ),
                       const SizedBox(height: AleraTokens.space8),
                       TextButton.icon(
                         onPressed: () => _addAccount(context, ref),
                         icon: const Icon(Icons.add_link),
-                        label: const Text('Add From Paired Runtime'),
+                        label: const MobileText('Add From Paired Runtime'),
                       ),
                     ],
                   ),
@@ -276,14 +291,14 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
                     Expanded(
                       child: OutlinedButton(
                         onPressed: () => _signInDirect(context, ref, 'google'),
-                        child: const Text('Sign In With Google'),
+                        child: const MobileText('Sign In With Google'),
                       ),
                     ),
                     const SizedBox(width: AleraTokens.space8),
                     Expanded(
                       child: OutlinedButton(
                         onPressed: () => _signInDirect(context, ref, 'github'),
-                        child: const Text('Sign In With GitHub'),
+                        child: const MobileText('Sign In With GitHub'),
                       ),
                     ),
                   ],
@@ -292,20 +307,20 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
                 OutlinedButton.icon(
                   onPressed: () => _addAccount(context, ref),
                   icon: const Icon(Icons.add),
-                  label: const Text('Add Another Account'),
+                  label: const MobileText('Add Another Account'),
                 ),
               ],
             ],
           ),
           AsyncError(:final error) => AleraEmptyState(
-            title: 'Accounts unavailable',
+            title: mobileText(context, 'Accounts unavailable'),
             message: error.toString(),
             icon: Icons.cloud_off_outlined,
             action: FilledButton(
               onPressed: () {
                 ref.invalidate(cloudAccountsControllerProvider);
               },
-              child: const Text('Retry'),
+              child: const MobileText('Retry'),
             ),
           ),
           _ => const Center(child: CircularProgressIndicator()),
@@ -358,32 +373,32 @@ class const _PushStateBanner({required final PushCoordinationState? state})
     final status = state?.status ?? PushCoordinationStatus.syncing;
     final (label, color, icon) = switch (status) {
       PushCoordinationStatus.ready => (
-        'Push ready',
+        mobileText(context, 'Push ready'),
         AleraTokens.success,
         Icons.notifications_active_outlined,
       ),
       PushCoordinationStatus.idle => (
-        'No active subscriptions',
+        mobileText(context, 'No active subscriptions'),
         AleraTokens.foregroundMuted,
         Icons.notifications_none_outlined,
       ),
       PushCoordinationStatus.permissionDenied => (
-        'Notification permission is off',
+        mobileText(context, 'Notification permission is off'),
         AleraTokens.warning,
         Icons.notifications_off_outlined,
       ),
       PushCoordinationStatus.unavailable => (
-        'Firebase configuration is missing',
+        mobileText(context, 'Firebase configuration is missing'),
         AleraTokens.warning,
         Icons.cloud_off_outlined,
       ),
       PushCoordinationStatus.error => (
-        state?.detail ?? 'Push is unavailable',
+        state?.detail ?? mobileText(context, 'Push is unavailable'),
         AleraTokens.error,
         Icons.error_outline,
       ),
       PushCoordinationStatus.syncing => (
-        'Syncing push settings',
+        mobileText(context, 'Syncing push settings'),
         AleraTokens.info,
         Icons.sync,
       ),

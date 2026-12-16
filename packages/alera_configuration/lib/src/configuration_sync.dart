@@ -48,6 +48,7 @@ class ConfigurationSyncService({
   final void Function() Function()? retain,
   final bool preferencesOnly = false,
   final String? privateOrigin,
+  final Set<String> additionalPrivatePreferencePaths = const {},
 }) {
   final _privateScope = Object();
 
@@ -58,6 +59,12 @@ class ConfigurationSyncService({
   }
 
   Future<ConfigurationReview> review({int? historicalRevision}) async {
+    requirePrivatePreferencePaths(additionalPrivatePreferencePaths);
+    if (!preferencesOnly && additionalPrivatePreferencePaths.isNotEmpty) {
+      throw StateError(
+        'Partial ownership is only supported for private preferences.',
+      );
+    }
     final head = await cloud.head();
     final source = historicalRevision == null
         ? head
@@ -77,7 +84,19 @@ class ConfigurationSyncService({
         ? privatePreferences(local.base!.document)
         : local.base!.document;
     // An old revision supplies only supported blocks. Preserve today's opaque data.
-    final input = head != null && historicalRevision != null && !preferencesOnly
+    final input =
+        head != null &&
+            preferencesOnly &&
+            additionalPrivatePreferencePaths.isNotEmpty
+        ? privatePreferences(
+            applyPrivatePreferences(
+              head.document,
+              remote,
+              target.ownedBlocks,
+              additionalPaths: additionalPrivatePreferencePaths,
+            ),
+          )
+        : head != null && historicalRevision != null && !preferencesOnly
         ? configurationForRestore(head.document, remote, target.ownedBlocks)
         : head == null
         ? remote
@@ -90,6 +109,7 @@ class ConfigurationSyncService({
       input,
       baseDocument,
       ownedBlocks,
+      additionalPrivatePreferencePaths,
     );
     return ConfigurationReview(
       local,
@@ -132,7 +152,12 @@ class ConfigurationSyncService({
           }
         : null;
     final localDocument = preferencesOnly
-        ? applyPrivatePreferences(review.local.document, document, ownedBlocks)
+        ? applyPrivatePreferences(
+            review.local.document,
+            document,
+            ownedBlocks,
+            additionalPaths: additionalPrivatePreferencePaths,
+          )
         : document;
     await target.apply(
       document: localDocument,
@@ -211,12 +236,14 @@ Future<ConfigurationMerge> _buildMerge(
   ConfigurationDocument remote,
   ConfigurationDocument? base,
   Set<String> ownedBlocks,
+  Set<String> additionalPaths,
 ) => Isolate.run(
   () => ConfigurationMerge(
     local: local,
     remote: remote,
     base: base,
     ownedBlocks: ownedBlocks,
+    additionalPaths: additionalPaths,
   ),
 );
 

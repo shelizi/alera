@@ -114,6 +114,9 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_WATCH_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_OPTIONS_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_COMMITTED_AI_REVIEW_PREPARE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_COMMITTED_AI_REVIEW_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKING_TREE_READING_DIFF_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DIFF_SNAPSHOT_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DIFF_DELTA_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_GIT_STATUS_CAPABILITY,
@@ -144,6 +147,15 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_TAG_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_SCOPE_REMOTE_INTEGRATE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_PARTIAL_STAGE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_BINDING_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CONTENT_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_COMMENT_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_TASK_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_PAGING_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_RETAINED_REVIEW_DIFF_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_OPEN_HOSTED_REVIEW_DIFF_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY,
@@ -187,6 +199,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_DESKTOP_NAVIGATION_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_IMAGE_PREVIEW_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_LANGUAGE_NAVIGATION_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_UPLOAD_CAPABILITY,
     #[cfg(any(windows, target_os = "linux"))]
@@ -233,6 +246,35 @@ pub(super) fn mobile_request_allowed(request_type: &str) -> bool {
 #[cfg(test)]
 mod mobile_codex_file_surface_tests {
     use super::*;
+
+    #[test]
+    fn committed_ai_review_advertises_only_reviewed_generation_and_control() {
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(
+            &crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_COMMITTED_AI_REVIEW_PREPARE_CAPABILITY
+        ));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(
+            &crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_COMMITTED_AI_REVIEW_CAPABILITY
+        ));
+        for route in ["mobile.workspaceGit.aiReviewPrepare","mobile.workspaceGit.aiReviewGenerate","mobile.workspaceGit.aiReviewProgress","mobile.workspaceGit.aiReviewCancel"] {
+            assert!(mobile_request_allowed(route),"{route}");
+        }
+        for route in ["mobile.workspaceGit.aiReviewExecute","mobile.workspaceGit.aiReviewCommand","mobile.workspaceGit.aiReviewApply"] {
+            assert!(!mobile_request_allowed(route));
+        }
+    }
+
+    #[test]
+    fn language_navigation_advertises_only_read_and_cancel_routes() {
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(
+            &crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_LANGUAGE_NAVIGATION_CAPABILITY
+        ));
+        for route in ["mobile.workspaceLanguage.status", "mobile.workspaceLanguage.navigate", "mobile.workspaceLanguage.cancel"] {
+            assert!(mobile_request_allowed(route), "{route}");
+        }
+        for route in ["mobile.workspaceLanguage.configure", "mobile.workspaceLanguage.install", "mobile.workspaceLanguage.launch"] {
+            assert!(!mobile_request_allowed(route), "{route}");
+        }
+    }
 
     #[test]
     fn advertises_account_specific_quota_refresh_without_new_rpc() {
@@ -293,6 +335,28 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.workspaceGit.scopeSyncApply"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.stage"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_PARTIAL_STAGE_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.partialStageReview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.partialStageApply"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.hostedReviews"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_BINDING_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.hostedReviewBinding"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CONTENT_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.hostedReviewContent"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_COMMENT_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.hostedReviewComment"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_TASK_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.hostedReviewTask"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_PAGING_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.hostedReviewCommentPage"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_RETAINED_REVIEW_DIFF_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.retainedReviewDiff"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_OPEN_HOSTED_REVIEW_DIFF_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceGit.openHostedReviewDiff"));
+        assert!(!mobile_request_allowed("mobile.workspaceGit.hostedReviewDeleteComment"));
+        assert!(!mobile_request_allowed("mobile.workspaceGit.hostedReviewMerge"));
+        assert!(!mobile_request_allowed("mobile.workspaceGit.partialStagePatch"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.commitPreview"));
         assert!(mobile_request_allowed("mobile.workspaceGit.commitPatch"));

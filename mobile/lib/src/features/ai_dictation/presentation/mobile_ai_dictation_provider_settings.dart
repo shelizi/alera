@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -25,9 +27,12 @@ class const MobileAiDictationProviderSettings({
       crossAxisAlignment: .stretch,
       children: <Widget>[
         const SizedBox(height: AleraTokens.spaceXl),
-        Text('Remote Provider', style: Theme.of(context).textTheme.titleMedium),
+        MobileText(
+          'Remote Provider',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         const SizedBox(height: AleraTokens.space4),
-        Text(
+        MobileText(
           settings.location == MobileAiDictationLocation.thisDevice
               ? 'Configure the API called directly by this mobile app.'
               : 'Configure the provider called by the paired runtime.',
@@ -61,7 +66,7 @@ class const MobileAiDictationProviderSettings({
                   if (settings.location == MobileAiDictationLocation.thisDevice)
                     _DirectTokenField(baseUrl: settings.providerBaseUrl)
                   else
-                    const Text(
+                    const MobileText(
                       'The runtime uses the API token configured in desktop AI Dictation settings.',
                     ),
                 ],
@@ -81,23 +86,23 @@ class const MobileAiDictationProviderSettings({
                 const SizedBox(height: AleraTokens.spaceMd),
                 AleraDropdownField<int>(
                   value: settings.providerTimeoutSeconds,
-                  labelText: 'Request Timeout',
-                  entries: const <AleraDropdownFieldEntry<int>>[
+                  labelText: mobileText(context, 'Request Timeout'),
+                  entries: <AleraDropdownFieldEntry<int>>[
                     AleraDropdownFieldEntry<int>(
                       value: 30,
-                      label: '30 Seconds',
+                      label: mobileText(context, '30 Seconds'),
                     ),
                     AleraDropdownFieldEntry<int>(
                       value: 60,
-                      label: '60 Seconds',
+                      label: mobileText(context, '60 Seconds'),
                     ),
                     AleraDropdownFieldEntry<int>(
                       value: 120,
-                      label: '120 Seconds',
+                      label: mobileText(context, '120 Seconds'),
                     ),
                     AleraDropdownFieldEntry<int>(
                       value: 300,
-                      label: '300 Seconds',
+                      label: mobileText(context, '300 Seconds'),
                     ),
                   ],
                   onChanged: (value) => onChanged(
@@ -170,8 +175,10 @@ class _DirectTokenFieldState extends ConsumerState<_DirectTokenField> {
         AleraTextField(
           key: const ValueKey<String>('mobile-ai-dictation-api-token'),
           controller: _controller,
-          labelText: 'API Token',
-          hintText: configured ? 'Replace saved token' : 'Bearer token',
+          labelText: mobileText(context, 'API Token'),
+          hintText: configured
+              ? mobileText(context, 'Replace saved token')
+              : 'Bearer token',
           obscureText: true,
           enableSuggestions: false,
           autocorrect: false,
@@ -180,12 +187,23 @@ class _DirectTokenFieldState extends ConsumerState<_DirectTokenField> {
         const SizedBox(height: AleraTokens.spaceSm),
         Text(
           status.hasError
-              ? 'Token status could not be read: ${status.error}'
+              ? mobileText(context, 'Token status could not be read: {error}', {
+                  'error': status.error,
+                })
               : configured && !matches
-              ? 'The saved token belongs to another API origin.'
+              ? mobileText(
+                  context,
+                  'The saved token belongs to another API origin.',
+                )
               : configured
-              ? 'A token is stored securely on this mobile device.'
-              : 'No token is stored. Tokenless APIs are supported.',
+              ? mobileText(
+                  context,
+                  'A token is stored securely on this mobile device.',
+                )
+              : mobileText(
+                  context,
+                  'No token is stored. Tokenless APIs are supported.',
+                ),
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: status.hasError || (configured && !matches)
                 ? AleraTokens.error
@@ -200,11 +218,11 @@ class _DirectTokenFieldState extends ConsumerState<_DirectTokenField> {
             if (configured)
               OutlinedButton(
                 onPressed: () => unawaited(_clear()),
-                child: const Text('Remove Token'),
+                child: const MobileText('Remove Token'),
               ),
             FilledButton(
               onPressed: () => unawaited(_save()),
-              child: Text(configured ? 'Replace Token' : 'Save Token'),
+              child: MobileText(configured ? 'Replace Token' : 'Save Token'),
             ),
           ],
         ),
@@ -260,8 +278,10 @@ class _CommittedProviderFieldState extends State<_CommittedProviderField> {
   Widget build(BuildContext context) => AleraTextField(
     controller: _controller,
     focusNode: _focus,
-    labelText: widget.label,
-    hintText: widget.hintText,
+    labelText: mobileText(context, widget.label),
+    hintText: widget.hintText == 'Subscription default'
+        ? mobileText(context, 'Subscription default')
+        : widget.hintText,
     onSubmitted: (_) => _save(),
   );
 }

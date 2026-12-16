@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/agent_presence_controller.dart';
@@ -129,7 +130,7 @@ class _WorkspaceTabNavigatorScreenState
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.onChoose == null,
-        title: const Text('Workspace tabs'),
+        title: const MobileText('Workspace tabs'),
       ),
       body: SafeArea(
         child: Column(
@@ -151,12 +152,12 @@ class _WorkspaceTabNavigatorScreenState
                 textInputAction: TextInputAction.search,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  hintText: 'Find a tab',
+                  hintText: mobileText(context, 'Find a tab'),
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: _query.text.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: 'Clear tab filter',
+                          tooltip: mobileText(context, 'Clear tab filter'),
                           icon: const Icon(Icons.clear),
                           onPressed: () => setState(_query.clear),
                         ),
@@ -170,10 +171,10 @@ class _WorkspaceTabNavigatorScreenState
                 children: [
                   for (final filter in _TabFilter.values)
                     ChoiceChip(
-                      label: Text(switch (filter) {
+                      label: MobileText(switch (filter) {
                         _TabFilter.all => 'All',
                         _TabFilter.agents => 'Agents',
-                        _TabFilter.pinned => 'Pinned',
+                        _TabFilter.pinned => mobileText(context, 'Pinned'),
                       }),
                       selected: filter == _filter,
                       onSelected: (_) => setState(() => _filter = filter),
@@ -184,7 +185,10 @@ class _WorkspaceTabNavigatorScreenState
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
               child: Text(
-                '${visible.length} of ${all.length} tabs',
+                mobileText(context, '{visible} of {total} tabs', {
+                  'visible': visible.length,
+                  'total': all.length,
+                }),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -194,7 +198,7 @@ class _WorkspaceTabNavigatorScreenState
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   children: [
-                    const Expanded(child: Text('Tab list unavailable')),
+                    const Expanded(child: MobileText('Tab list unavailable')),
                     TextButton(
                       onPressed: () => ref.invalidate(
                         tabsControllerProvider(
@@ -202,7 +206,7 @@ class _WorkspaceTabNavigatorScreenState
                           widget.workspaceId,
                         ),
                       ),
-                      child: const Text('Retry'),
+                      child: const MobileText('Retry'),
                     ),
                   ],
                 ),
@@ -239,14 +243,15 @@ class _WorkspaceTabNavigatorScreenState
                           ),
                           subtitle: Text(
                             [
-                              _kind(tab),
+                              mobileText(context, _kind(tab)),
                               if (agent.isNotEmpty) agent,
                               if (status != null) status.state,
-                              if (current) 'Current',
-                              if (tab.isPinned) 'Pinned',
+                              if (current) mobileText(context, 'Current'),
+                              if (tab.isPinned) mobileText(context, 'Pinned'),
                               if (widget.protectedIds.contains(tab.id))
-                                'Unsaved or pending input',
-                              if (!supported) 'Desktop-only',
+                                mobileText(context, 'Unsaved or pending input'),
+                              if (!supported)
+                                mobileText(context, 'Desktop-only'),
                               if (path is String && path.isNotEmpty) path,
                             ].join(' · '),
                             maxLines: 3,
@@ -259,7 +264,9 @@ class _WorkspaceTabNavigatorScreenState
                               ? () => _choose(tab, actions: true)
                               : null,
                           trailing: IconButton(
-                            tooltip: 'Actions for ${tab.displayTitle}',
+                            tooltip: mobileText(context, 'Actions for {name}', {
+                              'name': tab.displayTitle,
+                            }),
                             icon: const Icon(Icons.more_vert),
                             onPressed: available
                                 ? () => _choose(tab, actions: true)

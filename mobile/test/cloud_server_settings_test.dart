@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:convert';
 
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
@@ -12,6 +15,54 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  testWidgets(
+    'locale change retains unsaved cloud origin without persistence',
+    (tester) async {
+      final settings = CloudServerSettings(store: _Memory());
+      final active = await settings.load();
+      final locale = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(locale.dispose);
+      final dialog = CloudServerDialog(active: active, settings: settings);
+      await tester.pumpWidget(
+        ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, language, _) => MaterialApp(
+            locale: language,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(body: dialog),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField),
+        'https://private.example.test:8443',
+      );
+      await tester.pump();
+      final controller = tester
+          .widget<TextField>(find.byType(TextField))
+          .controller!;
+      locale.value = const Locale('zh', 'TW');
+      await tester.pumpAndSettle();
+      expect(find.text('雲端伺服器'), findsOneWidget);
+      expect(find.text('伺服器網址'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller,
+        same(controller),
+      );
+      expect(controller.text, 'https://private.example.test:8443');
+      expect((await settings.load()).baseUri, active.baseUri);
+      locale.value = const Locale('ja', 'JP');
+      await tester.pumpAndSettle();
+      expect(find.text('クラウドサーバー'), findsOneWidget);
+      expect(controller.text, 'https://private.example.test:8443');
+      expect((await settings.load()).baseUri, active.baseUri);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   test('Cloud URL accepts only canonical HTTPS or loopback origins', () {
     expect(
       normalizeCloudOrigin(' HTTPS://EXAMPLE.TEST:443/ ').toString(),

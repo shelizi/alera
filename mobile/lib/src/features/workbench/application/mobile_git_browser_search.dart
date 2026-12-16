@@ -146,6 +146,18 @@ class MobileGitCommitSearch {
   }
 }
 
+enum MobileGitChangedFileStatus {
+  all,
+  added,
+  modified,
+  deleted,
+  renamed,
+  copied;
+
+  bool matches(MobileWorkspaceGitChangedFile file) =>
+      this == all || file.status == name;
+}
+
 /// Retain original paths and ordering. Renames are searchable by either path.
 String _changedFileText(MobileWorkspaceGitChangedFile file) => [
   file.relativePath,
@@ -156,13 +168,15 @@ String _changedFileText(MobileWorkspaceGitChangedFile file) => [
 
 List<MobileWorkspaceGitChangedFile> filterMobileGitChangedFiles(
   List<MobileWorkspaceGitChangedFile> files,
-  String query,
-) {
+  String query, {
+  MobileGitChangedFileStatus status = MobileGitChangedFileStatus.all,
+}) {
   final terms = _terms(query);
-  if (terms.isEmpty) return files;
+  if (terms.isEmpty && status == MobileGitChangedFileStatus.all) return files;
   return [
     for (final file in files)
-      if (terms.every(_changedFileText(file).contains)) file,
+      if (status.matches(file) && terms.every(_changedFileText(file).contains))
+        file,
   ];
 }
 
@@ -174,6 +188,7 @@ class MobileGitChangedFileSearch {
   List<MobileWorkspaceGitChangedFile>? _source;
   final _texts = Map<MobileWorkspaceGitChangedFile, String>.identity();
   List<String> _previousTerms = const [];
+  MobileGitChangedFileStatus? _previousStatus;
   List<MobileWorkspaceGitChangedFile> _matches = const [];
   int _units = 0;
   int lastScannedRows = 0;
@@ -181,33 +196,39 @@ class MobileGitChangedFileSearch {
 
   List<MobileWorkspaceGitChangedFile> filter(
     List<MobileWorkspaceGitChangedFile> files,
-    String query,
-  ) {
+    String query, {
+    MobileGitChangedFileStatus status = MobileGitChangedFileStatus.all,
+  }) {
     if (!identical(_source, files)) {
       _source = files;
       _texts.clear();
       _units = 0;
       _previousTerms = const [];
+      _previousStatus = null;
       _matches = files;
     }
     final terms = _terms(query).toSet().toList()..sort();
-    if (MobileGitCommitSearch._equalTerms(_previousTerms, terms)) {
+    if (status == _previousStatus &&
+        MobileGitCommitSearch._equalTerms(_previousTerms, terms)) {
       lastScannedRows = 0;
       return _matches;
     }
-    if (terms.isEmpty) {
+    if (terms.isEmpty && status == MobileGitChangedFileStatus.all) {
       _previousTerms = const [];
+      _previousStatus = status;
       _matches = files;
       lastScannedRows = 0;
       return files;
     }
     final narrows =
+        status == _previousStatus &&
         _previousTerms.isNotEmpty &&
         _previousTerms.every((old) => terms.any((term) => term.contains(old)));
     final candidates = narrows ? _matches : files;
     lastScannedRows = candidates.length;
     final matches = <MobileWorkspaceGitChangedFile>[];
     for (final file in candidates) {
+      if (!status.matches(file)) continue;
       var text = _texts[file];
       if (text == null) {
         text = _changedFileText(file);
@@ -219,6 +240,7 @@ class MobileGitChangedFileSearch {
       if (terms.every(text.contains)) matches.add(file);
     }
     _previousTerms = terms;
+    _previousStatus = status;
     return _matches = List.unmodifiable(matches);
   }
 }

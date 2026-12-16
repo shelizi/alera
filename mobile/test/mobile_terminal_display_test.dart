@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:convert';
 
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
@@ -86,6 +89,46 @@ Future<void> _mount(
 }
 
 void main() {
+  testWidgets('locale switch keeps terminal display draft without saving', (
+    tester,
+  ) async {
+    final repository = _FailingRepository();
+    final locale = ValueNotifier<Locale>(const Locale('en'));
+    addTearDown(locale.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          mobileTerminalDisplayRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, language, _) => MaterialApp(
+            locale: language,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: const MobileTerminalDisplayScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Increase font size'));
+    await tester.pumpAndSettle();
+    expect(find.text('Font size · 14'), findsOneWidget);
+    locale.value = const Locale('zh', 'TW');
+    await tester.pumpAndSettle();
+    expect(find.text('終端機顯示'), findsOneWidget);
+    expect(find.text('字型大小 · 14'), findsOneWidget);
+    expect(find.text('套用顯示設定'), findsOneWidget);
+    expect(repository.attempts, 0);
+    locale.value = const Locale('ja', 'JP');
+    await tester.pumpAndSettle();
+    expect(find.text('フォントサイズ · 14'), findsOneWidget);
+    expect(repository.attempts, 0);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});

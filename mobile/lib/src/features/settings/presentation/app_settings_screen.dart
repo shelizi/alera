@@ -1,4 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/features/settings/presentation/mobile_language_tile.dart';
 import 'package:alera_mobile/src/features/configuration_sync/presentation/configuration_sync_screen.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/features/accounts/presentation/accounts_screen.dart';
@@ -7,6 +9,9 @@ import 'package:alera_mobile/src/features/ai_dictation/presentation/mobile_ai_di
 import 'package:alera_mobile/src/features/quotas/presentation/quota_hosts_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_display_screen.dart';
+import 'package:alera_mobile/src/features/settings/presentation/mobile_editor_settings_tile.dart';
+import 'package:alera_mobile/src/features/settings/presentation/mobile_editor_autosave_tile.dart';
+import 'package:alera_mobile/src/features/settings/presentation/mobile_editor_theme_tile.dart';
 import 'package:flutter/material.dart';
 
 /// App-scoped settings (this phone). Host-portable settings stay under
@@ -15,16 +20,19 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: const MobileText('Settings')),
       body: SafeArea(
         child: ListView(
           padding: AleraTokens.pagePadding,
           children: <Widget>[
+            const Card(child: MobileLanguageTile()),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.sync),
-                title: const Text('Configuration Sync'),
-                subtitle: const Text('Review, download and upload preferences'),
+                title: const MobileText('Configuration Sync'),
+                subtitle: const MobileText(
+                  'Review, download and upload preferences',
+                ),
                 onTap: () => Navigator.of(context).push<void>(
                   MaterialPageRoute<void>(
                     builder: (_) => const ConfigurationSyncScreen(),
@@ -32,13 +40,16 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
                 ),
               ),
             ),
-            Text('Account', style: Theme.of(context).textTheme.titleMedium),
+            MobileText(
+              'Account',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: AleraTokens.spaceSm),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.person_outline),
-                title: const Text('Alera Accounts'),
-                subtitle: const Text('Cloud identity and notifications'),
+                title: const MobileText('Alera Accounts'),
+                subtitle: const MobileText('Cloud identity and notifications'),
                 trailing: const Icon(AleraIcons.chevronRight, size: 16),
                 onTap: () => Navigator.of(context).push<void>(
                   MaterialPageRoute<void>(
@@ -48,13 +59,18 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AleraTokens.spaceXl),
-            Text('Terminal', style: Theme.of(context).textTheme.titleMedium),
+            MobileText(
+              'Terminal',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: AleraTokens.spaceSm),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.text_fields),
-                title: const Text('Terminal Display'),
-                subtitle: const Text('Font size, line spacing and margins'),
+                title: const MobileText('Terminal Display'),
+                subtitle: const MobileText(
+                  'Font size, line spacing and margins',
+                ),
                 trailing: const Icon(AleraIcons.chevronRight, size: 16),
                 onTap: () => Navigator.of(context).push<void>(
                   MaterialPageRoute(
@@ -67,8 +83,8 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
             Card(
               child: ListTile(
                 leading: const Icon(Icons.keyboard_outlined),
-                title: const Text('Terminal Quick Keys'),
-                subtitle: const Text('On this phone'),
+                title: const MobileText('Terminal Quick Keys'),
+                subtitle: const MobileText('On this phone'),
                 trailing: const Icon(AleraIcons.chevronRight, size: 16),
                 onTap: () => Navigator.of(context).push<void>(
                   MaterialPageRoute<void>(
@@ -78,13 +94,30 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AleraTokens.spaceXl),
-            Text('AI', style: Theme.of(context).textTheme.titleMedium),
+            MobileText(
+              'Editor',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: AleraTokens.spaceSm),
+            const Card(
+              child: Column(
+                children: [
+                  MobileEditorSettingsTile(),
+                  MobileEditorThemeTile(),
+                  MobileEditorAutosaveTile(),
+                ],
+              ),
+            ),
+            const SizedBox(height: AleraTokens.spaceXl),
+            MobileText('AI', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: AleraTokens.spaceSm),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.data_usage),
-                title: const Text('Quota Hosts'),
-                subtitle: const Text('Choose which hosts show quotas on Home'),
+                title: const MobileText('Quota Hosts'),
+                subtitle: const MobileText(
+                  'Choose which hosts show quotas on Home',
+                ),
                 trailing: const Icon(
                   AleraIcons.chevronRight,
                   size: AleraTokens.space16,
@@ -100,8 +133,8 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
             Card(
               child: ListTile(
                 leading: const Icon(Icons.mic_none),
-                title: const Text('AI Dictation'),
-                subtitle: const Text('On this phone'),
+                title: const MobileText('AI Dictation'),
+                subtitle: const MobileText('On this phone'),
                 trailing: const Icon(AleraIcons.chevronRight, size: 16),
                 onTap: () => Navigator.of(context).push<void>(
                   MaterialPageRoute<void>(
@@ -111,13 +144,16 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AleraTokens.spaceXl),
-            Text('Diagnostics', style: Theme.of(context).textTheme.titleMedium),
+            MobileText(
+              'Diagnostics',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: AleraTokens.spaceSm),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.bug_report_outlined),
-                title: const Text('Logs And Crash Reports'),
-                subtitle: const Text('On this phone'),
+                title: const MobileText('Logs And Crash Reports'),
+                subtitle: const MobileText('On this phone'),
                 trailing: const Icon(AleraIcons.chevronRight, size: 16),
                 onTap: () => Navigator.of(context).push<void>(
                   MaterialPageRoute<void>(
@@ -127,7 +163,7 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AleraTokens.spaceXl),
-            Text('About', style: Theme.of(context).textTheme.titleMedium),
+            MobileText('About', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: AleraTokens.spaceSm),
             Card(
               child: Padding(
@@ -140,13 +176,13 @@ class const AppSettingsScreen({super.key}) extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: AleraTokens.spaceXs),
-                    Text(
+                    MobileText(
                       'Mobile Companion',
                       style: Theme.of(context).textTheme.bodyMedium
                           ?.copyWith(color: AleraTokens.foregroundMuted),
                     ),
                     const SizedBox(height: AleraTokens.spaceSm),
-                    Text(
+                    MobileText(
                       'Pair with desktop hosts to manage workspaces, terminals, and agent quotas from this phone.',
                       style: Theme.of(context).textTheme.bodySmall
                           ?.copyWith(color: AleraTokens.foregroundMuted),

@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data' show BytesBuilder;
@@ -121,7 +123,9 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
             MobileAiDictationStage.idle) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Finish reviewing the recording before reading mode'),
+          content: MobileText(
+            'Finish reviewing the recording before reading mode',
+          ),
         ),
       );
       return;
@@ -272,20 +276,20 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
                     const Icon(Icons.visibility_outlined, size: 18),
                     const SizedBox(width: 8),
                     const Expanded(
-                      child: Text(
+                      child: MobileText(
                         'Reading mode',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Terminal display settings',
+                      tooltip: mobileText(context, 'Terminal display settings'),
                       icon: const Icon(Icons.text_fields),
                       onPressed: _openDisplaySettings,
                     ),
                     TextButton(
                       onPressed: _toggleReading,
-                      child: const Text('Exit'),
+                      child: const MobileText('Exit'),
                     ),
                   ],
                 ),
@@ -308,7 +312,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
             children: [
               if (session is AsyncData<TerminalTabSession>) ...[
                 AleraIconButton(
-                  tooltip: 'Search Terminal',
+                  tooltip: mobileText(context, 'Search Terminal'),
                   icon: Icons.search,
                   backgroundColor: AleraTokens.surfaceElevated,
                   borderColor: AleraTokens.borderSubtle,
@@ -318,7 +322,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
                 const SizedBox(width: AleraTokens.spaceXs),
                 if (!_reading) ...[
                   AleraIconButton(
-                    tooltip: 'Enter reading mode',
+                    tooltip: mobileText(context, 'Enter reading mode'),
                     icon: Icons.open_in_full,
                     backgroundColor: AleraTokens.surfaceElevated,
                     borderColor: AleraTokens.borderSubtle,
@@ -330,9 +334,10 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
               Column(
                 children: <Widget>[
                   AleraIconButton(
-                    tooltip: _refreshing
-                        ? 'Refreshing Terminal'
-                        : 'Refresh Terminal',
+                    tooltip: mobileText(
+                      context,
+                      _refreshing ? 'Refreshing Terminal' : 'Refresh Terminal',
+                    ),
                     icon: _refreshing ? AleraIcons.loading : AleraIcons.refresh,
                     backgroundColor: AleraTokens.surfaceElevated,
                     borderColor: AleraTokens.borderSubtle,
@@ -341,9 +346,12 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
                   if (!_reading) ...[
                     const SizedBox(height: AleraTokens.spaceXs),
                     AleraIconButton(
-                      tooltip: inputMode == TerminalInputMode.compose
-                          ? 'Switch To Direct Input'
-                          : 'Switch To Compose Input',
+                      tooltip: mobileText(
+                        context,
+                        inputMode == TerminalInputMode.compose
+                            ? 'Switch To Direct Input'
+                            : 'Switch To Compose Input',
+                      ),
                       icon: inputMode == TerminalInputMode.compose
                           ? Icons.keyboard_alt_outlined
                           : Icons.bolt,
@@ -437,7 +445,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Terminal key not confirmed')),
+          const SnackBar(content: MobileText('Terminal key not confirmed')),
         );
       }
     }
@@ -460,7 +468,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'Shortcut not confirmed. Review the terminal before retrying.',
             ),
           ),
@@ -481,7 +489,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
       if (text == null || text.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Clipboard has no text')),
+            const SnackBar(content: MobileText('Clipboard has no text')),
           );
         }
         return;
@@ -492,7 +500,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
           .warning('terminal clipboard paste failed', error, stackTrace);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not paste clipboard')),
+          const SnackBar(content: MobileText('Could not paste clipboard')),
         );
       }
     }
@@ -520,18 +528,18 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Restart Terminal?'),
-          content: const Text(
+          title: const MobileText('Restart Terminal?'),
+          content: const MobileText(
             'This will stop the current process tree and start a new shell. Terminal history will be preserved.',
           ),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Restart Terminal'),
+              child: const MobileText('Restart Terminal'),
             ),
           ],
         );
@@ -689,7 +697,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
           if (mounted && identical(owner, _terminal)) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text(
+                content: MobileText(
                   'Could not load earlier terminal history. Scroll to retry.',
                 ),
               ),
@@ -728,7 +736,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         if (mounted && identical(owner, _terminal)) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Earlier terminal history could not be restored.'),
+              content: MobileText(
+                'Earlier terminal history could not be restored.',
+              ),
             ),
           );
         }
@@ -1483,7 +1493,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     if (_restoreProgress.value != null || _batcher?.debugRestoring == true) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Wait for terminal history to finish restoring'),
+          content: MobileText('Wait for terminal history to finish restoring'),
         ),
       );
       return;
@@ -1502,7 +1512,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
           if (mounted && identical(terminal, _terminal)) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text(
+                content: MobileText(
                   'Could not load complete terminal history for search.',
                 ),
               ),
@@ -1558,7 +1568,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         _restoreProgress.value != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Output changed or was evicted. Search again.'),
+          content: MobileText('Output changed or was evicted. Search again.'),
         ),
       );
       return;
@@ -1588,7 +1598,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'Output unavailable, concealed, or selection too large',
             ),
           ),
@@ -1599,14 +1609,14 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     try {
       await Clipboard.setData(ClipboardData(text: text));
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Terminal text copied')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: MobileText('Terminal text copied')),
+        );
       }
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not copy terminal text')),
+          const SnackBar(content: MobileText('Could not copy terminal text')),
         );
       }
     }
@@ -1640,14 +1650,15 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
           children: [
             if (selected || located) ...[
               IconButton(
-                tooltip: selected
-                    ? 'Copy terminal selection'
-                    : 'Copy located match',
+                tooltip: mobileText(
+                  context,
+                  selected ? 'Copy terminal selection' : 'Copy located match',
+                ),
                 icon: const Icon(Icons.copy),
                 onPressed: () => unawaited(_copyOutput(match: !selected)),
               ),
               IconButton(
-                tooltip: 'Clear terminal selection',
+                tooltip: mobileText(context, 'Clear terminal selection'),
                 icon: const Icon(Icons.close),
                 onPressed: () {
                   _clearLocatedHit();
@@ -1656,7 +1667,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
               ),
             ],
             IconButton(
-              tooltip: 'Latest output',
+              tooltip: mobileText(context, 'Latest output'),
               icon: const Icon(Icons.vertical_align_bottom),
               onPressed: _jumpToLatest,
             ),

@@ -6,6 +6,24 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/services.dart';
 
+/// A PR comment points to a line number in the current working file. Unlike
+/// a search hit, it has no text hash or match proof. Do not guess another line
+/// when it is missing, and never jump to an original (outdated) line.
+TextSelection? locateMobileWorkspaceReviewLine(
+  MobileWorkspaceTextPreview preview,
+  int line,
+) {
+  if (!preview.isText || preview.truncated || line < 1) return null;
+  final index = MobileWorkspaceLineIndex(preview.text);
+  if (line > index.starts.length) return null;
+  final start = index.starts[line - 1];
+  var end = line < index.starts.length
+      ? index.starts[line] - 1
+      : preview.text.length;
+  if (end > start && preview.text.codeUnitAt(end - 1) == 13) end--;
+  return TextSelection(baseOffset: start, extentOffset: end);
+}
+
 /// Match positions are 1-based UTF-16 line/column. Require the exact text
 /// snapshot and returned match, not a nearby match in a changed file.
 TextSelection? locateMobileWorkspaceContentHit(

@@ -7,6 +7,8 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_accessor
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/configuration_sync/infra/mobile_configuration_target.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_editor_autosave_controller.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_editor_tab_size_controller.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'configuration_sync_service.g.dart';
 
@@ -55,6 +57,7 @@ Future<ConfigurationSyncService> configurationSyncService(
         .getOrCreateInstallationId();
     return ConfigurationSyncService(
       preferencesOnly: true,
+      additionalPrivatePreferencePaths: sharedEditorPreferencePaths,
       privateOrigin: normalizeCloudOrigin(configuration.baseUri.toString())
           .origin,
       retain: () => ref.keepAlive().close,
@@ -68,6 +71,8 @@ Future<ConfigurationSyncService> configurationSyncService(
           if (!ref.mounted) return;
           ref.invalidate(mobileAiDictationSettingsControllerProvider);
           ref.invalidate(terminalAccessoryLayoutControllerProvider);
+          ref.invalidate(mobileEditorTabSizeControllerProvider);
+          ref.invalidate(mobileEditorAutosaveControllerProvider);
         },
       ),
     );

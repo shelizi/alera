@@ -48,6 +48,40 @@ const Map<String, String> _traditionalChineseSettingsExtra = <String, String>{
       'Host 會產生私有 TLS 身分憑證，配對 QR Code 包含其憑證指紋。',
   'e.g. work': '例如：work',
 
+  'Approval changes persist across Host restarts using the local OS credential store.':
+      '授權變更透過本機作業系統憑證庫保存，Host 重啟後仍有效。',
+  'Local credential storage is unavailable. Navigation is disabled. Unlock the credential store and restart the Host.':
+      '本機憑證庫無法使用，語言導航已停用。請解鎖憑證庫並重啟 Host。',
+  'Mobile language navigation': '手機語言智慧導航',
+  'Review and approve the Host language server for a trusted workspace.':
+      '審核並批准受信任工作區使用的 Host 語言伺服器。',
+  'Manage mobile language navigation': '管理手機語言導航',
+  'Host approval could not be verified. Refresh and review again.':
+      '無法驗證 Host 授權，請重新整理並再次審核。',
+  'No installed executable resolved. Choose an installed server path.':
+      '找不到已安裝的執行檔，請選擇已安裝的伺服器路徑。',
+  'Could not resolve the desktop server.': '無法解析桌面語言伺服器。',
+  'Choose an installed language server executable.': '請選擇已安裝的語言伺服器執行檔。',
+  'Revoke mobile language navigation?': '撤銷手機語言導航授權？',
+  'Approve mobile language navigation?': '批准手機語言導航？',
+  'Language servers can run project tooling while indexing. Approve only trusted workspaces and installed servers.':
+      '語言伺服器建立索引時可能執行專案工具。僅批准受信任的工作區及已安裝伺服器。',
+  'Applies to the current Host process only. A startup-sealed policy may still apply after restart.':
+      '僅對目前 Host 程序生效。重啟後仍可能套用啟動時封存的授權政策。',
+  'Approve an installed language server for a specific trusted workspace. No Host restart is required.':
+      '為特定受信任工作區批准已安裝的語言伺服器。不需重啟 Host。',
+  'No active workspace is available.': '沒有可用的作用中工作區。',
+  'Approved for mobile': '已批准手機使用',
+  'Approved server is unavailable': '已批准的伺服器無法使用',
+  'Not approved for mobile': '尚未批准手機使用',
+  'Installed executable': '已安裝的執行檔',
+  'Node entrypoint (optional)': 'Node 進入點（選填）',
+  'Resolve existing desktop server': '尋找現有桌面語言伺服器',
+  'Host uses the reviewed provider arguments. Custom desktop arguments are not copied.':
+      'Host 使用已審核的供應者參數，不會複製桌面自訂參數。',
+  'Review and approve': '審核並批准',
+  'Interactive approval is for the current Host process only.':
+      '互動式授權僅對目前 Host 程序有效。',
   // Settings navigation and application.
   'Workspaces': '工作區',
   'Workspace Directory': '工作區目錄',

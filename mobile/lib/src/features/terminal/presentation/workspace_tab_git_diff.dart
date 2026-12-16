@@ -26,11 +26,13 @@ class _DesktopGitDiffTab extends ConsumerWidget {
     required this.hostId,
     required this.workspaceId,
     required this.tab,
+    required this.editTargetBlocked,
   });
 
   final String hostId;
   final String workspaceId;
   final WorkspaceTabSummary tab;
+  final bool Function(String path) editTargetBlocked;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -88,6 +90,39 @@ class _DesktopGitDiffTab extends ConsumerWidget {
         tabId: tab.id,
         path: path as String?,
         area: selectedArea,
+        editTargetBlocked: editTargetBlocked,
+      );
+    }
+    if (source == 'pullRequest') {
+      final selection = MobileRetainedReviewDiffSelection.fromTab(
+        workspaceId: workspaceId,
+        tabId: tab.id,
+        payload: payload,
+      );
+      if (selection == null || tab.workspaceId != workspaceId) {
+        return const _DiffTabMessage('Invalid saved pull request comparison.');
+      }
+      final connection = ref.watch(hostConnectionControllerProvider(hostId));
+      final client = connection.asData?.value;
+      if (connection.isLoading || client == null) {
+        return connection.hasError
+            ? const _DiffTabMessage('Could not connect to Host.')
+            : const Center(child: CircularProgressIndicator());
+      }
+      if (!client.supportsWorkspaceGitRetainedReviewDiff) {
+        return const _DiffTabMessage(
+          'Update the paired Host to view saved pull request diffs.',
+        );
+      }
+      return _DesktopCommitDiff(
+        key: ValueKey((client, selection.identity)),
+        hostId: hostId,
+        workspaceId: workspaceId,
+        base: selection.baseCommit,
+        target: selection.targetCommit,
+        path: null,
+        includeBranches: false,
+        retainedReview: selection,
       );
     }
     if (source != 'commit' && source != 'branchCompare') {
@@ -178,6 +213,7 @@ class _DesktopCommitDiff extends ConsumerStatefulWidget {
     required this.target,
     required this.path,
     required this.includeBranches,
+    this.retainedReview,
   });
 
   final String hostId;
@@ -186,6 +222,7 @@ class _DesktopCommitDiff extends ConsumerStatefulWidget {
   final String target;
   final String? path;
   final bool includeBranches;
+  final MobileRetainedReviewDiffSelection? retainedReview;
 
   @override
   ConsumerState<_DesktopCommitDiff> createState() => _DesktopCommitDiffState();
@@ -200,11 +237,20 @@ class _DesktopCommitDiffState extends ConsumerState<_DesktopCommitDiff> {
     _comparison = widget.path == null ? _fetch() : null;
   }
 
-  Future<MobileWorkspaceGitComparison> _fetch() async {
+  Future<MobileWorkspaceGitComparison> _fetch() {
+    final pending = _readComparison();
+    pending.ignore();
+    return pending;
+  }
+
+  Future<MobileWorkspaceGitComparison> _readComparison() async {
     final client = await ref.read(
       hostConnectionControllerProvider(widget.hostId).future,
     );
-    final result = widget.includeBranches
+    final retained = widget.retainedReview;
+    final result = retained != null
+        ? await client.compareRetainedReviewDiff(retained)
+        : widget.includeBranches
         ? await client.compareWorkspaceGitBranchCommits(
             workspaceId: widget.workspaceId,
             baseCommit: widget.base,
@@ -215,7 +261,15 @@ class _DesktopCommitDiffState extends ConsumerState<_DesktopCommitDiff> {
             baseCommit: widget.base,
             targetCommit: widget.target,
           );
-    if (result.baseCommit != widget.base ||
+    if (!mounted ||
+        !identical(
+          ref
+              .read(hostConnectionControllerProvider(widget.hostId))
+              .asData
+              ?.value,
+          client,
+        ) ||
+        result.baseCommit != widget.base ||
         result.targetCommit != widget.target ||
         result.includeBranches != widget.includeBranches ||
         result.items.any((file) => !_validDiffPath(file.relativePath))) {
@@ -237,6 +291,7 @@ class _DesktopCommitDiffState extends ConsumerState<_DesktopCommitDiff> {
     targetCommit: widget.target,
     relativePath: path,
     includeBranches: widget.includeBranches,
+    retainedReview: widget.retainedReview,
     changedFiles: files,
     changedFilesTruncated: truncated,
     embedded: true,
@@ -289,6 +344,7 @@ class _DesktopWorkingTreeDiff extends ConsumerStatefulWidget {
     required this.tabId,
     required this.path,
     required this.area,
+    required this.editTargetBlocked,
   });
 
   final MobileRuntimeClient client;
@@ -297,6 +353,7 @@ class _DesktopWorkingTreeDiff extends ConsumerStatefulWidget {
   final String tabId;
   final String? path;
   final MobileGitDiffArea? area;
+  final bool Function(String path) editTargetBlocked;
 
   @override
   ConsumerState<_DesktopWorkingTreeDiff> createState() =>
@@ -423,6 +480,7 @@ class _DesktopWorkingTreeDiffState
       }
       return _WorkingTreeAreaPatch(
         client: widget.client,
+        reviewAllFiles: widget.path == null,
         hostId: widget.hostId,
         workspaceId: widget.workspaceId,
         selectionKey: (
@@ -435,6 +493,7 @@ class _DesktopWorkingTreeDiffState
         catalogUpdating: waiting,
         refreshEpoch: receipt.epoch,
         refreshCatalog: _refresh,
+        editTargetBlocked: widget.editTargetBlocked,
       );
     },
   );
@@ -450,6 +509,8 @@ class _WorkingTreeAreaPatch extends ConsumerStatefulWidget {
     required this.catalogUpdating,
     required this.refreshEpoch,
     required this.refreshCatalog,
+    required this.reviewAllFiles,
+    required this.editTargetBlocked,
   });
 
   final String hostId;
@@ -460,6 +521,8 @@ class _WorkingTreeAreaPatch extends ConsumerStatefulWidget {
   final bool catalogUpdating;
   final int refreshEpoch;
   final VoidCallback refreshCatalog;
+  final bool reviewAllFiles;
+  final bool Function(String path) editTargetBlocked;
 
   @override
   ConsumerState<_WorkingTreeAreaPatch> createState() =>
@@ -576,6 +639,14 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
             ),
           ];
           final actions = <Widget>[
+            if (widget.client.supportsWorkingTreeReadingDiff)
+              MobileWorkingTreeReadingDiffMenu(
+                hostId: widget.hostId,
+                workspaceId: widget.workspaceId,
+                relativePath: _file.path,
+                area: _file.area,
+                allowAllFiles: widget.reviewAllFiles,
+              ),
             if (ref
                     .watch(hostConnectionControllerProvider(widget.hostId))
                     .value
@@ -639,6 +710,8 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
           fullContext: _fullContext,
           refreshEpoch: widget.refreshEpoch,
           catalogUpdating: widget.catalogUpdating,
+          editTargetBlocked: widget.editTargetBlocked,
+          onFileSaved: widget.refreshCatalog,
           visitScope: widget.selectionKey.perspective,
           errorPrefix: 'Cannot load Git patch',
           emptyMessage: 'No ${_file.area.name} changes for this file.',

@@ -421,6 +421,8 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceTextEdit => textMutations;
   @override
+  bool get supportsCodexWorkspaceFiles => true;
+  @override
   bool get supportsWorkspaceTextRename => textMutations;
   bool regularRenameSupported = false;
   bool badRegularRenameReview = false;
@@ -650,6 +652,14 @@ class _Host implements MobileRuntimeClient {
   bool get supportsWorkspaceGitDiffArea => scoped;
   @override
   bool get supportsWorkspaceGitFullContext => true;
+  @override
+  bool get supportsCommittedAiReview => false;
+  @override
+  bool get supportsWorkingTreeReadingDiff => false;
+  @override
+  bool get supportsWorkspaceGitPartialStage => false;
+  @override
+  bool get supportsWorkspaceGitHostedReview => false;
   @override
   bool get supportsWorkspaceGitStage => true;
   @override

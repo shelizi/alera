@@ -103,7 +103,7 @@ final class AiDictationModelStoreProvider
 }
 
 String _$aiDictationModelStoreHash() =>
-    r'4ab81f4f645275fda3925c5faa524c5fa68d9d3f';
+    r'45899b5054dfd2cb79a3ffe5e641073c6d5086a5';
 
 @ProviderFor(aiDictationCredentialStore)
 final aiDictationCredentialStoreProvider =

@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
@@ -30,14 +32,14 @@ class const MobileAiDictationControl({
     });
     final notifier = ref.read(provider.notifier);
     return IconButton(
-      tooltip: switch (state.stage) {
+      tooltip: mobileText(context, switch (state.stage) {
         MobileAiDictationStage.idle => 'Start Dictation',
         MobileAiDictationStage.recording => 'Stop Dictation',
         MobileAiDictationStage.recorded ||
         MobileAiDictationStage.playing => 'Review Recording',
         MobileAiDictationStage.transcribing => 'Transcribing',
         MobileAiDictationStage.improving => 'Improving Transcript',
-      },
+      }),
       onPressed:
           !enabled ||
               state.stage == MobileAiDictationStage.transcribing ||

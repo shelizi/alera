@@ -1,0 +1,101 @@
+_version: 2
+"Mobile language navigation":
+  en: "Mobile language navigation"
+  zh-TW: "手機語言智慧導航"
+  zh-CN: "手机语言智能导航"
+  ja: "モバイル言語ナビゲーション"
+"Manage mobile language navigation":
+  en: "Manage mobile language navigation"
+  zh-TW: "管理手機語言導航"
+  zh-CN: "管理手机语言导航"
+  ja: "モバイル言語ナビゲーションの管理"
+"Manage mobile approval for the current registered workspace. Configure a desktop server first, then review its mobile access.":
+  en: "Manage mobile approval for the current registered workspace. Configure a desktop server first, then review its mobile access."
+  zh-TW: "管理目前已註冊工作區的手機授權。請先設定桌面語言伺服器，再審核其手機存取權限。"
+  zh-CN: "管理当前已注册工作区的手机授权。请先设置桌面语言服务器，再审核其手机访问权限。"
+  ja: "現在の登録済みワークスペースのモバイル承認を管理します。先にデスクトップサーバーを設定し、そのモバイルアクセスを確認してください。"
+"Loading mobile language approval...":
+  en: "Loading mobile language approval..."
+  zh-TW: "正在載入手機語言導航授權…"
+  zh-CN: "正在加载手机语言导航授权…"
+  ja: "モバイル言語ナビゲーションの承認を読み込み中…"
+"Reviewing mobile language approval...":
+  en: "Reviewing mobile language approval..."
+  zh-TW: "正在審核手機語言導航授權…"
+  zh-CN: "正在审核手机语言导航授权…"
+  ja: "モバイル言語ナビゲーションの承認を確認中…"
+"Saving mobile language approval...":
+  en: "Saving mobile language approval..."
+  zh-TW: "正在儲存手機語言導航授權…"
+  zh-CN: "正在保存手机语言导航授权…"
+  ja: "モバイル言語ナビゲーションの承認を保存中…"
+"Mobile approval saved.":
+  en: "Mobile approval saved."
+  zh-TW: "手機授權已儲存。"
+  zh-CN: "手机授权已保存。"
+  ja: "モバイル承認を保存しました。"
+"Mobile approval not confirmed. Refresh and review again.":
+  en: "Mobile approval not confirmed. Refresh and review again."
+  zh-TW: "無法確認手機授權。請重新整理並再次審核。"
+  zh-CN: "无法确认手机授权。请刷新并再次审核。"
+  ja: "モバイル承認を確認できません。更新して再確認してください。"
+"Local credential storage is unavailable. Navigation is disabled. Unlock the credential store and restart the Host.":
+  en: "Local credential storage is unavailable. Navigation is disabled. Unlock the credential store and restart the Host."
+  zh-TW: "本機憑證庫無法使用，語言導航已停用。請解鎖憑證庫並重啟 Host。"
+  zh-CN: "本机凭证库无法使用，语言导航已停用。请解锁凭证库并重启 Host。"
+  ja: "ローカルの資格情報ストアが利用できないため、ナビゲーションは無効です。ロックを解除して Host を再起動してください。"
+"Interactive approval is for the current Host process only.":
+  en: "Interactive approval is for the current Host process only."
+  zh-TW: "互動式授權僅對目前 Host 程序有效。"
+  zh-CN: "交互式授权仅对当前 Host 进程有效。"
+  ja: "対話的な承認は現在の Host プロセスのみ有効です。"
+"Approval changes persist across Host restarts using the local OS credential store.":
+  en: "Approval changes persist across Host restarts using the local OS credential store."
+  zh-TW: "授權變更透過本機作業系統憑證庫保存，Host 重啟後仍有效。"
+  zh-CN: "授权变更通过本机操作系统凭证库保存，Host 重启后仍有效。"
+  ja: "承認の変更はローカル OS の資格情報ストアに保存され、Host の再起動後も維持されます。"
+"Approved for mobile":
+  en: "Approved for mobile"
+  zh-TW: "已批准手機使用"
+  zh-CN: "已批准手机使用"
+  ja: "モバイル利用を承認済み"
+"Approved server is unavailable":
+  en: "Approved server is unavailable"
+  zh-TW: "已批准的伺服器無法使用"
+  zh-CN: "已批准的服务器不可用"
+  ja: "承認済みサーバーが利用できません"
+"Not approved for mobile":
+  en: "Not approved for mobile"
+  zh-TW: "尚未批准手機使用"
+  zh-CN: "尚未批准手机使用"
+  ja: "モバイル利用は未承認"
+"Review mobile approval":
+  en: "Review mobile approval"
+  zh-TW: "審核手機授權"
+  zh-CN: "审核手机授权"
+  ja: "モバイル承認を確認"
+"Approve mobile language navigation?":
+  en: "Approve mobile language navigation?"
+  zh-TW: "批准手機語言導航？"
+  zh-CN: "批准手机语言导航？"
+  ja: "モバイル言語ナビゲーションを承認しますか？"
+"Revoke mobile language navigation?":
+  en: "Revoke mobile language navigation?"
+  zh-TW: "撤銷手機語言導航授權？"
+  zh-CN: "撤销手机语言导航授权？"
+  ja: "モバイル言語ナビゲーションの承認を取り消しますか？"
+"Language servers can run project tooling while indexing. Approve only trusted workspaces and installed servers.":
+  en: "Language servers can run project tooling while indexing. Approve only trusted workspaces and installed servers."
+  zh-TW: "語言伺服器建立索引時可能執行專案工具。僅批准受信任的工作區及已安裝伺服器。"
+  zh-CN: "语言服务器建立索引时可能运行项目工具。仅批准受信任的工作区及已安装服务器。"
+  ja: "言語サーバーはインデックス作成時にプロジェクトツールを実行する場合があります。信頼できるワークスペースとサーバーのみ承認してください。"
+"Revoke":
+  en: "Revoke"
+  zh-TW: "撤銷"
+  zh-CN: "撤销"
+  ja: "取り消す"
+"Approve":
+  en: "Approve"
+  zh-TW: "批准"
+  zh-CN: "批准"
+  ja: "承認"

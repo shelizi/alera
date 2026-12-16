@@ -49,7 +49,7 @@ final class ConfigurationSyncServiceProvider
 }
 
 String _$configurationSyncServiceHash() =>
-    r'3f138382fe94aa8651ebb7cf6b2a002e4a98ea5d';
+    r'19117abeef16f219458f21709407cb7fde7cb1b8';
 
 @ProviderFor(ConfigurationSyncController)
 final configurationSyncControllerProvider =

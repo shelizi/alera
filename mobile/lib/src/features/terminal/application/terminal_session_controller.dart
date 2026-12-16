@@ -801,7 +801,11 @@ class TerminalSessionController extends _$TerminalSessionController {
     if (input && observedRevision == null) {
       throw StateError('Terminal input attachment is not ready.');
     }
-    final session = await future;
+    // inputAttachmentRevision already proves a ready AsyncData session.
+    // Dispatch raw batches synchronously before a following compose/shortcut
+    // without waiting for the ACK. Awaiting future here lets compose overtake
+    // the flushed keys. Non-input operations may still wait for attachment.
+    final session = input ? state.value! : await future;
     if (_disposed) {
       return;
     }

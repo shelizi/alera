@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/hosts/application/pairing_controller.dart';
 import 'package:alera_mobile/src/features/hosts/application/pairing_flow_state.dart';
@@ -31,7 +32,7 @@ class const PairHostScreen({super.key}) extends ConsumerWidget {
     });
     final notifier = ref.read(pairingControllerProvider.notifier);
     return Scaffold(
-      appBar: AppBar(title: const Text('Pair Host')),
+      appBar: AppBar(title: const MobileText('Pair Host')),
       body: SafeArea(
         child: switch (state) {
           PairingScanning() when scannerEnabled => PairingScannerView(
@@ -85,12 +86,12 @@ class const _ManualFirstEntry({required final VoidCallback onEnterManually})
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
             const SizedBox(height: AleraTokens.spaceLg),
-            Text(
+            MobileText(
               'Pair This Phone',
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: AleraTokens.spaceSm),
-            Text(
+            MobileText(
               'Paste the offer from the Alera mobile --json pairing create command.',
               textAlign: .center,
               style: Theme.of(context).textTheme.bodyMedium,
@@ -99,7 +100,7 @@ class const _ManualFirstEntry({required final VoidCallback onEnterManually})
             FilledButton.icon(
               onPressed: onEnterManually,
               icon: const Icon(Icons.keyboard_outlined),
-              label: const Text('Enter Code Manually'),
+              label: const MobileText('Enter Code Manually'),
             ),
           ],
         ),
@@ -124,7 +125,7 @@ class const _PairingSuccessView({required final String hostName})
               color: AleraTokens.success,
             ),
             const SizedBox(height: AleraTokens.spaceLg),
-            Text('Paired', style: Theme.of(context).textTheme.titleLarge),
+            MobileText('Paired', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: AleraTokens.spaceSm),
             Text(
               hostName,
@@ -181,13 +182,13 @@ class const _PairingFailureView({
             color: Theme.of(context).colorScheme.error,
           ),
           const SizedBox(height: AleraTokens.spaceLg),
-          Text(
+          MobileText(
             _title,
             textAlign: .center,
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: AleraTokens.spaceSm),
-          Text(
+          MobileText(
             _hint,
             textAlign: .center,
             style: Theme.of(context).textTheme.bodyMedium,
@@ -202,12 +203,12 @@ class const _PairingFailureView({
           FilledButton.icon(
             onPressed: onRetry,
             icon: const Icon(Icons.qr_code_scanner),
-            label: const Text('Try Again'),
+            label: const MobileText('Try Again'),
           ),
           const SizedBox(height: AleraTokens.spaceSm),
           TextButton(
             onPressed: onEnterManually,
-            child: const Text('Enter Code Manually'),
+            child: const MobileText('Enter Code Manually'),
           ),
         ],
       ),

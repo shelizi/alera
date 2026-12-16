@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:flutter/material.dart';
 
@@ -54,12 +55,12 @@ class _PairingManualEntrySheetState extends State<_PairingManualEntrySheet> {
         mainAxisSize: .min,
         crossAxisAlignment: .stretch,
         children: <Widget>[
-          Text(
+          MobileText(
             'Paste Pairing Offer',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: AleraTokens.spaceSm),
-          Text(
+          MobileText(
             'Copy the offer JSON from the Alera mobile --json pairing create command.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
@@ -69,8 +70,8 @@ class _PairingManualEntrySheetState extends State<_PairingManualEntrySheet> {
             autofocus: true,
             minLines: AleraTokens.pairingInputMinLines,
             maxLines: AleraTokens.pairingInputMaxLines,
-            decoration: const InputDecoration(
-              labelText: 'Pairing Offer JSON',
+            decoration: InputDecoration(
+              labelText: mobileText(context, 'Pairing Offer JSON'),
               alignLabelWithHint: true,
             ),
           ),
@@ -80,7 +81,7 @@ class _PairingManualEntrySheetState extends State<_PairingManualEntrySheet> {
                 ? () => Navigator.of(context).pop(_controller.text)
                 : null,
             icon: const Icon(Icons.link),
-            label: const Text('Use This Offer'),
+            label: const MobileText('Use This Offer'),
           ),
         ],
       ),

@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
@@ -21,6 +24,74 @@ import 'support/fake_terminal_client.dart';
 import 'support/memory_accessory_layout_repository.dart';
 
 void main() {
+  testWidgets('locale change retains attached terminal and unsent draft', (
+    tester,
+  ) async {
+    final client = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')];
+    addTearDown(client.dispose);
+    final locale = ValueNotifier<Locale>(const Locale('en'));
+    addTearDown(locale.dispose);
+    const terminal = TerminalTabView(
+      hostId: 'host-1',
+      workspaceId: 'workspace-1',
+      tabId: 'tab-1',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalClientProvider('host-1').overrideWith((ref) async => client),
+          workspaceClientProvider('host-1').overrideWith((ref) async => client),
+          appLifecycleControllerProvider.overrideWith(
+            _ComposerLifecycleController.new,
+          ),
+          accessoryLayoutRepositoryProvider.overrideWithValue(
+            MemoryAccessoryLayoutRepository(),
+          ),
+        ],
+        child: ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, value, _) => MaterialApp(
+            locale: value,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: const Scaffold(body: terminal),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final attachments = client.attachments.length;
+    expect(attachments, 1);
+    await tester.enterText(find.byType(TextField), 'echo {key}');
+    await tester.pump();
+    final controller = tester
+        .widget<TextField>(find.byType(TextField))
+        .controller!;
+    controller.selection = const TextSelection.collapsed(offset: 5);
+    await tester.pump();
+    for (final (language, send) in [
+      (const Locale('zh', 'TW'), '傳送'),
+      (const Locale('zh', 'CN'), '发送'),
+      (const Locale('ja', 'JP'), '送信'),
+    ]) {
+      locale.value = language;
+      await tester.pumpAndSettle();
+      expect(find.byTooltip(send), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller,
+        same(controller),
+      );
+      expect(controller.text, 'echo {key}');
+      expect(controller.selection.extentOffset, 5);
+      expect(client.attachments.length, attachments);
+      expect(client.writes, isEmpty);
+      expect(find.byType(TerminalView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Dictation remains available when the terminal draft has text', (
     tester,
   ) async {

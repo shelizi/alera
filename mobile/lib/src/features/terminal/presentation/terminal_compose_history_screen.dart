@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_compose_draft.dart';
 import 'package:flutter/material.dart';
 
@@ -25,18 +26,18 @@ class _TerminalComposeHistoryScreenState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Clear sent history?'),
-        content: const Text(
+        title: const MobileText('Clear sent history?'),
+        content: const MobileText(
           'This removes local history for this tab. It does not change terminal output or shell history.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Clear'),
+            child: const MobileText('Clear'),
           ),
         ],
       ),
@@ -55,10 +56,10 @@ class _TerminalComposeHistoryScreenState
           .toList();
       return Scaffold(
         appBar: AppBar(
-          title: const Text('Sent history'),
+          title: const MobileText('Sent history'),
           actions: [
             IconButton(
-              tooltip: 'Clear sent history',
+              tooltip: mobileText(context, 'Clear sent history'),
               icon: const Icon(Icons.delete_sweep_outlined),
               onPressed: history.isEmpty ? null : _clear,
             ),
@@ -75,12 +76,15 @@ class _TerminalComposeHistoryScreenState
                   textInputAction: TextInputAction.search,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    hintText: 'Filter sent inputs',
+                    hintText: mobileText(context, 'Filter sent inputs'),
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: _filter.text.isEmpty
                         ? null
                         : IconButton(
-                            tooltip: 'Clear history filter',
+                            tooltip: mobileText(
+                              context,
+                              'Clear history filter',
+                            ),
                             icon: const Icon(Icons.close),
                             onPressed: () => setState(_filter.clear),
                           ),
@@ -89,7 +93,7 @@ class _TerminalComposeHistoryScreenState
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                child: Text(
+                child: MobileText(
                   'This tab only · in memory · accepted inputs with Enter. Tap to edit, not execute. Inputs may contain secrets.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
@@ -117,10 +121,16 @@ class _TerminalComposeHistoryScreenState
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontFamily: 'monospace'),
                             ),
-                            subtitle: Text('${entry.length} characters'),
+                            subtitle: MobileText(
+                              '{count} characters',
+                              values: {'count': entry.length},
+                            ),
                             onTap: () => Navigator.pop(context, entry),
                             trailing: IconButton(
-                              tooltip: 'Remove history entry',
+                              tooltip: mobileText(
+                                context,
+                                'Remove history entry',
+                              ),
                               icon: const Icon(Icons.close),
                               onPressed: () =>
                                   widget.draft.removeHistory(entry),

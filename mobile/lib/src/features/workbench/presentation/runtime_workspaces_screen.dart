@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/section_picker_sheet.dart';
 
 import 'dart:async';
@@ -143,19 +144,33 @@ class _RuntimeWorkspacesScreenState
       _managementMemory = ManagementSessionMemory();
       _managementIdentity = managementIdentity;
     }
-    final managementConnection=ref.watch(hostConnectionControllerProvider(host.id));
-    final managementClient=managementConnection.value;
-    final attentionAvailable=!managementConnection.isLoading&&!managementConnection.hasError&&managementClient!=null&&
-        managementClient.isConnectionUsable&&managementClient.runtimeCapabilities.contains('mobileManagementAttentionV1');
-    bool attentionScopeMatches(){
-      if(!mounted)return false;
-      final profiles=ref.read(pairedHostsControllerProvider);
-      final current=profiles.value?.where((p)=>p.id==host.id).firstOrNull;
-      final state=ref.read(hostConnectionControllerProvider(host.id));
-      return !profiles.hasError&&current!=null&&mobileManagementIdentity(current)==managementIdentity&&
-          !state.isLoading&&!state.hasError&&identical(state.value,managementClient)&&
-          managementClient!=null&&managementClient.isConnectionUsable;
+    final managementConnection = ref.watch(
+      hostConnectionControllerProvider(host.id),
+    );
+    final managementClient = managementConnection.value;
+    final attentionAvailable =
+        !managementConnection.isLoading &&
+        !managementConnection.hasError &&
+        managementClient != null &&
+        managementClient.isConnectionUsable &&
+        managementClient.runtimeCapabilities.contains(
+          'mobileManagementAttentionV1',
+        );
+    bool attentionScopeMatches() {
+      if (!mounted) return false;
+      final profiles = ref.read(pairedHostsControllerProvider);
+      final current = profiles.value?.where((p) => p.id == host.id).firstOrNull;
+      final state = ref.read(hostConnectionControllerProvider(host.id));
+      return !profiles.hasError &&
+          current != null &&
+          mobileManagementIdentity(current) == managementIdentity &&
+          !state.isLoading &&
+          !state.hasError &&
+          identical(state.value, managementClient) &&
+          managementClient != null &&
+          managementClient.isConnectionUsable;
     }
+
     return Scaffold(
       body: WorkspaceTabSwipeRegion(
         canStart: () => MediaQuery.viewInsetsOf(context).bottom == 0,
@@ -178,24 +193,36 @@ class _RuntimeWorkspacesScreenState
             Expanded(
               child: _HostSectionBar(selected: _selected, onSelected: _select),
             ),
-            ManagementSystemLocale(child: ManagementAttentionButton(
-              key: ValueKey(('mobile-management-agent',managementIdentity)),
+            ManagementAttentionButton(
+              key: ValueKey(('mobile-management-agent', managementIdentity)),
               connectionIdentity: managementClient,
-              active: attentionAvailable&&ModalRoute.of(context)?.isCurrent==true,
+              active:
+                  attentionAvailable &&
+                  ModalRoute.of(context)?.isCurrent == true,
               load: () async {
-                if(!attentionScopeMatches())throw StateError('Management Host changed');
-                final result=await managementClient!.request('mobile.management.attention',const {},const Duration(seconds:10));
-                if(!attentionScopeMatches())throw StateError('Management Host changed');
+                if (!attentionScopeMatches()) {
+                  throw StateError('Management Host changed');
+                }
+                final result = await managementClient!.request(
+                  'mobile.management.attention',
+                  const {},
+                  const Duration(seconds: 10),
+                );
+                if (!attentionScopeMatches()) {
+                  throw StateError('Management Host changed');
+                }
                 return managementJson(result);
               },
               onTap: (target) {
                 if (ModalRoute.of(context)?.isCurrent != true) return;
-                if(target!=null&&attentionScopeMatches())_managementMemory.selectedId=target;
+                if (target != null && attentionScopeMatches()) {
+                  _managementMemory.selectedId = target;
+                }
                 unawaited(
                   showMobileManagementAgent(context, host, _managementMemory),
                 );
               },
-            )),
+            ),
           ],
         ),
       ),
@@ -345,7 +372,7 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
         ),
         actions: <Widget>[
           IconButton(
-            tooltip: 'Host Settings',
+            tooltip: mobileText(context, 'Host Settings'),
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => _handleMenu(
               context,
@@ -355,7 +382,7 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
             ),
           ),
           PopupMenuButton<_ScreenMenuAction>(
-            tooltip: 'Host management',
+            tooltip: mobileText(context, 'Host management'),
             onSelected: (action) =>
                 _handleMenu(context, ref, action, currentHost),
             itemBuilder: (context) => const <PopupMenuEntry<_ScreenMenuAction>>[
@@ -365,21 +392,21 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.folder_outlined),
-                  title: Text('Manage Projects'),
+                  title: MobileText('Manage Projects'),
                 ),
               ),
               PopupMenuDivider(),
               PopupMenuItem<_ScreenMenuAction>(
                 value: .archivedWorkspaces,
-                child: Text('Archived Workspaces'),
+                child: MobileText('Archived Workspaces'),
               ),
               PopupMenuItem<_ScreenMenuAction>(
                 value: .hostDetails,
-                child: Text('Host Details'),
+                child: MobileText('Host Details'),
               ),
               PopupMenuItem<_ScreenMenuAction>(
                 value: .renameHost,
-                child: Text('Rename Host'),
+                child: MobileText('Rename Host'),
               ),
             ],
           ),
@@ -418,7 +445,7 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
       ),
       floatingActionButton: verified && listData.supportsMutations
           ? FloatingActionButton(
-              tooltip: 'New Workspace',
+              tooltip: mobileText(context, 'New Workspace'),
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<bool>(
@@ -564,7 +591,7 @@ class _HostSectionBarState extends State<_HostSectionBar> {
                     child: Semantics(
                       selected: widget.selected == section,
                       child: Tooltip(
-                        message: section.tooltip,
+                        message: mobileText(context, section.tooltip),
                         child: TextButton(
                           key: ValueKey('host-section-${section.name}'),
                           style: TextButton.styleFrom(
@@ -591,7 +618,7 @@ class _HostSectionBarState extends State<_HostSectionBar> {
                               Icon(section.icon, size: AleraTokens.space20),
                               const SizedBox(height: AleraTokens.space2),
                               Text(
-                                section.label,
+                                mobileText(context, section.label),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.labelSmall
@@ -662,7 +689,7 @@ class const _WorkspaceListBody({
       verified: verified,
       labels: rows.length > MobileListVisitCache.maxLabels
           ? null
-          : [for (final row in rows) _workspaceRowLabel(row)],
+          : [for (final row in rows) _workspaceRowLabel(context, row)],
       builder: (scroll) => Stack(
         children: [
           RefreshIndicator(
@@ -700,11 +727,14 @@ class const _WorkspaceListBody({
                   ),
                 ),
                 if (data.workspaces.isEmpty)
-                  const SliverFillRemaining(
+                  SliverFillRemaining(
                     hasScrollBody: false,
                     child: AleraEmptyState(
-                      title: 'No workspaces',
-                      message: 'Create a workspace to get started.',
+                      title: mobileText(context, 'No workspaces'),
+                      message: mobileText(
+                        context,
+                        'Create a workspace to get started.',
+                      ),
                       icon: AleraIcons.workspaces,
                     ),
                   )
@@ -732,7 +762,7 @@ class const _WorkspaceListBody({
                                 :final collapsed,
                               ) =>
                                 MobileSectionHeader(
-                                  label: 'Pinned',
+                                  label: mobileText(context, 'Pinned'),
                                   icon: AleraIcons.pin,
                                   count: count,
                                   collapsed: collapsed,
@@ -759,7 +789,7 @@ class const _WorkspaceListBody({
                                 :final collapsed,
                               ) =>
                                 MobileSectionHeader(
-                                  label: 'All',
+                                  label: mobileText(context, 'All'),
                                   icon: AleraIcons.listView,
                                   count: count,
                                   collapsed: collapsed,
@@ -874,18 +904,24 @@ Object _workspaceRowKey(MobileWorkspaceRow row) => switch (row) {
   ),
 };
 
-MobileListLabel _workspaceRowLabel(MobileWorkspaceRow row) => switch (row) {
-  MobilePinnedHeaderRow() => const MobileListLabel(
-    title: 'Pinned',
+MobileListLabel _workspaceRowLabel(
+  BuildContext context,
+  MobileWorkspaceRow row,
+) => switch (row) {
+  MobilePinnedHeaderRow() => MobileListLabel(
+    title: mobileText(context, 'Pinned'),
     header: true,
   ),
-  MobileAllHeaderRow() => const MobileListLabel(title: 'All', header: true),
+  MobileAllHeaderRow() => MobileListLabel(
+    title: mobileText(context, 'All'),
+    header: true,
+  ),
   MobileProjectHeaderRow(:final projectName) => MobileListLabel(
     title: projectName,
     header: true,
   ),
   MobileCustomSectionHeaderRow(:final section) => MobileListLabel(
-    title: section?.name ?? 'Others',
+    title: section?.name ?? mobileText(context, 'Others'),
     header: true,
   ),
   MobileWorkspaceEntryRow(:final entry) => MobileListLabel(
@@ -912,7 +948,12 @@ class const _WorkspaceToolbar({
     } on Object catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not update view: $error')),
+          SnackBar(
+            content: MobileText(
+              'Could not update view: {error}',
+              values: {'error': error},
+            ),
+          ),
         );
       }
     }
@@ -965,14 +1006,14 @@ class const _WorkspaceToolbar({
                   Expanded(
                     child: AleraSearchField(
                       dense: true,
-                      hintText: 'Search workspaces',
+                      hintText: mobileText(context, 'Search workspaces'),
                       controller: query,
                       onChanged: controller.setQuery,
                     ),
                   ),
                   const SizedBox(width: AleraTokens.spaceSm),
                   AleraIconButton(
-                    tooltip: 'View Options',
+                    tooltip: mobileText(context, 'View Options'),
                     onPressed: data == null
                         ? null
                         : () => showWorkspaceViewOptionsSheet(
@@ -1006,9 +1047,9 @@ class const _WorkspaceToolbar({
                           right: AleraTokens.space4,
                         ),
                         child: Tooltip(
-                          message: tooltip,
+                          message: mobileText(context, tooltip),
                           child: ChoiceChip(
-                            label: Text(label),
+                            label: MobileText(label),
                             selected: effectiveGroup == group,
                             showCheckmark: false,
                             labelStyle: Theme.of(context).textTheme.labelSmall,
@@ -1027,9 +1068,9 @@ class const _WorkspaceToolbar({
                       ),
                     const SizedBox(width: AleraTokens.spaceSm),
                     Tooltip(
-                      message: 'Active Workspaces Only',
+                      message: mobileText(context, 'Active Workspaces Only'),
                       child: FilterChip(
-                        label: const Text('Active'),
+                        label: const MobileText('Active'),
                         selected: prefs.showActiveWorkspacesOnly,
                         labelStyle: Theme.of(context).textTheme.labelSmall,
                         onSelected: (selected) => unawaited(
@@ -1060,13 +1101,16 @@ class const _ConnectionError({
   Widget build(BuildContext context) {
     final updateRequired = error is UnsupportedError;
     return AleraEmptyState(
-      title: updateRequired ? 'Update required' : 'Connection failed',
+      title: mobileText(
+        context,
+        updateRequired ? 'Update required' : 'Connection failed',
+      ),
       message: error.toString(),
       icon: updateRequired ? AleraIcons.systemUpdate : AleraIcons.cloudOff,
       action: FilledButton.icon(
         onPressed: onRetry,
         icon: const Icon(AleraIcons.sync),
-        label: const Text('Retry'),
+        label: const MobileText('Retry'),
       ),
     );
   }

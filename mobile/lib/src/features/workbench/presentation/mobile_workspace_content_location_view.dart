@@ -11,13 +11,22 @@ class MobileWorkspaceContentLocationView extends StatefulWidget {
   const MobileWorkspaceContentLocationView({
     super.key,
     required this.preview,
-    required this.hit,
+    required MobileWorkspaceContentHit this.hit,
     required this.openFile,
     this.editSelection,
-  });
+  }) : reviewLine = null;
+
+  const MobileWorkspaceContentLocationView.reviewLine({
+    super.key,
+    required this.preview,
+    required int this.reviewLine,
+    required this.openFile,
+    this.editSelection,
+  }) : hit = null;
 
   final MobileWorkspaceTextPreview preview;
-  final MobileWorkspaceContentHit hit;
+  final MobileWorkspaceContentHit? hit;
+  final int? reviewLine;
   final VoidCallback openFile;
   final ValueChanged<TextSelection>? editSelection;
 
@@ -29,10 +38,10 @@ class MobileWorkspaceContentLocationView extends StatefulWidget {
 class _MobileWorkspaceContentLocationViewState
     extends State<MobileWorkspaceContentLocationView> {
   late final _index = MobileWorkspaceLineIndex(widget.preview.text);
-  late final _selection = locateMobileWorkspaceContentHit(
-    widget.preview,
-    widget.hit,
-  );
+  late final _selection = switch (widget.hit) {
+    final hit? => locateMobileWorkspaceContentHit(widget.preview, hit),
+    null => locateMobileWorkspaceReviewLine(widget.preview, widget.reviewLine!),
+  };
   ScrollController? _scroll;
 
   @override
@@ -51,8 +60,10 @@ class _MobileWorkspaceContentLocationViewState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'The search result no longer matches the current file. Search again or open the current file.',
+              Text(
+                widget.hit != null
+                    ? 'The search result no longer matches the current file. Search again or open the current file.'
+                    : 'The review line is unavailable in the current file preview. Open the current file to inspect it.',
                 textAlign: TextAlign.center,
               ),
               TextButton(
@@ -66,13 +77,14 @@ class _MobileWorkspaceContentLocationViewState
     }
     final text = widget.preview.text;
     final hit = widget.hit;
+    final line = hit?.line ?? widget.reviewLine!;
     final colors = Theme.of(context).colorScheme;
     final extent =
         44.0 *
         (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 3.0);
     _scroll ??= ScrollController(
       initialScrollOffset:
-          (hit.line - 3).clamp(0, _index.starts.length - 1) * extent,
+          (line - 3).clamp(0, _index.starts.length - 1) * extent,
     );
     final style = Theme.of(context).textTheme.bodySmall
         ?.copyWith(fontFamily: AleraTokens.monoFontFamily);
@@ -84,7 +96,9 @@ class _MobileWorkspaceContentLocationViewState
             children: [
               Expanded(
                 child: Text(
-                  'Line ${hit.line} · Column ${hit.column}',
+                  hit == null
+                      ? 'Current file · Line $line'
+                      : 'Line ${hit.line} · Column ${hit.column}',
                   key: const ValueKey('located-content-position'),
                 ),
               ),
@@ -95,13 +109,22 @@ class _MobileWorkspaceContentLocationViewState
               ),
               if (widget.editSelection != null)
                 IconButton(
-                  tooltip: 'Edit at match',
+                  tooltip: hit == null
+                      ? 'Edit at review line'
+                      : 'Edit at match',
                   onPressed: () => widget.editSelection!(selection),
                   icon: const Icon(Icons.edit_outlined),
                 ),
             ],
           ),
         ),
+        if (hit == null)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Text(
+              'Review line in the current working file; content may differ from the PR revision.',
+            ),
+          ),
         const Divider(height: 1),
         Expanded(
           child: ListView.builder(
@@ -116,9 +139,9 @@ class _MobileWorkspaceContentLocationViewState
               if (lineEnd > lineStart && text.codeUnitAt(lineEnd - 1) == 13) {
                 lineEnd--;
               }
-              final active = i + 1 == hit.line;
+              final active = i + 1 == line;
               final spans = <TextSpan>[];
-              if (active) {
+              if (active && hit != null) {
                 final excerpt = mobileWorkspaceTextExcerpt(
                   text,
                   MobileWorkspaceTextHit(
@@ -165,7 +188,11 @@ class _MobileWorkspaceContentLocationViewState
               }
               return ColoredBox(
                 key: active
-                    ? const ValueKey('workspace-search-located-line')
+                    ? ValueKey(
+                        hit == null
+                            ? 'workspace-review-located-line'
+                            : 'workspace-search-located-line',
+                      )
                     : null,
                 color: active
                     ? colors.secondaryContainer.withValues(alpha: .5)

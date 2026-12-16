@@ -48,6 +48,8 @@ jobs:
         run: cargo test --manifest-path scripts/agent-hook-cas-contract-tests/Cargo.toml --locked
       - name: Verify model without GPUI graphics
         run: cargo test --manifest-path desktop_gpui/Cargo.toml --no-default-features --lib --locked
+      - name: Verify shared language navigation core
+        run: cargo test --manifest-path rust/Cargo.toml -p alera-core --features language-navigation --locked language_navigation::
 
   windows-native:
     name: Native Windows GPUI compile

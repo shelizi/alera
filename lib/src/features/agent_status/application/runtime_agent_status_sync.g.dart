@@ -49,4 +49,4 @@ final class RuntimeAgentStatusSyncProvider
 }
 
 String _$runtimeAgentStatusSyncHash() =>
-    r'00eb05b050873f27c5ff4d400d86ca38c1224513';
+    r'95ca2bbd337d8871a4179dd6987547790c82a966';

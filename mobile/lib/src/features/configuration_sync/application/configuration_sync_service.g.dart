@@ -136,7 +136,7 @@ final class ConfigurationSyncServiceProvider
 }
 
 String _$configurationSyncServiceHash() =>
-    r'4b8eb8eefa0c47853e2ecad5f4aa0fe6a260b24d';
+    r'6a2a9aaca5844c587340334c22cac7132dbd2a0b';
 
 final class ConfigurationSyncServiceFamily extends $Family
     with

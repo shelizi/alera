@@ -55,7 +55,7 @@ final class SettingsRepositoryProvider
 }
 
 String _$settingsRepositoryHash() =>
-    r'f345b22ff94200b14bc43967978aebf4091fa035';
+    r'd86559dd924c04a8fd228a6d77d46961abde6342';
 
 @ProviderFor(gitHubStarService)
 final gitHubStarServiceProvider = GitHubStarServiceProvider._();

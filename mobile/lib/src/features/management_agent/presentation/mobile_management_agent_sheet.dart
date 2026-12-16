@@ -44,9 +44,7 @@ Future<void> showMobileManagementAgent(
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
-  builder: (_) => ManagementSystemLocale(
-    child: MobileManagementAgentSheet(host: host, memory: memory),
-  ),
+  builder: (_) => MobileManagementAgentSheet(host: host, memory: memory),
 );
 
 class MobileManagementAgentSheet extends ConsumerStatefulWidget {

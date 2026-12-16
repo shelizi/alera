@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/core/logging/mobile_logger.dart';
 import 'package:flutter/material.dart';
@@ -27,7 +28,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
       if (files.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('No logs recorded yet.')),
+            const SnackBar(content: MobileText('No logs recorded yet.')),
           );
         }
         return;
@@ -41,7 +42,12 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     } on Object catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not export logs: $error')),
+          SnackBar(
+            content: MobileText(
+              'Could not export logs: {error}',
+              values: {'error': error},
+            ),
+          ),
         );
       }
     } finally {
@@ -55,20 +61,19 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Diagnostics')),
+      appBar: AppBar(title: const MobileText('Diagnostics')),
       body: SafeArea(
         child: ListView(
           padding: AleraTokens.pagePadding,
           children: <Widget>[
-            Text('Logs', style: theme.textTheme.titleMedium),
+            MobileText('Logs', style: theme.textTheme.titleMedium),
             const SizedBox(height: AleraTokens.spaceSm),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.description_outlined),
-                title: const Text('Export Logs'),
-                subtitle: const Text(
-                  'Share the log files kept on this phone. Tokens are masked '
-                  'before anything is written.',
+                title: const MobileText('Export Logs'),
+                subtitle: const MobileText(
+                  'Share the log files kept on this phone. Tokens are masked before anything is written.',
                 ),
                 trailing: _exporting
                     ? const SizedBox(
@@ -81,14 +86,14 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
               ),
             ),
             const SizedBox(height: AleraTokens.spaceXl),
-            Text('Crash Reports', style: theme.textTheme.titleMedium),
+            MobileText('Crash Reports', style: theme.textTheme.titleMedium),
             const SizedBox(height: AleraTokens.spaceSm),
             const Card(
               child: SwitchListTile(
                 value: false,
                 onChanged: null,
-                title: Text('Send Crash Reports'),
-                subtitle: Text(
+                title: MobileText('Send Crash Reports'),
+                subtitle: MobileText(
                   'Disabled by local-only privacy policy. Logs stay on this phone.',
                 ),
               ),

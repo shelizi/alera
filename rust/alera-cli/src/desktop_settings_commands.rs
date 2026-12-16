@@ -106,7 +106,8 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
     // Desktop lifecycle controls must use the same authenticated human role as Classic.
     // The CLI role can be resolved as a managed agent for managed runs.
     let human_control=matches!(&command.action,DesktopSettingsAction::Automations{operation,..}
-        if matches!(operation.as_str(),"cancelRun"|"resumeWaiting"|"extendWaiting"|"pauseCancel"|"pause"|"agentPolicy"|"projectPolicy"|"saveAgentPolicy"|"saveProjectPolicy"));
+        if matches!(operation.as_str(),"cancelRun"|"resumeWaiting"|"extendWaiting"|"pauseCancel"|"pause"|"agentPolicy"|"projectPolicy"|"saveAgentPolicy"|"saveProjectPolicy"))
+        || matches!(&command.action, DesktopSettingsAction::MobileLanguageApproval { .. });
     let connection=if human_control{RuntimeHostRpcClient::connect_native_ui_app(&runtime_path).await}
         else{RuntimeHostRpcClient::connect(&runtime_path).await};
     let Some(mut client) = (match connection {
@@ -131,6 +132,47 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
                 }
             }
             Err(_)=>print_error("Host shell environment reload not confirmed"),
+        };
+    }
+    if let DesktopSettingsAction::MobileLanguageApproval { operation } = &command.action {
+        use alera_core::language_navigation::approval::{DesktopApprovalEdit, DesktopApprovalSnapshot, WorkspaceRequest};
+        use std::io::Read;
+        let mut input = String::new();
+        if std::io::stdin().lock().take(16385).read_to_string(&mut input).is_err() || input.len() > 16384 {
+            return print_error("Invalid local language approval input");
+        }
+        let result: anyhow::Result<Value> = async {
+            match operation.as_str() {
+                "snapshot" => {
+                    let request: WorkspaceRequest = serde_json::from_str(&input)?;
+                    request.validate()?;
+                    let reply = client.request_value_with_deadline("languageNavigation.local.snapshot", &serde_json::to_value(&request)?, 25_000).await?;
+                    let snapshot: DesktopApprovalSnapshot = serde_json::from_value(reply)?;
+                    snapshot.validate(&request.workspace_id)?;
+                    Ok(serde_json::to_value(snapshot)?)
+                }
+                "review" | "apply" => {
+                    let apply = operation == "apply";
+                    let request: DesktopApprovalEdit = serde_json::from_str(&input)?;
+                    request.validate(apply)?;
+                    let route = if apply { "languageNavigation.local.apply" } else { "languageNavigation.local.review" };
+                    let reply = client.request_value_with_deadline(route, &serde_json::to_value(&request)?, 25_000).await?;
+                    if apply {
+                        let receipt: DesktopApprovalSnapshot = serde_json::from_value(reply)?;
+                        request.validate_receipt(&receipt)?;
+                        Ok(serde_json::to_value(receipt)?)
+                    } else {
+                        let review: DesktopApprovalEdit = serde_json::from_value(reply)?;
+                        review.validate_review(&request)?;
+                        Ok(serde_json::to_value(review)?)
+                    }
+                }
+                _ => anyhow::bail!("Unknown local language approval operation"),
+            }
+        }.await;
+        return match result {
+            Ok(value) => { print_value(&value,command.output.json,"Local language approval ready"); 0 }
+            Err(_) => print_error("Local language approval not confirmed; refresh and review again"),
         };
     }
     if let DesktopSettingsAction::Automations { operation,id,revision,updated,include_trashed } = &command.action {
@@ -226,7 +268,8 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
         | DesktopSettingsAction::MobileGatewaySet { .. } | DesktopSettingsAction::MobileDeviceAction { .. }
         | DesktopSettingsAction::MobileGatewayConfigure { .. } | DesktopSettingsAction::MobilePairingCreate { .. }
         | DesktopSettingsAction::RemoteHosts { .. } | DesktopSettingsAction::QuotaSettings { .. }
-        | DesktopSettingsAction::SkillInstall { .. } | DesktopSettingsAction::Automations { .. } => unreachable!("handled above"),
+        | DesktopSettingsAction::SkillInstall { .. } | DesktopSettingsAction::Automations { .. }
+        | DesktopSettingsAction::MobileLanguageApproval { .. } => unreachable!("handled above"),
         DesktopSettingsAction::Get => ("desktopSettings.get", json!({})),
         DesktopSettingsAction::PrivateCloudGet => ("privateCloud.status", json!({})),
         DesktopSettingsAction::PrivateCloudSetOrigin { origin } => ("privateCloud.setOrigin", json!({"origin":origin})),

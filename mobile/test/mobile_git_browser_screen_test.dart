@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_changed_file_status_filter.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
@@ -54,6 +55,8 @@ class _GitClient implements MobileRuntimeClient {
   final pending = <String, Completer<MobileWorkspaceGitRevisionPatch>>{};
   bool deferPatches = false;
   bool fullContextSupported = false;
+  bool aiReviewSupported = false;
+  final aiSelections = <MobileCommittedAiReviewSelection>[];
   bool branchHistorySupported = false;
   bool pagingSupported = false;
   bool historySnapshots = false;
@@ -375,6 +378,36 @@ class _GitClient implements MobileRuntimeClient {
 
   @override
   bool get supportsWorkspaceGitFullContext => fullContextSupported;
+  @override
+  bool get supportsCommittedAiReview => aiReviewSupported;
+  @override
+  bool get supportsWorkingTreeReadingDiff => false;
+  @override
+  bool get supportsWorkspaceGitPartialStage => false;
+  @override
+  bool get supportsWorkspaceTextEdit => false;
+
+  @override
+  Future<MobileCommittedAiReviewPreparation> prepareCommittedAiReview(
+    MobileCommittedAiReviewSelection selection,
+  ) async {
+    aiSelections.add(selection);
+    return MobileCommittedAiReviewPreparation.parse({
+      ...selection.toPayload(),
+      'instanceId': 'instance',
+      'selectedTag': selection.selectedTag?.toJson(),
+      'diffSha256': 'a' * 64,
+      'reviewToken': 'b' * 64,
+      'rawBytes': 2048,
+      'fileCount': selection.relativePath == null ? 3 : 1,
+      'chunkCount': 1,
+      'skippedChunks': 0,
+      'agent': 'claude',
+      'model': 'sonnet',
+      'reasoning': null,
+      'timeoutSeconds': 120,
+    }, selection);
+  }
 
   @override
   Future<MobileWorkspaceFileDiff> diffWorkspaceFile({
@@ -833,11 +866,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(client.pageRequests.where((request) => request.$4 == null).length, 1);
-      Finder inView(String name, Finder matching) => find.descendant(
-        of: find.byKey(ValueKey(name)),
-        matching: matching,
+      expect(
+        client.pageRequests.where((request) => request.$4 == null).length,
+        1,
       );
+      Finder inView(String name, Finder matching) =>
+          find.descendant(of: find.byKey(ValueKey(name)), matching: matching);
       for (final name in ['history-left', 'history-right']) {
         final view = inView(name, find.byType(CustomScrollView));
         final loading = inView(name, find.text('Loading more commits…'));
@@ -847,7 +881,10 @@ void main() {
         }
         expect(loading, findsOneWidget);
       }
-      expect(client.pageRequests.where((request) => request.$4 == 60).length, 1);
+      expect(
+        client.pageRequests.where((request) => request.$4 == 60).length,
+        1,
+      );
       client.deferNextPage = false;
       client.pendingPage!.complete(
         client.pagedHistory(MobileGitBranchScope.head, null, 60, 100),
@@ -862,7 +899,10 @@ void main() {
         );
         expect(inView(name, find.text('Commit 60')), findsOneWidget);
       }
-      expect(client.pageRequests.where((request) => request.$4 == 60).length, 1);
+      expect(
+        client.pageRequests.where((request) => request.$4 == 60).length,
+        1,
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -1094,6 +1134,48 @@ void main() {
     },
   );
 
+  testWidgets(
+    'AI menus capture the whole comparison or currently selected file',
+    (tester) async {
+      final client = _GitClient()..aiReviewSupported = true;
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitCompareScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          baseCommit: _base,
+          targetCommit: _target,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('AI diff review'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('AI Code Review'));
+      await tester.pumpAndSettle();
+      expect(find.text('Run review'), findsOneWidget);
+      expect(client.aiSelections.single.relativePath, isNull);
+      expect(client.aiSelections.single.baseCommit, _base);
+      expect(client.aiSelections.single.targetCommit, _target);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('src/a.dart'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next changed file'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('AI diff review'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('AI Reading Diff'));
+      await tester.pumpAndSettle();
+      expect(client.aiSelections.last.relativePath, 'src/b.dart');
+      expect(
+        client.aiSelections.last.kind,
+        MobileCommittedAiReviewKind.readingDiff,
+      );
+      expect(find.text('Run review'), findsOneWidget);
+    },
+  );
+
   testWidgets('changed files filter and switch within one exact comparison', (
     tester,
   ) async {
@@ -1109,6 +1191,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byTooltip('AI diff review'), findsNothing);
     await tester.enterText(find.byType(TextField), 'a.dart');
     await tester.pumpAndSettle();
     expect(find.text('1 / 3 loaded files'), findsOneWidget);
@@ -1138,6 +1221,59 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Changed files'), findsOneWidget);
   });
+
+  testWidgets(
+    'changed file status carries into diff navigation and can be changed in the picker',
+    (tester) async {
+      final client = _GitClient();
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitCompareScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          baseCommit: _base,
+          targetCommit: _target,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All Statuses'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Modified (M)'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 3 loaded files'), findsOneWidget);
+      expect(find.text('src/c.dart'), findsNothing);
+      expect(client.compareCalls, 1);
+      await tester.tap(find.text('src/a.dart'));
+      await tester.pumpAndSettle();
+      expect(find.text('1/2+ files'), findsOneWidget);
+      await tester.tap(find.byTooltip('Next changed file'));
+      await tester.pumpAndSettle();
+      expect(find.text('Diff: b.dart'), findsOneWidget);
+      expect(find.text('2/2+ files'), findsOneWidget);
+      await tester.tap(find.text('src/b.dart'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(MobileGitChangedFileStatusFilter).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Renamed (R)'));
+      await tester.pumpAndSettle();
+      expect(find.text('src/a.dart'), findsNothing);
+      await tester.tap(find.text('src/c.dart'));
+      await tester.pumpAndSettle();
+      expect(find.text('Diff: c.dart'), findsOneWidget);
+      expect(find.text('1/1+ files'), findsOneWidget);
+      expect(client.compareCalls, 1);
+      expect(client.patchRequests, [
+        ('ws', _base, _target, 'src/a.dart'),
+        ('ws', _base, _target, 'src/b.dart'),
+        ('ws', _base, _target, 'src/c.dart'),
+      ]);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Modified (M)'), findsOneWidget);
+      expect(find.text('2 / 3 loaded files'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'historical diff revisit paints only exact cached file and preserves viewer on refresh',

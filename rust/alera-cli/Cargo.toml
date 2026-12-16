@@ -18,7 +18,7 @@ local-whisper = ["dep:whisper-rs"]
 local-whisper-vulkan = ["local-whisper", "whisper-rs/vulkan"]
 
 [dependencies]
-alera-core = { path = "../alera-core", features = ["runtime"] }
+alera-core = { path = "../alera-core", features = ["runtime", "language-navigation"] }
 clap = { version = "4.6.6", features = ["derive"] }
 tokio = { version = "1.53.1", features = [
     "rt-multi-thread",

@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_shortcut_builder.dart';
 import 'package:flutter/material.dart';
@@ -54,7 +55,7 @@ class _CustomKeyDialogState extends State<_CustomKeyDialog> {
   Widget build(BuildContext context) {
     final preview = _preview;
     return AlertDialog(
-      title: const Text('Add Custom Key'),
+      title: const MobileText('Add Custom Key'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: .min,
@@ -62,11 +63,13 @@ class _CustomKeyDialogState extends State<_CustomKeyDialog> {
           children: <Widget>[
             DropdownButtonFormField<String?>(
               initialValue: _specialKey,
-              decoration: const InputDecoration(labelText: 'Special Key'),
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Special Key'),
+              ),
               items: <DropdownMenuItem<String?>>[
                 const DropdownMenuItem<String?>(
                   value: null,
-                  child: Text('Character Below'),
+                  child: MobileText('Character Below'),
                 ),
                 for (final id in terminalShortcutSpecialKeys)
                   DropdownMenuItem<String?>(
@@ -88,8 +91,8 @@ class _CustomKeyDialogState extends State<_CustomKeyDialog> {
               autocorrect: false,
               enableSuggestions: false,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Character',
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Character'),
                 counterText: '',
               ),
             ),
@@ -119,7 +122,9 @@ class _CustomKeyDialogState extends State<_CustomKeyDialog> {
             ),
             const SizedBox(height: AleraTokens.spaceMd),
             Text(
-              preview == null ? 'Pick A Key' : preview.label,
+              preview == null
+                  ? mobileText(context, 'Pick A Key')
+                  : preview.label,
               style: Theme.of(context).textTheme.titleMedium
                   ?.copyWith(fontFamily: AleraTokens.monoFontFamily),
             ),
@@ -129,7 +134,7 @@ class _CustomKeyDialogState extends State<_CustomKeyDialog> {
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
         FilledButton(
           onPressed: preview == null
@@ -140,7 +145,7 @@ class _CustomKeyDialogState extends State<_CustomKeyDialog> {
                     modifiers: <TerminalShortcutModifier>{..._modifiers},
                   ),
                 ),
-          child: const Text('Add'),
+          child: const MobileText('Add'),
         ),
       ],
     );

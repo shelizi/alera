@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:flutter/material.dart';
 
@@ -60,14 +61,16 @@ class _WorkspaceSearchResultBrowserState
         _select(target);
       } else if (widget.canLoadMore()) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No new results yet. Try Next again.')),
+          const SnackBar(
+            content: MobileText('No new results yet. Try Next again.'),
+          ),
         );
       }
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
+            content: MobileText(
               'Next search page unavailable. Retry or return to results.',
             ),
           ),
@@ -91,7 +94,7 @@ class _WorkspaceSearchResultBrowserState
             Row(
               children: [
                 IconButton(
-                  tooltip: 'Previous search result',
+                  tooltip: mobileText(context, 'Previous search result'),
                   icon: const Icon(Icons.keyboard_arrow_up),
                   onPressed: active && _index > 0
                       ? () => _select(_index - 1)
@@ -99,7 +102,10 @@ class _WorkspaceSearchResultBrowserState
                 ),
                 Expanded(
                   child: Text(
-                    'Match ${_index + 1} / ${widget.hits.length} loaded',
+                    mobileText(context, 'Match {index} / {total} loaded', {
+                      'index': _index + 1,
+                      'total': widget.hits.length,
+                    }),
                     key: const ValueKey('file-search-result-position'),
                     textAlign: TextAlign.center,
                     maxLines: 2,
@@ -107,7 +113,7 @@ class _WorkspaceSearchResultBrowserState
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Next search result',
+                  tooltip: mobileText(context, 'Next search result'),
                   icon: const Icon(Icons.keyboard_arrow_down),
                   onPressed:
                       active &&

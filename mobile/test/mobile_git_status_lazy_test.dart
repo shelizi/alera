@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
-import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
@@ -19,6 +18,12 @@ class _Host implements MobileRuntimeClient {
   bool get supportsWorkspaceGitStatusPreview => false;
   @override
   bool get supportsWorkspaceGitDiffArea => true;
+  @override
+  bool get supportsWorkingTreeReadingDiff => false;
+  @override
+  bool get supportsWorkspaceGitPartialStage => false;
+  @override
+  bool get supportsWorkspaceGitHostedReview => false;
   @override
   bool get supportsWorkspaceGitStage => true;
   @override

@@ -2316,14 +2316,14 @@ class _AgyQuotaProfileSettingsCopyWithImpl<$R, $Out>
   $R call({
     String? alias,
     String? accountId,
-    String? sshTargetId,
-    String? hostIdentityHash,
+    Object? sshTargetId = $none,
+    Object? hostIdentityHash = $none,
   }) => $apply(
     FieldCopyWithData({
       if (alias != null) #alias: alias,
       if (accountId != null) #accountId: accountId,
-      if (sshTargetId != null) #sshTargetId: sshTargetId,
-      if (hostIdentityHash != null) #hostIdentityHash: hostIdentityHash,
+      if (sshTargetId != $none) #sshTargetId: sshTargetId,
+      if (hostIdentityHash != $none) #hostIdentityHash: hostIdentityHash,
     }),
   );
   @override

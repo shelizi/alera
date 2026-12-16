@@ -76,6 +76,8 @@ mod mobile_workspace_git_status_batch;
 mod mobile_workspace_git_diff_snapshot;
 #[path = "mobile_workspace_git_patch_budget.rs"]
 mod mobile_workspace_git_patch_budget;
+#[path = "mobile_workspace_git_ai_review.rs"]
+mod mobile_workspace_git_ai_review;
 #[path = "mobile_workspace_git_file_history.rs"]
 mod mobile_workspace_git_file_history;
 #[path = "mobile_workspace_git_file_compare.rs"]
@@ -84,6 +86,12 @@ mod mobile_workspace_git_file_compare;
 mod mobile_workspace_git_blame;
 #[path = "mobile_workspace_git_discard.rs"]
 mod mobile_workspace_git_discard;
+#[path = "mobile_workspace_git_hosted_reviews.rs"]
+mod mobile_workspace_git_hosted_reviews;
+#[path = "mobile_workspace_git_retained_review.rs"]
+mod mobile_workspace_git_retained_review;
+#[path = "mobile_workspace_git_partial_stage.rs"]
+mod mobile_workspace_git_partial_stage;
 #[path = "mobile_workspace_git_ignore.rs"]
 mod mobile_workspace_git_ignore;
 #[path = "mobile_workspace_git_scope.rs"]
@@ -100,6 +108,9 @@ mod mobile_workspace_content_options;
 mod mobile_workspace_content_index;
 #[path = "mobile_workspace_watch.rs"]
 mod mobile_workspace_watch;
+#[path = "mobile_workspace_language.rs"]
+mod mobile_workspace_language;
+pub(in crate::terminal_host) use mobile_workspace_language::LocalLanguageApprovals;
 
 pub(super) fn note_workspace_content_change(root: &Path, event: Option<&notify::Event>) {
     mobile_workspace_git_status_preview::note_event(root, event);
@@ -143,6 +154,15 @@ impl ServerActor {
         request_type: &str,
         payload: &Value,
     ) -> HostResult<()> {
+        if operation == MobileWorkspaceFileOperation::WorkspaceLanguageNavigate {
+            return mobile_workspace_language::start(self, client_id, request_id, request_type, payload);
+        }
+        if operation == MobileWorkspaceFileOperation::WorkspaceLanguageStatus {
+            return mobile_workspace_language::start_status(self, client_id, request_id, request_type, payload);
+        }
+        if operation == MobileWorkspaceFileOperation::WorkspaceGitAiReviewGenerate {
+            return mobile_workspace_git_ai_review::start(self,client_id,request_id,request_type,payload);
+        }
         let watch_reservation = if operation == MobileWorkspaceFileOperation::WorkspaceWatchStart {
             self.require_auth(client_id)?;
             Some(mobile_workspace_watch::reserve(client_id, require_string_key(payload, "watchId")?)?)
@@ -185,10 +205,24 @@ impl ServerActor {
         operation: MobileWorkspaceFileOperation,
         result: HostResult<Value>,
     ) {
+        if operation == MobileWorkspaceFileOperation::WorkspaceGitHostedReviewBinding && result.is_ok() {
+            self.broadcast_authenticated(super::event("linkedReviewsChanged",json!({})));
+        }
+        if operation == MobileWorkspaceFileOperation::WorkspaceGitOpenHostedReviewDiff {
+            if let Ok(value) = &result {
+                self.broadcast_workspace_tabs_changed(value["tab"]["workspaceId"].as_str());
+            }
+        }
         if !self.clients.contains_key(&client_id) {
             cleanup_orphaned_workspace_file_result(client_id, operation, &result);
             return;
         }
+        let result = if matches!(operation,
+            MobileWorkspaceFileOperation::WorkspaceLanguageStatus |
+            MobileWorkspaceFileOperation::WorkspaceLanguageNavigate
+        ) {
+            mobile_workspace_language::validate_delivery(self, result)
+        } else { result };
         let response = match &result {
             Ok(value) => ok_response(request_id, value.clone()),
             Err(error) => error_response(request_id, error),
@@ -239,6 +273,8 @@ impl ServerActor {
 
     pub(super) fn disconnect_mobile_workspace_content(&self, client_id: u64) {
         mobile_workspace_watch::disconnect(client_id);
+        mobile_workspace_language::disconnect(&self.runtime_dir, client_id);
+        mobile_workspace_git_ai_review::disconnect(&self.runtime_dir, client_id);
         mobile_workspace_content_cursor::disconnect(client_id);
         mobile_workspace_filename_cursor::registry().disconnect(client_id);
         mobile_workspace_git_archive::disconnect(client_id);
@@ -249,6 +285,21 @@ impl ServerActor {
         self.require_auth(client_id)?;
         let id = require_string_key(payload, "sessionId")?;
         mobile_workspace_filename_cursor::registry().cancel(client_id, &id).map_err(filename_cursor_error)
+    }
+
+    pub(super) fn cancel_mobile_workspace_language(&self, client_id: u64, payload: &Value) -> HostResult<Value> {
+        self.require_auth(client_id)?;
+        mobile_workspace_language::cancel(&self.runtime_dir, client_id, payload)
+    }
+
+    pub(super) fn progress_mobile_git_ai_review(&self,client_id:u64,payload:&Value)->HostResult<Value>{
+        self.require_auth(client_id)?;
+        mobile_workspace_git_ai_review::progress(&self.runtime_dir,client_id,payload)
+    }
+
+    pub(super) fn cancel_mobile_git_ai_review(&self,client_id:u64,payload:&Value)->HostResult<Value>{
+        self.require_auth(client_id)?;
+        mobile_workspace_git_ai_review::cancel(&self.runtime_dir,client_id,payload)
     }
 }
 
@@ -270,7 +321,7 @@ async fn handle_mobile_workspace_file_request(
     watch_reservation: Option<mobile_workspace_watch::Reservation>,
 ) -> HostResult<Value> {
     let _git_write = if matches!(operation, MobileWorkspaceFileOperation::WorkspaceGitStage |
-        MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitCommit |
+        MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitPartialStageApply | MobileWorkspaceFileOperation::WorkspaceGitCommit |
         MobileWorkspaceFileOperation::WorkspaceGitScopeStageApply | MobileWorkspaceFileOperation::WorkspaceGitScopeCommitApply | MobileWorkspaceFileOperation::WorkspaceGitScopeGitlinkApply |
         MobileWorkspaceFileOperation::WorkspaceGitScopeBranchApply | MobileWorkspaceFileOperation::WorkspaceGitScopeSyncApply | MobileWorkspaceFileOperation::WorkspaceGitScopeStashApply | MobileWorkspaceFileOperation::WorkspaceGitScopeTagApply | MobileWorkspaceFileOperation::WorkspaceGitScopeIntegrateApply | MobileWorkspaceFileOperation::WorkspaceGitScopeRecoveryApply | MobileWorkspaceFileOperation::WorkspaceGitScopeRemoteTagApply |
         MobileWorkspaceFileOperation::WorkspaceGitSync | MobileWorkspaceFileOperation::WorkspaceGitStashSave |
@@ -423,6 +474,12 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceFileRead => {
             read_mobile_workspace_file(&runtime_store, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceLanguageStatus => {
+            Err(HostError::state("Language navigation status must be admitted by the Host"))
+        }
+        MobileWorkspaceFileOperation::WorkspaceLanguageNavigate => {
+            Err(HostError::state("Language navigation must be admitted by the Host"))
+        }
         MobileWorkspaceFileOperation::WorkspaceFileWrite => {
             write_mobile_workspace_text(&runtime_store, payload).await
         }
@@ -542,6 +599,27 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch => {
             update_mobile_workspace_git_stage_batch(&runtime_store, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceGitHostedReviewCommentPage => {
+            mobile_workspace_git_hosted_reviews::read_comment_page(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitHostedReviewTask => {
+            mobile_workspace_git_hosted_reviews::toggle_task(&runtime_store,payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitHostedReviewComment => {
+            mobile_workspace_git_hosted_reviews::write_comment(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitHostedReviewContent => {
+            mobile_workspace_git_hosted_reviews::read_content(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitHostedReviewBinding => {
+            mobile_workspace_git_hosted_reviews::set_binding(&runtime_store,payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitHostedReviews => {
+            mobile_workspace_git_hosted_reviews::read(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitPartialStageReview | MobileWorkspaceFileOperation::WorkspaceGitPartialStageApply => {
+            mobile_workspace_git_partial_stage::handle(client_id, &runtime_store, operation, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceGitDiscardReview | MobileWorkspaceFileOperation::WorkspaceGitDiscard => {
             mobile_workspace_git_discard::handle(&runtime_store, operation, payload).await
         }
@@ -590,11 +668,23 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitBlame => {
             mobile_workspace_git_blame::read(&runtime_store, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceGitOpenHostedReviewDiff => {
+            mobile_workspace_git_hosted_reviews::open_native_diff(&runtime_store,payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitRetainedReviewDiff => {
+            mobile_workspace_git_retained_review::read(&runtime_store, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceGitCompare => {
             read_mobile_workspace_git_comparison(&runtime_store, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitRevisionPatch => {
             read_mobile_workspace_git_revision_patch(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitAiReviewPrepare => {
+            mobile_workspace_git_ai_review::handle_prepare(&runtime_store,payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitAiReviewGenerate => {
+            Err(HostError::state("AI review generation requires a live authenticated request."))
         }
         MobileWorkspaceFileOperation::PromptAttachmentRead => {
             read_mobile_prompt_attachment(runtime_dir, payload).await
@@ -2579,6 +2669,16 @@ fn workspace_git_revision_patch_with_tag(
     let base = base_commit
         .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
         .transpose()?;
+    workspace_git_revision_patch_for_commits(&repo, base, target, base_commit, relative_path,
+        full_context, include_branches, selected_tag)
+}
+
+fn workspace_git_revision_patch_for_commits(
+    repo: &Repository, base: Option<git2::Commit<'_>>, target: git2::Commit<'_>,
+    base_commit: Option<&str>, relative_path: &str, full_context: bool,
+    include_branches: bool, selected_tag: Option<&MobileGitSelectedTag>,
+) -> HostResult<Value> {
+    let path = Path::new(relative_path);
     let base_tree = base
         .as_ref()
         .map(|commit| commit.tree())
@@ -2658,6 +2758,13 @@ fn workspace_git_compare_with_tag(
     let base = base_commit
         .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
         .transpose()?;
+    workspace_git_compare_for_commits(&repo, base, target, base_commit, include_branches, selected_tag)
+}
+
+fn workspace_git_compare_for_commits(
+    repo: &Repository, base: Option<git2::Commit<'_>>, target: git2::Commit<'_>,
+    base_commit: Option<&str>, include_branches: bool, selected_tag: Option<&MobileGitSelectedTag>,
+) -> HostResult<Value> {
     let base_tree = base
         .as_ref()
         .map(|commit| commit.tree())

@@ -46,11 +46,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     required super.portManager,
   });
 
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_ClassicCodeReviewSessionPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession;
+
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  ClassicCodeReviewSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    dynamic raw,
+  );
+
+  @protected
+  ClassicCodeReviewSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    dynamic raw,
+  );
+
+  @protected
   Map<String, String> dco_decode_Map_String_String_None(dynamic raw);
+
+  @protected
+  ClassicCodeReviewSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    dynamic raw,
+  );
 
   @protected
   RustStreamSink<AgentHookEventBatchDto>
@@ -223,6 +245,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WorkspaceTextEncoding dco_decode_box_autoadd_workspace_text_encoding(
+    dynamic raw,
+  );
+
+  @protected
+  ClassicCodeReviewMetadata dco_decode_classic_code_review_metadata(
     dynamic raw,
   );
 
@@ -673,6 +700,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  BigInt dco_decode_usize(dynamic raw);
+
+  @protected
   WorkspaceDecodedText dco_decode_workspace_decoded_text(dynamic raw);
 
   @protected
@@ -801,7 +831,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  ClassicCodeReviewSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicCodeReviewSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Map<String, String> sse_decode_Map_String_String_None(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicCodeReviewSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
     SseDeserializer deserializer,
   );
 
@@ -1018,6 +1066,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WorkspaceTextEncoding sse_decode_box_autoadd_workspace_text_encoding(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicCodeReviewMetadata sse_decode_classic_code_review_metadata(
     SseDeserializer deserializer,
   );
 
@@ -1588,6 +1641,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
+  BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
   WorkspaceDecodedText sse_decode_workspace_decoded_text(
     SseDeserializer deserializer,
   );
@@ -1763,8 +1819,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    ClassicCodeReviewSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    ClassicCodeReviewSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_Map_String_String_None(
     Map<String, String> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    ClassicCodeReviewSession self,
     SseSerializer serializer,
   );
 
@@ -2020,6 +2097,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_workspace_text_encoding(
     WorkspaceTextEncoding self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_code_review_metadata(
+    ClassicCodeReviewMetadata self,
     SseSerializer serializer,
   );
 
@@ -2738,6 +2821,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_unit(void self, SseSerializer serializer);
 
   @protected
+  void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
   void sse_encode_workspace_decoded_text(
     WorkspaceDecodedText self,
     SseSerializer serializer,
@@ -2946,6 +3032,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
 class RustLibWire implements BaseWire {
   RustLibWire.fromExternalLibrary(ExternalLibrary lib);
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+        ptr,
+      );
 }
 
 @JS('wasm_bindgen')
@@ -2953,4 +3055,14 @@ external RustLibWasmModule get wasmModule;
 
 @JS()
 @anonymous
-extension type RustLibWasmModule._(JSObject _) implements JSObject {}
+extension type RustLibWasmModule._(JSObject _) implements JSObject {
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicCodeReviewSession(
+    int ptr,
+  );
+}

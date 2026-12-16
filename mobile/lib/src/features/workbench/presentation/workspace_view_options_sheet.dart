@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_selection_order.dart';
@@ -26,21 +27,26 @@ class const _WorkspaceViewOptions({
   required final String hostId,
   required final WorkspaceListData data,
 }) extends ConsumerWidget {
-  static const List<AleraDropdownFieldEntry<MobileWorkbenchSortBy>>
-  _sortEntries = <AleraDropdownFieldEntry<MobileWorkbenchSortBy>>[
-    AleraDropdownFieldEntry(value: .name, label: 'Name'),
-    AleraDropdownFieldEntry(value: .recent, label: 'Recent'),
-    AleraDropdownFieldEntry(value: .activity, label: 'Agent Activity'),
-  ];
-
   List<AleraDropdownFieldEntry<MobileWorkbenchSortBy>> _entries(
+    BuildContext context,
     MobileViewPrefs prefs,
     MobileWorkbenchSortBy selected, {
     bool section = false,
   }) => [
-    ..._sortEntries,
+    AleraDropdownFieldEntry(value: .name, label: mobileText(context, 'Name')),
+    AleraDropdownFieldEntry(
+      value: .recent,
+      label: mobileText(context, 'Recent'),
+    ),
+    AleraDropdownFieldEntry(
+      value: .activity,
+      label: mobileText(context, 'Agent Activity'),
+    ),
     if ((!section && prefs.supportsManualOrder) || selected == .manual)
-      const AleraDropdownFieldEntry(value: .manual, label: 'Manual'),
+      AleraDropdownFieldEntry(
+        value: .manual,
+        label: mobileText(context, 'Manual'),
+      ),
   ];
 
   Future<void> _editOrder(
@@ -80,7 +86,10 @@ class const _WorkspaceViewOptions({
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => ManualSidebarOrderScreen(
-          title: projects ? 'Project Order' : 'Workspace Order',
+          title: mobileText(
+            context,
+            projects ? 'Project Order' : 'Workspace Order',
+          ),
           items: items,
           onSave: (ids) => controller.saveManualOrder(
             projects: projects,
@@ -112,28 +121,31 @@ class const _WorkspaceViewOptions({
           controller: scrollController,
           padding: const EdgeInsets.all(AleraTokens.space16),
           children: <Widget>[
-            Text('View Options', style: Theme.of(context).textTheme.titleLarge),
+            MobileText(
+              'View Options',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const SizedBox(height: AleraTokens.space12),
             AleraDropdownField<MobileWorkspaceGroupBy>(
-              labelText: 'Group By',
+              labelText: mobileText(context, 'Group By'),
               value:
                   !data.supportsSections &&
                       prefs.groupBy == MobileWorkspaceGroupBy.section
                   ? MobileWorkspaceGroupBy.project
                   : prefs.groupBy,
               entries: [
-                const AleraDropdownFieldEntry(
+                AleraDropdownFieldEntry(
                   value: MobileWorkspaceGroupBy.none,
-                  label: 'None',
+                  label: mobileText(context, 'None'),
                 ),
-                const AleraDropdownFieldEntry(
+                AleraDropdownFieldEntry(
                   value: MobileWorkspaceGroupBy.project,
-                  label: 'Project',
+                  label: mobileText(context, 'Project'),
                 ),
                 if (data.supportsSections)
-                  const AleraDropdownFieldEntry(
+                  AleraDropdownFieldEntry(
                     value: MobileWorkspaceGroupBy.section,
-                    label: 'Section',
+                    label: mobileText(context, 'Section'),
                   ),
               ],
               onChanged: controller.setGroupBy,
@@ -141,14 +153,16 @@ class const _WorkspaceViewOptions({
             const SizedBox(height: AleraTokens.space8),
             if (prefs.groupBy != MobileWorkspaceGroupBy.none) ...<Widget>[
               AleraDropdownField<MobileWorkbenchSortBy>(
-                labelText: groupByProject
-                    ? 'Sort Projects By'
-                    : 'Sort Sections By',
+                labelText: mobileText(
+                  context,
+                  groupByProject ? 'Sort Projects By' : 'Sort Sections By',
+                ),
                 value: groupByProject ? prefs.projectSort : prefs.sectionSort,
                 onChanged: groupByProject
                     ? controller.setProjectSort
                     : controller.setSectionSort,
                 entries: _entries(
+                  context,
                   prefs,
                   groupByProject ? prefs.projectSort : prefs.sectionSort,
                   section: !groupByProject,
@@ -162,21 +176,21 @@ class const _WorkspaceViewOptions({
                       ? null
                       : () => _editOrder(context, ref, prefs, projects: true),
                   icon: const Icon(Icons.reorder),
-                  label: const Text('Edit Project Order'),
+                  label: const MobileText('Edit Project Order'),
                 ),
               const SizedBox(height: AleraTokens.space12),
               AleraDropdownField<MobileWorkbenchSortBy>(
-                labelText: 'Then Workspaces By',
+                labelText: mobileText(context, 'Then Workspaces By'),
                 value: prefs.workspaceSort,
                 onChanged: controller.setWorkspaceSort,
-                entries: _entries(prefs, prefs.workspaceSort),
+                entries: _entries(context, prefs, prefs.workspaceSort),
               ),
             ] else
               AleraDropdownField<MobileWorkbenchSortBy>(
-                labelText: 'Sort Workspaces By',
+                labelText: mobileText(context, 'Sort Workspaces By'),
                 value: prefs.workspaceSort,
                 onChanged: controller.setWorkspaceSort,
-                entries: _entries(prefs, prefs.workspaceSort),
+                entries: _entries(context, prefs, prefs.workspaceSort),
               ),
             if (prefs.supportsManualOrder && prefs.workspaceSort == .manual)
               OutlinedButton.icon(
@@ -185,35 +199,37 @@ class const _WorkspaceViewOptions({
                     ? null
                     : () => _editOrder(context, ref, prefs, projects: false),
                 icon: const Icon(Icons.reorder),
-                label: const Text('Edit Workspace Order'),
+                label: const MobileText('Edit Workspace Order'),
               ),
             const SizedBox(height: AleraTokens.space12),
             AleraDropdownField<MobileWorkspaceKindFilter>(
-              labelText: 'Show Workspaces',
+              labelText: mobileText(context, 'Show Workspaces'),
               value: prefs.workspaceKindFilter,
               onChanged: controller.setKindFilter,
-              entries:
-                  const <AleraDropdownFieldEntry<MobileWorkspaceKindFilter>>[
-                    AleraDropdownFieldEntry(value: .all, label: 'All'),
-                    AleraDropdownFieldEntry(
-                      value: .defaultOnly,
-                      label: 'Default Only',
-                    ),
-                    AleraDropdownFieldEntry(
-                      value: .nonDefaultOnly,
-                      label: 'Non-Default Only',
-                    ),
-                  ],
+              entries: <AleraDropdownFieldEntry<MobileWorkspaceKindFilter>>[
+                AleraDropdownFieldEntry(
+                  value: .all,
+                  label: mobileText(context, 'All'),
+                ),
+                AleraDropdownFieldEntry(
+                  value: .defaultOnly,
+                  label: mobileText(context, 'Default Only'),
+                ),
+                AleraDropdownFieldEntry(
+                  value: .nonDefaultOnly,
+                  label: mobileText(context, 'Non-Default Only'),
+                ),
+              ],
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Active Workspaces Only'),
+              title: const MobileText('Active Workspaces Only'),
               value: prefs.showActiveWorkspacesOnly,
               onChanged: controller.setShowActiveWorkspacesOnly,
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Repeat Pinned Workspaces'),
+              title: const MobileText('Repeat Pinned Workspaces'),
               value: prefs.showPinnedWorkspacesBelow,
               onChanged: controller.setShowPinnedWorkspacesBelow,
             ),
@@ -221,7 +237,7 @@ class const _WorkspaceViewOptions({
             const Divider(height: 1),
             const ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text('Projects'),
+              title: MobileText('Projects'),
             ),
             for (final project in orderedProjects)
               CheckboxListTile(
@@ -235,7 +251,7 @@ class const _WorkspaceViewOptions({
             const Divider(height: 1),
             const ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text('Tags'),
+              title: MobileText('Tags'),
             ),
             for (final tag in data.tags)
               CheckboxListTile(

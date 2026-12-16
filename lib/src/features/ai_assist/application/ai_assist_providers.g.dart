@@ -142,4 +142,4 @@ final class AiAssistModelDiscoveryServiceProvider
 }
 
 String _$aiAssistModelDiscoveryServiceHash() =>
-    r'12d1873ea7b3a44935fd60c9808aa501744e27fc';
+    r'6a7ff377e66cd30a32348d7d73ce28e161b2e0e6';

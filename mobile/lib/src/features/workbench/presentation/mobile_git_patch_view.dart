@@ -1,9 +1,12 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:math' as math;
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_layout_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_edit_target.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_lines.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_rows.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
@@ -22,6 +25,13 @@ class MobileGitPatchView extends StatefulWidget {
     this.onViewportChanged,
     this.revalidating = false,
     this.fullContext = false,
+    this.referenceOnly = false,
+    this.onEditWorkingFile,
+    this.onRestoreWorkingChange,
+    this.onStageWorkingChange,
+    this.stageWorkingChange = true,
+    this.editingWorkingFile = false,
+    this.showWorkingFileProgress = true,
     this.emptyMessage = 'No printable patch for this file.',
   });
 
@@ -32,6 +42,15 @@ class MobileGitPatchView extends StatefulWidget {
   final ValueChanged<MobileGitPatchViewport>? onViewportChanged;
   final bool revalidating;
   final bool fullContext;
+  final bool referenceOnly;
+  final ValueChanged<MobileGitPatchEditTarget?>? onEditWorkingFile;
+  final void Function(MobileGitPatchLine anchor, bool singleLine)?
+  onRestoreWorkingChange;
+  final void Function(MobileGitPatchLine anchor, bool singleLine)?
+  onStageWorkingChange;
+  final bool stageWorkingChange;
+  final bool editingWorkingFile;
+  final bool showWorkingFileProgress;
   final String emptyMessage;
 
   @override
@@ -49,6 +68,8 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
   late MobileGitPatchLayouts _layouts;
   List<MobileGitPatchLine> get _lines => _layouts.lines;
   late List<MobileGitPatchRow> _rows;
+  List<int> _changeRows = const [];
+  int _changeIndex = 0;
   late MobileGitPatchSearch _search;
   Map<(int, int), List<MobileGitPatchHit>> _hitsByCell = {};
   int _current = 0;
@@ -74,6 +95,9 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
       _restoringViewport = true;
     }
     _loadPatch();
+    if (saved != null) {
+      _changeIndex = _changeAtRow(saved.rowOffset.floor());
+    }
     _vertical.addListener(_rememberViewport);
     _horizontal.addListener(_rememberViewport);
     _splitOffset.addListener(_rememberViewport);
@@ -145,6 +169,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
       final oldHit = _activeHit;
       _loadPatch();
       if (sameScope && _query.text.isEmpty) {
+        _changeIndex = _changeAtRow((offset / _rowHeight).floor());
         // Preserve the visible row offset on a same-file refresh, clamped
         // after layout if the updated patch is shorter.
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -191,6 +216,10 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
   void _rebuildRows() {
     final layout = _layouts.layout(mode: _mode, changesOnly: _changesOnly);
     _rows = layout.rows;
+    _changeRows = layout.changeRows;
+    _changeIndex = _changeRows.isEmpty
+        ? 0
+        : _changeIndex.clamp(0, _changeRows.length - 1);
     _maxChars = layout.maxChars;
     _rebuildSearch();
   }
@@ -211,7 +240,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
       _rebuildRows();
     });
     _rememberViewport();
-    _scheduleJump();
+    _scheduleLayoutJump();
   }
 
   void _changeFilter(bool selected) {
@@ -220,16 +249,168 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
       _rebuildRows();
     });
     _rememberViewport();
-    _scheduleJump();
+    _scheduleLayoutJump();
+  }
+
+  int _changeAtRow(int row) {
+    if (_changeRows.isEmpty) return 0;
+    var low = 0;
+    var high = _changeRows.length;
+    while (low < high) {
+      final middle = (low + high) ~/ 2;
+      if (_changeRows[middle] <= row) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return math.max(0, low - 1);
+  }
+
+  void _scheduleLayoutJump() {
+    if (_query.text.isNotEmpty || _changeRows.isEmpty) {
+      _scheduleJump();
+    } else {
+      _jumpToChange(_changeIndex);
+    }
+  }
+
+  void _jumpToChange(int index) {
+    if (index < 0 || index >= _changeRows.length) return;
+    setState(() => _changeIndex = index);
+    final rows = _changeRows;
+    final row = rows[index];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !identical(rows, _changeRows) ||
+          _changeIndex != index ||
+          !_vertical.hasClients) {
+        return;
+      }
+      _vertical.jumpTo(
+        (row * _rowHeight).clamp(0.0, _vertical.position.maxScrollExtent),
+      );
+      _rememberViewport();
+    });
+  }
+
+  Future<void> _chooseChange() async {
+    final rows = _changeRows;
+    final projection = _rows;
+    final selected = _changeIndex;
+    final choice = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      builder: (context) => Column(
+        children: [
+          Padding(
+            padding: AleraTokens.contentPadding,
+            child: MobileText(
+              'Go to change',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              itemCount: rows.length,
+              itemBuilder: (context, index) {
+                final row = projection[rows[index]];
+                final old = row.left?.oldLineNumber;
+                final next =
+                    row.right?.newLineNumber ?? row.left?.newLineNumber;
+                final line = row.left ?? row.right!;
+                final location = [
+                  if (old != null) 'Before $old',
+                  if (next != null) 'After $next',
+                ].join(' / ');
+                return ListTile(
+                  selected: index == selected,
+                  title: MobileText(
+                    location.isEmpty
+                        ? 'Change {index}'
+                        : 'Change {index} · {location}',
+                    values: {'index': index + 1, 'location': location},
+                  ),
+                  subtitle: Text(
+                    line.text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () => Navigator.of(context).pop(index),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+    if (mounted && identical(rows, _changeRows) && choice != null) {
+      _jumpToChange(choice);
+    }
   }
 
   MobileGitPatchHit? get _activeHit =>
       _search.hits.isEmpty ? null : _search.hits[_current];
 
+  MobileGitPatchLine? get _restoreAnchor {
+    if (_changeRows.isEmpty) return null;
+    final row = _rows[_changeRows[_changeIndex]];
+    for (final line in [row.left, row.right]) {
+      if (line != null &&
+          ((line.kind == .removed && line.oldLineNumber != null) ||
+              (line.kind == .added && line.newLineNumber != null))) {
+        return line;
+      }
+    }
+    return null;
+  }
+
+  MobileGitPatchEditTarget? _editTarget() {
+    MobileGitPatchEditTarget? target(MobileGitPatchLine? line) {
+      if (line == null ||
+          line.newLineNumber == null ||
+          line.text.isEmpty ||
+          (line.kind != .added && line.kind != .context)) {
+        return null;
+      }
+      return (line: line.newLineNumber!, evidence: line.text.substring(1));
+    }
+
+    final hit = _activeHit;
+    if (hit != null) {
+      final row = _rows[hit.row];
+      final found = target(hit.side == 0 ? row.left : row.right);
+      if (found != null) return found;
+    }
+    if (_changeRows.isEmpty) return null;
+    final first = _changeRows[_changeIndex];
+    final end = _changeIndex + 1 < _changeRows.length
+        ? _changeRows[_changeIndex + 1]
+        : _rows.length;
+    for (var index = first; index < end; index++) {
+      final row = _rows[index];
+      if (row.left?.text == r'\ No newline at end of file') continue;
+      if (row.left?.kind == .hunk ||
+          row.left?.kind == .header ||
+          row.left?.kind == .context) {
+        break;
+      }
+      final found = target(row.right) ?? target(row.left);
+      if (found != null) return found;
+    }
+    // A deletion-only change has no new-side line. Open the file without
+    // inventing a coordinate on the remaining working text.
+    return null;
+  }
+
   void _scheduleJump() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final hit = _activeHit;
+      if (hit != null) {
+        final index = _changeAtRow(hit.row);
+        if (_changeIndex != index) setState(() => _changeIndex = index);
+      }
       if (_vertical.hasClients) {
         final offset = (hit?.row ?? 0) * _rowHeight;
         _vertical.jumpTo(offset.clamp(0.0, _vertical.position.maxScrollExtent));
@@ -319,11 +500,11 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
       end--;
     }
     final bounds = <int>{0, end};
-    final changedStart = line.changedStart;
-    final changedEnd = line.changedEnd;
-    if (changedStart != null && changedEnd != null && changedStart < end) {
-      bounds.add(changedStart);
-      bounds.add(math.min(changedEnd, end));
+    final changedRanges = line.changedRanges;
+    for (final range in changedRanges) {
+      if (range.start >= end) break;
+      bounds.add(range.start);
+      bounds.add(math.min(range.end, end));
     }
     for (final hit in hits) {
       if (hit.start >= end) break;
@@ -333,6 +514,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
     final points = bounds.toList()..sort();
     final children = <TextSpan>[];
     var hitIndex = 0;
+    var changeIndex = 0;
     for (var i = 0; i + 1 < points.length; i++) {
       final from = points[i];
       final to = points[i + 1];
@@ -345,11 +527,14 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
               hits[hitIndex].end >= to
           ? hits[hitIndex]
           : null;
+      while (changeIndex < changedRanges.length &&
+          changedRanges[changeIndex].end <= from) {
+        changeIndex++;
+      }
       final changed =
-          changedStart != null &&
-          changedEnd != null &&
-          from >= changedStart &&
-          to <= changedEnd;
+          changeIndex < changedRanges.length &&
+          from >= changedRanges[changeIndex].start &&
+          to <= changedRanges[changeIndex].end;
       final active = identical(match, _activeHit) && match != null;
       final changeColor = line.kind == .added ? colors.tertiary : colors.error;
       children.add(
@@ -389,7 +574,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Full patch line'),
+        title: const MobileText('Full patch line'),
         content: SingleChildScrollView(
           child: SelectableText.rich(
             _span(context, line, hits, preview: false),
@@ -399,7 +584,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
+            child: const MobileText('Close'),
           ),
         ],
       ),
@@ -467,7 +652,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
           ),
           if (line.text.length > _previewLimit)
             IconButton(
-              tooltip: 'View full line',
+              tooltip: mobileText(context, 'View full line'),
               onPressed: () => _showLine(line, hits),
               icon: const Icon(Icons.open_in_full, size: 14),
               padding: EdgeInsets.zero,
@@ -510,12 +695,24 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
     final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
     _rowHeight = math.max(26.0, 22 * scale);
     final lineWidth = 120 + _maxChars * 12.0 * scale;
-    final list = SelectionArea(
-      child: ListView.builder(
-        controller: _vertical,
-        itemExtent: _rowHeight,
-        itemCount: _rows.length,
-        itemBuilder: _row,
+    final list = NotificationListener<ScrollUpdateNotification>(
+      onNotification: (notification) {
+        if (notification.metrics.axis == Axis.vertical &&
+            notification.dragDetails != null) {
+          final index = _changeAtRow(
+            (notification.metrics.pixels / _rowHeight).floor(),
+          );
+          if (index != _changeIndex) setState(() => _changeIndex = index);
+        }
+        return false;
+      },
+      child: SelectionArea(
+        child: ListView.builder(
+          controller: _vertical,
+          itemExtent: _rowHeight,
+          itemCount: _rows.length,
+          itemBuilder: _row,
+        ),
       ),
     );
     if (_mode == .split) {
@@ -529,10 +726,14 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
           Row(
             children: [
               Expanded(
-                child: Center(child: Text('Before', style: _mono(context))),
+                child: Center(
+                  child: MobileText('Before', style: _mono(context)),
+                ),
               ),
               Expanded(
-                child: Center(child: Text('After', style: _mono(context))),
+                child: Center(
+                  child: MobileText('After', style: _mono(context)),
+                ),
               ),
             ],
           ),
@@ -572,7 +773,7 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
   Widget build(BuildContext context) {
     if (widget.patch.isEmpty) {
       return Center(
-        child: Text(
+        child: MobileText(
           widget.fullContext
               ? 'No textual changes to display as a full-file diff.'
               : widget.emptyMessage,
@@ -580,15 +781,16 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
       );
     }
     final hit = _activeHit;
+    final restoreAnchor = _restoreAnchor;
     return Column(
       children: [
-        if (widget.fullContext)
+        if (widget.fullContext && !widget.referenceOnly)
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: AleraTokens.space8,
               vertical: AleraTokens.space4,
             ),
-            child: Text(
+            child: MobileText(
               widget.truncated
                   ? 'Full-file context requested · incomplete patch'
                   : _lines.any((line) => line.kind == .hunk)
@@ -600,95 +802,205 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
         if (widget.truncated)
           const Padding(
             padding: AleraTokens.contentPadding,
-            child: Text('Patch truncated at 512 KiB.'),
+            child: MobileText('Patch truncated at 512 KiB.'),
           ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space8),
-          child: Wrap(
-            spacing: AleraTokens.space4,
-            runSpacing: 0,
-            crossAxisAlignment: .center,
-            children: [
-              ChoiceChip(
-                label: const Text('Unified'),
-                selected: _mode == .unified,
-                onSelected: (_) => _changeMode(.unified),
-              ),
-              ChoiceChip(
-                label: const Text('Side by side'),
-                selected: _mode == .split,
-                onSelected: (_) => _changeMode(.split),
-              ),
-              FilterChip(
-                label: const Text('Changes only'),
-                selected: _changesOnly,
-                onSelected: _changeFilter,
-              ),
-              IconButton(
-                tooltip: 'Copy patch',
-                onPressed: widget.revalidating
-                    ? null
-                    : () async {
-                        await Clipboard.setData(
-                          ClipboardData(text: widget.patch),
-                        );
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Patch copied')),
-                          );
-                        }
-                      },
-                icon: const Icon(Icons.copy_outlined),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space8),
-          child: Row(
-            children: [
-              Expanded(
-                child: AleraSearchField(
-                  controller: _query,
-                  dense: true,
-                  hintText: 'Find in patch',
-                  onChanged: (_) {
-                    setState(_rebuildSearch);
-                    _rememberViewport();
-                    _scheduleJump();
-                  },
+        if (!widget.referenceOnly)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space8),
+            child: Wrap(
+              spacing: AleraTokens.space4,
+              runSpacing: 0,
+              crossAxisAlignment: .center,
+              children: [
+                ChoiceChip(
+                  label: const MobileText('Unified'),
+                  selected: _mode == .unified,
+                  onSelected: (_) => _changeMode(.unified),
                 ),
-              ),
-              if (_query.text.isNotEmpty)
-                Text(
-                  '${hit == null ? 0 : _current + 1}/${_search.hits.length}${_search.capped ? '+' : ''}',
-                  style: Theme.of(context).textTheme.bodySmall,
+                ChoiceChip(
+                  label: const MobileText('Side by side'),
+                  selected: _mode == .split,
+                  onSelected: (_) => _changeMode(.split),
                 ),
-              IconButton(
-                tooltip: 'Previous match',
-                onPressed: hit == null ? null : () => _moveHit(-1),
-                icon: const Icon(Icons.keyboard_arrow_up),
-              ),
-              IconButton(
-                tooltip: 'Next match',
-                onPressed: hit == null ? null : () => _moveHit(1),
-                icon: const Icon(Icons.keyboard_arrow_down),
-              ),
-              if (hit != null)
+                FilterChip(
+                  label: const MobileText('Changes only'),
+                  selected: _changesOnly,
+                  onSelected: _changeFilter,
+                ),
                 IconButton(
-                  tooltip: 'View selected match',
-                  onPressed: () {
-                    final row = _rows[hit.row];
-                    final line = hit.side == 0 ? row.left! : row.right!;
-                    _showLine(line, _hitsByCell[(hit.row, hit.side)]!);
-                  },
-                  icon: const Icon(Icons.open_in_full),
+                  tooltip: mobileText(context, 'Copy patch'),
+                  onPressed: widget.revalidating
+                      ? null
+                      : () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: widget.patch),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: MobileText('Patch copied'),
+                              ),
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.copy_outlined),
                 ),
-            ],
+                if (widget.onEditWorkingFile != null)
+                  IconButton(
+                    tooltip: mobileText(context, 'Edit working file'),
+                    onPressed:
+                        widget.revalidating ||
+                            widget.truncated ||
+                            widget.editingWorkingFile
+                        ? null
+                        : () => widget.onEditWorkingFile!(_editTarget()),
+                    icon:
+                        widget.editingWorkingFile &&
+                            widget.showWorkingFileProgress
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.edit_outlined),
+                  ),
+                if (widget.onStageWorkingChange != null &&
+                    restoreAnchor != null)
+                  PopupMenuButton<bool>(
+                    tooltip: mobileText(
+                      context,
+                      widget.stageWorkingChange
+                          ? 'Stage selected change'
+                          : 'Unstage selected change',
+                    ),
+                    icon: Icon(
+                      widget.stageWorkingChange
+                          ? Icons.add_circle_outline
+                          : Icons.remove_circle_outline,
+                    ),
+                    enabled:
+                        !widget.revalidating &&
+                        !widget.truncated &&
+                        !widget.editingWorkingFile,
+                    onSelected: (singleLine) => widget.onStageWorkingChange
+                        ?.call(restoreAnchor, singleLine),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: false,
+                        child: MobileText(
+                          widget.stageWorkingChange
+                              ? 'Stage change block'
+                              : 'Unstage change block',
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: true,
+                        child: MobileText(
+                          widget.stageWorkingChange
+                              ? 'Stage one line…'
+                              : 'Unstage one line…',
+                        ),
+                      ),
+                    ],
+                  ),
+                if (widget.onRestoreWorkingChange != null &&
+                    restoreAnchor != null)
+                  PopupMenuButton<bool>(
+                    tooltip: mobileText(context, 'Restore selected change'),
+                    icon: const Icon(Icons.undo_outlined),
+                    enabled:
+                        !widget.revalidating &&
+                        !widget.truncated &&
+                        !widget.editingWorkingFile,
+                    onSelected: (singleLine) => widget.onRestoreWorkingChange
+                        ?.call(restoreAnchor, singleLine),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: false,
+                        child: MobileText('Restore change block'),
+                      ),
+                      PopupMenuItem(
+                        value: true,
+                        child: MobileText('Restore one line…'),
+                      ),
+                    ],
+                  ),
+                if (_changeRows.isNotEmpty) ...[
+                  IconButton(
+                    tooltip: mobileText(context, 'Previous change'),
+                    onPressed: _changeIndex == 0
+                        ? null
+                        : () => _jumpToChange(_changeIndex - 1),
+                    icon: const Icon(Icons.arrow_upward, size: 18),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  TextButton(
+                    onPressed: _chooseChange,
+                    child: Text(
+                      mobileText(context, 'Change {index}/{total}', {
+                        'index': _changeIndex + 1,
+                        'total': _changeRows.length,
+                      }),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: mobileText(context, 'Next change'),
+                    onPressed: _changeIndex + 1 == _changeRows.length
+                        ? null
+                        : () => _jumpToChange(_changeIndex + 1),
+                    icon: const Icon(Icons.arrow_downward, size: 18),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ],
+            ),
           ),
-        ),
+        if (!widget.referenceOnly)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: AleraSearchField(
+                    controller: _query,
+                    dense: true,
+                    hintText: mobileText(context, 'Find in patch'),
+                    onChanged: (_) {
+                      setState(_rebuildSearch);
+                      _rememberViewport();
+                      _scheduleJump();
+                    },
+                  ),
+                ),
+                if (_query.text.isNotEmpty)
+                  Text(
+                    '${hit == null ? 0 : _current + 1}/${_search.hits.length}${_search.capped ? '+' : ''}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                IconButton(
+                  tooltip: mobileText(context, 'Previous match'),
+                  onPressed: hit == null ? null : () => _moveHit(-1),
+                  icon: const Icon(Icons.keyboard_arrow_up),
+                ),
+                IconButton(
+                  tooltip: mobileText(context, 'Next match'),
+                  onPressed: hit == null ? null : () => _moveHit(1),
+                  icon: const Icon(Icons.keyboard_arrow_down),
+                ),
+                if (hit != null)
+                  IconButton(
+                    tooltip: mobileText(context, 'View selected match'),
+                    onPressed: () {
+                      final row = _rows[hit.row];
+                      final line = hit.side == 0 ? row.left! : row.right!;
+                      _showLine(line, _hitsByCell[(hit.row, hit.side)]!);
+                    },
+                    icon: const Icon(Icons.open_in_full),
+                  ),
+              ],
+            ),
+          ),
         if (_rows.isEmpty)
-          const Expanded(child: Center(child: Text('No visible changes')))
+          const Expanded(child: Center(child: MobileText('No visible changes')))
         else
           Expanded(child: LayoutBuilder(builder: _patchList)),
       ],

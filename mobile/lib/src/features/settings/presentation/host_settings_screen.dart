@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
@@ -9,6 +10,7 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_restart_result.
 import 'package:alera_mobile/src/features/settings/application/host_settings_controller.dart';
 import 'package:alera_mobile/src/features/settings/domain/portable_host_settings.dart';
 import 'package:alera_mobile/src/features/settings/presentation/host_agent_tools_section.dart';
+import 'package:alera_mobile/src/features/settings/presentation/host_general_parity_tiles.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -27,7 +29,7 @@ class const HostSettingsScreen({
       }
     });
     return Scaffold(
-      appBar: AppBar(title: const Text('Host Settings')),
+      appBar: AppBar(title: const MobileText('Host Settings')),
       body: SafeArea(
         child: settingsValue != null
             ? _SettingsBody(host: host, settings: settingsValue)
@@ -56,16 +58,17 @@ class const _SettingsBody({
       children: <Widget>[
         const _ScopeBanner(),
         const SizedBox(height: AleraTokens.spaceXl),
-        Text('General', style: Theme.of(context).textTheme.titleMedium),
+        MobileText('General', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: AleraTokens.spaceSm),
         Card(
           child: Column(
             children: <Widget>[
               ListTile(
                 leading: const Icon(Icons.folder_outlined),
-                title: const Text('Workspace Directory'),
+                title: const MobileText('Workspace Directory'),
                 subtitle: Text(
-                  settings.workspaceDirectory ?? 'Host default',
+                  settings.workspaceDirectory ??
+                      mobileText(context, 'Host default'),
                   overflow: .ellipsis,
                   style: const TextStyle(
                     fontFamily: AleraTokens.monoFontFamily,
@@ -81,7 +84,7 @@ class const _SettingsBody({
                       MaterialPageRoute<String>(
                         builder: (_) => RemoteDirectoryPickerScreen(
                           hostId: host.id,
-                          actionLabel: 'Use This Folder',
+                          actionLabel: mobileText(context, 'Use This Folder'),
                         ),
                       ),
                     );
@@ -92,11 +95,11 @@ class const _SettingsBody({
                   itemBuilder: (_) => const <PopupMenuEntry<String>>[
                     PopupMenuItem(
                       value: 'choose',
-                      child: Text('Choose Folder'),
+                      child: MobileText('Choose Folder'),
                     ),
                     PopupMenuItem(
                       value: 'reset',
-                      child: Text('Use Host Default'),
+                      child: MobileText('Use Host Default'),
                     ),
                   ],
                 ),
@@ -104,29 +107,56 @@ class const _SettingsBody({
               SwitchListTile(
                 value: settings.confirmProjectRemoval,
                 onChanged: controller.setConfirmProjectRemoval,
-                title: const Text('Confirm Project Removal'),
-                subtitle: const Text('Ask before removing project metadata.'),
+                title: const MobileText('Confirm Project Removal'),
+                subtitle: const MobileText(
+                  'Ask before removing project metadata.',
+                ),
               ),
               SwitchListTile(
                 value: settings.confirmWorkspaceRemoval,
                 onChanged: controller.setConfirmWorkspaceRemoval,
-                title: const Text('Confirm Workspace Removal'),
-                subtitle: const Text(
+                title: const MobileText('Confirm Workspace Removal'),
+                subtitle: const MobileText(
                   'Ask before removing a managed workspace.',
                 ),
               ),
+              if (settings.autoArchiveWorkspacesAfterDays case final days?)
+                HostAutoArchiveTile(
+                  days: days,
+                  enabled: connection.asData != null,
+                  onChanged: (value) =>
+                      controller.setAutoArchiveWorkspacesAfterDays(
+                        value,
+                        expectedRevision: settings.revision,
+                      ),
+                ),
+              if (settings.supportsDefaultAgentProfile)
+                HostDefaultAgentProfileTile(
+                  profileId: settings.defaultAgentProfileId,
+                  enabled: connection.asData != null,
+                  loadProfiles: () async {
+                    final client = await ref.read(
+                      hostConnectionControllerProvider(host.id).future,
+                    );
+                    return client.listAgentProfiles();
+                  },
+                  onChanged: (value) => controller.setDefaultAgentProfile(
+                    value,
+                    expectedRevision: settings.revision,
+                  ),
+                ),
             ],
           ),
         ),
         const SizedBox(height: AleraTokens.spaceXl),
         if (supportsRuntimeRestart) ...<Widget>[
-          Text('Runtime', style: Theme.of(context).textTheme.titleMedium),
+          MobileText('Runtime', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: AleraTokens.spaceSm),
           Card(
             child: ListTile(
               leading: const Icon(Icons.restart_alt),
-              title: const Text('Restart Runtime'),
-              subtitle: const Text(
+              title: const MobileText('Restart Runtime'),
+              subtitle: const MobileText(
                 'Restart the runtime host and reconnect this app.',
               ),
               onTap: () => _restartRuntime(context, ref, host.id),
@@ -134,7 +164,7 @@ class const _SettingsBody({
           ),
           const SizedBox(height: AleraTokens.spaceXl),
         ],
-        Text('Manage', style: Theme.of(context).textTheme.titleMedium),
+        MobileText('Manage', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: AleraTokens.spaceSm),
         Card(
           child: Column(
@@ -165,7 +195,10 @@ class const _SettingsBody({
         const SizedBox(height: AleraTokens.spaceXl),
         HostAgentToolsSection(hostId: host.id),
         const SizedBox(height: AleraTokens.spaceXl),
-        Text('Status Hooks', style: Theme.of(context).textTheme.titleMedium),
+        MobileText(
+          'Status Hooks',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         const SizedBox(height: AleraTokens.spaceSm),
         Card(
           child: Column(
@@ -176,10 +209,12 @@ class const _SettingsBody({
                   onChanged: (value) => controller.setAgentHook(agent, value),
                   title: Text(
                     agent == 'fx'
-                        ? 'fx Status'
-                        : '${agentHookLabels[agent]} Hooks',
+                        ? mobileText(context, 'fx Status')
+                        : mobileText(context, '{agent} Hooks', {
+                            'agent': agentHookLabels[agent],
+                          }),
                   ),
-                  subtitle: Text(
+                  subtitle: MobileText(
                     agent == 'fx'
                         ? 'Report status through the built-in Herdr integration on macOS and Linux.'
                         : 'Report direct terminal agent status.',
@@ -200,10 +235,14 @@ Future<void> _restartRuntime(
 ) async {
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (_) => const AleraConfirmDialog(
-      title: 'Restart Runtime?',
-      message: 'Restarting disconnects every client. Active terminals, agents, and background jobs must stop first.',
-      confirmLabel: 'Restart Runtime',
+    builder: (context) => AleraConfirmDialog(
+      title: mobileText(context, 'Restart Runtime?'),
+      message: mobileText(
+        context,
+        'Restarting disconnects every client. Active terminals, agents, and background jobs must stop first.',
+      ),
+      confirmLabel: mobileText(context, 'Restart Runtime'),
+      cancelLabel: mobileText(context, 'Cancel'),
     ),
   );
   if (confirmed != true || !context.mounted) {
@@ -221,10 +260,11 @@ Future<void> _restartRuntime(
     }
     final force = await showDialog<bool>(
       context: context,
-      builder: (_) => AleraConfirmDialog(
-        title: 'Force Restart Runtime?',
+      builder: (context) => AleraConfirmDialog(
+        title: mobileText(context, 'Force Restart Runtime?'),
         message: busy.confirmationMessage,
-        confirmLabel: 'Force Restart',
+        confirmLabel: mobileText(context, 'Force Restart'),
+        cancelLabel: mobileText(context, 'Cancel'),
         destructive: true,
       ),
     );
@@ -246,14 +286,16 @@ Future<void> _restartRuntime(
     return;
   }
   if (context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Runtime restarting')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: MobileText('Runtime restarting')));
   }
 }
 
 void _showRestartFailure(BuildContext context) {
-  ScaffoldMessenger.of(context)
-      .showSnackBar(const SnackBar(content: Text('Could not restart runtime')));
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: MobileText('Could not restart runtime')),
+  );
 }
 
 class const _ScopeBanner() extends StatelessWidget {
@@ -272,7 +314,7 @@ class const _ScopeBanner() extends StatelessWidget {
             Icon(Icons.sync_outlined, color: AleraTokens.info),
             SizedBox(width: AleraTokens.spaceMd),
             Expanded(
-              child: Text(
+              child: MobileText(
                 'Host settings sync live with every connected Alera client.',
               ),
             ),
@@ -293,8 +335,8 @@ class const _NavigationTile({
   Widget build(BuildContext context) {
     return ListTile(
       leading: Icon(icon),
-      title: Text(title),
-      subtitle: Text(scope),
+      title: MobileText(title),
+      subtitle: MobileText(scope),
       trailing: const Icon(Icons.chevron_right),
       onTap: onTap,
     );

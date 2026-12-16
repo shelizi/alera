@@ -9,7 +9,7 @@ use super::{
 use alera_core::runtime::{RuntimeStore, Workspace, WorkspaceStatus};
 use git2::{BranchType, ErrorCode, Oid, Repository, RepositoryState, StatusOptions};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn unavailable() -> HostError {
     HostError::state(
@@ -544,6 +544,7 @@ pub(super) async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use std::process::Command;
 
     fn git(root: &Path, args: &[&str]) -> String {

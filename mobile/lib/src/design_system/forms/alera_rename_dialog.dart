@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_text_field.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_dialog.dart';
@@ -67,14 +68,14 @@ class _AleraRenameDialogState extends State<AleraRenameDialog> {
                 Expanded(
                   child: TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancel'),
+                    child: const MobileText('Cancel'),
                   ),
                 ),
                 const SizedBox(width: AleraTokens.space8),
                 Expanded(
                   child: FilledButton(
                     onPressed: _submit,
-                    child: const Text('Rename'),
+                    child: const MobileText('Rename'),
                   ),
                 ),
               ],

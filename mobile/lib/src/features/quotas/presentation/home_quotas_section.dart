@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_section_header.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
@@ -58,14 +59,14 @@ class const HomeQuotasSection({
       children: <Widget>[
         const SizedBox(height: AleraTokens.spaceLg),
         AleraSectionHeader(
-          label: 'Quotas',
+          label: mobileText(context, 'Quotas'),
           trailing: TextButton(
             onPressed: () => Navigator.of(context).push<void>(
               MaterialPageRoute<void>(
                 builder: (_) => const QuotaHostsSettingsScreen(),
               ),
             ),
-            child: const Text('Choose Hosts'),
+            child: const MobileText('Choose Hosts'),
           ),
           padding: const EdgeInsets.only(
             left: AleraTokens.space4,
@@ -76,17 +77,19 @@ class const HomeQuotasSection({
         ),
         if (visibility.hasError)
           AleraEmptyState(
-            message: 'Could not load quota hosts.',
+            message: mobileText(context, 'Could not load quota hosts.'),
             action: TextButton(
               onPressed: () =>
                   ref.invalidate(quotaHostVisibilityControllerProvider),
-              child: const Text('Retry'),
+              child: const MobileText('Retry'),
             ),
           )
         else if (hidden != null && visibleHosts.isEmpty)
-          const AleraEmptyState(
-            message:
-                'No hosts selected. Choose hosts to show their quotas here.',
+          AleraEmptyState(
+            message: mobileText(
+              context,
+              'No hosts selected. Choose hosts to show their quotas here.',
+            ),
           ),
         ...children,
       ],
@@ -247,7 +250,9 @@ class const _HomeQuotaMeterRow({
             ),
             Text(
               meter.displayValue ??
-                  '${remaining.toStringAsFixed(0)}% Remaining',
+                  mobileText(context, '{percent}% Remaining', {
+                    'percent': remaining.toStringAsFixed(0),
+                  }),
               style: Theme.of(context).textTheme.labelSmall
                   ?.copyWith(color: color, fontWeight: .w600),
             ),
@@ -292,8 +297,14 @@ class const _HomeQuotaErrorCard({
             const SizedBox(height: AleraTokens.spaceSm),
             Row(
               children: <Widget>[
-                TextButton(onPressed: onRetry, child: const Text('Retry')),
-                TextButton(onPressed: onOpen, child: const Text('Open Quotas')),
+                TextButton(
+                  onPressed: onRetry,
+                  child: const MobileText('Retry'),
+                ),
+                TextButton(
+                  onPressed: onOpen,
+                  child: const MobileText('Open Quotas'),
+                ),
               ],
             ),
           ],

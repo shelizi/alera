@@ -9,6 +9,7 @@ on:
       - pubspec.lock
       - mobile/**
       - packages/alera_configuration/**
+      - packages/alera_editor_theme/**
       - third_party/xterm
       - .gitmodules
       - rust/**

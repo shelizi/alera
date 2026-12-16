@@ -76,6 +76,8 @@ class _GraphRuntime implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceGitHistory => true;
   @override
+  bool get supportsWorkspaceGitHostedReview => false;
+  @override
   bool get supportsWorkspaceGitHistoryPaging => true;
   @override
   bool get supportsWorkspaceGitSavedBranchHistory => savedBranchSupported;

@@ -38,6 +38,7 @@ class ConfigurationMerge({
   required ConfigurationDocument remote,
   ConfigurationDocument? base,
   final Set<String> ownedBlocks = const {'shared', 'desktop', 'mobile'},
+  final Set<String> additionalPaths = const {},
 }) {
   this {
     _result =
@@ -77,8 +78,20 @@ class ConfigurationMerge({
     Object? remote,
     List<String> path,
   ) {
-    if (path.length == 1 && !ownedBlocks.contains(path.first))
-      return _copy(remote);
+    if (path.isNotEmpty && !ownedBlocks.contains(path.first)) {
+      final qualified = path.join('/');
+      if (!additionalPaths.contains(qualified)) {
+        if (!additionalPaths.any((leaf) => leaf.startsWith('$qualified/'))) {
+          return _copy(remote);
+        }
+        // A phone owns selected preference leaves, not the surrounding desktop
+        // block. Walk missing ancestors as maps so neither whole-block
+        // conflicts nor deletions can take ownership of a sibling setting.
+        local = local is Map ? local : <String, Object?>{};
+        remote = remote is Map ? remote : <String, Object?>{};
+        base = base is Map ? base : _absent;
+      }
+    }
     if (_equal(local, remote)) return _copy(local);
     if (local is Map &&
         remote is Map &&

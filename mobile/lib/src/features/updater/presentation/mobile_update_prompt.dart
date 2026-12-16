@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_dialog.dart';
 import 'package:alera_mobile/src/features/updater/application/mobile_update_providers.dart';
@@ -82,9 +83,9 @@ class _MobileUpdatePromptState extends ConsumerState<MobileUpdatePrompt> {
         if (!mounted) {
           return;
         }
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Download link copied.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: MobileText('Download link copied.')),
+        );
         return;
       case _MobileUpdateAction.download:
         final opened = await widget.openUrl(release.apkUrl);
@@ -92,7 +93,7 @@ class _MobileUpdatePromptState extends ConsumerState<MobileUpdatePrompt> {
           return;
         }
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open the download.')),
+          const SnackBar(content: MobileText('Could not open the download.')),
         );
         return;
       case null:
@@ -114,11 +115,11 @@ class const _MobileUpdateDialog({required final String version})
           mainAxisSize: .min,
           crossAxisAlignment: .start,
           children: <Widget>[
-            Text('Update available', style: theme.textTheme.titleMedium),
+            MobileText('Update available', style: theme.textTheme.titleMedium),
             const SizedBox(height: AleraTokens.space12),
-            Text(
-              'Alera $version is available. Downloading opens the APK in your '
-              'device\'s browser, and Android asks to install it.',
+            MobileText(
+              'Alera {version} is available. Downloading opens the APK in your device\'s browser, and Android asks to install it.',
+              values: {'version': version},
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: AleraTokens.foregroundMuted,
               ),
@@ -129,7 +130,7 @@ class const _MobileUpdateDialog({required final String version})
               child: OutlinedButton(
                 onPressed: () =>
                     Navigator.of(context).pop(_MobileUpdateAction.copyLink),
-                child: const Text('Copy Link'),
+                child: const MobileText('Copy Link'),
               ),
             ),
             const SizedBox(height: AleraTokens.space8),
@@ -138,7 +139,7 @@ class const _MobileUpdateDialog({required final String version})
                 Expanded(
                   child: TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Later'),
+                    child: const MobileText('Later'),
                   ),
                 ),
                 const SizedBox(width: AleraTokens.space8),
@@ -146,7 +147,7 @@ class const _MobileUpdateDialog({required final String version})
                   child: FilledButton(
                     onPressed: () =>
                         Navigator.of(context).pop(_MobileUpdateAction.download),
-                    child: const Text('Download'),
+                    child: const MobileText('Download'),
                   ),
                 ),
               ],

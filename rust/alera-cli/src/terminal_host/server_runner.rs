@@ -121,6 +121,7 @@ pub async fn run_terminal_host_server(
         let _ = crate::login_shell_environment::login_shell_path_segments().await;
     });
 
+    let language_approvals = mobile_workspace_file_requests::LocalLanguageApprovals::load(&runtime_dir).await;
     let mut actor = ServerActor {
         runtime_dir,
         control_file_path,
@@ -159,6 +160,7 @@ pub async fn run_terminal_host_server(
         terminal_pulses: Default::default(),
         codex: None,
         codex_starting: None,
+        language_approvals,
         deferred_admission: Arc::new(super::deferred_admission::DeferredAdmission::default()),
         workspace_sidebar_snapshots: Default::default(),
         history_search_state: Default::default(),

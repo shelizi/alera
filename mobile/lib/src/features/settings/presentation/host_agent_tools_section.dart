@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/settings/application/host_tools_controllers.dart';
 import 'package:flutter/material.dart';
@@ -11,7 +12,10 @@ class const HostAgentToolsSection({super.key, required final String hostId})
     return Column(
       crossAxisAlignment: .stretch,
       children: <Widget>[
-        Text('Host Tools', style: Theme.of(context).textTheme.titleMedium),
+        MobileText(
+          'Host Tools',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         const SizedBox(height: AleraTokens.spaceSm),
         Card(
           child: Padding(
@@ -27,12 +31,15 @@ class const HostAgentToolsSection({super.key, required final String hostId})
                       child: Column(
                         crossAxisAlignment: .start,
                         children: <Widget>[
-                          const Text('Alera CLI Command'),
+                          const MobileText('Alera CLI Command'),
                           Text(
                             cli.value?.detail ??
                                 (cli.hasError
                                     ? cli.error.toString()
-                                    : 'Checking registration'),
+                                    : mobileText(
+                                        context,
+                                        'Checking registration',
+                                      )),
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(color: AleraTokens.foregroundMuted),
                           ),
@@ -48,7 +55,7 @@ class const HostAgentToolsSection({super.key, required final String hostId})
                                       .notifier,
                                 )
                                 .install,
-                      child: Text(
+                      child: MobileText(
                         cli.value?.ready == true ? 'Update' : 'Register',
                       ),
                     ),
@@ -88,16 +95,18 @@ class const _SkillInstaller({
     return Column(
       crossAxisAlignment: .stretch,
       children: <Widget>[
-        Text(title),
+        MobileText(title),
         const SizedBox(height: AleraTokens.spaceSm),
         Row(
           children: <Widget>[
             Expanded(
               child: DropdownButtonFormField<String>(
                 initialValue: runner,
-                decoration: const InputDecoration(labelText: 'Runner'),
+                decoration: InputDecoration(
+                  labelText: mobileText(context, 'Runner'),
+                ),
                 items: const <DropdownMenuItem<String>>[
-                  DropdownMenuItem(value: 'auto', child: Text('Auto')),
+                  DropdownMenuItem(value: 'auto', child: MobileText('Auto')),
                   DropdownMenuItem(value: 'npx', child: Text('npx')),
                   DropdownMenuItem(value: 'bunx', child: Text('bunx')),
                 ],
@@ -137,7 +146,7 @@ class const _SkillInstaller({
                       ),
                     )
                   : const Icon(Icons.download_outlined),
-              label: const Text('Install Or Update'),
+              label: const MobileText('Install Or Update'),
             ),
           ],
         ),

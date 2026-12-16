@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_replace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_search.dart';
@@ -142,18 +143,19 @@ class _MobileWorkspaceEditorFindBarState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Replace all matches?'),
-        content: Text(
-          'Replace $count matches in the current draft? The host file will not change until you save.',
+        title: const MobileText('Replace all matches?'),
+        content: MobileText(
+          'Replace {count} matches in the current draft? The host file will not change until you save.',
+          values: {'count': count},
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Replace all'),
+            child: const MobileText('Replace all'),
           ),
         ],
       ),
@@ -171,14 +173,18 @@ class _MobileWorkspaceEditorFindBarState
     _replace();
   }
 
-  String get _count {
-    if (_query.text.isEmpty) return 'Enter text to find';
+  String _count(BuildContext context) {
+    if (_query.text.isEmpty) return mobileText(context, 'Enter text to find');
     if (!isValidMobileWorkspaceTextQuery(_query.text)) {
-      return 'Enter at most 256 code units on one line';
+      return mobileText(context, 'Enter at most 256 code units on one line');
     }
-    if (!_hasHits) return 'No matches';
+    if (!_hasHits) return mobileText(context, 'No matches');
     final hit = _result.hits[_selected];
-    return '${_selected + 1} / ${_result.hits.length}${_result.limited ? '+' : ''} · Line ${hit.lineNumber}';
+    return mobileText(context, '{index} / {total} · Line {line}', {
+      'index': _selected + 1,
+      'total': '${_result.hits.length}${_result.limited ? '+' : ''}',
+      'line': hit.lineNumber,
+    });
   }
 
   @override
@@ -194,14 +200,14 @@ class _MobileWorkspaceEditorFindBarState
                 child: AleraSearchField(
                   controller: _query,
                   focusNode: widget.searchFocus,
-                  hintText: 'Find in draft',
+                  hintText: mobileText(context, 'Find in draft'),
                   autofocus: true,
                   dense: true,
                   onChanged: (_) => _queryChanged(),
                 ),
               ),
               IconButton(
-                tooltip: 'Match case',
+                tooltip: mobileText(context, 'Match case'),
                 isSelected: _caseSensitive,
                 icon: const Icon(Icons.text_fields),
                 onPressed: !_enabled
@@ -212,7 +218,7 @@ class _MobileWorkspaceEditorFindBarState
                       },
               ),
               IconButton(
-                tooltip: 'Close find and replace',
+                tooltip: mobileText(context, 'Close find and replace'),
                 icon: const Icon(Icons.close),
                 onPressed: _enabled ? widget.onClose : null,
               ),
@@ -222,18 +228,18 @@ class _MobileWorkspaceEditorFindBarState
             children: [
               Expanded(
                 child: Text(
-                  _count,
+                  _count(context),
                   key: const ValueKey('editor-find-count'),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
               IconButton(
-                tooltip: 'Previous draft match',
+                tooltip: mobileText(context, 'Previous draft match'),
                 icon: const Icon(Icons.keyboard_arrow_up),
                 onPressed: _enabled && _hasHits ? () => _move(-1) : null,
               ),
               IconButton(
-                tooltip: 'Next draft match',
+                tooltip: mobileText(context, 'Next draft match'),
                 icon: const Icon(Icons.keyboard_arrow_down),
                 onPressed: _enabled && _hasHits ? () => _move(1) : null,
               ),
@@ -244,10 +250,10 @@ class _MobileWorkspaceEditorFindBarState
             controller: _replacement,
             enabled: _enabled,
             maxLines: 1,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               isDense: true,
-              labelText: 'Replace with',
-              border: OutlineInputBorder(),
+              labelText: mobileText(context, 'Replace with'),
+              border: const OutlineInputBorder(),
             ),
           ),
           Wrap(
@@ -255,18 +261,18 @@ class _MobileWorkspaceEditorFindBarState
             children: [
               TextButton(
                 onPressed: _enabled && _hasHits ? _replaceCurrent : null,
-                child: const Text('Replace'),
+                child: const MobileText('Replace'),
               ),
               TextButton(
                 onPressed: _enabled && _hasHits && !_result.limited
                     ? _replaceAll
                     : null,
-                child: const Text('Replace all'),
+                child: const MobileText('Replace all'),
               ),
             ],
           ),
           if (_result.limited)
-            const Text(
+            const MobileText(
               'More than 5,000 matches. Refine the search for Replace all.',
             ),
         ],

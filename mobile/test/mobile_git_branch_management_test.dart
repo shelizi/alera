@@ -99,6 +99,9 @@ class _Client extends FakeTerminalClient
         MobileWorkspaceGitBranchManageClient,
         MobileProjectBranchFavoritesClient {
   Map<String, Object?> wire = _wire();
+
+  @override
+  bool get supportsCommittedAiReview => false;
   bool supported = true;
   bool fail = false;
   final mutations = <Map<String, Object?>>[];

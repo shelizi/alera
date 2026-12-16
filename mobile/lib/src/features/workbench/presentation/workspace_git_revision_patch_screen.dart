@@ -1,9 +1,14 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_hosted_review.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_committed_ai_review.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_read_cache.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_changed_file_status_filter.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:flutter/material.dart';
@@ -22,8 +27,10 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
     required this.relativePath,
     this.includeBranches = false,
     this.selectedTag,
+    this.retainedReview,
     this.changedFiles = const [],
     this.changedFilesTruncated = false,
+    this.initialStatus = MobileGitChangedFileStatus.all,
     this.embedded = false,
   });
 
@@ -34,8 +41,10 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
   final String relativePath;
   final bool includeBranches;
   final MobileGitSelectedTag? selectedTag;
+  final MobileRetainedReviewDiffSelection? retainedReview;
   final List<MobileWorkspaceGitChangedFile> changedFiles;
   final bool changedFilesTruncated;
+  final MobileGitChangedFileStatus initialStatus;
   final bool embedded;
 
   @override
@@ -48,6 +57,7 @@ class _WorkspaceGitRevisionPatchScreenState
   static final Logger _logger = Logger('WorkspaceGitRevisionPatchScreen');
   late final List<MobileWorkspaceGitChangedFile> _files;
   late int _selected;
+  late MobileGitChangedFileStatus _status;
   late Future<MobileWorkspaceGitRevisionPatch> _patch;
   bool _fullContext = false;
   late final _readCache = ref.read(mobileGitReadCacheProvider);
@@ -67,6 +77,7 @@ class _WorkspaceGitRevisionPatchScreenState
       widget.selectedTag?.name,
       widget.selectedTag?.objectOid,
       widget.selectedTag?.commitOid,
+      widget.retainedReview?.identity,
       path,
       fullContext,
     ),
@@ -92,6 +103,9 @@ class _WorkspaceGitRevisionPatchScreenState
     _selected = _files.indexWhere(
       (file) => file.relativePath == widget.relativePath,
     );
+    _status = widget.initialStatus.matches(_file)
+        ? widget.initialStatus
+        : MobileGitChangedFileStatus.all;
     _patch = _fetch(_path, fullContext: _fullContext, initial: true);
   }
 
@@ -99,22 +113,40 @@ class _WorkspaceGitRevisionPatchScreenState
     String path, {
     required bool fullContext,
     bool initial = false,
+  }) {
+    final pending = _readPatch(
+      path,
+      fullContext: fullContext,
+      initial: initial,
+    );
+    // A fast rejection can arrive before the next FutureBuilder frame.
+    // Keep the original error available to the builder (and logger).
+    pending.ignore();
+    return pending;
+  }
+
+  Future<MobileWorkspaceGitRevisionPatch> _readPatch(
+    String path, {
+    required bool fullContext,
+    required bool initial,
   }) async {
     final key = _key(path, fullContext);
     final generation = ++_generation;
     final base = widget.baseCommit;
     final target = widget.targetCommit;
     final tag = widget.selectedTag;
+    final retained = widget.retainedReview;
     final includeBranches = widget.includeBranches;
     final knownSource = ref
         .read(hostConnectionControllerProvider(widget.hostId))
         .asData
         ?.value;
-    if (_displayKey != key || !identical(_displaySource, knownSource)) {
-      _displayPatch = _readCache.peek<MobileWorkspaceGitRevisionPatch>(
-        key,
-        knownSource,
-      );
+    if (retained != null ||
+        _displayKey != key ||
+        !identical(_displaySource, knownSource)) {
+      _displayPatch = retained == null
+          ? _readCache.peek<MobileWorkspaceGitRevisionPatch>(key, knownSource)
+          : null;
       _displayKey = key;
       _displaySource = knownSource;
     }
@@ -126,60 +158,71 @@ class _WorkspaceGitRevisionPatchScreenState
         throw StateError('Git patch request retired.');
       }
       if (!identical(_displaySource, client)) {
-        _displayPatch = _readCache.peek<MobileWorkspaceGitRevisionPatch>(
-          key,
-          client,
-        );
+        _displayPatch = retained == null
+            ? _readCache.peek<MobileWorkspaceGitRevisionPatch>(key, client)
+            : null;
         _displaySource = client;
       }
-      final fresh = await _readCache.load<MobileWorkspaceGitRevisionPatch>(
-        key,
-        client,
-        () async {
-          final result = tag != null
-              ? await client.loadWorkspaceGitTagRevisionPatch(
-                  workspaceId: key.workspace,
-                  tag: tag,
-                  baseCommit: base,
-                  targetCommit: target,
-                  relativePath: path,
-                  fullContext: fullContext,
-                )
-              : includeBranches
-              ? await client.loadWorkspaceGitBranchRevisionPatch(
-                  workspaceId: key.workspace,
-                  baseCommit: base,
-                  targetCommit: target,
-                  relativePath: path,
-                  fullContext: fullContext,
-                )
-              : fullContext
-              ? await client.loadWorkspaceGitRevisionFullContext(
-                  workspaceId: key.workspace,
-                  baseCommit: base,
-                  targetCommit: target,
-                  relativePath: path,
-                )
-              : await client.loadWorkspaceGitRevisionPatch(
-                  workspaceId: key.workspace,
-                  baseCommit: base,
-                  targetCommit: target,
-                  relativePath: path,
-                );
-          if (result.includeBranches != includeBranches ||
-              !sameMobileGitTag(tag, result.selectedTag) ||
-              result.fullContext != fullContext ||
-              result.relativePath != path ||
-              result.baseCommit != base ||
-              result.targetCommit.toLowerCase() != target.toLowerCase()) {
-            throw StateError(
-              'Git patch does not match the selected file and commits.',
+      Future<MobileWorkspaceGitRevisionPatch> read() async {
+        final result = retained != null
+            ? await client.loadRetainedReviewPatch(
+                retained,
+                relativePath: path,
+                fullContext: fullContext,
+              )
+            : tag != null
+            ? await client.loadWorkspaceGitTagRevisionPatch(
+                workspaceId: key.workspace,
+                tag: tag,
+                baseCommit: base,
+                targetCommit: target,
+                relativePath: path,
+                fullContext: fullContext,
+              )
+            : includeBranches
+            ? await client.loadWorkspaceGitBranchRevisionPatch(
+                workspaceId: key.workspace,
+                baseCommit: base,
+                targetCommit: target,
+                relativePath: path,
+                fullContext: fullContext,
+              )
+            : fullContext
+            ? await client.loadWorkspaceGitRevisionFullContext(
+                workspaceId: key.workspace,
+                baseCommit: base,
+                targetCommit: target,
+                relativePath: path,
+              )
+            : await client.loadWorkspaceGitRevisionPatch(
+                workspaceId: key.workspace,
+                baseCommit: base,
+                targetCommit: target,
+                relativePath: path,
+              );
+        if (result.includeBranches != includeBranches ||
+            !sameMobileGitTag(tag, result.selectedTag) ||
+            result.fullContext != fullContext ||
+            result.relativePath != path ||
+            result.baseCommit != base ||
+            result.targetCommit.toLowerCase() != target.toLowerCase()) {
+          throw StateError(
+            'Git patch does not match the selected file and commits.',
+          );
+        }
+        return result;
+      }
+
+      // A retained tab must prove it still owns the refs on every read;
+      // do not display or join a stale cached patch after removal.
+      final fresh = retained != null
+          ? await read()
+          : await _readCache.load<MobileWorkspaceGitRevisionPatch>(
+              key,
+              client,
+              read,
+              joinInitial: initial,
             );
-          }
-          return result;
-        },
-        joinInitial: initial,
-      );
       if (!mounted ||
           generation != _generation ||
           key != _key(_path, _fullContext) ||
@@ -214,16 +257,19 @@ class _WorkspaceGitRevisionPatchScreenState
     });
   }
 
-  void _select(int index) {
-    if (index < 0 || index >= _files.length || index == _selected) return;
+  void _select(int index, {MobileGitChangedFileStatus? status}) {
+    if (index < 0 || index >= _files.length) return;
+    if (index == _selected && (status == null || status == _status)) return;
     setState(() {
+      if (status != null) _status = status;
+      if (index == _selected) return;
       _selected = index;
       _patch = _fetch(_path, fullContext: _fullContext, initial: true);
     });
   }
 
   Future<void> _chooseFile() async {
-    final path = await showModalBottomSheet<String>(
+    final choice = await showModalBottomSheet<_ChangedFileChoice>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -231,14 +277,24 @@ class _WorkspaceGitRevisionPatchScreenState
         files: _files,
         selectedPath: _path,
         truncated: widget.changedFilesTruncated,
+        initialStatus: _status,
       ),
     );
-    if (!mounted || path == null) return;
-    _select(_files.indexWhere((file) => file.relativePath == path));
+    if (!mounted || choice == null) return;
+    _select(
+      _files.indexWhere((file) => file.relativePath == choice.path),
+      status: choice.status,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final navigationFiles = filterMobileGitChangedFiles(
+      _files,
+      '',
+      status: _status,
+    );
+    final navigationIndex = navigationFiles.indexOf(_file);
     final source = ref
         .watch(hostConnectionControllerProvider(widget.hostId))
         .asData
@@ -249,18 +305,49 @@ class _WorkspaceGitRevisionPatchScreenState
         primary: !widget.embedded,
         automaticallyImplyLeading: !widget.embedded,
         title: Text(
-          'Diff: ${workspaceFileBaseName(_path)}',
+          mobileText(context, 'Diff: {path}', {
+            'path': workspaceFileBaseName(_path),
+          }),
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
-          if (source?.supportsWorkspaceGitFullContext == true)
+          if (widget.retainedReview == null &&
+              source?.supportsCommittedAiReview == true)
+            MobileGitAiReviewMenu(
+              onSelected: (kind) {
+                // Capture the selected file now, not when the new route builds.
+                final selection = MobileCommittedAiReviewSelection(
+                  workspaceId: widget.workspaceId,
+                  baseCommit: widget.baseCommit?.toLowerCase(),
+                  targetCommit: widget.targetCommit.toLowerCase(),
+                  relativePath: _path,
+                  includeBranches: widget.includeBranches,
+                  selectedTag: widget.selectedTag,
+                  kind: kind,
+                );
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => WorkspaceGitAiReviewScreen(
+                      hostId: widget.hostId,
+                      selection: selection,
+                    ),
+                  ),
+                );
+              },
+            ),
+          if (widget.retainedReview != null
+              ? source?.supportsWorkspaceGitRetainedReviewDiff == true
+              : source?.supportsWorkspaceGitFullContext == true)
             IconButton(
-              tooltip: _fullContext ? 'Show patch context' : 'Show full file',
+              tooltip: mobileText(
+                context,
+                _fullContext ? 'Show patch context' : 'Show full file',
+              ),
               icon: Icon(_fullContext ? Icons.unfold_less : Icons.unfold_more),
               onPressed: () => _selectContext(!_fullContext),
             ),
           IconButton(
-            tooltip: 'Refresh historical diff',
+            tooltip: mobileText(context, 'Refresh historical diff'),
             icon: const Icon(Icons.refresh),
             onPressed: _refresh,
           ),
@@ -276,10 +363,14 @@ class _WorkspaceGitRevisionPatchScreenState
               child: Row(
                 children: [
                   IconButton(
-                    tooltip: 'Previous changed file',
+                    tooltip: mobileText(context, 'Previous changed file'),
                     icon: const Icon(Icons.chevron_left),
-                    onPressed: _selected > 0
-                        ? () => _select(_selected - 1)
+                    onPressed: navigationIndex > 0
+                        ? () => _select(
+                            _files.indexOf(
+                              navigationFiles[navigationIndex - 1],
+                            ),
+                          )
                         : null,
                   ),
                   Expanded(
@@ -294,18 +385,34 @@ class _WorkspaceGitRevisionPatchScreenState
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            '${_selected + 1}/${_files.length}${widget.changedFilesTruncated ? '+' : ''} files',
+                            mobileText(context, '{index}/{total} files', {
+                              'index': navigationIndex + 1,
+                              'total':
+                                  '${navigationFiles.length}${widget.changedFilesTruncated ? '+' : ''}',
+                            }),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
+                          if (_status != MobileGitChangedFileStatus.all)
+                            Text(
+                              mobileText(
+                                context,
+                                MobileGitChangedFileStatusFilter.label(_status),
+                              ),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                         ],
                       ),
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Next changed file',
+                    tooltip: mobileText(context, 'Next changed file'),
                     icon: const Icon(Icons.chevron_right),
-                    onPressed: _selected + 1 < _files.length
-                        ? () => _select(_selected + 1)
+                    onPressed: navigationIndex + 1 < navigationFiles.length
+                        ? () => _select(
+                            _files.indexOf(
+                              navigationFiles[navigationIndex + 1],
+                            ),
+                          )
                         : null,
                   ),
                 ],
@@ -317,7 +424,7 @@ class _WorkspaceGitRevisionPatchScreenState
                   horizontal: AleraTokens.space12,
                 ),
                 child: Text(
-                  'From ${_file.oldPath}',
+                  mobileText(context, 'From {path}', {'path': _file.oldPath}),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -347,10 +454,13 @@ class _WorkspaceGitRevisionPatchScreenState
                         child: Column(
                           mainAxisSize: .min,
                           children: [
-                            Text('Cannot read Git patch: ${snapshot.error}'),
+                            MobileText(
+                              'Cannot read Git patch: {error}',
+                              values: {'error': snapshot.error},
+                            ),
                             TextButton(
                               onPressed: _refresh,
-                              child: const Text('Retry'),
+                              child: const MobileText('Retry'),
                             ),
                           ],
                         ),
@@ -358,7 +468,9 @@ class _WorkspaceGitRevisionPatchScreenState
                     );
                   }
                   if (revision == null || revision.relativePath != _path) {
-                    return const Center(child: Text('No matching Git patch'));
+                    return const Center(
+                      child: MobileText('No matching Git patch'),
+                    );
                   }
                   return Column(
                     children: [
@@ -366,7 +478,7 @@ class _WorkspaceGitRevisionPatchScreenState
                         const LinearProgressIndicator(
                           semanticsLabel: 'Updating cached Git diff',
                         ),
-                        const Text('Showing cached diff · Updating…'),
+                        const MobileText('Showing cached diff · Updating…'),
                       ],
                       Expanded(
                         key: ValueKey((_path, _fullContext)),
@@ -388,10 +500,13 @@ class _WorkspaceGitRevisionPatchScreenState
   }
 }
 
+typedef _ChangedFileChoice = ({String path, MobileGitChangedFileStatus status});
+
 class const _ChangedFilePicker({
   required final List<MobileWorkspaceGitChangedFile> files,
   required final String selectedPath,
   required final bool truncated,
+  required final MobileGitChangedFileStatus initialStatus,
 }) extends StatefulWidget {
   @override
   State<_ChangedFilePicker> createState() => _ChangedFilePickerState();
@@ -400,10 +515,11 @@ class const _ChangedFilePicker({
 class _ChangedFilePickerState extends State<_ChangedFilePicker> {
   String _query = '';
   final _fileSearch = MobileGitChangedFileSearch();
+  late MobileGitChangedFileStatus _status = widget.initialStatus;
 
   @override
   Widget build(BuildContext context) {
-    final matches = _fileSearch.filter(widget.files, _query);
+    final matches = _fileSearch.filter(widget.files, _query, status: _status);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
@@ -413,17 +529,37 @@ class _ChangedFilePickerState extends State<_ChangedFilePicker> {
             Padding(
               padding: AleraTokens.contentPadding,
               child: AleraSearchField(
-                hintText: 'Find changed file',
+                hintText: mobileText(context, 'Find changed file'),
                 dense: true,
                 onChanged: (value) => setState(() => _query = value),
               ),
             ),
-            Text(
-              '${matches.length} / ${widget.files.length}${widget.truncated ? '+' : ''} loaded files',
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AleraTokens.space12,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: MobileGitChangedFileStatusFilter(
+                      selected: _status,
+                      onChanged: (value) => setState(() => _status = value),
+                    ),
+                  ),
+                  const SizedBox(width: AleraTokens.space8),
+                  Text(
+                    mobileText(context, '{count} / {total} loaded files', {
+                      'count': matches.length,
+                      'total':
+                          '${widget.files.length}${widget.truncated ? '+' : ''}',
+                    }),
+                  ),
+                ],
+              ),
             ),
             Expanded(
               child: matches.isEmpty
-                  ? const Center(child: Text('No matching changed files'))
+                  ? const Center(child: MobileText('No matching changed files'))
                   : ListView.builder(
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
@@ -449,8 +585,8 @@ class _ChangedFilePickerState extends State<_ChangedFilePicker> {
                                 ? '${file.status} · ${file.oldPath}'
                                 : file.status,
                           ),
-                          onTap: () =>
-                              Navigator.of(context).pop(file.relativePath),
+                          onTap: () => Navigator.of(context)
+                              .pop((path: file.relativePath, status: _status)),
                         );
                       },
                     ),

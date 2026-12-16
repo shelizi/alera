@@ -29,6 +29,8 @@ jobs:
           toolchain: '1.98.0'
       - name: Test Native model
         run: cargo test --manifest-path desktop_gpui/Cargo.toml --no-default-features --lib --locked
+      - name: Test shared language navigation core
+        run: cargo test --manifest-path rust/Cargo.toml -p alera-core --features language-navigation --locked language_navigation::
       - name: Build Native desktop release binary
         run: cargo build --manifest-path desktop_gpui/Cargo.toml --release --locked
       - name: Build companion Alera Runtime CLI

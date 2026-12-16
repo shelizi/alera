@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:convert';
 
 import 'package:alera_mobile/src/core/mobile_protocol.dart';
@@ -12,6 +15,89 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/memory_host_repository.dart';
 
 void main() {
+  testWidgets('locale changes keep manual pairing offer and device name', (
+    tester,
+  ) async {
+    final repository = MemoryHostRepository();
+    final locale = ValueNotifier<Locale>(const Locale('en'));
+    addTearDown(locale.dispose);
+    var pairCalls = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostRepositoryProvider.overrideWithValue(repository),
+          pairingScannerEnabledProvider.overrideWithValue(false),
+          pairDeviceFunctionProvider.overrideWithValue((
+            offer, {
+            deviceName,
+          }) async {
+            pairCalls++;
+            return const PairedDeviceCredentials(
+              deviceId: 'device-1',
+              displayName: 'My Phone',
+              runtimeId: 'runtime-1',
+              deviceToken: 'fixture-token',
+            );
+          }),
+        ],
+        child: ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, language, _) => MaterialApp(
+            locale: language,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: const PairHostScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Enter Code Manually'));
+    await tester.pumpAndSettle();
+    final offer = jsonEncode(<String, Object?>{
+      'v': aleraMobileProtocolVersion,
+      'pairingId': 'pairing-1',
+      'endpoint': 'ws://127.0.0.1:6768',
+      'runtimeId': 'runtime-1',
+      'hostName': 'Alera Workstation',
+      'pairingSecret': 'fixture-secret',
+      'expiresAt': DateTime.now()
+          .toUtc()
+          .add(const Duration(minutes: 5))
+          .toIso8601String(),
+    });
+    await tester.enterText(find.byType(TextField), offer);
+    await tester.pump();
+    final input = tester.widget<TextField>(find.byType(TextField)).controller!;
+    locale.value = const Locale('zh', 'TW');
+    await tester.pumpAndSettle();
+    expect(find.text('貼上配對邀請'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller,
+      same(input),
+    );
+    expect(input.text, offer);
+    expect(pairCalls, 0);
+    await tester.tap(find.text('使用此邀請'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alera Workstation'), findsOneWidget);
+    expect(find.text('127.0.0.1:6768'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'My {phone}');
+    await tester.pump();
+    final name = tester.widget<TextField>(find.byType(TextField)).controller!;
+    locale.value = const Locale('ja', 'JP');
+    await tester.pumpAndSettle();
+    expect(find.text('ペアリング'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller,
+      same(name),
+    );
+    expect(name.text, 'My {phone}');
+    expect(pairCalls, 0);
+    expect(await repository.loadHosts(), isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Pairs a host through the manual entry path', (tester) async {
     final repository = MemoryHostRepository();
 

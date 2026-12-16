@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_text_field.dart';
@@ -33,7 +35,7 @@ class const MobileAiDictationSettingsScreen({super.key})
       mobileAiDictationSettingsControllerProvider,
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('AI Dictation')),
+      appBar: AppBar(title: const MobileText('AI Dictation')),
       body: SafeArea(
         child: settingsValue.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -41,7 +43,11 @@ class const MobileAiDictationSettingsScreen({super.key})
             child: Padding(
               padding: AleraTokens.pagePadding,
               child: Text(
-                'AI Dictation settings could not be loaded: $error',
+                mobileText(
+                  context,
+                  'AI Dictation settings could not be loaded: {error}',
+                  {'error': error},
+                ),
                 textAlign: .center,
               ),
             ),
@@ -101,7 +107,7 @@ class const _SettingsList({required final MobileAiDictationSettings settings})
             child: Column(
               crossAxisAlignment: .stretch,
               children: <Widget>[
-                Text(
+                MobileText(
                   'Processing Location',
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
@@ -112,11 +118,11 @@ class const _SettingsList({required final MobileAiDictationSettings settings})
                   segments: const <ButtonSegment<MobileAiDictationLocation>>[
                     ButtonSegment<MobileAiDictationLocation>(
                       value: .thisDevice,
-                      label: Text('This Device'),
+                      label: MobileText('This Device'),
                     ),
                     ButtonSegment<MobileAiDictationLocation>(
                       value: .pairedDevice,
-                      label: Text('Paired Device'),
+                      label: MobileText('Paired Device'),
                     ),
                   ],
                   selected: <MobileAiDictationLocation>{settings.location},
@@ -137,7 +143,7 @@ class const _SettingsList({required final MobileAiDictationSettings settings})
                     'dictation-engine-${settings.location.name}-${selectedEngine.name}',
                   ),
                   value: selectedEngine,
-                  labelText: 'Transcription Engine',
+                  labelText: mobileText(context, 'Transcription Engine'),
                   entries: <AleraDropdownFieldEntry<MobileAiDictationEngine>>[
                     for (final engine in engines)
                       AleraDropdownFieldEntry<MobileAiDictationEngine>(
@@ -148,8 +154,13 @@ class const _SettingsList({required final MobileAiDictationSettings settings})
                         label:
                             engine == MobileAiDictationEngine.systemOnDevice &&
                                 !onDeviceAvailable
-                            ? '${_engineLabel(engine)} (Unavailable)'
-                            : _engineLabel(engine),
+                            ? mobileText(context, '{engine} (Unavailable)', {
+                                'engine': mobileText(
+                                  context,
+                                  _engineLabel(engine),
+                                ),
+                              })
+                            : mobileText(context, _engineLabel(engine)),
                       ),
                   ],
                   onChanged: (value) =>
@@ -179,8 +190,8 @@ class const _SettingsList({required final MobileAiDictationSettings settings})
             child: SwitchListTile(
               value:
                   settings.remoteAudioConsentVersion == _remoteConsentVersion,
-              title: const Text('Allow Remote Audio Processing'),
-              subtitle: Text(
+              title: const MobileText('Allow Remote Audio Processing'),
+              subtitle: MobileText(
                 settings.location == MobileAiDictationLocation.pairedDevice
                     ? 'Send recordings through the authenticated connection to the paired runtime.'
                     : 'Send recordings directly from this mobile app to the configured speech API.',
@@ -204,8 +215,8 @@ class const _SettingsList({required final MobileAiDictationSettings settings})
               value:
                   settings.systemRecognitionConsentVersion ==
                   _onlineConsentVersion,
-              title: const Text('Allow Online Speech Recognition'),
-              subtitle: const Text(
+              title: const MobileText('Allow Online Speech Recognition'),
+              subtitle: const MobileText(
                 'The platform speech service may send microphone audio to Apple, Google, or the configured recognition provider.',
               ),
               onChanged: (value) => controller.save(
@@ -242,7 +253,7 @@ class const _SettingsList({required final MobileAiDictationSettings settings})
                 padding: AleraTokens.contentPadding,
                 child: AleraDropdownField<String>(
                   value: settings.remoteModelId,
-                  labelText: 'Remote Model',
+                  labelText: mobileText(context, 'Remote Model'),
                   entries: <AleraDropdownFieldEntry<String>>[
                     for (final model in _remoteWhisperModels)
                       AleraDropdownFieldEntry<String>(
@@ -267,7 +278,7 @@ class const _SettingsList({required final MobileAiDictationSettings settings})
             child: Column(
               crossAxisAlignment: .stretch,
               children: <Widget>[
-                Text(
+                MobileText(
                   'Automatic Processing',
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
@@ -278,15 +289,15 @@ class const _SettingsList({required final MobileAiDictationSettings settings})
                   segments: const <ButtonSegment<MobileAiDictationRewriteMode>>[
                     ButtonSegment<MobileAiDictationRewriteMode>(
                       value: .off,
-                      label: Text('Off'),
+                      label: MobileText('Off'),
                     ),
                     ButtonSegment<MobileAiDictationRewriteMode>(
                       value: .cleanUp,
-                      label: Text('Clean Up'),
+                      label: MobileText('Clean Up'),
                     ),
                     ButtonSegment<MobileAiDictationRewriteMode>(
                       value: .summarize,
-                      label: Text('Summarize'),
+                      label: MobileText('Summarize'),
                     ),
                   ],
                   selected: <MobileAiDictationRewriteMode>{

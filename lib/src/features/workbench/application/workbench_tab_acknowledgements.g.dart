@@ -67,7 +67,7 @@ final class WorkbenchTabCompletionAcknowledgementsControllerProvider
 }
 
 String _$workbenchTabCompletionAcknowledgementsControllerHash() =>
-    r'85e445d57b4e31d5e7860cefdc50c857a1607b4d';
+    r'39465e67af8a7b0e4df51ae133d346f50cd98162';
 
 /// Session-local acknowledgement of the exact completion epoch a user viewed.
 ///

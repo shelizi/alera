@@ -1582,6 +1582,58 @@ impl RuntimeStore {
         Ok(review)
     }
 
+    /// Atomically update the shared Classic review intent only if the previously
+    /// observed row (or absence of one) is unchanged.
+    pub async fn compare_and_set_linked_review(
+        &self,
+        expected: Option<&LinkedReview>,
+        mut review: LinkedReview,
+    ) -> Result<Option<LinkedReview>> {
+        // Persisted timestamps have millisecond resolution.
+        review.linked_at = parse_timestamp(&format_timestamp(review.linked_at));
+        let result = if let Some(old) = expected {
+            if old.workspace_id != review.workspace_id {
+                return Ok(None);
+            }
+            // Ensure a distinct version even for consecutive writes in one ms.
+            if review.linked_at <= old.linked_at {
+                review.linked_at = old.linked_at + chrono::Duration::milliseconds(1);
+            }
+            sqlx::query(
+                "UPDATE linkedReviews SET dismissed=?, provider=?, number=?, url=?, linkedAt=? \
+                 WHERE workspaceId=? AND dismissed=? AND provider IS ? AND number IS ? \
+                 AND url IS ? AND linkedAt=?",
+            )
+            .bind(i64::from(review.dismissed))
+            .bind(&review.provider)
+            .bind(review.number)
+            .bind(&review.url)
+            .bind(format_timestamp(review.linked_at))
+            .bind(&review.workspace_id)
+            .bind(i64::from(old.dismissed))
+            .bind(&old.provider)
+            .bind(old.number)
+            .bind(&old.url)
+            .bind(format_timestamp(old.linked_at))
+            .execute(&self.pool)
+            .await?
+        } else {
+            sqlx::query(
+                "INSERT INTO linkedReviews (workspaceId, dismissed, provider, number, url, linkedAt) \
+                 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(workspaceId) DO NOTHING",
+            )
+            .bind(&review.workspace_id)
+            .bind(i64::from(review.dismissed))
+            .bind(&review.provider)
+            .bind(review.number)
+            .bind(&review.url)
+            .bind(format_timestamp(review.linked_at))
+            .execute(&self.pool)
+            .await?
+        };
+        Ok((result.rows_affected() == 1).then_some(review))
+    }
+
     pub async fn remove_linked_review(&self, workspace_id: &str) -> Result<()> {
         sqlx::query("DELETE FROM linkedReviews WHERE workspaceId = ?")
             .bind(workspace_id)

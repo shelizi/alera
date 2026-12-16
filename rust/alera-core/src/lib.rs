@@ -7,6 +7,8 @@ pub mod git_intraline;
 pub mod git_line_alignment;
 pub mod global_agent_search;
 pub mod managed_agent_launch;
+#[cfg(feature = "language-navigation")]
+pub mod language_navigation;
 pub mod management_acp;
 pub mod management_tool_summary;
 pub mod mcp_editor;

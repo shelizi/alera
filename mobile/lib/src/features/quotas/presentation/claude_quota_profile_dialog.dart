@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/quotas/domain/quota_settings.dart';
 import 'package:flutter/material.dart';
@@ -52,7 +53,7 @@ class _ClaudeQuotaProfileDialogState extends State<ClaudeQuotaProfileDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(
+      title: MobileText(
         widget.initial == null ? 'Add CCS Profile' : 'Edit CCS Profile',
       ),
       content: Column(
@@ -60,23 +61,30 @@ class _ClaudeQuotaProfileDialogState extends State<ClaudeQuotaProfileDialog> {
         children: <Widget>[
           TextField(
             controller: _alias,
-            decoration: const InputDecoration(labelText: 'Alias'),
+            decoration: InputDecoration(
+              labelText: mobileText(context, 'Alias'),
+            ),
           ),
           TextField(
             controller: _profile,
-            decoration: const InputDecoration(labelText: 'CCS Profile'),
+            decoration: InputDecoration(
+              labelText: mobileText(context, 'CCS Profile'),
+            ),
             onSubmitted: (_) => _save(),
           ),
           if (_error != null)
-            Text(_error!, style: const TextStyle(color: AleraTokens.error)),
+            MobileText(
+              _error!,
+              style: const TextStyle(color: AleraTokens.error),
+            ),
         ],
       ),
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
-        FilledButton(onPressed: _save, child: const Text('Save Profile')),
+        FilledButton(onPressed: _save, child: const MobileText('Save Profile')),
       ],
     );
   }

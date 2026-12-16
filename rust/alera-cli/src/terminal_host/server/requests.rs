@@ -435,6 +435,9 @@ impl ServerActor {
             "mobile.workspaceContent.cancel" => self.cancel_mobile_workspace_content(client_id, payload),
             "mobile.workspaceFilename.cancel" => self.cancel_mobile_workspace_filename(client_id, payload),
             "mobile.workspaceWatch.stop" => self.stop_mobile_workspace_watch(client_id, payload),
+            "mobile.workspaceLanguage.cancel" => self.cancel_mobile_workspace_language(client_id, payload),
+            "mobile.workspaceGit.aiReviewProgress" => self.progress_mobile_git_ai_review(client_id,payload),
+            "mobile.workspaceGit.aiReviewCancel" => self.cancel_mobile_git_ai_review(client_id,payload),
             "configure" => {
                 self.require_auth(client_id)?;
                 // Legacy configure flags cannot enable third-party reporting.
@@ -1621,6 +1624,9 @@ impl ServerActor {
                 self.require_authenticated_local_request(client_id, request_type)?;
                 self.native_remote_dictation_settings(None).await
             }
+            "languageNavigation.local.snapshot" => self.local_language_snapshot(client_id, payload).await,
+            "languageNavigation.local.review" => self.local_language_review(client_id, payload).await,
+            "languageNavigation.local.apply" => self.local_language_apply(client_id, payload).await,
             "aiDictation.nativeSettings.cas" => {
                 self.require_authenticated_local_request(client_id, request_type)?;
                 self.native_remote_dictation_settings(Some(payload)).await

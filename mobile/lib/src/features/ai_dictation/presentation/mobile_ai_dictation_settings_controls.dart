@@ -34,12 +34,12 @@ class const _EnableCard({
               child: Column(
                 crossAxisAlignment: .start,
                 children: <Widget>[
-                  Text(
+                  MobileText(
                     'Enable AI Dictation',
                     style: theme.textTheme.titleSmall,
                   ),
                   const SizedBox(height: AleraTokens.space4),
-                  Text(
+                  MobileText(
                     'Add microphone controls to composers and New Workspace From Prompt.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: AleraTokens.foregroundMuted,
@@ -108,9 +108,12 @@ class _LanguageFieldState extends State<_LanguageField> {
     return AleraTextField(
       controller: _controller,
       focusNode: _focus,
-      labelText: 'Language Or Locale',
+      labelText: mobileText(context, 'Language Or Locale'),
       hintText: 'en-US',
-      helperText: 'Leave blank to detect the language automatically.',
+      helperText: mobileText(
+        context,
+        'Leave blank to detect the language automatically.',
+      ),
       onSubmitted: (_) => _save(),
     );
   }
@@ -127,9 +130,9 @@ class const _SectionTitle({
       child: Column(
         crossAxisAlignment: .start,
         children: <Widget>[
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          MobileText(title, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: AleraTokens.space4),
-          Text(
+          MobileText(
             description,
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: AleraTokens.foregroundMuted),
@@ -143,7 +146,7 @@ class const _SectionTitle({
 class const _HelperText(final String text) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Text(
+    return MobileText(
       text,
       style: Theme.of(context).textTheme.bodySmall
           ?.copyWith(color: AleraTokens.foregroundMuted),

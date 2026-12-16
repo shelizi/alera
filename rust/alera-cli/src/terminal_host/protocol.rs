@@ -116,6 +116,14 @@ pub const RUNTIME_HOST_MOBILE_DESKTOP_NAVIGATION_CAPABILITY: &str = "mobileDeskt
 pub const RUNTIME_HOST_MOBILE_IMAGE_PREVIEW_CAPABILITY: &str = "mobileWorkspaceImagePreviewV1";
 pub const RUNTIME_HOST_MOBILE_MEDIA_PREVIEW_CAPABILITY: &str = "mobileWorkspaceMediaPreviewV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY: &str = "mobileWorkspaceTextEditV1";
+pub const RUNTIME_HOST_MOBILE_LANGUAGE_NAVIGATION_CAPABILITY: &str =
+    "mobileWorkspaceLanguageNavigationV1";
+pub const RUNTIME_HOST_MOBILE_COMMITTED_AI_REVIEW_PREPARE_CAPABILITY: &str =
+    "mobileCommittedAiReviewPreparationV1";
+pub const RUNTIME_HOST_MOBILE_COMMITTED_AI_REVIEW_CAPABILITY: &str =
+    "mobileCommittedAiReviewV1";
+pub const RUNTIME_HOST_MOBILE_WORKING_TREE_READING_DIFF_CAPABILITY: &str =
+    "mobileWorkingTreeReadingDiffV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY: &str = "mobileWorkspaceTextCreateV1";
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_CREATE_CAPABILITY: &str = "mobileWorkspaceDirectoryCreateV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_RENAME_CAPABILITY: &str = "mobileWorkspaceTextRenameV1";
@@ -133,6 +141,15 @@ pub const RUNTIME_HOST_MOBILE_CROSS_VOLUME_TRASH_CAPABILITY: &str = "mobileWorks
 pub const RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY: &str = "mobileWorkspaceTextTrashV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY: &str = "mobileWorkspaceTextMoveV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY: &str = "mobileWorkspaceGitStageV1";
+pub const RUNTIME_HOST_MOBILE_GIT_PARTIAL_STAGE_CAPABILITY: &str = "mobileWorkspaceGitPartialStageV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_BINDING_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewBindingV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_CONTENT_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewContentV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_COMMENT_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewCommentV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_TASK_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewTaskV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HOSTED_REVIEW_PAGING_CAPABILITY: &str = "mobileWorkspaceGitHostedReviewPagingV1";
+pub const RUNTIME_HOST_MOBILE_GIT_RETAINED_REVIEW_DIFF_CAPABILITY: &str = "mobileWorkspaceGitRetainedReviewDiffV1";
+pub const RUNTIME_HOST_MOBILE_GIT_OPEN_HOSTED_REVIEW_DIFF_CAPABILITY: &str = "mobileWorkspaceGitOpenHostedReviewDiffV1";
 pub const RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY: &str = "mobileWorkspaceGitCommitV1";
 pub const RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY: &str = "mobileWorkspaceGitSyncV1";
 pub const RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY: &str = "mobileWorkspaceGitBatchV1";

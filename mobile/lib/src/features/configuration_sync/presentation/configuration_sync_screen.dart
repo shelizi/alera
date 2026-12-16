@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/configuration/alera_configuration_review.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_accounts_controller.dart';
@@ -25,18 +26,20 @@ class const ConfigurationSyncScreen({super.key}) extends ConsumerWidget {
         ? selection.hostId
         : null;
     return Scaffold(
-      appBar: AppBar(title: const Text('Configuration Sync')),
+      appBar: AppBar(title: const MobileText('Configuration Sync')),
       body: ListView(
         padding: AleraTokens.pagePadding,
         children: [
           if (accounts.isEmpty)
-            const Text(
+            const MobileText(
               'Sign in from Alera Accounts to synchronize configuration.',
             ),
           if (accountId != null) ...[
             DropdownButtonFormField<String>(
               initialValue: accountId,
-              decoration: const InputDecoration(labelText: 'Alera Account'),
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Alera Account'),
+              ),
               items: [
                 for (final session in accounts)
                   DropdownMenuItem(
@@ -50,13 +53,21 @@ class const ConfigurationSyncScreen({super.key}) extends ConsumerWidget {
             DropdownButtonFormField<String>(
               key: ValueKey(accountId),
               initialValue: hostId ?? '',
-              decoration: const InputDecoration(labelText: 'Target Device'),
+              decoration: InputDecoration(
+                labelText: mobileText(context, 'Target Device'),
+              ),
               items: [
-                const DropdownMenuItem(value: '', child: Text('This Phone')),
+                const DropdownMenuItem(
+                  value: '',
+                  child: MobileText('This Phone'),
+                ),
                 for (final host in accountHosts)
                   DropdownMenuItem(
                     value: host.id,
-                    child: Text('Connected Device: ${host.effectiveName}'),
+                    child: MobileText(
+                      'Connected Device: {name}',
+                      values: {'name': host.effectiveName},
+                    ),
                   ),
               ],
               onChanged: (id) => selector.selectHost(id == '' ? null : id),
@@ -86,7 +97,7 @@ class const _SyncTarget({
               Text(error.toString()),
               TextButton(
                 onPressed: () => ref.invalidate(serviceProvider),
-                child: const Text('Retry'),
+                child: const MobileText('Retry'),
               ),
             ],
           ),
@@ -101,7 +112,7 @@ class const _SyncTarget({
                       Text(error.toString()),
                       TextButton(
                         onPressed: () => ref.invalidate(provider),
-                        child: const Text('Retry'),
+                        child: const MobileText('Retry'),
                       ),
                     ],
                   ),

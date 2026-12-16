@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:alera_mobile/src/features/updater/application/mobile_update_providers.dart';
 import 'package:alera_mobile/src/features/updater/domain/mobile_release.dart';
 import 'package:alera_mobile/src/features/updater/infra/mobile_external_browser.dart';
@@ -46,6 +48,58 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets(
+    'locale changes update one pending APK prompt without opening it',
+    (tester) async {
+      final locale = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(locale.dispose);
+      final copied = <String>[];
+      final opened = <Uri>[];
+      final prompt = MobileUpdatePrompt(
+        copyLink: (link) async => copied.add(link),
+        openUrl: (url) async {
+          opened.add(url);
+          return true;
+        },
+        child: const Scaffold(body: Text('Home')),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            availableMobileUpdateProvider.overrideWith((ref) async => _release),
+          ],
+          child: ValueListenableBuilder<Locale>(
+            valueListenable: locale,
+            builder: (_, language, _) => MaterialApp(
+              locale: language,
+              supportedLocales: mobileSupportedLocales,
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: prompt,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Update available'), findsOneWidget);
+      locale.value = const Locale('zh', 'TW');
+      await tester.pumpAndSettle();
+      expect(find.text('有可用更新'), findsOneWidget);
+      locale.value = const Locale('ja', 'JP');
+      await tester.pumpAndSettle();
+      expect(find.text('アップデートがあります'), findsOneWidget);
+      expect(find.textContaining('0.10.0'), findsOneWidget);
+      expect(opened, isEmpty);
+      expect(copied, isEmpty);
+      await tester.tap(find.text('リンクをコピー'));
+      await tester.pumpAndSettle();
+      expect(copied, [_release.apkUrl.toString()]);
+      expect(opened, isEmpty);
+      expect(find.text('アップデートがあります'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('offers the universal apk when a newer release exists', (
     tester,
   ) async {

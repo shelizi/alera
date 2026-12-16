@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -239,7 +241,7 @@ class _WorkspaceSidePanelState extends State<WorkspaceSidePanel>
                           children: [
                             const SizedBox(width: AleraTokens.space12),
                             Expanded(
-                              child: Text(
+                              child: MobileText(
                                 'Workspace',
                                 style: Theme.of(context).textTheme.titleMedium,
                                 overflow: TextOverflow.ellipsis,
@@ -247,12 +249,18 @@ class _WorkspaceSidePanelState extends State<WorkspaceSidePanel>
                             ),
                             if (widget.onQuickKeys != null)
                               IconButton(
-                                tooltip: 'Terminal Quick Keys',
+                                tooltip: mobileText(
+                                  context,
+                                  'Terminal Quick Keys',
+                                ),
                                 onPressed: widget.onQuickKeys,
                                 icon: const Icon(Icons.keyboard_outlined),
                               ),
                             IconButton(
-                              tooltip: 'Close workspace panel',
+                              tooltip: mobileText(
+                                context,
+                                'Close workspace panel',
+                              ),
                               onPressed: widget.onClose,
                               icon: const Icon(Icons.close),
                             ),
@@ -302,7 +310,7 @@ class _WorkspaceSidePanelState extends State<WorkspaceSidePanel>
                             NavigationDestination(
                               key: ValueKey('workspace-panel-${page.name}'),
                               icon: Icon(page.icon),
-                              label: page.label,
+                              label: mobileText(context, page.label),
                             ),
                         ],
                       ),

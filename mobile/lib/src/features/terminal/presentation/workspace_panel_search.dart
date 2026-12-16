@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
@@ -30,7 +31,7 @@ class WorkspacePanelSearch extends ConsumerWidget {
         : null;
     if (client == null || !client.supportsWorkspaceContentSearch) {
       return Center(
-        child: Text(
+        child: MobileText(
           connection.isLoading
               ? 'Connecting to Host…'
               : 'Workspace search unavailable',

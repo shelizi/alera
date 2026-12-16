@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.dart';
@@ -203,6 +206,65 @@ Finder get _searchField =>
     find.widgetWithText(TextField, 'Search indexed session previews');
 
 void main() {
+  testWidgets(
+    'locale change preserves Agent history query and loaded conversation',
+    (tester) async {
+      final client = _HistoryClient();
+      addTearDown(client.dispose);
+      final locale = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(locale.dispose);
+      const screen = MobileAgentHistoryScreen(hostId: 'host');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            workspaceClientProvider('host').overrideWith((_) async => client),
+          ],
+          child: ValueListenableBuilder<Locale>(
+            valueListenable: locale,
+            builder: (_, value, _) => MaterialApp(
+              locale: value,
+              supportedLocales: mobileSupportedLocales,
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: screen,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(_searchField, 'repair');
+      await _tap(tester, find.text('Search history'));
+      expect(find.text('Runtime fix'), findsOneWidget);
+      final searchCount = client.calls
+          .where((call) => call.startsWith('search '))
+          .length;
+      await _tap(tester, find.text('Runtime fix'));
+      expect(find.text('Latest answer'), findsOneWidget);
+      final requestCount = client.calls.length;
+      locale.value = const Locale('zh', 'TW');
+      await tester.pumpAndSettle();
+      expect(find.text('歷史訊息'), findsOneWidget);
+      expect(find.text('Latest answer'), findsOneWidget);
+      expect(client.calls.length, requestCount);
+      locale.value = const Locale('ja', 'JP');
+      await tester.pumpAndSettle();
+      expect(find.text('履歴メッセージ'), findsOneWidget);
+      expect(find.text('Latest answer'), findsOneWidget);
+      Navigator.of(tester.element(find.text('履歴メッセージ'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Runtime fix'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        'repair',
+      );
+      expect(
+        client.calls.where((call) => call.startsWith('search ')).length,
+        searchCount,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets(
     'paired device can resume and retries identical mutation after lookup',
     (tester) async {

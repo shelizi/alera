@@ -11,6 +11,8 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_provider
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_editor_autosave_controller.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_editor_autosave_prefs.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:crypto/crypto.dart';
@@ -23,6 +25,16 @@ import 'support/fake_terminal_client.dart';
 
 String _sha(String text) => sha256.convert(utf8.encode(text)).toString();
 
+class _AutosavePreferences implements MobileEditorAutosaveRepository {
+  _AutosavePreferences(this.prefs);
+  MobileEditorAutosavePrefs prefs;
+  @override
+  Future<MobileEditorAutosavePrefs> load() async => prefs;
+  @override
+  Future<void> save(MobileEditorAutosavePrefs prefs) async =>
+      this.prefs = prefs;
+}
+
 class _Files implements MobileRuntimeClient {
   final files = <String, String>{
     'src/a.dart': 'void main() {}',
@@ -31,13 +43,47 @@ class _Files implements MobileRuntimeClient {
   final reads = <String>[];
   final saves = <(String, String, String, String)>[];
   bool writable = true;
+  bool languageSupported = false;
+  Set<String> enabledLanguages = {'dart'};
+  final languageRequests = <MobileLanguageNavigationQuery>[];
+  final languageCancels = <String>[];
+  Future<MobileLanguageNavigationResult> Function(
+    MobileLanguageNavigationQuery,
+  )?
+  languageResponse;
   bool wrongReceipt = false;
   Completer<void>? saveGate;
+
+  @override
+  bool get supportsLanguageNavigation => languageSupported;
+  @override
+  Future<Set<String>> loadLanguageNavigationStatus(String workspaceId) async {
+    expect(workspaceId, 'workspace-1');
+    return enabledLanguages;
+  }
+
+  @override
+  Future<MobileLanguageNavigationResult> navigateWorkspaceLanguage(
+    MobileLanguageNavigationQuery query,
+  ) {
+    languageRequests.add(query);
+    return languageResponse!(query);
+  }
+
+  @override
+  Future<bool> cancelWorkspaceLanguage(String requestToken) async {
+    languageCancels.add(requestToken);
+    return true;
+  }
 
   @override
   bool get supportsCodexWorkspaceFiles => true;
   @override
   bool get supportsWorkspaceTextEdit => writable;
+  @override
+  bool get supportsWorkspaceTextCreate => false;
+  @override
+  bool get supportsWorkspaceRegularCopy => false;
   @override
   bool get supportsWorkspaceFileDiff => false;
   @override
@@ -137,6 +183,7 @@ Future<FakeTerminalClient> _mount(
   _Files files, {
   Size size = const Size(390, 844),
   double textScale = 1,
+  MobileEditorAutosavePrefs autosave = MobileEditorAutosavePrefs.defaults,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -162,6 +209,9 @@ Future<FakeTerminalClient> _mount(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        mobileEditorAutosaveRepositoryProvider.overrideWithValue(
+          _AutosavePreferences(autosave),
+        ),
         terminalClientProvider('host-1').overrideWith((ref) async => terminal),
         workspaceClientProvider('host-1').overrideWith((ref) async => terminal),
         hostConnectionControllerProvider.overrideWith2(
@@ -230,8 +280,376 @@ Future<void> _save(WidgetTester tester, {bool settle = true}) async {
   }
 }
 
+Map<String, Object?> _languageLocation(
+  String path,
+  String text,
+  int line,
+  int character,
+) => {
+  'relativePath': path,
+  'line': line,
+  'character': character,
+  'sha256': _sha(text),
+};
+
+MobileLanguageNavigationResult _languageResult(
+  MobileLanguageNavigationQuery query,
+  List<Map<String, Object?>> locations, {
+  int rejected = 0,
+  bool truncated = false,
+}) => MobileLanguageNavigationResult.parse({
+  'workspaceId': query.workspaceId,
+  'requestToken': query.requestToken,
+  'sourceSha256': query.sourceSha256,
+  'locations': locations,
+  'rejected': rejected,
+  'truncated': truncated,
+}, query);
+
+Future<void> _language(
+  WidgetTester tester,
+  MobileLanguageNavigationKind kind, {
+  bool settle = true,
+}) async {
+  await tester.tap(find.byTooltip('Language navigation'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(kind.label));
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+}
+
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets(
+    'LSP definition uses the exact unsaved draft and moves UTF-16 caret',
+    (tester) async {
+      final files = _Files()..languageSupported = true;
+      files.languageResponse = (query) async => _languageResult(query, [
+        _languageLocation(query.relativePath, query.text, 1, 2),
+      ]);
+      await _mount(tester, files);
+      await tester.enterText(_field, 'call\r\n🦀definition');
+      _draft(tester).selection = const TextSelection.collapsed(offset: 1);
+      await tester.pump();
+      await _language(tester, MobileLanguageNavigationKind.definition);
+      final sent = files.languageRequests.single;
+      expect(sent.text, 'call\r\n🦀definition');
+      expect(sent.caretUtf16, 1);
+      expect(sent.expectedSha256, _sha('void main() {}'));
+      expect(_draft(tester).selection.extentOffset, 8);
+      expect(files.saves, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'references list opens a verified second file and Back preserves source draft',
+    (tester) async {
+      final files = _Files()..languageSupported = true;
+      files.files['src/b.dart'] = 'header\r\n🦀target';
+      files.languageResponse = (query) async => _languageResult(
+        query,
+        [
+          _languageLocation(query.relativePath, query.text, 0, 0),
+          _languageLocation('src/b.dart', files.files['src/b.dart']!, 1, 2),
+        ],
+        rejected: 1,
+        truncated: true,
+      );
+      await _mount(tester, files);
+      await tester.enterText(_field, 'unsaved source');
+      await tester.pump();
+      await _language(tester, MobileLanguageNavigationKind.references);
+      expect(find.textContaining('Partial results'), findsOneWidget);
+      await tester.tap(find.text('src/b.dart'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit src/b.dart'), findsOneWidget);
+      expect(_draft(tester).selection.extentOffset, 10);
+      expect(_draft(tester).text, 'header\r\n🦀target');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_draft(tester).text, 'unsaved source');
+      expect(files.saves, isEmpty);
+    },
+  );
+
+  testWidgets('implementation refuses a target with a changed disk digest', (
+    tester,
+  ) async {
+    final files = _Files()..languageSupported = true;
+    files.languageResponse = (query) async => _languageResult(query, [
+      _languageLocation('src/b.dart', 'old target', 0, 0),
+    ]);
+    await _mount(tester, files);
+    await _language(tester, MobileLanguageNavigationKind.implementation);
+    expect(find.text('Edit src/a.dart'), findsOneWidget);
+    expect(find.textContaining('target file changed'), findsOneWidget);
+    expect(files.saves, isEmpty);
+  });
+
+  testWidgets(
+    'changing the draft cancels the exact query and ignores its late result',
+    (tester) async {
+      final files = _Files()..languageSupported = true;
+      final pending = Completer<MobileLanguageNavigationResult>();
+      files.languageResponse = (_) => pending.future;
+      await _mount(tester, files);
+      await _language(
+        tester,
+        MobileLanguageNavigationKind.definition,
+        settle: false,
+      );
+      final query = files.languageRequests.single;
+      expect(find.byTooltip('Cancel language navigation'), findsOneWidget);
+      await tester.enterText(_field, 'new draft');
+      await tester.pump();
+      expect(files.languageCancels, [query.requestToken]);
+      pending.complete(
+        _languageResult(query, [
+          _languageLocation('src/b.dart', files.files['src/b.dart']!, 0, 0),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      expect(_draft(tester).text, 'new draft');
+      expect(find.text('Edit src/b.dart'), findsNothing);
+      expect(files.reads, ['src/a.dart']);
+    },
+  );
+
+  testWidgets('old or unapproved Host never receives a navigation query', (
+    tester,
+  ) async {
+    final files = _Files();
+    await _mount(tester, files);
+    await _language(tester, MobileLanguageNavigationKind.definition);
+    expect(find.textContaining('Update the paired Host'), findsOneWidget);
+    files.languageSupported = true;
+    files.enabledLanguages = {};
+    await _language(tester, MobileLanguageNavigationKind.definition);
+    expect(files.languageRequests, isEmpty);
+  });
+  testWidgets(
+    'autosave debounces edits and uses acknowledged hash for subsequent saves',
+    (tester) async {
+      final files = _Files();
+      await _mount(
+        tester,
+        files,
+        autosave: const MobileEditorAutosavePrefs(
+          enabled: true,
+          delaySeconds: 2,
+        ),
+      );
+      await tester.enterText(_field, 'first draft');
+      await tester.pump(const Duration(seconds: 1));
+      expect(files.saves, isEmpty);
+      await tester.enterText(_field, 'second draft');
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(files.saves, isEmpty);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(files.saves.single, (
+        'workspace-1',
+        'src/a.dart',
+        _sha('void main() {}'),
+        'second draft',
+      ));
+      expect(find.byType(WorkspaceTextEditorScreen), findsOneWidget);
+      expect(find.byTooltip('Unsaved file edits'), findsNothing);
+      await tester.enterText(_field, 'third draft');
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(files.saves.last.$3, _sha('second draft'));
+      expect(files.files['src/a.dart'], 'third draft');
+      expect(files.saves, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'autosave keeps a late draft received while a Host write is pending',
+    (tester) async {
+      final files = _Files()..saveGate = Completer<void>();
+      await _mount(
+        tester,
+        files,
+        autosave: const MobileEditorAutosavePrefs(enabled: true),
+      );
+      await tester.enterText(_field, 'first edit');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(files.saves, hasLength(1));
+      _draft(tester).value = const TextEditingValue(
+        text: 'late IME commit',
+        selection: TextSelection.collapsed(offset: 15),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(files.saves, hasLength(1));
+      files.saveGate!.complete();
+      files.saveGate = null;
+      await tester.pumpAndSettle();
+      expect(files.files['src/a.dart'], 'first edit');
+      expect(_draft(tester).text, 'late IME commit');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(files.saves.last.$3, _sha('first edit'));
+      expect(files.files['src/a.dart'], 'late IME commit');
+      expect(files.saves, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'standalone editor autosaves without closing and reloads preview on Back',
+    (tester) async {
+      final files = _Files();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(files),
+            ),
+            mobileEditorAutosaveRepositoryProvider.overrideWithValue(
+              _AutosavePreferences(
+                const MobileEditorAutosavePrefs(enabled: true),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceFileViewerScreen(
+              hostId: 'host-1',
+              workspaceId: 'workspace-1',
+              relativePath: 'src/a.dart',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit text'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_field, 'saved from standalone');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(files.saves, hasLength(1));
+      expect(find.byType(WorkspaceTextEditorScreen), findsOneWidget);
+      expect(files.files['src/a.dart'], 'saved from standalone');
+      final before = files.reads.length;
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(WorkspaceTextEditorScreen), findsNothing);
+      expect(files.reads.length, greaterThan(before));
+      await tester.tap(find.byTooltip('Edit text'));
+      await tester.pumpAndSettle();
+      expect(_draft(tester).text, 'saved from standalone');
+    },
+  );
+
+  testWidgets(
+    'autosave skips IME composition and pauses while in background or another tab',
+    (tester) async {
+      final files = _Files();
+      await _mount(
+        tester,
+        files,
+        autosave: const MobileEditorAutosavePrefs(enabled: true),
+      );
+      await tester.showKeyboard(_field);
+      _draft(tester).value = const TextEditingValue(
+        text: '注音',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 0, end: 2),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(files.saves, isEmpty);
+      _draft(tester).value = _draft(tester).value
+          .copyWith(composing: TextRange.empty);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump(const Duration(seconds: 3));
+      expect(files.saves, isEmpty);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await _select(tester, 'Terminal');
+      await tester.pump(const Duration(seconds: 3));
+      expect(files.saves, isEmpty);
+      await _select(tester, 'a.dart •');
+      expect(_draft(tester).text, '注音');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(files.saves.single.$4, '注音');
+    },
+  );
+
+  testWidgets(
+    'conflict blocks autosave across edits and tab remount until explicit manual action',
+    (tester) async {
+      final files = _Files();
+      await _mount(
+        tester,
+        files,
+        autosave: const MobileEditorAutosavePrefs(enabled: true),
+      );
+      await tester.enterText(_field, 'my changes');
+      files.files['src/a.dart'] = 'desktop edit';
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(files.saves, hasLength(1));
+      expect(
+        find.textContaining('This file changed on the host'),
+        findsOneWidget,
+      );
+      expect(_draft(tester).text, 'my changes');
+      await tester.enterText(_field, 'keep my changes');
+      await tester.pump(const Duration(seconds: 3));
+      await _select(tester, 'Terminal');
+      await _select(tester, 'a.dart •');
+      await tester.pump(const Duration(seconds: 3));
+      expect(files.saves, hasLength(1));
+      expect(_draft(tester).text, 'keep my changes');
+      expect(files.files['src/a.dart'], 'desktop edit');
+      expect(find.textContaining('Autosave paused'), findsOneWidget);
+      await _save(tester);
+      expect(files.saves, hasLength(2));
+      expect(files.files['src/a.dart'], 'desktop edit');
+    },
+  );
+
+  testWidgets(
+    'autosave pauses on a wrong receipt and protects manual confirmation',
+    (tester) async {
+      final files = _Files()..wrongReceipt = true;
+      await _mount(
+        tester,
+        files,
+        autosave: const MobileEditorAutosavePrefs(enabled: true),
+      );
+      await tester.enterText(_field, 'unconfirmed');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Save file'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save changes to host?'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(files.saves, isEmpty);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(files.saves, hasLength(1));
+      expect(
+        find.textContaining('Host did not confirm the exact saved file'),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(files.saves, hasLength(1));
+      expect(_draft(tester).text, 'unconfirmed');
+      expect(find.byTooltip('Unsaved file edits'), findsOneWidget);
+    },
+  );
   testWidgets(
     'narrow embedded editor keeps text and save accessible above keyboard',
     (tester) async {
