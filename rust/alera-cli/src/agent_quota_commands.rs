@@ -178,6 +178,13 @@ pub async fn run(command: AgentQuotaCommand) -> i32 {
                 USAGE_DEADLINE_MS,
             )
         }
+        AgentQuotaAction::Resources { app_pid, app_creation, expanded } => {
+            let mut payload = json!({"appPid":app_pid.get(), "intervalMs": if expanded {2000} else {15000}});
+            if let Some(created) = app_creation {
+                payload["appCreationFiletime"] = json!(created.to_string());
+            }
+            ("resources.snapshot", payload, 5000)
+        }
         AgentQuotaAction::Config => ("runtimeSettings.get", json!({}), QUOTA_DEADLINE_MS),
     };
     let runtime = runtime_dir(&command.runtime);
@@ -191,6 +198,13 @@ pub async fn run(command: AgentQuotaCommand) -> i32 {
         .request_value_with_deadline(method, &payload, deadline_ms)
         .await
     {
+        Ok(value) if method == "resources.snapshot" => {
+            if !value["sessions"].is_array() || !value["host"].is_object() {
+                return print_error("Invalid resource snapshot");
+            }
+            print_value(&value, command.output.json, "Resource snapshot fetched");
+            0
+        }
         Ok(value) if method == "runtimeSettings.get" => match quota_display_config(&value) {
             Ok(safe) => {
                 print_value(&safe, command.output.json, "Quota display order fetched");

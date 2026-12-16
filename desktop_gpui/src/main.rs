@@ -3,6 +3,7 @@ mod editor_ui;
 mod native_action_dialog_ui;
 mod native_agent_context_ui;
 mod native_agent_quota_ui;
+mod native_resource_ui;
 mod native_center_git_diff_ui;
 mod native_components;
 mod native_file_icons;
@@ -1360,6 +1361,7 @@ struct Workbench {
     quota_usage_days: u8,
     quota_usage_loading: bool,
     quota_usage_error: Option<String>,
+    monitor: native_resource_ui::Monitor,
     quota_usage_summary: Option<AgentUsageSummary>,
     quota_usage_request: u64,
     mcp_ui_bridge: Option<NativeMcpUiBridge>,
@@ -19638,6 +19640,7 @@ impl Render for Workbench {
                             )
                         )
                     })
+                    .child(self.resource_chip(cx))
                     .child(self.render_native_quota_status(cx))
                     .child(self.render_status_branch_popover(
                         format!("{} · {}", branch, NATIVE_APP_NAME),
@@ -19650,6 +19653,7 @@ impl Render for Workbench {
                 root.child(native_global_agents_ui::inspector_overlay(self, cx))
             })
             .children(self.management_panel.clone())
+            .when(self.monitor.open, |root| root.child(self.resource_panel(window, cx)))
     }
 }
 
@@ -20494,6 +20498,7 @@ fn main() {
                             quota_usage_days: 7,
                             quota_usage_loading: false,
                             quota_usage_error: None,
+                            monitor: Default::default(),
                             quota_usage_summary: None,
                             quota_usage_request: 0,
                             mcp_ui_bridge: None,
@@ -20868,6 +20873,7 @@ fn main() {
                         view.start_pull_request_monitor(cx);
                         view.start_archive_sweep(cx);
                         view.start_remote_hosts_polling(cx);
+                        view.refresh_resources(cx);
                         // Restore saved Host tab previews immediately after
                         // Native window startup, rather than waiting for the
                         // first 1.5s housekeeping session-list tick.

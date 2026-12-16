@@ -540,6 +540,23 @@ impl RuntimeCliBridge {
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Missing reading diff plan"))
     }
 
+    pub fn resource_snapshot(&self, expanded: bool) -> io::Result<crate::resource_monitor::Snapshot> {
+        let pid = std::process::id();
+        let mut args = vec![
+            OsString::from("quota"), "--no-start".into(), "--json".into(), "--runtime-dir".into(),
+            self.agent_cli_paths().1.as_os_str().to_owned(), "resources".into(),
+            "--app-pid".into(), pid.to_string().into(),
+        ];
+        if let Some(created) = crate::resource_monitor::creation() {
+            args.extend(["--app-creation".into(), created.to_string().into()]);
+        }
+        if expanded {
+            args.push("--expanded".into());
+        }
+        let bytes = self.text_action_request(args, None, &AtomicBool::new(false), Duration::from_secs(6))?;
+        crate::resource_monitor::parse(&bytes, pid)
+    }
+
     fn text_action_request(
         &self,
         args: Vec<OsString>,

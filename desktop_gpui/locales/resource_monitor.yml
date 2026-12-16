@@ -1,0 +1,21 @@
+_version: 2
+"Resource Manager":
+  en: "Resource Manager"
+  zh-TW: "資源管理員"
+  zh-CN: "资源管理器"
+  ja: "リソースマネージャー"
+"Measuring resources…":
+  en: "Measuring resources…"
+  zh-TW: "正在取樣…"
+  zh-CN: "正在采样…"
+  ja: "計測中…"
+"Resource monitor unavailable":
+  en: "Resource monitor unavailable"
+  zh-TW: "無法取得資源用量"
+  zh-CN: "无法获取资源用量"
+  ja: "リソース情報を取得できません"
+"processes":
+  en: "processes"
+  zh-TW: "個程序"
+  zh-CN: "个进程"
+  ja: "プロセス"

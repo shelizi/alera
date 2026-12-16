@@ -1,0 +1,319 @@
+use super::*;
+use alera_gpui_desktop::native_i18n::tr;
+use alera_gpui_desktop::resource_monitor::{memory, Snapshot, Usage};
+
+#[derive(Default)]
+pub(super) struct Monitor {
+    pub(super) open: bool,
+    busy: bool,
+    by_cpu: bool,
+    failed: bool,
+    sample: Option<Snapshot>,
+    ticket: u64,
+}
+
+fn cpu(usage: &Usage, s: &Snapshot) -> String {
+    usage
+        .cpu(s)
+        .map(|x| format!("{x:.1}%"))
+        .unwrap_or_else(|| "—".into())
+}
+
+impl Workbench {
+    pub(super) fn refresh_resources(&mut self, cx: &mut Context<Self>) {
+        if self.monitor.busy {
+            return;
+        }
+        self.monitor.busy = true;
+        self.monitor.ticket = self.monitor.ticket.wrapping_add(1);
+        let ticket = self.monitor.ticket;
+        let expanded = self.monitor.open;
+        let bridge = self.runtime_bridge.clone();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    bridge
+                        .map(Ok)
+                        .unwrap_or_else(RuntimeCliBridge::discover)?
+                        .resource_snapshot(expanded)
+                })
+                .await;
+            let Some(delay) = owner
+                .update(cx, |view, cx| {
+                    let m = &mut view.monitor;
+                    m.busy = false;
+                    m.failed = result
+                        .as_ref()
+                        .is_err_and(|e| e.kind() != std::io::ErrorKind::WouldBlock);
+                    m.sample = result.ok();
+                    cx.notify();
+                    if m.open != expanded {
+                        0
+                    } else if expanded || (!m.failed && m.sample.as_ref().is_none_or(|s| s.warming))
+                    {
+                        2
+                    } else {
+                        15
+                    }
+                })
+                .ok()
+            else {
+                return;
+            };
+            cx.background_executor()
+                .timer(Duration::from_secs(delay))
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                if view.monitor.ticket == ticket {
+                    view.refresh_resources(cx)
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn toggle_resources(&mut self, cx: &mut Context<Self>) {
+        self.monitor.open = !self.monitor.open;
+        self.refresh_resources(cx);
+        cx.notify();
+    }
+
+    pub(super) fn resource_chip(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let label = self
+            .monitor
+            .sample
+            .as_ref()
+            .filter(|s| s.processes.app.is_some())
+            .map(|s| {
+                format!(
+                    "CPU {} · {}",
+                    cpu(&s.totals, s),
+                    memory(s.totals.memory_bytes)
+                )
+            })
+            .unwrap_or_else(|| tr(self.settings_menu_locale, "Resource Manager"));
+        div()
+            .id("resource-chip")
+            .text_xs()
+            .px_1()
+            .cursor_pointer()
+            .whitespace_nowrap()
+            .when(self.monitor.open, |e| e.text_color(rgb(TEXT)))
+            .on_click(cx.listener(|view, _, _, cx| view.toggle_resources(cx)))
+            .child(label)
+            .into_any_element()
+    }
+
+    pub(super) fn resource_panel(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let viewport = window.viewport_size();
+        let locale = self.settings_menu_locale;
+        let t = |key: &str| tr(locale, key);
+        let m = &self.monitor;
+        let mut panel = div()
+            .id("resource-panel")
+            .absolute()
+            .right(px(8.))
+            .bottom(px(STATUS_BAR_HEIGHT + 8.))
+            .w(px((f32::from(viewport.width) - 16.).clamp(1., 680.)))
+            .max_h(px(
+                (f32::from(viewport.height) - STATUS_BAR_HEIGHT - 20.).clamp(1., 520.)
+            ))
+            .bg(rgb(PANEL))
+            .border_1()
+            .border_color(rgb(BORDER_ACTIVE))
+            .rounded_md()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .text_sm()
+            .text_color(rgb(TEXT))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .p_2()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(t("Resource Manager")),
+                    )
+                    .child(
+                        native_components::action_button("resource-cpu", "CPU", m.by_cpu, false)
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                v.monitor.by_cpu = true;
+                                cx.notify()
+                            })),
+                    )
+                    .child(
+                        native_components::action_button("resource-ram", "RAM", !m.by_cpu, false)
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                v.monitor.by_cpu = false;
+                                cx.notify()
+                            })),
+                    )
+                    .child(
+                        icon_button("resource-close", UiIcon::Close, t("Close"), false)
+                            .on_click(cx.listener(|v, _, _, cx| v.toggle_resources(cx))),
+                    ),
+            );
+        let Some(s) = m.sample.as_ref().filter(|s| s.processes.app.is_some()) else {
+            return panel
+                .child(div().p_3().child(t(if m.failed {
+                    "Resource monitor unavailable"
+                } else {
+                    "Measuring resources…"
+                })))
+                .into_any_element();
+        };
+        let sys = &s.host;
+        panel = panel.child(
+            div()
+                .px_2()
+                .py_1()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(format!(
+                    "{} · {} CPU · RAM {} / {}",
+                    t("System"),
+                    sys.cpu_core_count,
+                    memory(sys.used_memory_bytes),
+                    memory(sys.total_memory_bytes)
+                )),
+        );
+        let row = |name: String, pid: Option<u32>, u: &Usage, measured: bool| {
+            let value = if measured {
+                format!("{}   {}", cpu(u, s), memory(u.memory_bytes))
+            } else {
+                "—".into()
+            };
+            let detail = pid
+                .map(|p| format!("PID {p} · {} {}", u.process_count, t("processes")))
+                .unwrap_or_default();
+            div()
+                .px_2()
+                .py_1()
+                .border_t_1()
+                .border_color(rgb(BORDER))
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().truncate().child(name))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .truncate()
+                                .child(detail),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(136.))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(if measured {
+                            u.trend()
+                                .chars()
+                                .rev()
+                                .take(16)
+                                .collect::<Vec<_>>()
+                                .into_iter()
+                                .rev()
+                                .collect::<String>()
+                        } else {
+                            String::new()
+                        }),
+                )
+                .child(div().flex_shrink_0().text_xs().child(value))
+        };
+        let mut body = div()
+            .id("resource-rows")
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(row("Alera · CPU / RAM".into(), None, &s.totals, true));
+        for (name, process) in [
+            ("GPUI", &s.processes.app),
+            ("Runtime Host", &s.processes.host),
+        ] {
+            if let Some(p) = process {
+                body = body.child(row(name.into(), Some(p.pid), &p.usage, true));
+            }
+        }
+        let labels: std::collections::HashMap<_, _> = self
+            .terminals
+            .sessions
+            .iter()
+            .map(|r| {
+                (
+                    (&r.handle, &r.workspace_id, &r.tab_id),
+                    r.agent_type.as_deref().unwrap_or("Terminal"),
+                )
+            })
+            .collect();
+        let catalog = self.runtime_catalog.as_deref();
+        let workspaces: std::collections::HashMap<_, _> = catalog
+            .into_iter()
+            .flat_map(|c| &c.workspaces)
+            .map(|w| (w.id.as_str(), w))
+            .collect();
+        let projects: std::collections::HashMap<_, _> = catalog
+            .into_iter()
+            .flat_map(|c| &c.projects)
+            .map(|p| (p.id.as_str(), p.name.as_str()))
+            .collect();
+        let cpu = m.by_cpu && !s.warming;
+        let tree = s.groups(|id| workspaces.get(id).map(|w| w.project_id.as_str()), cpu);
+        for (id, project) in tree.sorted(cpu) {
+            let name =
+                projects
+                    .get(id)
+                    .copied()
+                    .unwrap_or(if id.is_empty() { "Other" } else { id });
+            body = body.child(row(
+                name.to_string(),
+                None,
+                &project.usage,
+                project.measured,
+            ));
+            for (workspace, group) in project.sorted(cpu) {
+                let name = workspaces
+                    .get(workspace)
+                    .map(|w| w.name.as_str())
+                    .unwrap_or(workspace);
+                body = body.child(row(
+                    format!("  ↳ {name}"),
+                    None,
+                    &group.usage,
+                    group.measured,
+                ));
+                for r in &group.sessions {
+                    let agent = labels
+                        .get(&(&r.session_id, &r.workspace_id, &r.tab_id))
+                        .copied()
+                        .unwrap_or("Terminal");
+                    body = body.child(row(
+                        format!("      ↳ {agent} · {}", r.tab_id),
+                        r.shell_pid,
+                        &r.usage,
+                        r.measured,
+                    ));
+                }
+            }
+        }
+        panel.child(body).into_any_element()
+    }
+}
