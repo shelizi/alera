@@ -3528,4 +3528,162 @@ const mobileStrings = <String, List<String>>{
   'Edit': ['編輯', '编辑', '編集'],
   'Add': ['新增', '添加', '追加'],
   'Compare': ['比較', '比较', '比較'],
+  'Interrupt selected agents?': ['中斷所選代理？', '中断所选代理？', '選択したエージェントを中断しますか？'],
+  'Interrupt {count} reviewed Agent tasks across workspaces. Terminals stay open.':
+      [
+        '將跨工作區中斷 {count} 個已檢閱的代理工作。終端機會保持開啟。',
+        '将跨工作区中断 {count} 个已查看的代理任务。终端将保持打开。',
+        '各ワークスペースの確認済みタスク {count} 件を中断します。ターミナルは開いたままです。',
+      ],
+  'Requests stop on a changed run or an unconfirmed response. No automatic retries.':
+      [
+        '執行狀態變更或回應未確認時會停止送出請求，不會自動重試。',
+        '运行状态变化或响应未确认时会停止发送请求，不会自动重试。',
+        '実行状態が変わるか応答を確認できない場合は送信を停止します。自動再試行はしません。',
+      ],
+  'Interrupt tasks': ['中斷工作', '中断任务', 'タスクを中断'],
+  'Refresh selection': ['重新整理選取項目', '刷新所选项', '選択を更新'],
+  'Mark selected read': ['將所選項目標為已讀', '将所选项标为已读', '選択項目を既読にする'],
+  'Mark unread': ['標為未讀', '标为未读', '未読にする'],
+  'Read & hide': ['標為已讀並隱藏', '标为已读并隐藏', '既読にして隠す'],
+  'Show cards': ['顯示卡片', '显示卡片', 'カードを表示'],
+  'Review interrupts': ['檢閱中斷請求', '查看中断请求', '中断内容を確認'],
+  'Active tasks': ['執行中的工作', '运行中的任务', '実行中のタスク'],
+  'Filter agents and workspaces': [
+    '篩選代理和工作區',
+    '筛选代理和工作区',
+    'エージェントとワークスペースを絞り込む',
+  ],
+  'Clear agent filter': ['清除代理篩選條件', '清除代理筛选条件', '絞り込みを解除'],
+  '{count} eligible · {selected} selected': [
+    '符合 {count} 項 · 已選 {selected} 項',
+    '符合 {count} 项 · 已选 {selected} 项',
+    '対象 {count} 件 · 選択中 {selected} 件',
+  ],
+  '{count} outside filter': [
+    '篩選範圍外有 {count} 項',
+    '筛选范围外有 {count} 项',
+    '絞り込み対象外 {count} 件',
+  ],
+  '{count} changed selections': [
+    '已選項目中有 {count} 項變更',
+    '所选项中有 {count} 项变化',
+    '変更された選択項目 {count} 件',
+  ],
+  'Maximum {count} selected': [
+    '最多可選 {count} 項',
+    '最多可选 {count} 项',
+    '最大 {count} 件まで選択可能',
+  ],
+  '{count} / {total} acknowledged': [
+    '已確認 {count} / {total}',
+    '已确认 {count} / {total}',
+    '確認済み {count} / {total}',
+  ],
+  'Could not load agents. Refresh to retry.': [
+    '無法載入代理。請重新整理以重試。',
+    '无法加载代理。请刷新重试。',
+    'エージェントを読み込めません。更新して再試行してください。',
+  ],
+  'Loading agents…': ['正在載入代理…', '正在加载代理…', 'エージェントを読み込み中…'],
+  'No eligible agents match': ['沒有符合條件的代理', '没有符合条件的代理', '条件に合うエージェントはありません'],
+  'Run changed · select again': [
+    '執行狀態已變更 · 請重新選取',
+    '运行状态已变化 · 请重新选择',
+    '実行状態が変わりました · 再選択してください',
+  ],
+  'Selection changed. Clear or reselect the current runs.': [
+    '選取項目已變更。請清除或重新選取目前的工作。',
+    '所选项已变化。请清除或重新选择当前任务。',
+    '選択内容が変わりました。解除するか現在のタスクを選び直してください。',
+  ],
+  'Updated {count} of {total} completions locally.': [
+    '已在本機更新 {total} 筆完成紀錄中的 {count} 筆。',
+    '已在本地更新 {total} 条完成记录中的 {count} 条。',
+    '完了記録 {total} 件中 {count} 件をローカルで更新しました。',
+  ],
+  'Updated {count} of {total} completions locally. Changed runs were skipped.':
+      [
+        '已在本機更新 {total} 筆完成紀錄中的 {count} 筆，略過已變更的工作。',
+        '已在本地更新 {total} 条完成记录中的 {count} 条，跳过已变化的任务。',
+        '完了記録 {total} 件中 {count} 件をローカルで更新し、変更されたタスクをスキップしました。',
+      ],
+  'Interrupt acknowledged for {count} tasks. Waiting for Agent status.': [
+    '已確認 {count} 個工作的中斷請求，正在等待代理狀態。',
+    '已确认 {count} 个任务的中断请求，正在等待代理状态。',
+    '{count} 件の中断要求を確認しました。エージェントの状態を待っています。',
+  ],
+  'Interrupt acknowledged for {count} of {total}. Last request unconfirmed. Refresh before another attempt.':
+      [
+        '已確認 {total} 筆中的 {count} 筆中斷請求。最後一筆尚未確認，請重新整理後再試。',
+        '已确认 {total} 条中的 {count} 条中断请求。最后一条尚未确认，请刷新后重试。',
+        '中断要求 {total} 件中 {count} 件を確認しました。最後の要求は未確認です。更新して再試行してください。',
+      ],
+  'Interrupt acknowledged for {count} of {total}. Run changed or connection unavailable. Refresh before another attempt.':
+      [
+        '已確認 {total} 筆中的 {count} 筆中斷請求。工作已變更或連線無法使用，請重新整理後再試。',
+        '已确认 {total} 条中的 {count} 条中断请求。任务已变化或连接不可用，请刷新后重试。',
+        '中断要求 {total} 件中 {count} 件を確認しました。タスクが変わったか接続できません。更新して再試行してください。',
+      ],
+  'Could not verify the native session and authorization. Refresh to check again.':
+      [
+        '無法驗證原生工作階段及授權。請重新整理再檢查。',
+        '无法验证原生会话和授权。请刷新后再检查。',
+        'ネイティブセッションと権限を確認できません。更新して再確認してください。',
+      ],
+  'Resume exact session': ['恢復原工作階段', '恢复原会话', '元のセッションを再開'],
+  'Retry exact resume': ['重試恢復原工作階段', '重试恢复原会话', '元のセッションの再開を再試行'],
+  'Start the original {provider} conversation using its Host-verified {account}? Confirm the configured CLI account is correct. No new prompt will be sent.':
+      [
+        '要以主機驗證的 {account} 恢復原本的 {provider} 對話嗎？請確認 CLI 設定的帳號正確。系統不會送出新提示詞。',
+        '要使用主机验证的 {account} 恢复原来的 {provider} 对话吗？请确认 CLI 配置的账号正确。系统不会发送新提示词。',
+        'ホストで確認済みの {account} で元の {provider} の会話を再開しますか？CLI のアカウント設定を確認してください。新しいプロンプトは送信されません。',
+      ],
+  'Too many unconfirmed resumes. Locate earlier requests first.': [
+    '未確認的復原請求過多。請先查找先前的請求。',
+    '未确认的恢复请求过多。请先查找之前的请求。',
+    '未確認の再開要求が多すぎます。先に以前の要求を確認してください。',
+  ],
+  'Exact saved Session confirmed. No new prompt was sent.': [
+    '已確認原先儲存的工作階段，未送出新提示詞。',
+    '已确认原先保存的会话，未发送新提示词。',
+    '保存された元のセッションを確認しました。新しいプロンプトは送信していません。',
+  ],
+  'Resume not confirmed. Locate the existing Tab before retrying the same request.':
+      [
+        '尚未確認復原結果。請先尋找現有分頁，再重試同一請求。',
+        '尚未确认恢复结果。请先查找现有标签页，再重试同一请求。',
+        '再開を確認できません。既存のタブを探してから同じ要求を再試行してください。',
+      ],
+  'Session recovery': ['工作階段復原', '会话恢复', 'セッションの復旧'],
+  'Locate existing Tab': ['尋找現有分頁', '查找现有标签页', '既存のタブを検索'],
+  'Existing verified Tab found. No additional Agent needs to be started.': [
+    '已找到驗證過的現有分頁，無須另啟代理。',
+    '已找到验证过的现有标签页，无需另启代理。',
+    '確認済みのタブが見つかりました。追加のエージェントを起動する必要はありません。',
+  ],
+  'Tab: {id}': ['分頁：{id}', '标签页：{id}', 'タブ：{id}'],
+  'Find existing Tab': ['尋找現有分頁', '查找现有标签页', '既存のタブを探す'],
+  'No verified existing Tab found.': [
+    '找不到已驗證的現有分頁。',
+    '找不到已验证的现有标签页。',
+    '確認済みのタブが見つかりません。',
+  ],
+  'Resume is unavailable for the current Host connection.': [
+    '目前的主機連線無法恢復工作階段。',
+    '当前主机连接无法恢复会话。',
+    '現在のホスト接続では再開できません。',
+  ],
+  'Select matching Profile': ['選取相符的設定檔', '选择匹配的配置文件', '一致するプロファイルを選択'],
+  'No matching Claude/Codex Profile configured.': [
+    '尚未設定相符的 Claude/Codex 設定檔。',
+    '尚未设置匹配的 Claude/Codex 配置文件。',
+    '一致する Claude/Codex プロファイルが設定されていません。',
+  ],
+  'Retry same resume': ['重試同一復原請求', '重试同一恢复请求', '同じ再開要求を再試行'],
+  'History access unavailable. Check the Host connection.': [
+    '無法存取歷史紀錄。請檢查主機連線。',
+    '无法访问历史记录。请检查主机连接。',
+    '履歴にアクセスできません。ホスト接続を確認してください。',
+  ],
 };

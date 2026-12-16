@@ -485,26 +485,34 @@ void main() {
     'unconfirmed resume survives route exit and reentry with the same mutation',
     (tester) async {
       final client = _HistoryClient()..failFirst = true;
+      final locale = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(locale.dispose);
       addTearDown(client.dispose);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             workspaceClientProvider('host').overrideWith((_) async => client),
           ],
-          child: MaterialApp(
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: Center(
-                  child: FilledButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => MobileAgentHistoryRecoveryScreen(
-                          hostId: 'host',
-                          source: client.source,
+          child: ValueListenableBuilder<Locale>(
+            valueListenable: locale,
+            builder: (_, value, _) => MaterialApp(
+              locale: value,
+              supportedLocales: mobileSupportedLocales,
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: Center(
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => MobileAgentHistoryRecoveryScreen(
+                            hostId: 'host',
+                            source: client.source,
+                          ),
                         ),
                       ),
+                      child: const Text('Open recovery'),
                     ),
-                    child: const Text('Open recovery'),
                   ),
                 ),
               ),
@@ -518,10 +526,23 @@ void main() {
       await _tap(tester, find.text('Resume'));
       expect(client.resumeRequests, hasLength(1));
       expect(find.textContaining('Resume not confirmed.'), findsOneWidget);
+      locale.value = const Locale('ja', 'JP');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('再開を確認できません。'), findsOneWidget);
+      expect(find.text('同じ再開要求を再試行'), findsNothing);
+      expect(client.resumeRequests, hasLength(1));
+      locale.value = const Locale('en');
+      await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
       await _tap(tester, find.text('Open recovery'));
       expect(find.text('Retry same resume'), findsOneWidget);
+      locale.value = const Locale('ja', 'JP');
+      await tester.pumpAndSettle();
+      expect(find.text('同じ再開要求を再試行'), findsOneWidget);
+      expect(client.resumeRequests, hasLength(1));
+      locale.value = const Locale('en');
+      await tester.pumpAndSettle();
       await _tap(tester, find.text('Retry same resume'));
       await _tap(tester, find.text('Retry'));
       expect(client.resumeRequests, hasLength(2));

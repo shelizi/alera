@@ -1,3 +1,6 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
@@ -120,7 +123,13 @@ Future<DashboardInterruptBatchReceipt> _interrupt(_Client client) =>
       stillCurrent: () => client.connection,
     );
 
-Future<void> _mount(WidgetTester tester, _Client client) async {
+Future<void> _mount(
+  WidgetTester tester,
+  _Client client, [
+  ValueNotifier<Locale>? language,
+]) async {
+  final locale = language ?? ValueNotifier<Locale>(const Locale('en'));
+  if (language == null) addTearDown(locale.dispose);
   tester.view.physicalSize = const Size(320, 740);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -133,13 +142,19 @@ Future<void> _mount(WidgetTester tester, _Client client) async {
         terminalClientProvider('host-1').overrideWith((_) async => client),
         workspaceClientProvider('host-1').overrideWith((_) async => client),
       ],
-      child: MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(1.25)),
-          child: child!,
+      child: ValueListenableBuilder<Locale>(
+        valueListenable: locale,
+        builder: (_, value, _) => MaterialApp(
+          locale: value,
+          supportedLocales: mobileSupportedLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.25)),
+            child: child!,
+          ),
+          home: const MobileAgentDashboardScreen(hostId: 'host-1'),
         ),
-        home: const MobileAgentDashboardScreen(hostId: 'host-1'),
       ),
     ),
   );
@@ -289,7 +304,9 @@ void main() {
     (tester) async {
       final client = _Client()
         ..statuses = [_agent('a', 'w1', 'done'), _agent('b', 'w2', 'done')];
-      await _mount(tester, client);
+      final language = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(language.dispose);
+      await _mount(tester, client, language);
       await _tap(tester, find.byTooltip('Manage agents'));
       expect(find.text('2 eligible · 0 selected'), findsOneWidget);
       await _tap(tester, find.text('Select visible'));
@@ -305,6 +322,12 @@ void main() {
       expect(find.text('1 outside filter'), findsOneWidget);
       expect(tester.takeException(), isNull);
       tester.view.resetViewInsets();
+      language.value = const Locale('zh', 'TW');
+      await _settle(tester);
+      expect(find.text('符合 1 項 · 已選 2 項'), findsOneWidget);
+      expect(find.text('篩選範圍外有 1 項'), findsOneWidget);
+      language.value = const Locale('en');
+      await _settle(tester);
       await _settle(tester);
       await _tap(tester, find.text('Read & hide'));
       expect(find.text('Updated 2 of 2 completions locally.'), findsOneWidget);

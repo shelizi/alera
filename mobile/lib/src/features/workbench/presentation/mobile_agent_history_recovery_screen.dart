@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
@@ -139,11 +140,22 @@ class _MobileAgentHistoryRecoveryScreenState
     _confirming = true;
     final approved = await showDialog<bool>(
       context: context,
-      builder: (_) => AleraConfirmDialog(
-        title: pending == null ? 'Resume exact session' : 'Retry exact resume',
-        message:
-            'Start the original ${widget.source.provider} conversation using its Host-verified ${widget.source.accountLabel}? Confirm the configured CLI account is correct. No new prompt will be sent.',
-        confirmLabel: pending == null ? 'Resume' : 'Retry',
+      builder: (context) => AleraConfirmDialog(
+        cancelLabel: mobileText(context, 'Cancel'),
+        title: pending == null
+            ? mobileText(context, 'Resume exact session')
+            : mobileText(context, 'Retry exact resume'),
+        message: mobileText(
+          context,
+          'Start the original {provider} conversation using its Host-verified {account}? Confirm the configured CLI account is correct. No new prompt will be sent.',
+          {
+            'provider': widget.source.provider,
+            'account': widget.source.accountLabel,
+          },
+        ),
+        confirmLabel: pending == null
+            ? mobileText(context, 'Resume')
+            : mobileText(context, 'Retry'),
       ),
     );
     _confirming = false;
@@ -248,10 +260,10 @@ class _MobileAgentHistoryRecoveryScreenState
       canPop: !_busy,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Session recovery'),
+          title: const MobileText('Session recovery'),
           actions: [
             IconButton(
-              tooltip: 'Locate existing Tab',
+              tooltip: mobileText(context, 'Locate existing Tab'),
               onPressed: _busy ? null : _refresh,
               icon: const Icon(Icons.refresh),
             ),
@@ -268,33 +280,35 @@ class _MobileAgentHistoryRecoveryScreenState
               if (_notice != null)
                 Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text(_notice!),
+                  child: MobileText(_notice!),
                 ),
               if (connected &&
                   access != null &&
                   access.usable &&
                   location?.found == true) ...[
-                const Text(
+                const MobileText(
                   'Existing verified Tab found. No additional Agent needs to be started.',
                 ),
                 if (location?.title != null) Text(location!.title!),
-                SelectableText('Tab: ${location!.tabId}'),
+                SelectableText(
+                  mobileText(context, 'Tab: {id}', {'id': location!.tabId}),
+                ),
                 FilledButton(
                   onPressed: _busy ? null : _findTab,
-                  child: const Text('Find existing Tab'),
+                  child: const MobileText('Find existing Tab'),
                 ),
               ],
               if (connected && location?.found == false) ...[
-                const Text('No verified existing Tab found.'),
+                const MobileText('No verified existing Tab found.'),
                 if (!allowed)
-                  const Text(
+                  const MobileText(
                     'Resume is unavailable for the current Host connection.',
                   ),
                 if (allowed && _pending == null) ...[
                   AleraDropdownField<String>(
                     value: _profileId,
-                    labelText: 'Agent Profile',
-                    hintText: 'Select matching Profile',
+                    labelText: mobileText(context, 'Agent Profile'),
+                    hintText: mobileText(context, 'Select matching Profile'),
                     entries: [
                       for (final profile in _profiles)
                         AleraDropdownFieldEntry(
@@ -306,7 +320,9 @@ class _MobileAgentHistoryRecoveryScreenState
                     onChanged: (value) => setState(() => _profileId = value),
                   ),
                   if (_profiles.isEmpty)
-                    const Text('No matching Claude/Codex Profile configured.'),
+                    const MobileText(
+                      'No matching Claude/Codex Profile configured.',
+                    ),
                 ],
                 if (allowed)
                   FilledButton(
@@ -315,13 +331,13 @@ class _MobileAgentHistoryRecoveryScreenState
                         : _resume,
                     child: Text(
                       _pending == null
-                          ? 'Resume exact session'
-                          : 'Retry same resume',
+                          ? mobileText(context, 'Resume exact session')
+                          : mobileText(context, 'Retry same resume'),
                     ),
                   ),
               ],
               if (access != null && (!access.usable || !connected))
-                const Text(
+                const MobileText(
                   'History access unavailable. Check the Host connection.',
                 ),
             ],

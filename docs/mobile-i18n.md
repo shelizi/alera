@@ -47,4 +47,11 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Keep recognition locale, user/provider/model identifiers, credentials, configuration values and diagnostic payloads unchanged. Locale-switch tests preserve the unsaved terminal display draft and the selected speech recognition locale without saving settings.
 - Catalog now contains 1486 source templates (216 added). Literal-call checks cover 18 more presentation files. Selected regression: 79 passed, 1 skipped, 0 failed; targeted Dart analysis: 23 files, no issues. Fixed an existing quota navigation test by scrolling its target into view before tapping.
 
-Remaining migration: Agent recovery/batch, specialized Git/editor/file workflows and remaining dialogs, tooltips, dynamic/provider-specific labels and raw error/status details. Device acceptance and broader translation inventory remain necessary before claiming complete localization.
+## Seventh slice: Agent batch management and session recovery
+
+- Localized selection counts, filter hints, completion feedback, interrupt review and receipts, verified tab lookup, profile selection and recovery notices. Host identifiers, account labels and request payloads remain unchanged.
+- At 320 logical pixels with 1.25 text scaling, switching to Traditional Chinese preserves filtered selections. Switching to Japanese after an unconfirmed resume keeps retry unavailable until lookup. Reopening recovery and switching languages preserves the pending mutation ID without issuing another request.
+- Added 46 templates for a total of 1532. Targeted analysis passed for six Dart files. All 40 tests across five suites passed.
+- A preliminary scan for literal Text, tooltip, hintText and labelText values flagged 60 workbench files. This is a review list and may include intentional identifiers or miss dynamic strings.
+
+Remaining migration includes specialized Git, editor and file workflows, dialogs, tooltips and provider-specific status messages. Device acceptance and broader translation review remain pending.
