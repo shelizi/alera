@@ -79,6 +79,8 @@ mod maintenance_history;
 mod supervisor;
 #[path = "private_supervisor_profile.rs"]
 mod supervisor_profile;
+#[path = "private_supervisor_recovery.rs"]
+mod supervisor_recovery;
 use storage::PrivateStore;
 
 const HELP: &str = "alera-cloud private init
@@ -100,6 +102,8 @@ alera-cloud private supervisor-status
 alera-cloud private supervisor-restart <generation-uuid> confirm-restart
 alera-cloud private supervisor-maintain <generation-uuid> <job-uuid> confirm-offline-backed-up
 alera-cloud private supervisor-switch <generation-uuid> <job-uuid> confirm-cutover-backed-up
+alera-cloud private supervisor-recover-active <generation-uuid> <active-job-uuid> confirm-reviewed-target
+alera-cloud private supervisor-rollback <generation-uuid> <active-job-uuid> confirm-unopened-isolated
 alera-cloud private supervisor-acknowledge <generation-uuid> confirm-reviewed
 alera-cloud private account-add <email> <google|github> <provider-subject>
 alera-cloud private local-account-add <email> (password from stdin)
@@ -530,7 +534,15 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
             println!("{}",serde_json::to_string_pretty(&supervisor::acknowledge(account_id(generation)?)?)?);
             return Ok(());
         }
-        [command,..] if matches!(*command,"supervise"|"supervisor-status"|"supervisor-restart"|"supervisor-maintain"|"supervisor-switch"|"supervisor-acknowledge") => {
+        ["supervisor-recover-active",generation,target,"confirm-reviewed-target"] => {
+            println!("{}",serde_json::to_string_pretty(&supervisor::recover(account_id(generation)?,account_id(target)?,false).await?)?);
+            return Ok(());
+        }
+        ["supervisor-rollback",generation,target,"confirm-unopened-isolated"] => {
+            println!("{}",serde_json::to_string_pretty(&supervisor::recover(account_id(generation)?,account_id(target)?,true).await?)?);
+            return Ok(());
+        }
+        [command,..] if matches!(*command,"supervise"|"supervisor-status"|"supervisor-restart"|"supervisor-maintain"|"supervisor-switch"|"supervisor-acknowledge"|"supervisor-recover-active"|"supervisor-rollback") => {
             bail!("invalid supervisor command or confirmation; see private help");
         }
         _=>{}

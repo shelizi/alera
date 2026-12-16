@@ -13,14 +13,15 @@ services:
         bind:
           create_host_path: false
   web-admin:
-    environment:
+    environment: &admin-postgres-environment
       DATABASE_DRIVER: postgres
       ALERA_SQLITE_PATH: ""
       DATABASE_URL_FILE: /run/secrets/alera-db/postgres-url
       ALERA_SQLITE_BACKUP_DIR: ""
       ALERA_WEB_ADMIN_TARGET_POSTGRES_URL_FILE: ""
       ALERA_WEB_ADMIN_TARGET_SQLITE_PATH: "${ALERA_WEB_ADMIN_TARGET_SQLITE_PATH:-}"
-    volumes:
+      ALERA_WEB_ADMIN_RESTORE_POSTGRES_URL_FILE: "${ALERA_WEB_ADMIN_RESTORE_POSTGRES_URL_FILE:-}"
+    volumes: &admin-postgres-volumes
       - private-db:/var/lib/alera-cloud:ro
       - type: bind
         source: ./private-secrets/postgres-url
@@ -28,3 +29,6 @@ services:
         read_only: true
         bind:
           create_host_path: false
+  maintenance:
+    environment: *admin-postgres-environment
+    volumes: *admin-postgres-volumes

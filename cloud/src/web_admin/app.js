@@ -313,6 +313,9 @@ function renderMaintenance(data, database, backups) {
     const phases={starting:'啟動中',running:'服務運行中',stopping:'停止中',executing:'執行維護中',held:'維護完成，保持停機',stopped:'已停止',needsReview:'須人工核對'};
     p.append(details([['原生服務監督器',phases[supervisor.state.phase]||supervisor.state.phase],['監督器世代',supervisor.state.generation],['最後心跳',stamp(supervisor.state.heartbeat)],['等待操作',supervisor.requestPending]]));
     if(supervisor.activeProfile)p.append(details([['已保存啟用資料庫',driverName(supervisor.activeProfile.driver)],['切換任務 ID',supervisor.activeProfile.jobId],['新服務健康驗證',supervisor.running?'已通過':'尚未確認']]));
+    if(supervisor.recovery?.available){
+      p.append(details([['切換開放狀態',supervisor.recovery.phase==='exposed'?'已進入啟動階段，不可直接回滾':'尚未開放或等待復原'],['上一個資料庫',driverName(supervisor.recovery.previousProfile?.driver)],['未開放前回滾資格',supervisor.recovery.rollbackAllowed?'可於離線核對後執行':'不可直接回滾']]));
+    }
     if(supervisor.running&&!supervisor.requestPending){
       p.append(el('p','重新啟動會中斷現有連線，並使管理員需要重新登入；不會切換資料庫。','muted'));
       p.append(actionForm('重新啟動 Relay 與 Web Admin','RESTART','maintenance/restart','重啟請求已接受；服務恢復後請重新登入。',()=>()=>({generation:supervisor.state.generation}),false));

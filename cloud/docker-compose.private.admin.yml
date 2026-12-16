@@ -69,7 +69,7 @@ services:
     stop_grace_period: 20s
     mem_limit: 256m
     pids_limit: 64
-    environment:
+    environment: &admin-cli-environment
       <<: *admin-settings
       ALERA_DEPLOYMENT_MODE: private
       DATABASE_DRIVER: sqlite
@@ -82,7 +82,7 @@ services:
       ALERA_WEB_ADMIN_TARGET_POSTGRES_URL_FILE: "${ALERA_WEB_ADMIN_TARGET_POSTGRES_URL_FILE:-}"
       TOKIO_WORKER_THREADS: "2"
       RUST_LOG: alera_cloud=info
-    volumes:
+    volumes: &admin-cli-volumes
       - private-db:/var/lib/alera-cloud
       - type: bind
         source: ./private-admin-state
@@ -120,6 +120,26 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # Explicit one-shot operator commands work with cloud and web-admin stopped.
+  # No shared service namespace, dependencies, published ports or listener.
+  maintenance:
+    profiles: ["maintenance"]
+    image: alera-cloud-private:local
+    pull_policy: never
+    command: ["private", "maintenance-job-status"]
+    user: "65532:65532"
+    init: true
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    mem_limit: 512m
+    pids_limit: 64
+    environment: *admin-cli-environment
+    volumes: *admin-cli-volumes
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
 
   admin-proxy:
     image: alera-cloud-private-proxy:local

@@ -587,8 +587,22 @@ Opt in with `ALERA_PRIVATE_MAINTENANCE_FENCE=1` for all participating private
 Relay, Web Admin and CLI processes, using the same local filesystem directory
 `ALERA_WEB_ADMIN_STATE_DIR` and the same lock inode. Stop older processes before
 enabling this feature. Run `alera-cloud private maintenance-init` once from an
-operator process with writable access to that directory (for Compose, use the
-web-admin service with `run --rm --no-deps` and command `private maintenance-init`).
+operator process with writable access to that directory. For Compose, use the
+explicit one-shot `maintenance` service (defined by the Web Admin overlay),
+not `web-admin`, whose network namespace depends on the running Cloud service.
+Use the same complete `--env-file` and `-f` selection as your deployment:
+
+```sh
+# SQLite example; append the selected HTTPS/PostgreSQL/backup overlays as needed.
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private.admin.yml run --rm --no-deps maintenance private maintenance-init
+```
+
+The helper is an opt-in Compose profile, uses the exact Web Admin image,
+database configuration and input mounts, and has writable protected state.
+It publishes no ports, starts no dependencies, uses its own normal project
+network and exits after the explicit CLI command. Keep the helper on the same
+database-reachable network if customizing the deployment. It does not require
+the Cloud or Web Admin container to exist or be running.
 This creates `maintenance.lock` without replacing an existing inode. Relay only
 needs read access to the lock. Missing or invalid lock state prevents participating
 processes from opening the database. Do not remove, replace, copy over or
@@ -630,13 +644,21 @@ submitting another job. A crash between archive and replacement is idempotent.
 
 Before execution, stop both services and all other database writers, confirm
 the configured source and distinct empty destination, back up both databases
-and deployment settings (PostgreSQL backup remains operator-managed), and use
+and deployment settings (independent operator backup confirmation remains
+required even when scheduled backups are configured), and use
 the same environment and mounted paths as Web Admin:
 
 ```sh
 alera-cloud private maintenance-job-status
 alera-cloud private maintenance-run <job-uuid> confirm-offline-backed-up
 ```
+
+For separate Compose services, stop the gateways, Web Admin and Cloud first
+(do not remove volumes). With the same full Compose file selection, run
+`docker compose ... run --rm --no-deps maintenance private maintenance-status`,
+`docker compose ... run --rm --no-deps maintenance private maintenance-job-status`,
+and the explicitly confirmed `private maintenance-run` or `private maintenance-review`
+command. Never start the live services merely to access an offline executor.
 
 The runner takes the exclusive maintenance fence and a single-job lock before
 opening databases, validates the stored configuration binding and persists
@@ -775,21 +797,78 @@ and acknowledgement workflow before restarting. The cooperative fence is
 required for every participant and does not block external writers or old
 versions. This command remains native-host-only, not Docker orchestration.
 
+#### Reviewed recovery and pre-exposure rollback
+
+Each new automatic cutover persists a protected recovery record in its
+activation directory before publishing the active profile. The record stores
+only the previous credential-free locator and target job ID. At first cutover,
+the supervisor captures a reversible baseline using the original SQLite path
+or supported PostgreSQL URL-file locator, with its own diagnostics directory.
+If the original PostgreSQL connection cannot be represented safely, no
+rollback eligibility is recorded. Old diagnostics, backups and databases
+remain intact. Profiles created by older releases without this record are
+not eligible for the new rollback command.
+
+Inspect `private supervisor-status` for the active profile, recovery phase,
+previous profile and generation. Before the first child can open the new
+target, the supervisor persists an irreversible `exposed` marker under the
+exclusive fence. Even a failed child launch is treated as possible exposure.
+While the record is `pending`, ordinary private database commands are blocked.
+Only the supervisor can release the target. A missing or malformed recovery
+record is not evidence that a target was never opened.
+
+After independently verifying the source and excluding every external writer,
+an offline operator may explicitly restore the previous profile only while
+the target is still provably unexposed:
+
+```sh
+alera-cloud private supervisor-rollback <generation-uuid> <active-job-uuid> confirm-unopened-isolated
+```
+
+This checks supervisor ownership, the exclusive fence, current generation,
+active job ID and terminal maintenance state; it validates the previous
+database inventory and records rollback intent before atomically restoring its
+locator. Neither database is overwritten or deleted. Services remain stopped
+until the operator starts `private supervise`. An interrupted rollback requires
+review of the actual active locator; never edit the recovery record to force
+eligibility. Reverting after `exposed` is forbidden, even if startup failed.
+
+To retain the selected target after resolving the underlying problem, use:
+
+```sh
+alera-cloud private supervisor-recover-active <generation-uuid> <active-job-uuid> confirm-reviewed-target
+alera-cloud private supervise
+```
+
+Recovery checks the active database inventory without changing the locator or
+replaying maintenance; the next startup still performs its normal health
+checks. Review an interrupted maintenance job separately before recovery.
+If the target may have accepted writes, reconcile any divergent databases
+offline rather than using a rollback. This guarantee applies only to current
+cooperating private binaries using the same protected state directory and
+fence. It cannot prove that unrelated database clients have not written.
+
 Reproduce native supervisor integration with a disposable SQLite fixture:
 
 ```sh
 python tool/testing/private_supervisor_smoke.py /path/to/alera-cloud
 python tool/testing/private_supervisor_switch_smoke.py /path/to/alera-cloud
+python tool/testing/private_supervisor_recovery_smoke.py /path/to/alera-cloud
 ```
 
 Linux Compose must be validated with `docker compose ... config` on the
-deployment host. On Windows WSLC, which lacks Compose and full rootfs/security
+deployment host. The fixture-only config smoke checks the actual merged models
+for eight deployment combinations with the official Compose CLI; WSLC can run
+it using a cached `docker:27-cli` image without a Docker socket. On Windows WSLC,
+which lacks a Compose daemon and full rootfs/security
 flags, run the equivalent isolated container acceptance using freshly built
 images:
 
 ```sh
 python tool/testing/private_web_admin_container_smoke.py <cloud-image> <proxy-image>
 python tool/testing/private_web_admin_container_smoke.py <cloud-image> <proxy-image> --postgres
+python tool/testing/private_offline_container_smoke.py <cloud-image> <proxy-image>
+python tool/testing/private_compose_config_smoke.py
 ```
 
 This uses a temporary CA, separate named volumes, random loopback ports, real
@@ -1227,9 +1306,12 @@ to the same simple password-authenticated connection options as logical backups.
 
 Enable the cooperative maintenance fence, configure the PostgreSQL backup
 repository and tools, and provide the target URL file to both the Web Admin and
-the local executor (or the native supervisor parent). For a Compose installation
-also mount this separately provisioned file read-only and set the corresponding
-environment variable in the relevant services and offline executor. The Web
+the local executor (or the native supervisor parent). For a Compose installation,
+the PostgreSQL Admin overlay passes the same configured URL-file path to both
+the Web Admin and the one-shot maintenance helper. For example, place the
+protected target file in `private-admin-secrets/restore-postgres-url` and set
+`ALERA_WEB_ADMIN_RESTORE_POSTGRES_URL_FILE=/run/secrets/alera-admin/restore-postgres-url`.
+The existing admin secret directory is mounted read-only. The Web
 Admin Database page exposes a restore request only when configured. Queue a
 specific verified archive by ID; the operator must still confirm independent
 backups before authorizing the task. The selected archive checksum, source
@@ -1265,7 +1347,35 @@ Reproduce the real isolated HTTPS backup, retention and restore test:
 python tool/testing/private_postgres_backup_container_smoke.py <cloud-image> <proxy-image>
 python tool/testing/private_postgres_restore_container_smoke.py <cloud-image> <proxy-image>
 python tool/testing/private_postgres_restore_container_smoke.py <cloud-image> <proxy-image> --failure
+python tool/testing/private_postgres_recovery_container_smoke.py <cloud-image> <proxy-image>
 ```
+
+#### Native Windows PostgreSQL acceptance
+
+Use trusted Windows `pg_dump.exe` and `pg_restore.exe` from a PostgreSQL
+client installation or a verified PostgreSQL Windows binary archive, at least
+as new as the PostgreSQL server. The PostgreSQL Windows download page links to
+EDB's standalone binary archives; verify the published SHA-256 before
+extracting or executing them. Keep the executables and their required DLLs
+together in a protected directory; point `ALERA_POSTGRES_BACKUP_BIN_DIR` at
+that directory. No global PATH change or local PostgreSQL server installation
+is necessary.
+
+With an isolated `postgres:17-alpine` image available through Docker or WSLC,
+run the native Windows acceptance from the repository root:
+
+```powershell
+python tool/testing/private_postgres_native_smoke.py <alera-cloud.exe> <postgres-bin-dir>
+```
+
+The test uses a disposable loopback PostgreSQL container and randomly generated
+credentials, not an existing database. It exercises scheduled/manual archives,
+password-file escaping, full archive decoding, retention, checksum rejection,
+transactional restoration into an independent blank database, authorization
+sanitization, source recovery backup, native Supervisor cutover and restart,
+and reviewed recovery after parent-process failure without losing new target writes.
+It removes its own container and temporary fixture data. The caller supplies
+and manages the trusted client tools separately.
 
 ### Offline volume archive
 

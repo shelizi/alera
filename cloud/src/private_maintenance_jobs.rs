@@ -262,7 +262,7 @@ impl Queue {
                     url,
                 )?,
             };
-            Some(Profile::prepare(&self.root, id, locator)?)
+            Some(Profile::prepare(&self.root, id, locator)?.with_recovery())
         } else {
             None
         };
@@ -271,6 +271,11 @@ impl Queue {
             let mut report = self.execute(&plan, &mut job, &output).await?;
             if let Some(profile) = &profile {
                 profile.verify(&self.root, &report).await?;
+                let previous = match Profile::load(&self.root)? {
+                    Some(previous) => Some(previous),
+                    None => Profile::capture_baseline(&self.root, driver)?,
+                };
+                super::supervisor_recovery::arm(&self.root, profile, previous)?;
                 report["activationRequested"] = json!(true);
             }
             job.report = Some(report);

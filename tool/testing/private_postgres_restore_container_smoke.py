@@ -155,13 +155,17 @@ def smoke(f):
             report=json.loads(f.cli_one("maintenance-job-status").stdout)["job"]
             require(state["state"]["phase"]=="needsReview","post-publication failure did not hold")
             require(state["activeProfile"]["jobId"]==job["id"] and report["stage"]=="prepared","failed startup reverted activation profile")
+            require(state["recovery"]["phase"]=="exposed" and not state["recovery"]["rollbackAllowed"],"failed child startup incorrectly permits rollback")
+            generation=state["state"]["generation"]
+            require(f.cli_one("supervisor-rollback",generation,job["id"],"confirm-unopened-isolated",check=False).returncode!=0,"post-exposure rollback accepted")
+            require(f.cli_one("supervisor-recover-active",generation,job["id"],"confirm-reviewed-target",check=False).returncode!=0,"empty candidate incorrectly approved for recovery")
             require(report["sourceBackupCreated"],"independent source backup absent")
             require(f.sql("alera_admin_qa","SELECT count(*) FROM alera_private.accounts")=="1","failure changed source")
             require(f.sql("alera_restore_qa","SELECT count(*) FROM alera_private.accounts")=="0","empty candidate restored incorrectly")
             require(f.cli_one("accounts",check=False).returncode!=0,"stale source CLI accepted after activation")
             require(f.cli_one("supervise",check=False).returncode!=0,"failed deployment automatically reopened")
             require(json.loads(f.cli_one("maintenance-status").stdout)["offlineAvailable"],"failure left managed processes running")
-            passed("actual failed startup after profile publication; retained target locator, source unchanged, both services held offline")
+            passed("actual failed startup after profile publication; rollback denied, target locator retained, both services held offline")
         else:
             def switched():
                 r=f.cli("supervisor-status",check=False)
@@ -171,6 +175,7 @@ def smoke(f):
             poll(switched,"PostgreSQL restore automatic cutover failed",seconds=100)
             browser_login(page,f)
             state=api(page,"maintenance")
+            require(state["supervisor"]["recovery"]["phase"]=="exposed" and not state["supervisor"]["recovery"]["rollbackAllowed"],"healthy cutover missing irreversible exposure marker")
             report=state["job"]["report"]
             require(state["job"]["sourceBackupCreated"] and report["postgresRestore"]["restoreExecutionVerified"],"restore report incomplete")
             require(len(api(page,"accounts"))==1 and api(page,"accounts")[0]["id"]==f.account,"restored account identity mismatch")

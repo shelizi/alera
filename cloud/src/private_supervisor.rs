@@ -140,9 +140,11 @@ pub(super) fn status() -> anyhow::Result<Value> {
         .as_ref()
         .is_some_and(|r| r.phase == Phase::Running && fresh(r));
     let pending = read::<Request>(&dir.join(REQUEST))?.is_some();
-    let profile = Profile::load(&dir)?.map(|profile| profile.public());
+    let profile = Profile::load(&dir)?;
+    let recovery = super::supervisor_recovery::status(&dir, profile.as_ref())?;
+    let profile = profile.map(|profile| profile.public());
     Ok(
-        json!({"enabled":true,"state":record,"running":active,"requestPending":pending,"automaticCutover":true,"activeProfile":profile}),
+        json!({"enabled":true,"state":record,"running":active,"requestPending":pending,"automaticCutover":true,"activeProfile":profile,"recovery":recovery}),
     )
 }
 pub(super) fn request(generation: Uuid, action: Action) -> anyhow::Result<Value> {
@@ -174,11 +176,64 @@ pub(super) fn acknowledge(generation: Uuid) -> anyhow::Result<Value> {
     );
     // Only an offline operator may acknowledge an interrupted or held run.
     ensure!(record.phase != Phase::Stopped, "supervisor already stopped");
+    if let Some(profile) = Profile::load(&dir)? {
+        super::supervisor_recovery::require_exposed(&dir, &profile)?;
+    }
     if read::<Request>(&dir.join(REQUEST))?.is_some() {
         fs::remove_file(dir.join(REQUEST))?;
     }
     save(&dir, &mut record, Phase::Stopped)?;
     Ok(json!({"acknowledged":true,"generation":generation,"manualDatabaseReviewRequired":true}))
+}
+pub(super) async fn recover(
+    generation: Uuid,
+    target_id: Uuid,
+    rollback: bool,
+) -> anyhow::Result<Value> {
+    let dir = root()?;
+    let _lock = lock(&dir)?;
+    let _fence = offline_fence::acquire(true)?.context("maintenance fence required")?;
+    let mut record: Record = read(&dir.join(STATE))?.context("no supervisor record")?;
+    ensure!(
+        record.generation == generation && record.phase != Phase::Stopped,
+        "supervisor generation changed or already acknowledged"
+    );
+    ensure!(
+        read::<Request>(&dir.join(REQUEST))?.is_none(),
+        "pending supervisor request requires offline review"
+    );
+    let profile = Profile::load(&dir)?.context("no active profile to recover")?;
+    ensure!(
+        profile.id() == target_id,
+        "active profile changed; inspect current state"
+    );
+    let queue = maintenance_jobs::Queue::from_env()?.context("maintenance fence required")?;
+    let job = queue.status()?;
+    ensure!(
+        job["job"].is_null()
+            || matches!(
+                job["job"]["stage"].as_str(),
+                Some("prepared" | "reviewed" | "cancelled")
+            ),
+        "maintenance job requires separate review"
+    );
+    let report = if rollback {
+        super::supervisor_recovery::rollback(&dir, &profile).await?
+    } else {
+        super::supervisor_recovery::require_retryable(&dir, &profile)?;
+        let inventory = profile.inspect(&dir).await?;
+        ensure!(
+            inventory["rows"]["accounts"]
+                .as_i64()
+                .is_some_and(|n| n > 0),
+            "active candidate has no accounts; requires offline repair"
+        );
+        // Do not release the target here: the next supervisor marks it
+        // exposed only immediately before launching the first child.
+        json!({"reviewedActive":true,"profile":profile.public(),"inventory":inventory["rows"],"servicesStopped":true,"startupHealthPending":true})
+    };
+    save(&dir, &mut record, Phase::Stopped)?;
+    Ok(report)
 }
 pub(super) async fn child_shutdown() {
     let Some(raw) = std::env::var_os(GENERATION) else {
@@ -335,6 +390,10 @@ async fn supervise_inner(
         let profile = Profile::load(dir)?;
         let active_driver = profile.as_ref().map_or(driver, Profile::driver);
         probes.available()?;
+        if let Some(profile) = &profile {
+            let _fence = offline_fence::acquire(true)?.context("maintenance fence required")?;
+            super::supervisor_recovery::expose(dir, profile)?;
+        }
         save(dir, record, Phase::Starting)?;
         let mut children = Children::spawn(record.generation, dir, profile.as_ref())?;
         probes.wait(dir, record, &mut children).await?;

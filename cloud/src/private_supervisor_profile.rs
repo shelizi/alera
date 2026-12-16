@@ -146,15 +146,57 @@ pub(super) struct Profile {
     version: u8,
     job_id: Uuid,
     locator: Locator,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    recovery_required: bool,
 }
 
 impl Profile {
+    pub(super) fn id(&self) -> Uuid {
+        self.job_id
+    }
+    pub(super) fn with_recovery(mut self) -> Self {
+        self.recovery_required = true;
+        self
+    }
+    pub(super) fn recovery_required(&self) -> bool {
+        self.recovery_required
+    }
+    pub(super) async fn inspect(&self, root: &Path) -> anyhow::Result<Value> {
+        self.validate(root)?;
+        self.locator.inventory().await
+    }
+    // First cutover may have no persisted previous profile. Capture a
+    // reversible baseline using a file-backed locator only, without storing
+    // passwords or touching the source's original diagnostics directories.
+    pub(super) fn capture_baseline(
+        root: &Path,
+        driver: DatabaseDriver,
+    ) -> anyhow::Result<Option<Self>> {
+        let locator = match driver {
+            DatabaseDriver::Sqlite => Locator::sqlite(fs::canonicalize(super::database_path()?)?),
+            DatabaseDriver::Postgres => {
+                let Some(file) = optional_value("DATABASE_URL_FILE")? else {
+                    return Ok(None);
+                };
+                let url =
+                    super::configured_secret("DATABASE_URL")?.context("source URL required")?;
+                match Locator::postgres(PathBuf::from(file), &url) {
+                    Ok(locator) => locator,
+                    Err(_) => return Ok(None), // No rollback proof for unsupported source locators.
+                }
+            }
+        };
+        let profile = Self::prepare(root, Uuid::new_v4(), locator)?;
+        profile.validate(root)?;
+        Ok(Some(profile))
+    }
     pub(super) fn prepare(root: &Path, job_id: Uuid, locator: Locator) -> anyhow::Result<Self> {
         ensure!(!job_id.is_nil(), "invalid activation job");
         let profile = Self {
             version: 1,
             job_id,
             locator,
+            recovery_required: false,
         };
         // Pre-create an isolated namespace before any database writes. Never
         // erase or reuse old diagnostics, backups or a failed job directory.
@@ -166,7 +208,7 @@ impl Profile {
         }
         Ok(profile)
     }
-    fn directory(&self, root: &Path) -> PathBuf {
+    pub(super) fn directory(&self, root: &Path) -> PathBuf {
         root.join(format!("activation-{}", self.job_id))
     }
     pub(super) fn driver(&self) -> DatabaseDriver {
@@ -327,6 +369,7 @@ pub(super) fn require_active_environment(
                 "active supervisor profile requires the offline fence"
             );
             profile.require_environment(&root, driver, service)?;
+            super::supervisor_recovery::require_exposed(&root, &profile)?;
         }
     }
     Ok(())
