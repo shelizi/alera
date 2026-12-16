@@ -38,6 +38,7 @@ class _WorkspaceGitCompareScreenState
   static final Logger _logger = Logger('WorkspaceGitCompareScreen');
   late Future<MobileWorkspaceGitComparison> _changes;
   final _search = TextEditingController();
+  final _fileSearch = MobileGitChangedFileSearch();
 
   @override
   void initState() {
@@ -136,81 +137,80 @@ class _WorkspaceGitCompareScreenState
           if (comparison == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          final files = filterMobileGitChangedFiles(
-            comparison.items,
-            _search.text,
-          );
+          final files = _fileSearch.filter(comparison.items, _search.text);
+          final headers = <Widget>[
+            Padding(
+              padding: AleraTokens.contentPadding,
+              child: Text(
+                '${_shortSha(comparison.baseCommit)} → ${_shortSha(comparison.targetCommit)}',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AleraTokens.space12,
+              ),
+              child: AleraSearchField(
+                controller: _search,
+                hintText: 'Search changed files',
+                dense: true,
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            Padding(
+              padding: AleraTokens.contentPadding,
+              child: Text(
+                '${files.length} / ${comparison.items.length} loaded files',
+              ),
+            ),
+            if (comparison.truncated)
+              const Padding(
+                padding: AleraTokens.contentPadding,
+                child: Text('Showing the first 200 changed paths.'),
+              ),
+            if (comparison.items.isEmpty)
+              const ListTile(
+                leading: Icon(Icons.check_circle_outline),
+                title: Text('No file changes between commits'),
+              ),
+            if (comparison.items.isNotEmpty && files.isEmpty)
+              const ListTile(title: Text('No matching changed files')),
+          ];
           return RefreshIndicator(
             onRefresh: _refresh,
-            child: ListView(
+            child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
-              children: <Widget>[
-                Padding(
-                  padding: AleraTokens.contentPadding,
-                  child: Text(
-                    '${_shortSha(comparison.baseCommit)} → ${_shortSha(comparison.targetCommit)}',
-                    style: Theme.of(context).textTheme.titleSmall,
+              itemCount: headers.length + files.length,
+              itemBuilder: (context, index) {
+                if (index < headers.length) return headers[index];
+                final file = files[index - headers.length];
+                return ListTile(
+                  key: ValueKey<String>('${file.status}:${file.relativePath}'),
+                  leading: Icon(_icon(file.status)),
+                  title: Text(
+                    file.relativePath,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AleraTokens.space12,
-                  ),
-                  child: AleraSearchField(
-                    controller: _search,
-                    hintText: 'Search changed files',
-                    dense: true,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                ),
-                Padding(
-                  padding: AleraTokens.contentPadding,
-                  child: Text(
-                    '${files.length} / ${comparison.items.length} loaded files',
-                  ),
-                ),
-                if (comparison.truncated)
-                  const Padding(
-                    padding: AleraTokens.contentPadding,
-                    child: Text('Showing the first 200 changed paths.'),
-                  ),
-                if (comparison.items.isEmpty)
-                  const ListTile(
-                    leading: Icon(Icons.check_circle_outline),
-                    title: Text('No file changes between commits'),
-                  ),
-                if (comparison.items.isNotEmpty && files.isEmpty)
-                  const ListTile(title: Text('No matching changed files')),
-                for (final file in files)
-                  ListTile(
-                    key: ValueKey<String>(
-                      '${file.status}:${file.relativePath}',
-                    ),
-                    leading: Icon(_icon(file.status)),
-                    title: Text(
-                      file.relativePath,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(_label(file)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => WorkspaceGitRevisionPatchScreen(
-                          hostId: widget.hostId,
-                          workspaceId: widget.workspaceId,
-                          baseCommit: comparison.baseCommit,
-                          targetCommit: comparison.targetCommit,
-                          relativePath: file.relativePath,
-                          includeBranches: widget.includeBranches,
-                          selectedTag: widget.selectedTag,
-                          changedFiles: comparison.items,
-                          changedFilesTruncated: comparison.truncated,
-                        ),
+                  subtitle: Text(_label(file)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => WorkspaceGitRevisionPatchScreen(
+                        hostId: widget.hostId,
+                        workspaceId: widget.workspaceId,
+                        baseCommit: comparison.baseCommit,
+                        targetCommit: comparison.targetCommit,
+                        relativePath: file.relativePath,
+                        includeBranches: widget.includeBranches,
+                        selectedTag: widget.selectedTag,
+                        changedFiles: comparison.items,
+                        changedFilesTruncated: comparison.truncated,
                       ),
                     ),
                   ),
-              ],
+                );
+              },
             ),
           );
         },
