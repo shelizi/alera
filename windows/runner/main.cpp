@@ -7,6 +7,7 @@
 #include <vector>
 #include "flutter_window.h"
 #include "shared_engine_startup_mode.h"
+#include "startup_trace.h"
 #include "utils.h"
 #include "win32_dark_mode.h"
 #include "win32_single_instance.h"
@@ -32,6 +33,7 @@ static bool IsDetachedChildInvocation(const std::vector<std::string>& args) {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  TraceClassicStartup("native.main.enter");
   // Detached tab children have a one-time loopback capability and must not
   // activate (or replace) the primary Alera window.
   std::vector<std::string> command_line_arguments = GetCommandLineArguments();
@@ -49,13 +51,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // child processes *always* own an independent Flutter Engine.
   const bool shared_engine_tabs =
       ShouldUseSharedEngineTabs(command_line_arguments, detached_tab);
+  TraceClassicStartup(shared_engine_tabs ? "native.mode.shared" : "native.mode.single");
   Win32SingleInstance single_instance(
       detached_tab ? std::wstring(ALERA_APP_ID) + L".detached." +
                          std::to_wstring(GetCurrentProcessId())
                    : mcp_second_shell
                          ? std::wstring(ALERA_APP_ID) + L".mcp-e2e-second-shell"
                          : std::wstring(ALERA_APP_ID));
+  TraceClassicStartup("native.single_instance.begin");
   const auto start = single_instance.Start();
+  TraceClassicStartup("native.single_instance.returned");
   if (start == Win32SingleInstance::StartResult::forwarded) {
     return EXIT_SUCCESS;
   }
@@ -80,6 +85,23 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
+
+  // Opt-in renderer comparison for Windows Release, whose embedder ignores
+  // FLUTTER_ENGINE_SWITCHES. Leave the engine default unchanged otherwise.
+  wchar_t renderer[16] = {};
+  const DWORD renderer_length =
+      ::GetEnvironmentVariableW(L"ALERA_CLASSIC_RENDERER", renderer,
+                                _countof(renderer));
+  if (renderer_length > 0 && renderer_length < _countof(renderer)) {
+    const std::wstring mode(renderer, renderer_length);
+    if (mode == L"skia") {
+      project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+      TraceClassicStartup("native.renderer.skia");
+    } else if (mode == L"impeller") {
+      project.set_impeller_switch(flutter::ImpellerSwitch::Enabled);
+      TraceClassicStartup("native.renderer.impeller");
+    }
+  }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
@@ -113,11 +135,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       }
     }
   }
+  TraceClassicStartup("native.window.create.begin");
   if (!window.Create(ALERA_APP_NAME, origin, size)) {
+    TraceClassicStartup("native.window.create.failed");
     return EXIT_FAILURE;
   }
+  TraceClassicStartup("native.window.create.ok");
   window.SetQuitOnClose(true);
 
+  TraceClassicStartup("native.message_loop.enter");
   const int exit_code = single_instance.RunMessageLoop(window.GetHandle());
 
   ::CoUninitialize();
