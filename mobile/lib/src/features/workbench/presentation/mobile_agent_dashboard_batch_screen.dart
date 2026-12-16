@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
@@ -32,7 +33,7 @@ class _MobileAgentDashboardBatchScreenState
   final _selected = <DashboardAgentIdentity, MobileAgentDashboardEntry>{};
   DashboardBatchMode _mode = DashboardBatchMode.completed;
   bool _busy = false;
-  String? _feedback;
+  MobileText? _feedback;
   int _confirmed = 0;
   int _requested = 0;
 
@@ -100,8 +101,12 @@ class _MobileAgentDashboardBatchScreenState
       action: action,
     );
     setState(() {
-      _feedback =
-          'Updated $applied of ${selected.length} completions locally.${applied == selected.length ? '' : ' Changed runs were skipped.'}';
+      _feedback = MobileText(
+        applied == selected.length
+            ? 'Updated {count} of {total} completions locally.'
+            : 'Updated {count} of {total} completions locally. Changed runs were skipped.',
+        values: {'count': applied, 'total': selected.length},
+      );
       _selected.clear();
     });
   }
@@ -140,8 +145,9 @@ class _MobileAgentDashboardBatchScreenState
           null,
     )) {
       setState(
-        () => _feedback =
-            'Selection changed. Clear or reselect the current runs.',
+        () => _feedback = const MobileText(
+          'Selection changed. Clear or reselect the current runs.',
+        ),
       );
       return;
     }
@@ -156,14 +162,18 @@ class _MobileAgentDashboardBatchScreenState
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Interrupt selected agents?'),
+          title: const MobileText('Interrupt selected agents?'),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Interrupt ${selected.length} reviewed Agent tasks across workspaces. Terminals stay open.',
+                mobileText(
+                  context,
+                  'Interrupt {count} reviewed Agent tasks across workspaces. Terminals stay open.',
+                  {'count': selected.length},
+                ),
               ),
               const SizedBox(height: 8),
               for (final entry in selected)
@@ -177,7 +187,7 @@ class _MobileAgentDashboardBatchScreenState
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              const Text(
+              const MobileText(
                 'Requests stop on a changed run or an unconfirmed response. No automatic retries.',
               ),
             ],
@@ -185,11 +195,11 @@ class _MobileAgentDashboardBatchScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Interrupt tasks'),
+              child: const MobileText('Interrupt tasks'),
             ),
           ],
         ),
@@ -222,9 +232,14 @@ class _MobileAgentDashboardBatchScreenState
       if (!_current) return;
       setState(() {
         _selected.clear();
-        _feedback = receipt.complete
-            ? 'Interrupt acknowledged for ${receipt.confirmed} tasks. Waiting for Agent status.'
-            : 'Interrupt acknowledged for ${receipt.confirmed} of ${receipt.requested}. ${receipt.uncertain ? 'Last request unconfirmed.' : 'Run changed or connection unavailable.'} Refresh before another attempt.';
+        _feedback = MobileText(
+          receipt.complete
+              ? 'Interrupt acknowledged for {count} tasks. Waiting for Agent status.'
+              : receipt.uncertain
+              ? 'Interrupt acknowledged for {count} of {total}. Last request unconfirmed. Refresh before another attempt.'
+              : 'Interrupt acknowledged for {count} of {total}. Run changed or connection unavailable. Refresh before another attempt.',
+          values: {'count': receipt.confirmed, 'total': receipt.requested},
+        );
       });
       ref.invalidate(workspaceListControllerProvider(host));
     } finally {
@@ -291,10 +306,10 @@ class _MobileAgentDashboardBatchScreenState
       canPop: !_busy,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Manage agents'),
+          title: const MobileText('Manage agents'),
           actions: [
             IconButton(
-              tooltip: 'Refresh selection',
+              tooltip: mobileText(context, 'Refresh selection'),
               onPressed: _busy ? null : _refresh,
               icon: const Icon(Icons.refresh),
             ),
@@ -315,7 +330,7 @@ class _MobileAgentDashboardBatchScreenState
                                     DashboardCompletionAction.read,
                                   )
                                 : null,
-                            child: const Text('Mark selected read'),
+                            child: const MobileText('Mark selected read'),
                           ),
                           Wrap(
                             alignment: WrapAlignment.spaceBetween,
@@ -326,7 +341,7 @@ class _MobileAgentDashboardBatchScreenState
                                         DashboardCompletionAction.unread,
                                       )
                                     : null,
-                                child: const Text('Mark unread'),
+                                child: const MobileText('Mark unread'),
                               ),
                               TextButton(
                                 onPressed: ready
@@ -334,7 +349,7 @@ class _MobileAgentDashboardBatchScreenState
                                         DashboardCompletionAction.hide,
                                       )
                                     : null,
-                                child: const Text('Read & hide'),
+                                child: const MobileText('Read & hide'),
                               ),
                               TextButton(
                                 onPressed: ready
@@ -342,7 +357,7 @@ class _MobileAgentDashboardBatchScreenState
                                         DashboardCompletionAction.show,
                                       )
                                     : null,
-                                child: const Text('Show cards'),
+                                child: const MobileText('Show cards'),
                               ),
                             ],
                           ),
@@ -354,7 +369,7 @@ class _MobileAgentDashboardBatchScreenState
                       child: FilledButton.icon(
                         onPressed: ready ? _interrupt : null,
                         icon: const Icon(Icons.pause_circle_outline),
-                        label: const Text('Review interrupts'),
+                        label: const MobileText('Review interrupts'),
                       ),
                     );
               final compact = constraints.maxHeight < 280;
@@ -385,8 +400,11 @@ class _MobileAgentDashboardBatchScreenState
                                       ChoiceChip(
                                         label: Text(
                                           mode == DashboardBatchMode.completed
-                                              ? 'Completed'
-                                              : 'Active tasks',
+                                              ? mobileText(context, 'Completed')
+                                              : mobileText(
+                                                  context,
+                                                  'Active tasks',
+                                                ),
                                         ),
                                         selected: _mode == mode,
                                         onSelected:
@@ -415,12 +433,18 @@ class _MobileAgentDashboardBatchScreenState
                                   onChanged: (_) => setState(() {}),
                                   textInputAction: TextInputAction.search,
                                   decoration: InputDecoration(
-                                    hintText: 'Filter agents and workspaces',
+                                    hintText: mobileText(
+                                      context,
+                                      'Filter agents and workspaces',
+                                    ),
                                     prefixIcon: const Icon(Icons.search),
                                     suffixIcon: _query.text.isEmpty
                                         ? null
                                         : IconButton(
-                                            tooltip: 'Clear agent filter',
+                                            tooltip: mobileText(
+                                              context,
+                                              'Clear agent filter',
+                                            ),
                                             onPressed: _busy
                                                 ? null
                                                 : () => setState(_query.clear),
@@ -438,7 +462,14 @@ class _MobileAgentDashboardBatchScreenState
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     Text(
-                                      '${visible.length} eligible · $selectedCount selected',
+                                      mobileText(
+                                        context,
+                                        '{count} eligible · {selected} selected',
+                                        {
+                                          'count': visible.length,
+                                          'selected': selectedCount,
+                                        },
+                                      ),
                                     ),
                                     TextButton(
                                       onPressed:
@@ -449,13 +480,13 @@ class _MobileAgentDashboardBatchScreenState
                                               visible.isEmpty
                                           ? null
                                           : () => _selectVisible(visible),
-                                      child: const Text('Select visible'),
+                                      child: const MobileText('Select visible'),
                                     ),
                                     TextButton(
                                       onPressed: _busy || selectedCount == 0
                                           ? null
                                           : () => setState(_selected.clear),
-                                      child: const Text('Clear'),
+                                      child: const MobileText('Clear'),
                                     ),
                                   ],
                                 ),
@@ -469,11 +500,24 @@ class _MobileAgentDashboardBatchScreenState
                                   ),
                                   child: Text(
                                     [
-                                      if (hidden > 0) '$hidden outside filter',
+                                      if (hidden > 0)
+                                        mobileText(
+                                          context,
+                                          '{count} outside filter',
+                                          {'count': hidden},
+                                        ),
                                       if (stale > 0)
-                                        '$stale changed selections',
+                                        mobileText(
+                                          context,
+                                          '{count} changed selections',
+                                          {'count': stale},
+                                        ),
                                       if (selectedCount >= dashboardBatchLimit)
-                                        'Maximum $dashboardBatchLimit selected',
+                                        mobileText(
+                                          context,
+                                          'Maximum {count} selected',
+                                          {'count': dashboardBatchLimit},
+                                        ),
                                     ].join(' · '),
                                     style: Theme.of(context)
                                         .textTheme
@@ -488,7 +532,7 @@ class _MobileAgentDashboardBatchScreenState
                                     12,
                                     4,
                                   ),
-                                  child: Text(_feedback!),
+                                  child: _feedback!,
                                 ),
                               if (_busy) ...[
                                 LinearProgressIndicator(
@@ -501,7 +545,14 @@ class _MobileAgentDashboardBatchScreenState
                                     horizontal: 12,
                                   ),
                                   child: Text(
-                                    '$_confirmed / $_requested acknowledged',
+                                    mobileText(
+                                      context,
+                                      '{count} / {total} acknowledged',
+                                      {
+                                        'count': _confirmed,
+                                        'total': _requested,
+                                      },
+                                    ),
                                   ),
                                 ),
                               ] else if (snapshot.isLoading)
@@ -517,9 +568,18 @@ class _MobileAgentDashboardBatchScreenState
                                 child: Text(
                                   data == null
                                       ? (snapshot.hasError
-                                            ? 'Could not load agents. Refresh to retry.'
-                                            : 'Loading agents…')
-                                      : 'No eligible agents match',
+                                            ? mobileText(
+                                                context,
+                                                'Could not load agents. Refresh to retry.',
+                                              )
+                                            : mobileText(
+                                                context,
+                                                'Loading agents…',
+                                              ))
+                                      : mobileText(
+                                          context,
+                                          'No eligible agents match',
+                                        ),
                                 ),
                               ),
                             ),
@@ -559,11 +619,15 @@ class _MobileAgentDashboardBatchScreenState
                                     entry.presence.state,
                                     if (_mode == DashboardBatchMode.completed)
                                       widget.view.isUnread(entry)
-                                          ? 'Unread'
-                                          : 'Read',
-                                    if (widget.view.isHidden(entry)) 'Hidden',
+                                          ? mobileText(context, 'Unread')
+                                          : mobileText(context, 'Read'),
+                                    if (widget.view.isHidden(entry))
+                                      mobileText(context, 'Hidden'),
                                     if (selected != null && !checked)
-                                      'Run changed · select again',
+                                      mobileText(
+                                        context,
+                                        'Run changed · select again',
+                                      ),
                                     if (entry.goal.isNotEmpty) entry.goal,
                                   ].join(' · '),
                                   maxLines: 3,
