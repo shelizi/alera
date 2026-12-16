@@ -13993,9 +13993,9 @@ impl Workbench {
                 break;
             }
         }).detach();
-        // Native Host push uses the reviewed local Output Refresh FPS.
-        // Legacy CLI reads retain their adaptive 100/350/1500ms rate and
-        // hidden/stream-disconnected views retain the 50ms housekeeping wake.
+        // Native Host push uses the local Output Refresh FPS during activity.
+        // Idle and hidden views back off; legacy reads keep their adaptive
+        // 100/350/1500ms request gate.
         // One lifecycle-bound timer, never one timer per Terminal tab.
         cx.spawn(async move |view, cx| {
             let mut wake = TerminalPollCadence::WAKE_INTERVAL;
@@ -14008,7 +14008,13 @@ impl Workbench {
                         || view.detached_index().is_some();
                     let fps=view.settings_extra_values.get("terminal.outputRefreshFps")
                         .and_then(serde_json::Value::as_u64).unwrap_or(alera_core::desktop_settings_contract::DEFAULT_OUTPUT_REFRESH_FPS);
-                    let next_wake = TerminalPollCadence::wake_interval_with_fps(view.terminal_stream.is_some(),foreground,fps);
+                    let next_wake = view.terminal_poll_cadence.workbench_wake_interval(
+                        Instant::now(),
+                        view.terminal_stream.is_some(),
+                        foreground,
+                        !view.terminals.tabs.is_empty(),
+                        fps,
+                    );
                     if (view.terminals.active_ticket().is_none()
                         && view.mixed_panes.background_host_target().is_none())
                         || !view

@@ -3460,6 +3460,30 @@ impl TerminalPollCadence {
         Duration::from_nanos(1_000_000_000u64.div_ceil(fps.clamp(5,120)))
     }
 
+    /// Keep the configured frame cadence during input or output bursts, but
+    /// avoid running a frame-rate UI callback for an idle terminal.
+    pub fn workbench_wake_interval(
+        &self,
+        now: Instant,
+        stream_active: bool,
+        terminal_visible: bool,
+        has_tabs: bool,
+        fps: u64,
+    ) -> Duration {
+        if !has_tabs && !stream_active {
+            return Duration::from_millis(150);
+        }
+        if !terminal_visible {
+            return Duration::from_millis(100);
+        }
+        let interval = Self::wake_interval_with_fps(stream_active, true, fps);
+        if now < self.interactive_until {
+            interval
+        } else {
+            interval.max(Self::WAKE_INTERVAL)
+        }
+    }
+
     pub fn new(now: Instant) -> Self {
         Self {
             last_poll: now.checked_sub(Self::HIDDEN_INTERVAL).unwrap_or(now),
@@ -3490,6 +3514,20 @@ impl TerminalPollCadence {
 #[cfg(test)]
 mod terminal_poll_cadence_tests {
     use super::*;
+
+    #[test]
+    fn workbench_stream_wakes_back_off_when_idle_and_resume_on_activity() {
+        let now = Instant::now();
+        let mut cadence = TerminalPollCadence::new(now);
+        assert_eq!(cadence.workbench_wake_interval(now, true, true, true, 120), Duration::from_millis(50));
+        assert_eq!(cadence.workbench_wake_interval(now, true, true, true, 5), Duration::from_millis(200));
+        assert_eq!(cadence.workbench_wake_interval(now, true, false, true, 120), Duration::from_millis(100));
+        assert_eq!(cadence.workbench_wake_interval(now, false, false, false, 120), Duration::from_millis(150));
+        assert_eq!(cadence.workbench_wake_interval(now, false, true, true, 120), Duration::from_millis(50));
+        cadence.record_activity(now);
+        assert_eq!(cadence.workbench_wake_interval(now, true, true, true, 120), Duration::from_nanos(8_333_334));
+        assert_eq!(cadence.workbench_wake_interval(now + Duration::from_secs(3), true, true, true, 120), Duration::from_millis(50));
+    }
 
     #[test]
     fn pushed_output_has_frame_rate_wakeup_only_in_visible_terminal() {
