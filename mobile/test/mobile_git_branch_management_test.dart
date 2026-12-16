@@ -444,6 +444,8 @@ class _BrowserClient extends _Client implements MobileRuntimeClient {
   final compareRequests = <(String?, String)>[];
 
   @override
+  bool get supportsCommittedAiReview => false;
+  @override
   bool get supportsWorkspaceGitHistory => true;
   @override
   bool get supportsWorkspaceGitBranchHistory => true;

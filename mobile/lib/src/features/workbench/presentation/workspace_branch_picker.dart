@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
@@ -252,14 +253,22 @@ class _WorkspaceBranchPickerScreenState
       title: Text(label, maxLines: 1, overflow: .ellipsis),
       subtitle: Text(
         current
-            ? 'Current branch'
+            ? mobileText(context, 'Current branch')
             : widget.switchInPlace
             ? workspace == null
-                  ? 'Switch current workspace'
-                  : 'In use: ${workspace.name}${workspace.isArchived ? ' (archived)' : ''}'
+                  ? mobileText(context, 'Switch current workspace')
+                  : mobileText(
+                      context,
+                      workspace.isArchived
+                          ? 'In use: {name} (archived)'
+                          : 'In use: {name}',
+                      {'name': workspace.name},
+                    )
             : workspace == null
-            ? 'Open in a new workspace'
-            : 'Open existing workspace: ${workspace.name}',
+            ? mobileText(context, 'Open in a new workspace')
+            : mobileText(context, 'Open existing workspace: {name}', {
+                'name': workspace.name,
+              }),
         maxLines: 1,
         overflow: .ellipsis,
       ),
@@ -267,8 +276,12 @@ class _WorkspaceBranchPickerScreenState
           ? null
           : IconButton(
               tooltip: favorite
-                  ? 'Remove favorite $branch'
-                  : 'Favorite $branch',
+                  ? mobileText(context, 'Remove favorite {branch}', {
+                      'branch': branch,
+                    })
+                  : mobileText(context, 'Favorite {branch}', {
+                      'branch': branch,
+                    }),
               icon: Icon(favorite ? Icons.star : Icons.star_border),
               onPressed: _favorites == null || _saving || _loading
                   ? null
@@ -312,13 +325,13 @@ class _WorkspaceBranchPickerScreenState
       appBar: AppBar(
         title: Text(
           widget.switchInPlace
-              ? 'Switch Branch in Place'
-              : 'Open Another Branch',
+              ? mobileText(context, 'Switch Branch in Place')
+              : mobileText(context, 'Open Another Branch'),
         ),
         actions: [
           if (_client != null)
             IconButton(
-              tooltip: 'Refresh shared favorites',
+              tooltip: mobileText(context, 'Refresh shared favorites'),
               onPressed: _loading || _saving ? null : _refreshFavorites,
               icon: const Icon(Icons.refresh),
             ),
@@ -330,7 +343,7 @@ class _WorkspaceBranchPickerScreenState
             Padding(
               padding: AleraTokens.contentPadding,
               child: AleraSearchField(
-                hintText: 'Search local branches',
+                hintText: mobileText(context, 'Search local branches'),
                 dense: true,
                 onChanged: (query) => setState(() => _query = query),
               ),
@@ -340,7 +353,7 @@ class _WorkspaceBranchPickerScreenState
               Padding(
                 padding: AleraTokens.contentPadding,
                 child: Text(
-                  _error!,
+                  mobileText(context, _error!),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
@@ -352,7 +365,7 @@ class _WorkspaceBranchPickerScreenState
                 child: Row(
                   children: [
                     FilterChip(
-                      label: const Text('Favorites only'),
+                      label: const MobileText('Favorites only'),
                       selected: _favoritesOnly,
                       onSelected: _saving
                           ? null
@@ -360,14 +373,23 @@ class _WorkspaceBranchPickerScreenState
                     ),
                     const Spacer(),
                     Text(
-                      '${pinned.length} favorites · ${matching.length} branches',
+                      mobileText(
+                        context,
+                        '{favorites} favorites · {branches} branches',
+                        {
+                          'favorites': pinned.length,
+                          'branches': matching.length,
+                        },
+                      ),
                     ),
                   ],
                 ),
               ),
             Expanded(
               child: (matching.isEmpty || (_favoritesOnly && pinned.isEmpty))
-                  ? const Center(child: Text('No matching local branches'))
+                  ? const Center(
+                      child: MobileText('No matching local branches'),
+                    )
                   : ListView.builder(
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
@@ -381,7 +403,7 @@ class _WorkspaceBranchPickerScreenState
                             // because valid refs cannot contain spaces.
                             return Padding(
                               padding: AleraTokens.contentPadding,
-                              child: Text(
+                              child: MobileText(
                                 item,
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),

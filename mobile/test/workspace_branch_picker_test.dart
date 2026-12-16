@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
@@ -68,6 +70,46 @@ Future<void> _mount(WidgetTester tester, _FavoritesClient client) async {
 }
 
 void main() {
+  testWidgets(
+    'locale switch preserves filtered branches without mutating favorites',
+    (tester) async {
+      final locale = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(locale.dispose);
+      final client = _FavoritesClient();
+      final picker = WorkspaceBranchPickerScreen(
+        projectId: 'p1',
+        localBranches: const ['main', 'fix/nested/bug'],
+        currentBranch: 'main',
+        workspaces: const [],
+        favoritesClient: client,
+      );
+      await tester.pumpWidget(
+        ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, value, _) => MaterialApp(
+            locale: value,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: picker,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'nested/bug');
+      await tester.pumpAndSettle();
+      locale.value = const Locale('zh', 'TW');
+      await tester.pumpAndSettle();
+      expect(find.text('搜尋本機分支'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('branch-fix/nested/bug')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('branch-main')), findsNothing);
+      expect(find.byTooltip('收藏 fix/nested/bug'), findsOneWidget);
+      expect(client.loads, 1);
+      expect(client.writes, isEmpty);
+    },
+  );
   test(
     'tree preserves full names and expands only matching or opened paths',
     () {

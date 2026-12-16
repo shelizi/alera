@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter/material.dart';
 
@@ -64,7 +65,7 @@ class _NestedGitConflictEditorState extends State<_NestedGitConflictEditor> {
     final text = _controller.text;
     final valid = validNestedConflictText(text);
     return AlertDialog(
-      title: const Text('Edit conflict result'),
+      title: const MobileText('Edit conflict result'),
       scrollable: true,
       content: SizedBox(
         width: 480,
@@ -73,16 +74,16 @@ class _NestedGitConflictEditorState extends State<_NestedGitConflictEditor> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(widget.path, maxLines: 2, overflow: TextOverflow.ellipsis),
-            const Text(
+            const MobileText(
               'Edit the full UTF-8 result. Remove conflict markers if needed. Nothing is written until you review and confirm.',
             ),
             Wrap(
               spacing: 4,
               children: [
                 for (final item in [
-                  ('Base', widget.base),
-                  ('Ours', widget.ours),
-                  ('Theirs', widget.theirs),
+                  ('Base', widget.base, 'Use Base'),
+                  ('Ours', widget.ours, 'Use Ours'),
+                  ('Theirs', widget.theirs, 'Use Theirs'),
                 ])
                   if (item.$2 != null)
                     TextButton(
@@ -90,7 +91,7 @@ class _NestedGitConflictEditorState extends State<_NestedGitConflictEditor> {
                         'nested-conflict-use-${item.$1.toLowerCase()}',
                       ),
                       onPressed: () => _use(item.$2!),
-                      child: Text('Use ${item.$1}'),
+                      child: MobileText(item.$3),
                     ),
               ],
             ),
@@ -105,12 +106,17 @@ class _NestedGitConflictEditorState extends State<_NestedGitConflictEditor> {
               keyboardType: TextInputType.multiline,
               decoration: InputDecoration(
                 border: const OutlineInputBorder(),
-                labelText: 'Resolved text',
-                helperText:
-                    '${utf8.encode(text).length} / $maxNestedConflictTextBytes bytes',
+                labelText: mobileText(context, 'Resolved text'),
+                helperText: mobileText(context, '{used} / {limit} bytes', {
+                  'used': utf8.encode(text).length,
+                  'limit': maxNestedConflictTextBytes,
+                }),
                 errorText: valid
                     ? null
-                    : 'UTF-8 text must be at most 16 KiB with no NUL.',
+                    : mobileText(
+                        context,
+                        'UTF-8 text must be at most 16 KiB with no NUL.',
+                      ),
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -120,14 +126,14 @@ class _NestedGitConflictEditorState extends State<_NestedGitConflictEditor> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
         FilledButton(
           key: const ValueKey('nested-conflict-editor-save'),
           onPressed: valid
               ? () => Navigator.pop(context, _controller.text)
               : null,
-          child: const Text('Use result'),
+          child: const MobileText('Use result'),
         ),
       ],
     );

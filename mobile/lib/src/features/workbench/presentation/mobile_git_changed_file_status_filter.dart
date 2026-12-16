@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
 import 'package:flutter/material.dart';
@@ -26,7 +27,10 @@ class MobileGitChangedFileStatusFilter extends StatelessWidget {
     value: selected,
     entries: [
       for (final status in MobileGitChangedFileStatus.values)
-        AleraDropdownFieldEntry(value: status, label: label(status)),
+        AleraDropdownFieldEntry(
+          value: status,
+          label: mobileText(context, label(status)),
+        ),
     ],
     onChanged: onChanged,
   );

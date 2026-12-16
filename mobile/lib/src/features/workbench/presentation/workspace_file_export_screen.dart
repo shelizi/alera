@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_file_export.dart';
@@ -410,7 +411,11 @@ class _WorkspaceFileExportScreenState
         child: Column(
           children: [
             ListTile(
-              title: Text('ZIP contents · ${plan.items.length} entries'),
+              title: Text(
+                mobileText(sheet, 'ZIP contents · {count} entries', {
+                  'count': plan.items.length,
+                }),
+              ),
             ),
             const Divider(height: 1),
             Expanded(
@@ -480,7 +485,11 @@ class _WorkspaceFileExportScreenState
       canPop: !_handingOff,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(_isZip ? 'Export ZIP' : 'Download / export file'),
+          title: Text(
+            _isZip
+                ? mobileText(context, 'Export ZIP')
+                : mobileText(context, 'Download / export file'),
+          ),
         ),
         body: SafeArea(
           child: ListView(
@@ -502,20 +511,25 @@ class _WorkspaceFileExportScreenState
               SelectableText(
                 selection == null
                     ? widget.entry!.relativePath
-                    : '${selection.roots.length} selected · /${selection.directory}',
+                    : mobileText(context, '{count} selected · /{path}', {
+                        'count': selection.roots.length,
+                        'path': selection.directory,
+                      }),
                 textAlign: TextAlign.center,
               ),
               if (!_isZip || plan != null)
                 Text(_size(total), textAlign: TextAlign.center),
               const SizedBox(height: 20),
               if (!_current)
-                const Text(
+                const MobileText(
                   'Connection or folder changed. Reopen the file to export.',
                 )
               else if (!supportsWorkspaceFileHandoff)
-                const Text('Local file export is available on Android and iOS.')
+                const MobileText(
+                  'Local file export is available on Android and iOS.',
+                )
               else if (!_eligible)
-                const Text(
+                const MobileText(
                   'File export requires a safe filename and a file up to 256 MiB.',
                 )
               else if (_loading) ...[
@@ -529,13 +543,21 @@ class _WorkspaceFileExportScreenState
                 ),
                 const SizedBox(height: 8),
                 if (_reviewing)
-                  Text('Reviewing ZIP contents · $_reviewEntries entries')
+                  Text(
+                    mobileText(
+                      context,
+                      'Reviewing ZIP contents · {count} entries',
+                      {'count': _reviewEntries},
+                    ),
+                  )
                 else ...[
                   Text('${_size(_received)} / ${_size(total)}'),
                   if (_isZip)
                     Text(
-                      _archiveEntry == null || _archiveEntry == '' || plan == null
-                          ? 'Checking archive scope…'
+                      _archiveEntry == null ||
+                              _archiveEntry == '' ||
+                              plan == null
+                          ? mobileText(context, 'Checking archive scope…')
                           : '$_completedEntries / ${plan.items.length} · $_archiveEntry',
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
@@ -543,7 +565,11 @@ class _WorkspaceFileExportScreenState
                 ],
                 TextButton(
                   onPressed: _cancel,
-                  child: Text(_reviewing ? 'Cancel review' : 'Cancel download'),
+                  child: Text(
+                    _reviewing
+                        ? mobileText(context, 'Cancel review')
+                        : mobileText(context, 'Cancel download'),
+                  ),
                 ),
               ] else if (_isZip && plan == null) ...[
                 Text(
@@ -554,10 +580,10 @@ class _WorkspaceFileExportScreenState
                 const SizedBox(height: 8),
                 Text(
                   selection.showHidden
-                      ? 'Includes eligible hidden entries.'
-                      : 'Hidden entries are excluded.',
+                      ? mobileText(context, 'Includes eligible hidden entries.')
+                      : mobileText(context, 'Hidden entries are excluded.'),
                 ),
-                const Text(
+                const MobileText(
                   'Only eligible regular files and folders are included. Protected paths and symlinks are excluded by the Host.',
                 ),
                 const SizedBox(height: 12),
@@ -565,31 +591,40 @@ class _WorkspaceFileExportScreenState
                   key: const ValueKey('workspace-zip-review'),
                   onPressed: _reviewZip,
                   icon: const Icon(Icons.checklist),
-                  label: const Text('Review ZIP contents'),
+                  label: const MobileText('Review ZIP contents'),
                 ),
               ] else if (_isZip && ready == null) ...[
-                Text('${plan!.fileCount} files · ${plan.folderCount} folders'),
-                Text('ZIP size: ${_size(plan.archiveBytes)} (no compression)'),
+                Text(
+                  mobileText(context, '{files} files · {folders} folders', {
+                    'files': plan!.fileCount,
+                    'folders': plan.folderCount,
+                  }),
+                ),
+                Text(
+                  mobileText(context, 'ZIP size: {size} (no compression)', {
+                    'size': _size(plan.archiveBytes),
+                  }),
+                ),
                 OutlinedButton.icon(
                   onPressed: () => _showZipContents(plan),
                   icon: const Icon(Icons.list),
-                  label: const Text('View archive contents'),
+                  label: const MobileText('View archive contents'),
                 ),
-                const Text(
+                const MobileText(
                   'The selected tree will be checked again before and after transfer. No files are modified on the Host.',
                 ),
                 FilledButton.icon(
                   key: const ValueKey('workspace-export-download'),
                   onPressed: _download,
                   icon: const Icon(Icons.download),
-                  label: const Text('Download ZIP'),
+                  label: const MobileText('Download ZIP'),
                 ),
                 TextButton(
                   onPressed: _reviewZip,
-                  child: const Text('Review again'),
+                  child: const MobileText('Review again'),
                 ),
               ] else if (ready == null) ...[
-                const Text(
+                const MobileText(
                   'Download the original file, not its preview. Nothing is sent to another app until you choose an action.',
                 ),
                 const SizedBox(height: 12),
@@ -597,30 +632,35 @@ class _WorkspaceFileExportScreenState
                   key: const ValueKey('workspace-export-download'),
                   onPressed: _download,
                   icon: const Icon(Icons.download),
-                  label: const Text('Download file'),
+                  label: const MobileText('Download file'),
                 ),
               ] else ...[
                 Text(ready.mimeType),
-                if (_isZip) Text('ZIP size: ${_size(ready.sizeBytes)}'),
+                if (_isZip)
+                  Text(
+                    mobileText(context, 'ZIP size: {size}', {
+                      'size': _size(ready.sizeBytes),
+                    }),
+                  ),
                 const SizedBox(height: 8),
                 _action(
                   WorkspaceFileHandoffAction.save,
-                  'Save to device',
+                  mobileText(context, 'Save to device'),
                   Icons.save_alt,
                   primary: true,
                 ),
                 _action(
                   WorkspaceFileHandoffAction.share,
-                  'Share file',
+                  mobileText(context, 'Share file'),
                   Icons.share_outlined,
                 ),
                 _action(
                   WorkspaceFileHandoffAction.open,
-                  'Open in another app',
+                  mobileText(context, 'Open in another app'),
                   Icons.open_in_new,
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                const MobileText(
                   'The system receives a local copy. Editing it does not change the Host file.',
                 ),
               ],
@@ -628,7 +668,7 @@ class _WorkspaceFileExportScreenState
               if (_notice != null && !_invalidated)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Text(_notice!),
+                  child: MobileText(_notice!),
                 ),
             ],
           ),

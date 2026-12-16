@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_batch_upload.dart';
@@ -135,23 +136,25 @@ class _WorkspaceBatchUploadScreenState
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Destination filename'),
+        title: const MobileText('Destination filename'),
         content: TextFormField(
           key: const ValueKey('batch-upload-name-editor'),
           initialValue: draft,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Name on Host'),
+          decoration: InputDecoration(
+            labelText: mobileText(context, 'Name on Host'),
+          ),
           onChanged: (value) => draft = value,
           onFieldSubmitted: (value) => Navigator.of(context).pop(value),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(draft),
-            child: const Text('Apply'),
+            child: const MobileText('Apply'),
           ),
         ],
       ),
@@ -313,7 +316,7 @@ class _WorkspaceBatchUploadScreenState
   }
 
   String _size(int bytes) => bytes < 0
-      ? 'Unavailable'
+      ? mobileText(context, 'Unavailable')
       : bytes < 1024
       ? '$bytes B'
       : bytes < 1024 * 1024
@@ -321,28 +324,60 @@ class _WorkspaceBatchUploadScreenState
       : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
 
   String _status(_Row row, String? issue) {
-    if (row.confirmed) return 'Confirmed on Host';
-    if (!row.included) return 'Excluded';
-    if (issue != null) return issue;
+    if (row.confirmed) return mobileText(context, 'Confirmed on Host');
+    if (!row.included) return mobileText(context, 'Excluded');
+    if (issue != null) return mobileText(context, issue);
     final upload = row.upload;
     if (upload != null) {
       return switch (upload.status) {
-        WorkspaceBatchUploadStatus.uploading =>
-          'Uploading ${_size(upload.acknowledgedBytes)}',
-        WorkspaceBatchUploadStatus.publishing => 'Verifying and publishing',
-        WorkspaceBatchUploadStatus.confirmed => 'Confirmed on Host',
-        WorkspaceBatchUploadStatus.cancelled => 'Cancelled before publication',
-        WorkspaceBatchUploadStatus.failed => 'Failed before publication',
-        WorkspaceBatchUploadStatus.unconfirmed =>
+        WorkspaceBatchUploadStatus.uploading => mobileText(
+          context,
+          'Uploading {size}',
+          {'size': _size(upload.acknowledgedBytes)},
+        ),
+        WorkspaceBatchUploadStatus.publishing => mobileText(
+          context,
+          'Verifying and publishing',
+        ),
+        WorkspaceBatchUploadStatus.confirmed => mobileText(
+          context,
+          'Confirmed on Host',
+        ),
+        WorkspaceBatchUploadStatus.cancelled => mobileText(
+          context,
+          'Cancelled before publication',
+        ),
+        WorkspaceBatchUploadStatus.failed => mobileText(
+          context,
+          'Failed before publication',
+        ),
+        WorkspaceBatchUploadStatus.unconfirmed => mobileText(
+          context,
           'Unconfirmed — check Host folder',
+        ),
       };
     }
     return switch (row.review?.status) {
-      WorkspaceBatchReviewStatus.ready => 'Destination ready',
-      WorkspaceBatchReviewStatus.conflict => 'Name already exists on Host',
-      WorkspaceBatchReviewStatus.failed => 'Destination review failed',
-      WorkspaceBatchReviewStatus.notReviewed => 'Not reviewed',
-      null => _lastResult != null ? 'Not started' : 'Needs destination review',
+      WorkspaceBatchReviewStatus.ready => mobileText(
+        context,
+        'Destination ready',
+      ),
+      WorkspaceBatchReviewStatus.conflict => mobileText(
+        context,
+        'Name already exists on Host',
+      ),
+      WorkspaceBatchReviewStatus.failed => mobileText(
+        context,
+        'Destination review failed',
+      ),
+      WorkspaceBatchReviewStatus.notReviewed => mobileText(
+        context,
+        'Not reviewed',
+      ),
+      null =>
+        _lastResult != null
+            ? mobileText(context, 'Not started')
+            : mobileText(context, 'Needs destination review'),
     };
   }
 
@@ -366,7 +401,9 @@ class _WorkspaceBatchUploadScreenState
             else
               Checkbox(
                 key: ValueKey('batch-upload-include-${row.candidate.id}'),
-                semanticLabel: 'Include ${row.candidate.source.name}',
+                semanticLabel: mobileText(context, 'Include {name}', {
+                  'name': row.candidate.source.name,
+                }),
                 value: row.included,
                 onChanged: _editable
                     ? (value) => _include(row, value ?? false)
@@ -384,7 +421,9 @@ class _WorkspaceBatchUploadScreenState
                   ),
                   if (row.candidate.name != row.candidate.source.name)
                     Text(
-                      'From ${row.candidate.source.name}',
+                      mobileText(context, 'From {name}', {
+                        'name': row.candidate.source.name,
+                      }),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -400,7 +439,9 @@ class _WorkspaceBatchUploadScreenState
             ),
             IconButton(
               key: ValueKey('batch-upload-rename-${row.candidate.id}'),
-              tooltip: 'Rename ${row.candidate.name}',
+              tooltip: mobileText(context, 'Rename {name}', {
+                'name': row.candidate.name,
+              }),
               onPressed: _editable && row.included && !row.confirmed
                   ? () => _rename(row)
                   : null,
@@ -422,11 +463,24 @@ class _WorkspaceBatchUploadScreenState
         LinearProgressIndicator(value: ratio),
         const SizedBox(height: 6),
         Text(
-          '$_runConfirmed / $_runCount confirmed · ${_size(_runConfirmedBytes + _activeBytes)} / ${_size(_runTotal)} transferred',
+          mobileText(
+            context,
+            '{confirmed} / {count} confirmed · {sent} / {total} transferred',
+            {
+              'confirmed': _runConfirmed,
+              'count': _runCount,
+              'sent': _size(_runConfirmedBytes + _activeBytes),
+              'total': _size(_runTotal),
+            },
+          ),
         ),
         if (_activeName != null)
           Text(
-            _publishing ? 'Publishing $_activeName' : 'Current: $_activeName',
+            mobileText(
+              context,
+              _publishing ? 'Publishing {name}' : 'Current: {name}',
+              {'name': _activeName},
+            ),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -434,10 +488,10 @@ class _WorkspaceBatchUploadScreenState
           onPressed: _stop ? null : () => setState(() => _stop = true),
           child: Text(
             _stop
-                ? 'Stopping…'
+                ? mobileText(context, 'Stopping…')
                 : _publishing
-                ? 'Stop after current file'
-                : 'Cancel batch',
+                ? mobileText(context, 'Stop after current file')
+                : mobileText(context, 'Cancel batch'),
           ),
         ),
       ],
@@ -462,7 +516,7 @@ class _WorkspaceBatchUploadScreenState
     return PopScope(
       canPop: !_running,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Batch upload')),
+        appBar: AppBar(title: const MobileText('Batch upload')),
         body: SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -471,16 +525,24 @@ class _WorkspaceBatchUploadScreenState
                 child: ListView(
                   padding: const EdgeInsets.all(12),
                   children: [
-                    const Text('Destination folder'),
+                    const MobileText('Destination folder'),
                     SelectableText('/${widget.directory}'),
                     const SizedBox(height: 8),
-                    Text('${candidates.length} pending · ${_size(bytes)}'),
-                    const Text(
+                    Text(
+                      mobileText(context, '{count} pending · {size}', {
+                        'count': candidates.length,
+                        'size': _size(bytes),
+                      }),
+                    ),
+                    const MobileText(
                       'Up to 50 files, 64 MiB each, 256 MiB per batch. Existing files are never replaced.',
                     ),
                     if (bytes > maxMobileWorkspaceBatchUploadBytes)
                       Text(
-                        'Batch exceeds 256 MiB. Exclude some files.',
+                        mobileText(
+                          context,
+                          'Batch exceeds 256 MiB. Exclude some files.',
+                        ),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
                         ),
@@ -490,7 +552,7 @@ class _WorkspaceBatchUploadScreenState
                     if (_notice != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(_notice!),
+                        child: MobileText(_notice!),
                       ),
                     for (final row in _rows)
                       _fileRow(row, issues[row.candidate.id]),
@@ -503,10 +565,17 @@ class _WorkspaceBatchUploadScreenState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (!_running && confirmed > 0)
-                      Text('$confirmed confirmed on Host'),
+                      Text(
+                        mobileText(context, '{count} confirmed on Host', {
+                          'count': confirmed,
+                        }),
+                      ),
                     if (!_running && _uncertain)
                       Text(
-                        'Check Host folder before retrying',
+                        mobileText(
+                          context,
+                          'Check Host folder before retrying',
+                        ),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
                         ),
@@ -519,14 +588,18 @@ class _WorkspaceBatchUploadScreenState
                               (confirmed > 0 && candidates.isEmpty)
                         ? FilledButton(
                             onPressed: () => Navigator.of(context).pop(),
-                            child: const Text('Done'),
+                            child: const MobileText('Done'),
                           )
                         : reviewed != null
                         ? FilledButton.icon(
                             key: const ValueKey('batch-upload-confirm'),
                             onPressed: _editable && allowed ? _run : null,
                             icon: const Icon(Icons.upload),
-                            label: Text('Upload ${reviewed.length} files'),
+                            label: Text(
+                              mobileText(context, 'Upload {count} files', {
+                                'count': reviewed.length,
+                              }),
+                            ),
                           )
                         : FilledButton.icon(
                             key: const ValueKey('batch-upload-review'),
@@ -536,8 +609,11 @@ class _WorkspaceBatchUploadScreenState
                             icon: const Icon(Icons.fact_check_outlined),
                             label: Text(
                               confirmed == 0
-                                  ? 'Review destinations'
-                                  : 'Review remaining files',
+                                  ? mobileText(context, 'Review destinations')
+                                  : mobileText(
+                                      context,
+                                      'Review remaining files',
+                                    ),
                             ),
                           ),
                   ],

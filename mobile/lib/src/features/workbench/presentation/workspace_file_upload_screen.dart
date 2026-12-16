@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
@@ -338,21 +339,23 @@ class _WorkspaceFileUploadScreenState
     return PopScope(
       canPop: !_committing,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Upload from device')),
+        appBar: AppBar(title: const MobileText('Upload from device')),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
               const Icon(Icons.upload_file_outlined, size: 48),
               const SizedBox(height: 12),
-              const Text('Destination folder'),
+              const MobileText('Destination folder'),
               SelectableText('/${widget.directory}'),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: locked ? null : _pick,
                 icon: const Icon(Icons.folder_open),
                 label: Text(
-                  source == null ? 'Choose file' : 'Choose another file',
+                  source == null
+                      ? mobileText(context, 'Choose file')
+                      : mobileText(context, 'Choose another file'),
                 ),
               ),
               if (source == null)
@@ -360,7 +363,7 @@ class _WorkspaceFileUploadScreenState
                   key: const ValueKey('workspace-upload-multiple'),
                   onPressed: locked ? null : _pickBatch,
                   icon: const Icon(Icons.file_copy_outlined),
-                  label: const Text('Choose multiple files'),
+                  label: const MobileText('Choose multiple files'),
                 ),
               if (source != null) ...[
                 Text(source.name),
@@ -371,8 +374,10 @@ class _WorkspaceFileUploadScreenState
                   controller: _name,
                   enabled: !locked,
                   decoration: InputDecoration(
-                    labelText: 'Destination filename',
-                    errorText: _validName ? null : 'Enter a safe filename',
+                    labelText: mobileText(context, 'Destination filename'),
+                    errorText: _validName
+                        ? null
+                        : mobileText(context, 'Enter a safe filename'),
                     border: const OutlineInputBorder(),
                   ),
                   onChanged: (_) => setState(() {
@@ -381,7 +386,7 @@ class _WorkspaceFileUploadScreenState
                   }),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                const MobileText(
                   'Creates a new file only. Existing files are never replaced. Up to 64 MiB.',
                 ),
                 const SizedBox(height: 12),
@@ -393,19 +398,22 @@ class _WorkspaceFileUploadScreenState
                   ),
                   Text(
                     _committing
-                        ? 'Verifying SHA-256 and publishing…'
+                        ? mobileText(
+                            context,
+                            'Verifying SHA-256 and publishing…',
+                          )
                         : '${_size(_received)} / ${_size(source.sizeBytes)}',
                   ),
                   TextButton(
                     onPressed: _committing ? null : _cancel,
-                    child: const Text('Cancel upload'),
+                    child: const MobileText('Cancel upload'),
                   ),
                 ] else if (receipt != null) ...[
                   const Icon(Icons.check_circle_outline, size: 32),
                   SelectableText(receipt.relativePath),
                   FilledButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Done'),
+                    child: const MobileText('Done'),
                   ),
                 ] else if (!_uncertain && _current) ...[
                   if (review == null)
@@ -415,16 +423,16 @@ class _WorkspaceFileUploadScreenState
                           ? null
                           : _reviewDestination,
                       icon: const Icon(Icons.fact_check_outlined),
-                      label: const Text('Review destination'),
+                      label: const MobileText('Review destination'),
                     )
                   else ...[
-                    const Text('Reviewed destination'),
+                    const MobileText('Reviewed destination'),
                     SelectableText(review.relativePath),
                     FilledButton.icon(
                       key: const ValueKey('workspace-upload-confirm'),
                       onPressed: locked ? null : _upload,
                       icon: const Icon(Icons.upload),
-                      label: const Text('Upload file'),
+                      label: const MobileText('Upload file'),
                     ),
                   ],
                 ],
@@ -433,7 +441,7 @@ class _WorkspaceFileUploadScreenState
               if (_notice != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Text(_notice!),
+                  child: MobileText(_notice!),
                 ),
             ],
           ),

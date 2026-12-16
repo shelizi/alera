@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_conflict_editor.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_view_sheet.dart';
 
@@ -24,6 +25,55 @@ import 'support/memory_cloud_account_repository.dart';
 import 'support/memory_host_repository.dart';
 
 void main() {
+  testWidgets(
+    'locale switch preserves conflict draft and original version actions',
+    (tester) async {
+      final locale = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(locale.dispose);
+      String? result;
+      await tester.pumpWidget(
+        ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, value, _) => MaterialApp(
+            locale: value,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () async {
+                    result = await showNestedGitConflictEditor(
+                      context,
+                      path: 'lib/Cancel.dart',
+                      initial: 'initial',
+                      ours: 'Cancel',
+                      theirs: 'other',
+                    );
+                  },
+                  child: const Text('edit'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('edit'));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('nested-conflict-editor-text'));
+      await tester.enterText(field, 'draft {branch}');
+      locale.value = const Locale('ja', 'JP');
+      await tester.pumpAndSettle();
+      expect(find.text('draft {branch}'), findsOneWidget);
+      expect(result, isNull);
+      await tester.tap(find.text('自分側を使用'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.text('結果を使用'));
+      await tester.pumpAndSettle();
+      expect(result, 'Cancel');
+    },
+  );
   testWidgets(
     'folder view options follow all four languages without changing selected mode',
     (tester) async {
@@ -220,6 +270,14 @@ void main() {
       'lib/src/features/configuration_sync/presentation/configuration_sync_screen.dart',
       'lib/src/features/diagnostics/presentation/diagnostics_screen.dart',
       'lib/src/design_system/configuration/alera_configuration_review.dart',
+      'lib/src/features/workbench/presentation/workspace_git_compare_screen.dart',
+      'lib/src/features/workbench/presentation/mobile_git_changed_file_status_filter.dart',
+      'lib/src/features/workbench/presentation/workspace_file_upload_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_file_export_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_branch_switch.dart',
+      'lib/src/features/workbench/presentation/workspace_nested_git_conflict_editor.dart',
+      'lib/src/features/workbench/presentation/workspace_branch_picker.dart',
+      'lib/src/features/workbench/presentation/workspace_batch_upload_screen.dart',
       'lib/src/features/workbench/presentation/mobile_language_navigation_sheet.dart',
       'lib/src/features/workbench/presentation/workspace_file_details_sheet.dart',
       'lib/src/features/workbench/presentation/workspace_git_blame_screen.dart',

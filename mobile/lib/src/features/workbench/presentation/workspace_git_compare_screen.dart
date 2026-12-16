@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
@@ -104,7 +105,7 @@ class _WorkspaceGitCompareScreenState
   }
 
   String _shortSha(String? id) => id == null
-      ? '(empty tree)'
+      ? mobileText(context, '(empty tree)')
       : id.length > 8
       ? id.substring(0, 8)
       : id;
@@ -112,7 +113,7 @@ class _WorkspaceGitCompareScreenState
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Changed files'),
+      title: const MobileText('Changed files'),
       actions: <Widget>[
         if (ref
                 .watch(hostConnectionControllerProvider(widget.hostId))
@@ -138,7 +139,7 @@ class _WorkspaceGitCompareScreenState
             ),
           ),
         IconButton(
-          tooltip: 'Refresh Git comparison',
+          tooltip: mobileText(context, 'Refresh Git comparison'),
           onPressed: _refresh,
           icon: const Icon(Icons.refresh),
         ),
@@ -155,7 +156,10 @@ class _WorkspaceGitCompareScreenState
             return Center(
               child: Padding(
                 padding: AleraTokens.contentPadding,
-                child: Text('Cannot compare commits: ${snapshot.error}'),
+                child: MobileText(
+                  'Cannot compare commits: {error}',
+                  values: {'error': snapshot.error},
+                ),
               ),
             );
           }
@@ -186,24 +190,27 @@ class _WorkspaceGitCompareScreenState
                   ),
                   child: AleraSearchField(
                     controller: _search,
-                    hintText: 'Search changed files',
+                    hintText: mobileText(context, 'Search changed files'),
                     dense: true,
                     onChanged: (_) => setState(() {}),
                   ),
                 ),
                 Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: MobileGitChangedFileStatusFilter(
-                          selected: _status,
-                          onChanged: (value) => setState(() => _status = value),
-                        ),
+                      MobileGitChangedFileStatusFilter(
+                        selected: _status,
+                        onChanged: (value) => setState(() => _status = value),
                       ),
-                      const SizedBox(width: AleraTokens.space8),
-                      Text(
-                        '${files.length} / ${comparison.items.length} loaded files',
+                      const SizedBox(height: AleraTokens.space8),
+                      MobileText(
+                        '{count} / {total} loaded files',
+                        values: {
+                          'count': files.length,
+                          'total': comparison.items.length,
+                        },
                       ),
                     ],
                   ),
@@ -211,15 +218,17 @@ class _WorkspaceGitCompareScreenState
                 if (comparison.truncated)
                   const Padding(
                     padding: AleraTokens.contentPadding,
-                    child: Text('Showing the first 200 changed paths.'),
+                    child: MobileText('Showing the first 200 changed paths.'),
                   ),
                 if (comparison.items.isEmpty)
                   const ListTile(
                     leading: Icon(Icons.check_circle_outline),
-                    title: Text('No file changes between commits'),
+                    title: MobileText('No file changes between commits'),
                   ),
                 if (comparison.items.isNotEmpty && files.isEmpty)
-                  const ListTile(title: Text('No matching changed files')),
+                  const ListTile(
+                    title: MobileText('No matching changed files'),
+                  ),
                 for (final file in files)
                   ListTile(
                     key: ValueKey<String>(
@@ -267,6 +276,6 @@ class _WorkspaceGitCompareScreenState
 
   String _label(MobileWorkspaceGitChangedFile entry) =>
       entry.status == 'renamed' && entry.oldPath != null
-      ? 'renamed from ${entry.oldPath}'
-      : entry.status;
+      ? mobileText(context, 'renamed from {path}', {'path': entry.oldPath})
+      : mobileText(context, entry.status);
 }

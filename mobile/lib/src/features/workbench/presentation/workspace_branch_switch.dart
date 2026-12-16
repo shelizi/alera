@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -54,19 +55,29 @@ Future<WorkspaceSummary?> showSwitchWorkspaceBranch(
   }
   final approved = await showDialog<bool>(
     context: context,
-    builder: (_) => AleraConfirmDialog(
-      title: 'Switch branch in place?',
-      message:
-          'Switch "${observed.name}" from ${observed.branch} to $branch in the same worktree? Existing terminals remain open and will use the changed working directory. Conflicting local changes are not overwritten.',
-      confirmLabel: 'Switch',
+    builder: (context) => AleraConfirmDialog(
+      cancelLabel: mobileText(context, 'Cancel'),
+      title: mobileText(context, 'Switch branch in place?'),
+      message: mobileText(
+        context,
+        'Switch "{name}" from {from} to {to} in the same worktree? Existing terminals remain open and will use the changed working directory. Conflicting local changes are not overwritten.',
+        {'name': observed.name, 'from': observed.branch, 'to': branch},
+      ),
+      confirmLabel: mobileText(context, 'Switch'),
     ),
   );
   if (!context.mounted || approved != true) return null;
   final controller = ref.read(workspaceListControllerProvider(hostId).notifier);
   final result = await controller.switchWorkspaceBranch(observed, branch);
   if (context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Switched to ${result.branch}')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: MobileText(
+          'Switched to {branch}',
+          values: {'branch': result.branch},
+        ),
+      ),
+    );
   }
   return result;
 }

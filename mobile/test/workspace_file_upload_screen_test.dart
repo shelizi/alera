@@ -5,7 +5,9 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:alera_mobile/src/features/workbench/application/prompt_attachment_providers.dart';
 import 'package:alera_mobile/src/features/workbench/infra/prompt_file_picker.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_upload_screen.dart';
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -105,8 +107,11 @@ Future<void> _mount(
   _Client client,
   _Picker picker,
   bool Function() current,
-  VoidCallback commit,
-) async {
+  VoidCallback commit, {
+  ValueNotifier<Locale>? language,
+}) async {
+  final locale = language ?? ValueNotifier<Locale>(const Locale('en'));
+  if (language == null) addTearDown(locale.dispose);
   tester.view.physicalSize = const Size(320, 740);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -119,19 +124,25 @@ Future<void> _mount(
         ),
         promptFilePickerProvider.overrideWith((_) => picker),
       ],
-      child: MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(1.25)),
-          child: child!,
-        ),
-        home: WorkspaceFileUploadScreen(
-          hostId: 'host',
-          workspaceId: 'ws',
-          directory: 'assets',
-          client: client,
-          isCurrent: current,
-          onCommitAttempted: commit,
+      child: ValueListenableBuilder<Locale>(
+        valueListenable: locale,
+        builder: (_, value, _) => MaterialApp(
+          locale: value,
+          supportedLocales: mobileSupportedLocales,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.25)),
+            child: child!,
+          ),
+          home: WorkspaceFileUploadScreen(
+            hostId: 'host',
+            workspaceId: 'ws',
+            directory: 'assets',
+            client: client,
+            isCurrent: current,
+            onCommitAttempted: commit,
+          ),
         ),
       ),
     ),
@@ -271,7 +282,16 @@ void main() {
       final client = _Client()..uncertain = true;
       final picker = _Picker();
       var commits = 0;
-      await _mount(tester, client, picker, () => true, () => commits++);
+      final language = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(language.dispose);
+      await _mount(
+        tester,
+        client,
+        picker,
+        () => true,
+        () => commits++,
+        language: language,
+      );
       await chooseAndReview(tester);
       await tap(tester, find.text('Upload file'));
       expect(commits, 1);
@@ -281,6 +301,18 @@ void main() {
       );
       expect(find.text('Upload file'), findsNothing);
       expect(find.text('Review destination'), findsNothing);
+      language.value = const Locale('zh', 'CN');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('上传结果尚未确认'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('workspace-upload-confirm')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('workspace-upload-review')),
+        findsNothing,
+      );
+      expect(commits, 1);
       expect(client.uploads.length, 1);
     },
   );

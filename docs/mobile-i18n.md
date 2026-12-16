@@ -60,4 +60,11 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Added a widget test that filters partial results in English and switches to Traditional Chinese and Japanese while checking the path and one-based coordinates.
 - Added 128 templates for a total of 1660. Eight suites passed all 127 tests. Analysis of nine Dart files passed after adding braces around the unknown-date fallback.
 
-Remaining work includes branch management, nested Git workflows, file transfers, additional editor dialogs and device acceptance.
+## Ninth slice: transfers, branch selection and conflict drafts
+
+- Localized single and batch uploads, file and ZIP export, branch selection and switching, the nested Git conflict editor, commit comparison and its status filter. Added 163 templates for a total of 1823.
+- Locale changes preserve branch filtering and conflict drafts. An unconfirmed upload remains blocked after a locale change without sending another request.
+- The branch test client now declares its lack of committed AI review support. At 320 logical pixels and 1.25 text scaling the file count overflowed by 40 pixels. Placing the count below the filter fixed the overflow at the original test size.
+- All 194 tests across 12 suites passed. Targeted Dart analysis passed for 13 files.
+
+Remaining work includes the full branch manager, nested Git operations beyond conflict editing, other editor dialogs and device acceptance.
