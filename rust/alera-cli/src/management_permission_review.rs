@@ -286,8 +286,9 @@ impl ToolReviewCache {
                         break;
                     }
                     match option["kind"].as_str() {
-                        Some("allow_once" | "reject_once") => selectable.push(id.to_owned()),
-                        Some("allow_always" | "reject_always") => {}
+                        Some("allow_once" | "reject_once" | "allow_always" | "reject_always") => {
+                            selectable.push(id.to_owned());
+                        }
                         _ => {
                             reason = "invalidOptions";
                             break;
@@ -295,7 +296,7 @@ impl ToolReviewCache {
                     }
                 }
                 if reason == "ready" && selectable.is_empty() {
-                    reason = "noOneTimeOptions";
+                    reason = "invalidOptions";
                 }
             } else {
                 reason = "invalidOptions";
@@ -396,13 +397,14 @@ mod tests {
         json!({"toolCall":{"toolCallId":"call"},"options":[
             {"optionId":"once","name":"Allow once","kind":"allow_once"},
             {"optionId":"always","name":"Always","kind":"allow_always"},
-            {"optionId":"deny","name":"Reject once","kind":"reject_once"}]})
+            {"optionId":"deny","name":"Reject once","kind":"reject_once"},
+            {"optionId":"never","name":"Reject always","kind":"reject_always"}]})
     }
     fn update() -> Value {
         json!({"sessionUpdate":"tool_call","toolCallId":"call","title":"diagnostic_ping","rawInput":{},"status":"pending"})
     }
     #[test]
-    fn management_permission_exact_turn_metadata_and_one_time_only() {
+    fn management_permission_exact_turn_metadata_and_all_native_options() {
         let mut cache = ToolReviewCache::default();
         assert!(!permits(&cache.review(&request()), "once"));
         cache.observe(&update());
@@ -411,7 +413,8 @@ mod tests {
         assert_eq!(review["toolCall"]["rawInput"], json!({}));
         assert!(permits(&review, "once"));
         assert!(permits(&review, "deny"));
-        assert!(!permits(&review, "always"));
+        assert!(permits(&review, "always"));
+        assert!(permits(&review, "never"));
         cache.clear();
         assert!(!permits(&cache.review(&request()), "once"));
     }
@@ -456,7 +459,7 @@ mod tests {
         assert_eq!(review["toolCall"]["name"], "alera_list_terminals");
         assert_eq!(review["source"], "sameTurnToolUpdate");
         assert!(permits(&review, "once"));
-        assert!(!permits(&review, "always"));
+        assert!(permits(&review, "always"));
         r["toolCall"]["rawInput"] = json!({"limit":2});
         let conflict = cache.review(&r);
         assert_eq!(conflict["conflictingFields"], json!(["rawInput"]));
@@ -512,7 +515,7 @@ mod tests {
             "provider/request":{"review":true}})
         );
         assert!(permits(&review, "once"));
-        assert!(!permits(&review, "always"));
+        assert!(permits(&review, "always"));
         r["toolCall"]["_meta"]["provider/c"] = json!({"target":"changed"});
         let conflict = cache.review(&r);
         assert_eq!(conflict["conflictingFields"], json!(["_meta"]));

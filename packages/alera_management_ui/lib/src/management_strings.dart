@@ -780,6 +780,8 @@ const managementStrings = <String, List<String>>{
   'agentMessage': ['代理指令', '代理指令', 'エージェントへの指示'],
   'allow_once': ['允許一次', '允许一次', '一度だけ許可'],
   'reject_once': ['拒絕一次', '拒绝一次', '一度だけ拒否'],
+  'allow_always': ['永久允許', '永久允许', '常に許可'],
+  'reject_always': ['永久拒絕', '永久拒绝', '常に拒否'],
   'Prompt rejected': ['訊息遭拒絕', '消息被拒绝', 'プロンプトが拒否されました'],
   'Turn interrupted; outcome unknown. Verify before retrying.': [
     '本輪中斷，結果未知。請確認後再重試。',

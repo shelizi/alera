@@ -1597,6 +1597,13 @@ impl NativeManagementPanel {
             }
             matches += 1;
             let pending = l["pendingApprovals"].as_u64().unwrap_or(0);
+            let menu_id = id.clone();
+            let owner = cx.entity().downgrade();
+            let revision = r["revision"].clone();
+            let archived = r["archived"] == true;
+            let enabled = self.fresh && !self.busy
+                && (archived || matches!(l["phase"].as_str(), Some("stopped" | "failed")));
+            let archive_label = self.t(if archived { "Restore archived session" } else { "Archive" });
             rows = rows.child(
                 div()
                     .id(gpui::SharedString::from(format!("management-row-{id}")))
@@ -1636,7 +1643,25 @@ impl NativeManagementPanel {
                     )))
                     .on_click(
                         cx.listener(move |panel, _, _, cx| panel.select(Some(id.clone()), cx)),
-                    ),
+                    )
+                    .context_menu(move |menu, _, _| {
+                        let owner = owner.clone();
+                        let menu_id = menu_id.clone();
+                        let revision = revision.clone();
+                        menu.item(PopupMenuItem::new(archive_label.clone())
+                            .disabled(!enabled)
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |panel, cx| {
+                                    if !panel.fresh || panel.busy { return; }
+                                    let Some(row) = panel.sessions.iter().find(|row| row["record"]["id"] == menu_id) else { return; };
+                                    let record = &row["record"];
+                                    if record["revision"] != revision || (record["archived"] == true) != archived { return; }
+                                    if !archived && !matches!(row["live"]["phase"].as_str(), Some("stopped" | "failed")) { return; }
+                                    let record = record.clone();
+                                    panel.update_record(record.clone(), field(&record, "title"), record["pinned"] == true, !archived, cx);
+                                });
+                            }))
+                    }),
             );
         }
         if matches == 0 {
@@ -2369,7 +2394,6 @@ impl NativeManagementPanel {
                     card =
                         card.child(self.t("Incomplete or changed review. Cancel this permission."));
                 }
-                card = card.child(self.t("Only one-time decisions are available."));
                 if let Some(options) = params["options"].as_array() {
                     for option in options {
                         let option_id = field(option, "optionId");
@@ -2391,7 +2415,7 @@ impl NativeManagementPanel {
                                     && complete
                                     && matches!(
                                         option["kind"].as_str(),
-                                        Some("allow_once" | "reject_once")
+                                        Some("allow_once" | "reject_once" | "allow_always" | "reject_always")
                                     )
                                     && review["selectableOptionIds"].as_array().is_some_and(
                                         |ids| {
@@ -3134,7 +3158,7 @@ impl NativeManagementPanel {
         let mut controls = div().flex().flex_wrap().items_center().gap_1().child(
             action(
                 "management-agent-selector",
-                format!("{label}  ▾"),
+                format!("{label}  ▴"),
                 agent_enabled,
             )
             .on_click(cx.listener(|panel, _, _, cx| panel.open_quick_agent_menu(cx))),
@@ -3287,8 +3311,8 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .gap_1()
-            .child(controls)
             .child(rows)
+            .child(controls)
             .into_any_element()
     }
 

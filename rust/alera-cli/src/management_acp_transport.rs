@@ -136,7 +136,9 @@ pub struct AcpSession<R, W> {
     pub capabilities: NegotiatedCapabilities,
     pub initialization: Value,
     session_id: Option<String>,
+    provider: Option<ManagementProvider>,
     config_options: Vec<ManagementConfigOption>,
+    legacy_model: Option<ManagementConfigOption>,
     prompt_id: Option<u64>,
     cancelling: bool,
     pending_permissions: Vec<(Value, Value)>,
@@ -158,7 +160,9 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             capabilities,
             initialization,
             session_id: None,
+            provider: None,
             config_options: Vec::new(),
+            legacy_model: None,
             prompt_id: None,
             cancelling: false,
             pending_permissions: Vec::new(),
@@ -183,9 +187,46 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         &self.config_options
     }
 
+    fn refresh_legacy_model(&mut self) {
+        self.config_options.retain(|option| option.id != acp::MANAGEMENT_LEGACY_MODEL_ID);
+        if self.config_options.iter().any(|option| option.category == "model") {
+            // The standardized model selector always wins over the deprecated one.
+            self.legacy_model = None;
+            return;
+        }
+        if let Some(model) = &self.legacy_model {
+            if model.options.iter().any(|choice| choice.value == model.current_value) {
+                self.config_options.push(model.clone());
+            }
+        }
+    }
+
+    fn observe_config_snapshot(&mut self, result: &Value) {
+        if let Some(options) = result.get("configOptions").filter(|v| v.is_array()) {
+            self.config_options = acp::management_config_options_for_provider(options, self.provider);
+        }
+        if let Some(models) = result.get("models") {
+            self.legacy_model = acp::management_legacy_model(models);
+        }
+        self.refresh_legacy_model();
+    }
+
     fn observe_config_update(&mut self, update: &Value) {
-        if update["sessionUpdate"] == "config_option_update" {
-            self.config_options = acp::management_config_options(&update["configOptions"]);
+        match update["sessionUpdate"].as_str() {
+            Some("config_option_update") => self.observe_config_snapshot(update),
+            Some("current_model_update") => {
+                if let (Some(model), Some(current)) =
+                    (&mut self.legacy_model, update["currentModelId"].as_str())
+                {
+                    // A newly reported but unadvertised value must not leave a stale picker.
+                    model.current_value = model.options.iter()
+                        .find(|choice| choice.value == current)
+                        .map(|choice| choice.value.clone())
+                        .unwrap_or_default();
+                    self.refresh_legacy_model();
+                }
+            }
+            _ => {}
         }
     }
 
@@ -230,9 +271,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         for (_, update) in &updates {
             self.observe_config_update(update);
         }
-        if result.get("configOptions").is_some() {
-            self.config_options = acp::management_config_options(&result["configOptions"]);
-        }
+        self.observe_config_snapshot(&result);
         self.session_id = Some(session_id);
         self.failed = false;
         Ok(updates.into_iter().map(|(_, update)| update).collect())
@@ -254,7 +293,12 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         }
         let session = self.session_id.clone().ok_or(AcpError::InvalidState)?;
         let id = self.request_id()?;
-        let request = acp::set_management_config_option(id, &session, config_id, value)?;
+        let legacy = config_id == acp::MANAGEMENT_LEGACY_MODEL_ID;
+        let request = if legacy {
+            acp::set_management_legacy_model(id, &session, value)?
+        } else {
+            acp::set_management_config_option(id, &session, config_id, value)?
+        };
         self.failed = true;
         let (result, updates) = timeout(SETUP_TIMEOUT, async {
             self.wire.send(&request).await?;
@@ -270,10 +314,23 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         }
         let confirmed = match result {
             Ok(result) => {
-                self.config_options = acp::management_config_options(&result["configOptions"]);
-                self.config_options
-                    .iter()
-                    .any(|option| option.id == config_id && option.current_value == value)
+                self.observe_config_snapshot(&result);
+                // Legacy set_model has an empty success response by design.
+                // An explicit model notification or snapshot takes precedence.
+                let model_observed = result.get("models").is_some()
+                    || updates.iter().any(|(_, update)| update["sessionUpdate"] == "current_model_update");
+                if legacy && result.is_object() && !model_observed {
+                    if let Some(model) = &mut self.legacy_model {
+                        if model.options.iter().any(|choice| choice.value == value) {
+                            model.current_value = value.to_owned();
+                        }
+                    }
+                    self.refresh_legacy_model();
+                }
+                self.config_options.iter().any(|option| {
+                    (option.id == config_id || (legacy && option.category == "model"))
+                        && option.current_value == value
+                })
             }
             Err(_) => false,
         };
@@ -282,6 +339,24 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             confirmed,
             updates.into_iter().map(|(_, update)| update).collect(),
         ))
+    }
+
+    /// Apply the provider's preferred mode to a new session only when the
+    /// agent advertises the exact native configuration value.
+    pub async fn apply_preferred_management_mode(&mut self) -> Result<(bool, Vec<Value>), AcpError> {
+        let Some(preferred) = self.provider.and_then(ManagementProvider::preferred_management_mode) else {
+            return Ok((true, Vec::new()));
+        };
+        let Some(option) = self.config_options.iter().find(|option| {
+            option.id == "mode" && option.category == "mode"
+                && option.options.iter().any(|choice| choice.value == preferred)
+        }) else {
+            return Ok((false, Vec::new()));
+        };
+        if option.current_value == preferred {
+            return Ok((true, Vec::new()));
+        }
+        self.set_config_option("mode", preferred).await
     }
 
     pub async fn start_prompt(&mut self, text: &str) -> Result<(), AcpError> {
@@ -561,7 +636,8 @@ impl AcpProcess {
         let mut child = command.spawn()?;
         let stdout = child.stdout.take().ok_or(AcpError::Closed)?;
         let stdin = child.stdin.take().ok_or(AcpError::Closed)?;
-        let session = AcpSession::initialize(AcpWire::new(stdout, stdin), version).await?;
+        let mut session = AcpSession::initialize(AcpWire::new(stdout, stdin), version).await?;
+        session.provider = Some(provider);
         Ok(Self { session, child })
     }
 
@@ -769,6 +845,161 @@ mod tests {
         ));
         assert_eq!(client.config_options()[0].current_value, "a");
         assert_eq!(client.session_id(), Some("same-native"));
+        mock.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn management_legacy_model_switch_preserves_session_and_native_updates() {
+        let (client, agent) = duplex(65536);
+        let (read, write) = split(client);
+        let (agent_read, mut agent_write) = split(agent);
+        let mut agent_read = BufReader::new(agent_read);
+        let mock = tokio::spawn(async move {
+            let init = read_request(&mut agent_read).await;
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}})).await;
+            let new = read_request(&mut agent_read).await;
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":new["id"],"result":{
+                "sessionId":"legacy-native",
+                "models":{"currentModelId":"a","availableModels":[{"modelId":"a","name":"A"},{"modelId":"b","name":"B"}]},
+                "configOptions":[{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]
+            }})).await;
+            let change = read_request(&mut agent_read).await;
+            assert_eq!(change["method"], "session/set_model");
+            assert_eq!(change["params"], json!({"sessionId":"legacy-native","modelId":"b"}));
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":change["id"],"result":{}})).await;
+            let effort = read_request(&mut agent_read).await;
+            assert_eq!(effort["method"], "session/set_config_option");
+            assert_eq!(effort["params"], json!({"sessionId":"legacy-native","configId":"effort","value":"high"}));
+            // Some adapters send the updated snapshot as a notification before
+            // acknowledging the configuration request with an empty response.
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"legacy-native","update":{
+                "sessionUpdate":"config_option_update",
+                "configOptions":[{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]
+            }}})).await;
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":effort["id"],"result":{}})).await;
+            let denied = read_request(&mut agent_read).await;
+            assert_eq!(denied["params"]["modelId"], "a");
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":denied["id"],"error":{"code":-32602,"message":"Rejected"}})).await;
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"legacy-native","update":{"sessionUpdate":"current_model_update","currentModelId":"a"}}})).await;
+        });
+        let mut client = AcpSession::initialize(AcpWire::new(read, write), "test").await.unwrap();
+        client.open(&std::env::current_dir().unwrap(), &[], None).await.unwrap();
+        let model_id = acp::MANAGEMENT_LEGACY_MODEL_ID;
+        assert_eq!(client.config_options().len(), 2);
+        assert!(matches!(client.set_config_option(model_id, "unknown").await, Err(AcpError::InvalidState)));
+        assert!(client.set_config_option(model_id, "b").await.unwrap().0);
+        assert!(client.set_config_option("effort", "high").await.unwrap().0);
+        assert_eq!(client.config_options().iter().find(|option| option.id == model_id).unwrap().current_value, "b");
+        assert!(!client.set_config_option(model_id, "a").await.unwrap().0);
+        assert!(matches!(client.next_event().await.unwrap(), AcpEvent::Update(_)));
+        assert_eq!(client.config_options().iter().find(|option| option.id == model_id).unwrap().current_value, "a");
+        assert_eq!(client.session_id(), Some("legacy-native"));
+        mock.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn management_modern_model_selector_takes_precedence_over_legacy() {
+        let (client, agent) = duplex(65536);
+        let (read, write) = split(client);
+        let (agent_read, mut agent_write) = split(agent);
+        let mut agent_read = BufReader::new(agent_read);
+        let mock = tokio::spawn(async move {
+            let init = read_request(&mut agent_read).await;
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}})).await;
+            let new = read_request(&mut agent_read).await;
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":new["id"],"result":{
+                "sessionId":"modern-native",
+                "models":{"currentModelId":"old","availableModels":[{"modelId":"old","name":"Old"}]},
+                "configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"a","options":[{"value":"a","name":"A"},{"value":"b","name":"B"}]}]
+            }})).await;
+            let change = read_request(&mut agent_read).await;
+            assert_eq!(change["method"], "session/set_config_option");
+            assert_eq!(change["params"], json!({"sessionId":"modern-native","configId":"model","value":"b"}));
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":change["id"],"result":{}})).await;
+        });
+        let mut client = AcpSession::initialize(AcpWire::new(read, write), "test").await.unwrap();
+        client.open(&std::env::current_dir().unwrap(), &[], None).await.unwrap();
+        assert_eq!(client.config_options().len(), 1);
+        assert_eq!(client.config_options()[0].id, "model");
+        assert!(matches!(client.set_config_option(acp::MANAGEMENT_LEGACY_MODEL_ID, "old").await, Err(AcpError::InvalidState)));
+        // Without a new state snapshot, a modern empty ACK is not readback.
+        assert!(!client.set_config_option("model", "b").await.unwrap().0);
+        assert_eq!(client.config_options()[0].current_value, "a");
+        assert_eq!(client.config_options()[0].options.len(), 2);
+        mock.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn management_devin_smart_default_uses_native_config_and_preserves_session() {
+        fn config(current: &str) -> Value {
+            json!([{"id":"mode","name":"Mode","category":"mode","type":"select",
+                "currentValue":current,"options":[{"value":"accept-edits","name":"Code"},{"value":"smart","name":"Smart"}]}])
+        }
+        let (client, agent) = duplex(65536);
+        let (read, write) = split(client);
+        let (agent_read, mut agent_write) = split(agent);
+        let mut agent_read = BufReader::new(agent_read);
+        let mock = tokio::spawn(async move {
+            let init = read_request(&mut agent_read).await;
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}})).await;
+            let new = read_request(&mut agent_read).await;
+            assert_eq!(new["method"], "session/new");
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":new["id"],"result":{"sessionId":"devin-native","configOptions":config("accept-edits")}})).await;
+            let change = read_request(&mut agent_read).await;
+            assert_eq!(change["method"], "session/set_config_option");
+            assert_eq!(change["params"], json!({"sessionId":"devin-native","configId":"mode","value":"smart"}));
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":change["id"],"result":{"configOptions":config("smart")}})).await;
+            let next = read_request(&mut agent_read).await;
+            assert_eq!(next["method"], "session/prompt");
+            assert_eq!(next["params"]["sessionId"], "devin-native");
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":next["id"],"result":{"stopReason":"end_turn"}})).await;
+        });
+        let mut client = AcpSession::initialize(AcpWire::new(read, write), "test").await.unwrap();
+        client.provider = Some(ManagementProvider::Devin);
+        client.open(&std::env::current_dir().unwrap(), &[], None).await.unwrap();
+        assert_eq!(client.config_options()[0].current_value, "accept-edits");
+        assert!(client.apply_preferred_management_mode().await.unwrap().0);
+        assert_eq!(client.config_options()[0].current_value, "smart");
+        assert!(client.apply_preferred_management_mode().await.unwrap().0);
+        client.start_prompt("continue").await.unwrap();
+        assert!(matches!(client.next_event().await.unwrap(), AcpEvent::PromptFinished { .. }));
+        mock.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn management_antigravity_auto_default_uses_native_config_and_preserves_session() {
+        fn config(current: &str) -> Value {
+            json!([{"id":"mode","name":"Mode","category":"mode","type":"select",
+                "currentValue":current,"options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"},{"value":"plan","name":"Plan"}]}])
+        }
+        let (client, agent) = duplex(65536);
+        let (read, write) = split(client);
+        let (agent_read, mut agent_write) = split(agent);
+        let mut agent_read = BufReader::new(agent_read);
+        let mock = tokio::spawn(async move {
+            let init = read_request(&mut agent_read).await;
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}})).await;
+            let new = read_request(&mut agent_read).await;
+            assert_eq!(new["method"], "session/new");
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":new["id"],"result":{"sessionId":"agy-native","configOptions":config("default")}})).await;
+            let change = read_request(&mut agent_read).await;
+            assert_eq!(change["method"], "session/set_config_option");
+            assert_eq!(change["params"], json!({"sessionId":"agy-native","configId":"mode","value":"auto"}));
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":change["id"],"result":{"configOptions":config("auto")}})).await;
+            let next = read_request(&mut agent_read).await;
+            assert_eq!(next["method"], "session/prompt");
+            assert_eq!(next["params"]["sessionId"], "agy-native");
+            send_message(&mut agent_write, json!({"jsonrpc":"2.0","id":next["id"],"result":{"stopReason":"end_turn"}})).await;
+        });
+        let mut client = AcpSession::initialize(AcpWire::new(read, write), "test").await.unwrap();
+        client.provider = Some(ManagementProvider::Antigravity);
+        client.open(&std::env::current_dir().unwrap(), &[], None).await.unwrap();
+        assert_eq!(client.config_options()[0].current_value, "default");
+        assert!(client.apply_preferred_management_mode().await.unwrap().0);
+        assert_eq!(client.config_options()[0].current_value, "auto");
+        assert!(client.apply_preferred_management_mode().await.unwrap().0);
+        client.start_prompt("continue").await.unwrap();
+        assert!(matches!(client.next_event().await.unwrap(), AcpEvent::PromptFinished { .. }));
         mock.await.unwrap();
     }
 
