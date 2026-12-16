@@ -1274,6 +1274,7 @@ struct Workbench {
     git_ref_lookup: std::cell::RefCell<Option<GitRefLookup>>,
     git_diff_loading: bool,
     git_diff_request: u64,
+    git_reading: native_branch_range_ui::reading_ui::Reading,
     git_file_diff_paging: Option<GitFileDiffPaging>,
     git_file_compare_ticket: u64,
     git_file_compare_result: Option<(
@@ -20410,6 +20411,7 @@ fn main() {
                             git_ref_lookup: std::cell::RefCell::new(None),
                             git_diff_loading: false,
                             git_diff_request: 0,
+                            git_reading: Default::default(),
                             git_file_diff_paging: None,
                             git_file_compare_ticket: 0,
                             git_file_compare_result: None,

@@ -1,6 +1,9 @@
-# Reading a branch comparison
+# Reading a Git diff
 
-Open a branch comparison and select a file with a complete text patch.
+Select a file in a branch comparison or Git Graph commit comparison, or
+expand a Source Control file diff into the center pane. The action requires
+a complete single-file text patch. All Changes, multi-page previews, clipped
+lines, binary files and patches with invalid text are excluded.
 Choose **AI Reading Diff**, check the agent and model, then choose **Send diff**.
 The configured agent receives the selected patch in numbered chunks and the
 Reading Diff instructions. A rejected plan may trigger one correction per chunk.

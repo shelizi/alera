@@ -13,7 +13,7 @@ use alera_gpui_desktop::native_i18n::tr;
 use std::rc::Rc;
 
 #[path = "native_branch_reading_ui.rs"]
-mod reading_ui;
+pub(crate) mod reading_ui;
 
 pub(super) struct NativeBranchRangeTab {
     pub instance: u64,

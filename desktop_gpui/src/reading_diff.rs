@@ -103,11 +103,52 @@ User preferences: {}
 /// A committed preview starts with the comparison title and the selected path.
 pub fn branch_patch(preview: &str) -> Option<&str> {
     let (_, patch) = preview.split_once("\n\n")?;
-    (patch.starts_with("diff --git ")
+    file_patch(patch, 0, 0, None, false)
+}
+
+/// Never send a partial page or a multi-file selection to a single-file agent.
+pub fn file_patch(
+    patch: &str,
+    start: usize,
+    previous: usize,
+    next: Option<usize>,
+    all: bool,
+) -> Option<&str> {
+    (!all
+        && start == 0
+        && previous == 0
+        && next.is_none()
+        && patch.starts_with("diff --git ")
         && !patch.ends_with("\n... preview truncated")
+        && !patch.ends_with("\n… diff preview truncated")
+        && !patch.ends_with("\n… Git diff line exceeds 32 KiB and was clipped")
         && !patch.contains('\u{fffd}')
+        && !patch.contains("\ndiff --git ")
         && patch.contains("\n@@ "))
     .then_some(patch)
+}
+
+#[cfg(test)]
+#[test]
+fn only_complete_single_file_patches_can_be_sent() {
+    let p = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n";
+    assert_eq!(file_patch(p, 0, 0, None, false), Some(p));
+    for (start, previous, next, all) in [
+        (1, 0, None, false),
+        (0, 1, None, false),
+        (0, 0, Some(3), false),
+        (0, 0, None, true),
+    ] {
+        assert!(file_patch(p, start, previous, next, all).is_none());
+    }
+    for suffix in [
+        "\n… Git diff line exceeds 32 KiB and was clipped",
+        "\n… diff preview truncated",
+        "\u{fffd}",
+        p,
+    ] {
+        assert!(file_patch(&format!("{p}{suffix}"), 0, 0, None, false).is_none());
+    }
 }
 
 #[cfg(test)]

@@ -572,6 +572,7 @@ impl Workbench {
     }
 
     pub(super) fn advance_git_diff_request(&mut self) {
+        self.git_reading = Default::default();
         self.git_comparison_discovery.cancel();
         self.git_graph_preview_queue.cancel();
         self.git_diff_request = self.git_diff_request.wrapping_add(1);
@@ -757,7 +758,9 @@ impl Workbench {
         let page_patch = patch.clone();
         let full_selected = full || full_loading;
         let split_available = ready && (full || patch.projection.split_rows.is_some());
-        let shared_patch = if ready {
+        let (reading_bar, reading_body) = if ready { self.center_reading_ui(true,cx) } else { (None,None) };
+        let reading_visible = reading_body.is_some();
+        let shared_patch = if ready && !reading_visible {
             self.render_committed_projection(&patch, full, split, owner, !inline_files, window, cx)
         } else { None };
         let locale = self.settings_menu_locale;
@@ -848,7 +851,9 @@ impl Workbench {
                         .child("No changed files in this comparison"),
                 )
             })
-            .child(
+            .when_some(reading_bar, |panel,bar| panel.child(bar))
+            .when_some(reading_body, |panel,body| panel.child(body))
+            .when(!reading_visible, |panel| panel.child(
                 div().flex().flex_1().min_h_0().min_w_0()
                     .when(file_count > 0 && inline_files, |panel| panel.child(
                         div().id("git-center-compare-files")
@@ -1039,7 +1044,7 @@ impl Workbench {
                         )
                     }),
                 )
-            )
+            ))
             .into_any_element()
     }
 }
