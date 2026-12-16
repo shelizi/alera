@@ -100,7 +100,6 @@ class _Client extends FakeTerminalClient
         MobileProjectBranchFavoritesClient {
   Map<String, Object?> wire = _wire();
 
-  @override
   bool get supportsCommittedAiReview => false;
   bool supported = true;
   bool fail = false;

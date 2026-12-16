@@ -15,7 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('Reconciles Every Account And Runtime With One FCM Token', () async {
+  test('Hosted push stays unavailable without an official cloud', () async {
     final repository = _MemoryCloudAccountRepository(<CloudAccountSession>[
       _session('account-1', 'runtime-1'),
       _session('account-2', 'runtime-2'),
@@ -39,19 +39,17 @@ void main() {
 
     final state = await container.read(pushCoordinatorProvider.future);
 
-    expect(state.status, PushCoordinationStatus.ready);
-    expect(api.registeredAccounts, <String>['account-1', 'account-2']);
-    expect(api.subscriptions, <String>[
-      'account-1/runtime-1',
-      'account-2/runtime-2',
-    ]);
+    expect(state.status, PushCoordinationStatus.unavailable);
+    expect(api.registeredAccounts, isEmpty);
+    expect(api.subscriptions, isEmpty);
 
     messaging.refresh.add('rotated-token');
-    await _waitFor(() => api.registeredAccounts.length == 4);
-    expect(api.lastToken, 'fcm-token');
+    await Future<void>.delayed(Duration.zero);
+    expect(api.registeredAccounts, isEmpty);
+    expect(api.lastToken, isNull);
   });
 
-  test('Foreground Messages Always Use The Local Presenter', () async {
+  test('Unavailable push does not present foreground messages', () async {
     final repository = _MemoryCloudAccountRepository(<CloudAccountSession>[
       _session('account-1', 'runtime-1'),
     ]);
@@ -69,7 +67,8 @@ void main() {
       container.dispose();
       messaging.dispose();
     });
-    await container.read(pushCoordinatorProvider.future);
+    final state = await container.read(pushCoordinatorProvider.future);
+    expect(state.status, PushCoordinationStatus.unavailable);
     final message = PushMessage(
       title: 'Codex Needs Attention',
       body: 'Workspace App In Alera',
@@ -80,20 +79,14 @@ void main() {
     );
 
     messaging.foreground.add(message);
-    await _waitFor(() => notifications.messages.isNotEmpty);
     messaging.opened.add(message.navigationIntent!);
-    await _waitFor(
-      () => container.read(pendingPushIntentControllerProvider) != null,
-    );
+    await Future<void>.delayed(Duration.zero);
 
-    expect(notifications.messages.single, same(message));
-    expect(
-      container.read(pendingPushIntentControllerProvider)?.runtimeId,
-      'runtime-1',
-    );
+    expect(notifications.messages, isEmpty);
+    expect(container.read(pendingPushIntentControllerProvider), isNull);
   });
 
-  test('Disabling Every Category Removes Remote Push State', () async {
+  test('Unavailable push does not delete remote state', () async {
     final disabled = _session(
       'account-1',
       'runtime-1',
@@ -125,14 +118,14 @@ void main() {
 
     final state = await container.read(pushCoordinatorProvider.future);
 
-    expect(state.status, PushCoordinationStatus.idle);
-    expect(api.deletedSubscriptions, <String>['account-1/runtime-1']);
-    expect(api.deletedPushTokens, <String>['account-1']);
+    expect(state.status, PushCoordinationStatus.unavailable);
+    expect(api.deletedSubscriptions, isEmpty);
+    expect(api.deletedPushTokens, isEmpty);
     expect(api.registeredAccounts, isEmpty);
     expect(messaging.permissionRequests, 0);
   });
 
-  test('Concurrent Reconcile Waits For The Latest Cloud Pass', () async {
+  test('Reconcile while push is unavailable makes no cloud calls', () async {
     final repository = _MemoryCloudAccountRepository(<CloudAccountSession>[
       _session('account-1', 'runtime-1'),
     ]);
@@ -152,24 +145,19 @@ void main() {
       container.dispose();
       messaging.dispose();
     });
-    await container.read(pushCoordinatorProvider.future);
+    final state = await container.read(pushCoordinatorProvider.future);
+    expect(state.status, PushCoordinationStatus.unavailable);
     api.registerGate = Completer<void>();
 
     final first = container.read(pushCoordinatorProvider.notifier).reconcile();
-    await _waitFor(() => api.registeredAccounts.length == 2);
-    var secondFinished = false;
-    final second = container
-        .read(pushCoordinatorProvider.notifier)
-        .reconcile()
-        .whenComplete(() => secondFinished = true);
-    await Future.pause(const Duration(milliseconds: 10));
-    expect(secondFinished, isFalse);
-
-    api.registerGate!.complete();
+    final second = container.read(pushCoordinatorProvider.notifier).reconcile();
     await Future.wait(<Future<void>>[first, second]);
 
-    expect(api.registeredAccounts, hasLength(3));
-    expect(secondFinished, isTrue);
+    expect(api.registeredAccounts, isEmpty);
+    expect(
+      container.read(pushCoordinatorProvider).value?.status,
+      PushCoordinationStatus.unavailable,
+    );
   });
 }
 
@@ -188,16 +176,6 @@ CloudAccountSession _session(
     accessTokenExpiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
     subscriptions: <String, RuntimePushPreferences>{runtimeId: preferences},
   );
-}
-
-Future<void> _waitFor(bool Function() predicate) async {
-  for (var attempt = 0; attempt < 50; attempt++) {
-    if (predicate()) {
-      return;
-    }
-    await Future.pause(const Duration(milliseconds: 10));
-  }
-  fail('Condition Was Not Reached');
 }
 
 class _MemoryCloudAccountRepository(List<CloudAccountSession> sessions)
