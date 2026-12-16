@@ -81,9 +81,11 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   // The swipe-only settle window fits inside the shared 180ms slide animation.
   // Tapping a chip, opening a deep link or creating a tab attaches immediately.
   static const _swipeAttachDelay = Duration(milliseconds: 140);
-  // At most one additional live, independently leased PTY. Older views use
-  // the existing detached cache / cold paged restore path.
-  static const _warmTabLimit = 2;
+  // The selected terminal plus four recently used ones stay mounted, so
+  // returning to one does not reattach or replay scrollback. Older tabs use
+  // the detached replay cache. An oversized hidden parser and memory
+  // pressure still drop a warm view.
+  static const _warmTabLimit = 5;
   final _warmTabs = <String, String>{};
   MobileTerminalClient? _warmClient;
   Timer? _swipeAttachTimer;
@@ -1232,8 +1234,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
           session.running &&
           session.sessionId == tab.terminalSessionId &&
           sessionCounts[session.sessionId] == 1 &&
-          identical(session.replaySource, client) &&
-          (session.portableHistory != null || session.lineHistory != null);
+          identical(session.replaySource, client);
     }
 
     _warmTabs.removeWhere(
@@ -1335,8 +1336,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         }
       });
     }
-    // While a new tab is still attaching, it has not entered the LRU yet.
-    // Still enforce the single hidden view limit.
+    // A tab that is still attaching has not entered the LRU yet.
+    // Keep the hidden-view cap anyway.
     while (_warmTabs.length - (_warmTabs.containsKey(selectedTab?.id) ? 1 : 0) >
         _warmTabLimit - 1) {
       final oldest = _warmTabs.keys.firstWhere((id) => id != selectedTab?.id);
