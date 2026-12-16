@@ -101,10 +101,26 @@ try:
         pid(host, c.byref(preview))
         assert owner.value != preview.value
         assert style(anchor, GWL_STYLE) & WS_VISIBLE
+        # Search panel changes viewport height while receiving results.
+        for top in (52, 88, 116, 20):
+            search_bounds = (20, top, 500, 340)
+            def search_resize_ready():
+                state = update(token, *search_bounds, 1)
+                assert state >= 0
+                assert child(parent, GW_CHILD) == anchor
+                assert child(anchor, GW_CHILD) == host
+                assert style(anchor, GWL_STYLE) & WS_VISIBLE, "visible preview blinked during search resize"
+                return state == 1
+            wait(search_resize_ready, 6)
+        print(f"{name}: SEARCH_RESIZE_VISIBLE_PASS same native windows throughout four height changes", flush=True)
         assert update(token, *bounds, 0) == 2
         assert not style(anchor, GWL_STYLE) & WS_VISIBLE
-        assert update(token, *bounds, 1) == 1
-        wait(lambda: update(token, *resized, 1) == 1, 6)
+        def resume_after_resize():
+            state = update(token, *resized, 1)
+            assert state in (0, 1)
+            assert bool(style(anchor, GWL_STYLE) & WS_VISIBLE) == (state == 1)
+            return state == 1
+        wait(resume_after_resize, 6)
         rect = w.RECT()
         assert client(host, c.byref(rect))
         assert (rect.right, rect.bottom) == (320, 240)

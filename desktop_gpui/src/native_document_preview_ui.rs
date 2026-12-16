@@ -136,7 +136,9 @@ impl Surface {
                 live.anchor.show();
                 Place::Ready
             }
-            WorkerStatus::Ready => { live.anchor.hide(); Place::Pending }
+            // Preserve an already visible child during a valid clipped resize.
+            // A hidden anchor is only shown after the worker acknowledges size.
+            WorkerStatus::Ready => Place::Pending,
             WorkerStatus::Loading | WorkerStatus::Closing => Place::Pending,
             WorkerStatus::Closed => Place::Failed(Unavailable::WorkerExited),
             WorkerStatus::Unavailable(reason) => {
@@ -379,6 +381,7 @@ fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &
                     let anchor = s.live.as_ref().filter(|live|
                         desired.as_ref() == Some(&live.target)
                         && live.anchor.is_visible() && live.worker.status() == WorkerStatus::Ready
+                        && live.anchor.has_applied_size(live.worker.applied_size())
                     ).map(|live| live.anchor.handle());
                     let search_changed = s.find.as_mut().is_some_and(|find| {
                         let changed = find.poll();
