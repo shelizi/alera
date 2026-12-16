@@ -12,7 +12,7 @@ use alera_core::workspace_files::{
     move_workspace_text_from_root, move_workspace_text_to_trash, open_workspace_file_root,
     open_workspace_text_trash, read_workspace_file_range_from_root,
     rename_workspace_text_from_root, restore_workspace_text_from_trash,
-    search_workspace_quick_open_session, start_workspace_quick_open_session_without_symlinks,
+    search_workspace_quick_open_session, refresh_workspace_quick_open_session_without_symlinks,
     stop_workspace_quick_open_session, write_workspace_text_from_root,
 };
 use base64::Engine as _;
@@ -107,7 +107,7 @@ mod mobile_workspace_content_options;
 #[path = "mobile_workspace_content_index.rs"]
 mod mobile_workspace_content_index;
 #[path = "mobile_workspace_watch.rs"]
-mod mobile_workspace_watch;
+pub(super) mod mobile_workspace_watch;
 #[path = "mobile_workspace_language.rs"]
 mod mobile_workspace_language;
 pub(in crate::terminal_host) use mobile_workspace_language::LocalLanguageApprovals;
@@ -232,13 +232,13 @@ impl ServerActor {
         }
     }
 
-    pub(super) fn handle_mobile_workspace_watch_changed(&self, root: &Path, generation: uuid::Uuid) {
+    pub(super) fn handle_mobile_workspace_watch_changed(&self, root: &Path, generation: uuid::Uuid, filenames_changed: bool) {
         let Some((subscribers, failed)) = mobile_workspace_watch::notice(root, generation) else { return; };
         for (owner, workspace) in subscribers {
             if self.require_auth(owner).is_ok() {
                 let _ = self.try_client_write(owner, crate::terminal_host::protocol::event(
                     "workspaceFilesChanged",
-                    json!({ "workspaceId": workspace, "watchStopped": failed }),
+                    json!({ "workspaceId": workspace, "watchStopped": failed, "filenamesChanged": failed || filenames_changed }),
                 ));
             }
         }
@@ -348,16 +348,19 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::QuickOpenStart => {
             let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
             let root = mobile_workspace_file_root(&runtime_store, payload, &workspace).await?;
+            let previous = payload.get("previousSessionId").and_then(Value::as_str)
+                .and_then(|id| uuid::Uuid::parse_str(id).ok()).map(|id| id.to_string());
             spawn_blocking_workspace("Quick Open indexing", move || {
-                start_workspace_quick_open_session_without_symlinks(
+                refresh_workspace_quick_open_session_without_symlinks(
                     root,
                     DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES
                         .iter()
                         .map(|value| (*value).to_string())
                         .collect(),
+                    previous,
                 )
                 .map_err(workspace_file_error)
-                .map(|session| {
+                .map(|(session, _)| {
                     json!({
                         "sessionId": session.id,
                         "indexedFileCount": session.indexed_file_count,

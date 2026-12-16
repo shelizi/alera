@@ -7,13 +7,17 @@ import 'package:uuid/uuid.dart';
 /// Scoped invalidations, with a native Host subscription only while visible.
 /// Legacy Hosts retain passive notifications and manual refresh, not polling.
 class MobileWorkspaceChangeObserver with WidgetsBindingObserver {
-  MobileWorkspaceChangeObserver({required this.onChanged}) {
+  MobileWorkspaceChangeObserver({
+    required this.onChanged,
+    this.filenamesOnly = false,
+  }) {
     final binding = WidgetsBinding.instance;
     _foreground = _isForeground(binding.lifecycleState);
     binding.addObserver(this);
   }
 
   final void Function() onChanged;
+  final bool filenamesOnly;
   MobileRuntimeClient? _source;
   String? _workspace;
   StreamSubscription<MobileRuntimeEvent>? _subscription;
@@ -77,6 +81,9 @@ class MobileWorkspaceChangeObserver with WidgetsBindingObserver {
           if (event.payload['watchStopped'] == true) {
             _releaseWatch();
             _scheduleRetry();
+          } else if (filenamesOnly &&
+              event.payload['filenamesChanged'] == false) {
+            return;
           }
           _queueRefresh();
         },

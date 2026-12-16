@@ -90,6 +90,7 @@ class _WorkspaceGitStatusScreenState
   Object? _displaySource;
   bool _displayIsPreview = false;
   bool _statusReady = false;
+  bool _readingStatus = false;
   int _readGeneration = 0;
 
   bool get _busy =>
@@ -180,10 +181,12 @@ class _WorkspaceGitStatusScreenState
   Future<MobileWorkspaceGitStatus> _startStatusRead({bool initial = false}) {
     final generation = ++_readGeneration;
     _statusReady = false;
+    _readingStatus = true;
     final future = _fetchStatus(generation, initial: initial);
     void wakePending() {
-      if (mounted && generation == _readGeneration && _pendingPanelRefresh)
-        setState(() {});
+      if (!mounted || generation != _readGeneration) return;
+      _readingStatus = false;
+      if (_pendingPanelRefresh) setState(() {});
     }
 
     future.then<void>(
@@ -1036,7 +1039,7 @@ class _WorkspaceGitStatusScreenState
         !_panelRefreshScheduled &&
         !_mutating &&
         !_refreshing &&
-        _statusReady &&
+        !_readingStatus &&
         !_confirmingBatch &&
         !_confirmingIgnore &&
         WorkspacePanelScope.routeIsCurrent(context)) {
@@ -1047,7 +1050,7 @@ class _WorkspaceGitStatusScreenState
             !_pendingPanelRefresh ||
             _mutating ||
             _refreshing ||
-            !_statusReady ||
+            _readingStatus ||
             _confirmingBatch ||
             _confirmingIgnore ||
             !WorkspacePanelScope.routeIsCurrent(context)) {

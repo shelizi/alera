@@ -27,6 +27,7 @@ const DEADLINE: Duration = Duration::from_millis(750);
 
 #[derive(Default)]
 struct DirtyBatch {
+    filenames_changed: bool,
     all: bool,
     paths: HashSet<PathBuf>,
     bytes: usize,
@@ -151,6 +152,17 @@ fn record_event(root: &Path, metadata: &[PathBuf], event: &Event, batch: &mut Di
         if relative.as_os_str().is_empty() || !precise {
             batch.broad();
         } else {
+            // Windows reports ordinary writes as Modify(Any). Structural
+            // events and ignore rules must still refresh the file list.
+            batch.filenames_changed |=
+                !matches!(event.kind, EventKind::Modify(ModifyKind::Data(_)))
+                    && !(cfg!(windows) && matches!(event.kind, EventKind::Modify(ModifyKind::Any)))
+                    || relative.file_name().is_some_and(|name| {
+                        matches!(
+                            name.to_string_lossy().to_ascii_lowercase().as_str(),
+                            ".gitignore" | ".ignore" | ".rgignore"
+                        )
+                    });
             batch.path(path);
         }
     }
@@ -166,6 +178,7 @@ struct Signals {
 }
 
 struct RootWatch {
+    journal: Arc<alera_core::workspace_files::QuickOpenWatchJournal>,
     generation: Uuid,
     signals: Arc<Signals>,
     wake: mpsc::SyncSender<()>,
@@ -174,6 +187,7 @@ struct RootWatch {
 
 impl Drop for RootWatch {
     fn drop(&mut self) {
+        self.journal.deactivate();
         self.signals.cancelled.store(true, Ordering::Release);
         let _ = self.wake.try_send(());
     }
@@ -210,6 +224,8 @@ impl RootWatch {
         let generation = Uuid::new_v4();
         let signals = Arc::new(Signals::default());
         let (wake, rx) = mpsc::sync_channel::<()>(1);
+        let journal = alera_core::workspace_files::QuickOpenWatchJournal::new(root.clone());
+        let changes = journal.clone();
         let callback = signals.clone();
         let callback_root = root.clone();
         let callback_wake = wake.clone();
@@ -228,9 +244,17 @@ impl RootWatch {
                 };
                 match result {
                     Ok(event) => {
-                        record_event(&callback_root, &callback_metadata, &event, &mut batch)
+                        record_event(&callback_root, &callback_metadata, &event, &mut batch);
+                        if batch.all {
+                            changes.invalidate();
+                        } else if batch.filenames_changed
+                            && !matches!(event.kind, EventKind::Access(_))
+                        {
+                            changes.record(&event.paths);
+                        }
                     }
                     Err(_) => {
+                        changes.deactivate();
                         callback.failed.store(true, Ordering::Release);
                         batch.broad();
                     }
@@ -301,6 +325,7 @@ impl RootWatch {
                         Err(_) => break,
                     };
                     worker.queued.store(true, Ordering::Release);
+                    let filenames_changed = batch.all || batch.filenames_changed;
                     batch.invalidate(&root);
                     if !root.is_dir() {
                         worker.failed.store(true, Ordering::Release);
@@ -309,6 +334,7 @@ impl RootWatch {
                         .send(ServerCommand::MobileWorkspaceWatchChanged {
                             root: root.clone(),
                             generation,
+                            filenames_changed,
                         })
                         .is_err()
                     {
@@ -323,6 +349,7 @@ impl RootWatch {
                 HostError::state(format!("Workspace watcher worker unavailable: {error}"))
             })?;
         Ok(Self {
+            journal,
             generation,
             signals,
             wake,
@@ -462,6 +489,7 @@ impl Registry {
     }
 
     fn insert(&mut self, root: PathBuf, watch: RootWatch) {
+        watch.journal.activate();
         watch.signals.registered.store(true, Ordering::Release);
         let _ = watch.wake.try_send(());
         self.roots.insert(root, watch);
@@ -508,6 +536,36 @@ impl Registry {
             watch.subscribers.retain(|_, (client, _)| *client != owner);
             !watch.subscribers.is_empty()
         });
+    }
+
+    // Pulse duplicates native events. Explicit mutations also enqueue a
+    // fallback in the same bounded batch in case the OS misses a write.
+    fn covered(&self, workspace: &str, mutation: bool) -> HashSet<u64> {
+        let mut owners = HashSet::new();
+        for watch in self.roots.values() {
+            if watch.signals.failed.load(Ordering::Acquire) {
+                continue;
+            }
+            let mut matching = watch
+                .subscribers
+                .values()
+                .filter(|(_, id)| id == workspace)
+                .map(|(owner, _)| *owner)
+                .peekable();
+            if matching.peek().is_none() {
+                continue;
+            }
+            if mutation {
+                let Ok(mut pending) = watch.signals.pending.lock() else {
+                    continue;
+                };
+                pending.broad();
+                watch.journal.invalidate();
+                let _ = watch.wake.try_send(());
+            }
+            owners.extend(matching);
+        }
+        owners
     }
 
     fn notice(&mut self, root: &Path, generation: Uuid) -> Option<(HashSet<(u64, String)>, bool)> {
@@ -593,6 +651,13 @@ pub(super) fn disconnect(owner: u64) {
     }
 }
 
+pub(in crate::terminal_host::server) fn covered(workspace: &str, mutation: bool) -> HashSet<u64> {
+    registry()
+        .lock()
+        .map(|r| r.covered(workspace, mutation))
+        .unwrap_or_default()
+}
+
 pub(super) fn notice(root: &Path, generation: Uuid) -> Option<(HashSet<(u64, String)>, bool)> {
     registry().lock().ok()?.notice(root, generation)
 }
@@ -601,6 +666,37 @@ pub(super) fn notice(root: &Path, generation: Uuid) -> Option<(HashSet<(u64, Str
 mod tests {
     use super::*;
     use notify::event::{AccessKind, AccessMode};
+
+    #[test]
+    fn content_changes_keep_names_until_a_structural_event() {
+        let root = PathBuf::from("workspace");
+        let mut batch = DirtyBatch::default();
+        let write = Event::new(EventKind::Modify(ModifyKind::Data(
+            notify::event::DataChange::Content,
+        )));
+        record_event(
+            &root,
+            &[],
+            &write.clone().add_path(root.join("a")),
+            &mut batch,
+        );
+        assert!(batch.dirty() && !batch.filenames_changed);
+        record_event(
+            &root,
+            &[],
+            &Event::new(EventKind::Create(CreateKind::File)).add_path(root.join("a")),
+            &mut batch,
+        );
+        assert!(batch.filenames_changed);
+        let mut batch = DirtyBatch::default();
+        record_event(
+            &root,
+            &[],
+            &write.add_path(root.join(".gitignore")),
+            &mut batch,
+        );
+        assert!(batch.filenames_changed);
+    }
 
     #[test]
     fn hints_are_bounded_and_skip_read_and_git_object_churn() {
@@ -644,6 +740,56 @@ mod tests {
     }
 
     #[test]
+    fn watched_mobile_refresh_uses_scoped_deltas_and_mutation_fallback() {
+        use alera_core::workspace_files::{
+            refresh_workspace_quick_open_session_without_symlinks as build,
+            stop_workspace_quick_open_session,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut registry = Registry::default();
+        registry.start(1, "a", root.clone(), tx).unwrap();
+        assert_eq!(registry.covered("a", false), HashSet::from([1]));
+        assert!(registry.covered("other", false).is_empty());
+        let scan = |previous| build(root.to_string_lossy().into_owned(), vec![], previous).unwrap();
+        let (old, first_delta) = scan(None);
+        assert!(!first_delta);
+        std::fs::write(root.join("src/new.txt"), "new").unwrap();
+        let mut receive = || {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Ok(ServerCommand::MobileWorkspaceWatchChanged { generation, .. }) =
+                    rx.try_recv()
+                {
+                    return generation;
+                }
+                assert!(Instant::now() < until);
+                thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let generation = receive();
+        registry.notice(&root, generation).unwrap();
+        let (next, delta) = scan(Some(old.id.clone()));
+        assert!(delta);
+        assert_eq!(next.indexed_file_count, old.indexed_file_count + 1);
+        for _ in 0..10 {
+            assert_eq!(registry.covered("a", true), HashSet::from([1]));
+        }
+        assert_eq!(receive(), generation);
+        registry.notice(&root, generation).unwrap();
+        let (full, delta) = scan(Some(next.id.clone()));
+        assert!(!delta);
+        assert_eq!(full.indexed_file_count, next.indexed_file_count);
+        registry.disconnect(1);
+        assert!(registry.covered("a", false).is_empty());
+        for session in [old, next, full] {
+            let _ = stop_workspace_quick_open_session(session);
+        }
+    }
+
+    #[test]
     fn plain_folder_watch_is_shared_owned_and_retired() {
         let directory = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(directory.path()).unwrap();
@@ -659,8 +805,9 @@ mod tests {
         std::fs::write(root.join("new.txt"), "new").unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         let notice = loop {
-            if let Ok(ServerCommand::MobileWorkspaceWatchChanged { root, generation }) =
-                rx.try_recv()
+            if let Ok(ServerCommand::MobileWorkspaceWatchChanged {
+                root, generation, ..
+            }) = rx.try_recv()
             {
                 break (root, generation);
             }

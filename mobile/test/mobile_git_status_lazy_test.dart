@@ -202,6 +202,36 @@ MobileWorkspaceGitStatus _changedStatus(String path) =>
     );
 
 void main() {
+  testWidgets('Git retries a failed scan on the next host event', (
+    tester,
+  ) async {
+    final host = _LiveStatusHost();
+    addTearDown(host.changes.close);
+    await _mountPreview(tester, host);
+    host.pendingRefreshes.single.complete(_changedStatus('old.dart'));
+    await tester.pumpAndSettle();
+    Future<void> change() async {
+      host.changed('workspace');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump();
+    }
+
+    await change();
+    host.pendingRefreshes[1].completeError(
+      StateError('Transient scan failure'),
+    );
+    await tester.pumpAndSettle();
+    expect(host.loads, 2);
+    expect(find.text('old.dart'), findsOneWidget);
+    await change();
+    expect(host.loads, 3);
+    host.pendingRefreshes[2].complete(_changedStatus('new.dart'));
+    await tester.pumpAndSettle();
+    expect(find.text('new.dart'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Host events refresh Git status and keep old rows disabled', (
     tester,
   ) async {
