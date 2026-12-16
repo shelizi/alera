@@ -101,15 +101,16 @@ class TerminalSessionController extends _$TerminalSessionController {
 
   bool get supportsRestart => _client?.supportsTerminalRestart ?? false;
 
-  /// Hidden warm views consume output but cannot send user input, resize a
-  /// PTY, or claim a replacement connection.
+  /// Hidden warm views consume output but cannot send user input or start a
+  /// first attachment. A view that already has a session rebinds when the
+  /// host replaces the socket, including while it is hidden.
   void setViewActive(bool active) {
     if (_disposed || _viewActive == active) return;
     _viewActive = active;
     _viewActivityEpoch++;
     if (!active) return;
-    // Normally the workspace evicts hidden views when the client changes.
-    // A selection in the same frame may make the view visible instead.
+    // A hidden view rebinds itself when the socket is replaced. Becoming
+    // visible still recovers if that rebind has not published yet.
     scheduleMicrotask(() {
       if (_disposed ||
           !_viewActive ||
@@ -584,7 +585,10 @@ class TerminalSessionController extends _$TerminalSessionController {
     MobileTerminalClient client, {
     bool showStartingState = false,
   }) async {
-    if (!_viewActive) return;
+    // Keep a mounted session on screen while it rebinds. Dropping the hidden
+    // view here is what makes the next visit show Starting terminal.
+    final keepMounted = _client != null && _sessionId != null;
+    if (!_viewActive && !keepMounted) return;
     if (_disposed) {
       _logger.warning('ignoring terminal recovery after controller disposal');
       return;
@@ -598,7 +602,7 @@ class TerminalSessionController extends _$TerminalSessionController {
     _recoveryCompletion = completion;
     var nextClient = client;
     try {
-      while (!_desktopReclaimed && !_disposed && _viewActive) {
+      while (!_desktopReclaimed && !_disposed && (_viewActive || keepMounted)) {
         _pendingRecoveryClient = null;
         final keepScreen =
             !showStartingState && state.hasValue && _sessionId != null;

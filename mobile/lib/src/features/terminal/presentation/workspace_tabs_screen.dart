@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -82,8 +83,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   // Tapping a chip, opening a deep link or creating a tab attaches immediately.
   static const _swipeAttachDelay = Duration(milliseconds: 140);
   // The selected terminal plus four recently used ones stay mounted, so
-  // returning to one does not reattach or replay scrollback. Older tabs use
-  // the detached replay cache. An oversized hidden parser and memory
+  // returning to one does not reattach or replay scrollback. A retryable
+  // socket replacement keeps that set and rebinds it in place. Older tabs
+  // use the detached replay cache. An oversized hidden parser and memory
   // pressure still drop a warm view.
   static const _warmTabLimit = 5;
   final _warmTabs = <String, String>{};
@@ -1205,9 +1207,24 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     final client = clientState is AsyncData && !clientState.isLoading
         ? clientState.value
         : null;
-    if (client == null || !identical(_warmClient, client)) {
-      _warmTabs.clear();
-      _warmClient = client;
+    // A dead socket stays AsyncError until the foreground retry opens the
+    // replacement. Clearing the warm set there detaches every hidden
+    // terminal, so the next visit has to start and replay from scratch.
+    final replacingHost =
+        _warmClient != null &&
+        switch (clientState) {
+          AsyncLoading() => true,
+          AsyncError(:final error) => isRetryableHostFailure(error),
+          AsyncData() =>
+            clientState.isLoading || !identical(clientState.value, _warmClient),
+        };
+    if (client == null) {
+      if (!replacingHost) {
+        _warmTabs.clear();
+        _warmClient = null;
+      }
+    } else {
+      _warmClient ??= client;
     }
     final terminalTabs = {
       for (final tab in liveTabs ?? const <WorkspaceTabSummary>[])
@@ -1237,16 +1254,52 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
           identical(session.replaySource, client);
     }
 
-    _warmTabs.removeWhere(
-      (id, sessionId) =>
-          terminalTabs[id]?.terminalSessionId != sessionId ||
-          sessionCounts[sessionId] != 1,
-    );
-    for (final id in _warmTabs.keys.toList()) {
-      if (id == selectedTab?.id) continue;
-      final tab = terminalTabs[id]!;
-      final state = ref.read(terminalSessionControllerProvider(scope.$1, id));
-      if (!eligible(tab, state)) _warmTabs.remove(id);
+    bool retainsWarmFrame(
+      WorkspaceTabSummary tab,
+      AsyncValue<TerminalTabSession> state,
+    ) {
+      if (eligible(tab, state)) return true;
+      final session = state.value;
+      final source = session?.replaySource;
+      return replacingHost &&
+          state is AsyncData &&
+          !state.isLoading &&
+          session != null &&
+          session.running &&
+          session.sessionId == tab.terminalSessionId &&
+          sessionCounts[session.sessionId] == 1 &&
+          source != null &&
+          identical(source, _warmClient);
+    }
+
+    // The tab list reloads with the new socket. An empty in-flight value is
+    // not proof that the warm terminals were closed.
+    if (liveTabs != null) {
+      _warmTabs.removeWhere(
+        (id, sessionId) =>
+            terminalTabs[id]?.terminalSessionId != sessionId ||
+            sessionCounts[sessionId] != 1,
+      );
+      for (final id in _warmTabs.keys.toList()) {
+        if (id == selectedTab?.id) continue;
+        final tab = terminalTabs[id]!;
+        final state = ref.read(terminalSessionControllerProvider(scope.$1, id));
+        if (!retainsWarmFrame(tab, state)) _warmTabs.remove(id);
+      }
+      if (client != null &&
+          _warmClient != null &&
+          !identical(_warmClient, client)) {
+        final previous = _warmClient;
+        final pending = _warmTabs.keys.any((id) {
+          final source = ref
+              .read(terminalSessionControllerProvider(scope.$1, id))
+              .asData
+              ?.value
+              .replaySource;
+          return identical(source, previous);
+        });
+        if (!pending) _warmClient = client;
+      }
     }
     if (tabs is AsyncData &&
         !tabs.isLoading &&

@@ -365,4 +365,94 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+  testWidgets('a replaced host rebinds recent tabs without starting over', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(480, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final first = FakeTerminalClient()
+      ..tabs = [fakeTab(id: 'a', title: 'A'), fakeTab(id: 'b', title: 'B')];
+    final second = FakeTerminalClient()
+      ..tabs = [fakeTab(id: 'a', title: 'A'), fakeTab(id: 'b', title: 'B')];
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    final current = <FakeTerminalClient>[first];
+    void prepare(FakeTerminalClient client, List<int> snapshot) {
+      client
+        ..attachmentPortableHistory = null
+        ..attachmentLineHistory = null
+        ..attachmentSnapshot = snapshot
+        ..attachmentSnapshotCols = 40
+        ..attachmentSnapshotRows = 12;
+    }
+
+    final prefix = ascii.encode('screen\r\n');
+    prepare(first, prefix);
+    final container = ProviderContainer(
+      overrides: [
+        terminalClientProvider('host-1')
+            .overrideWith((ref) async => current.single),
+        workspaceClientProvider('host-1')
+            .overrideWith((ref) async => current.single),
+        terminalSnapshotDecoderProvider.overrideWithValue(
+          (bytes, end) async => decodeTerminalSnapshotPrefix(bytes, end),
+        ),
+        accessoryLayoutRepositoryProvider.overrideWithValue(
+          MemoryAccessoryLayoutRepository(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAleraMobileDarkTheme(),
+          home: const WorkspaceTabsScreen(
+            hostId: 'host-1',
+            initialTabId: 'a',
+            workspace: _workspace,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final a = _visible(tester);
+    prepare(first, prefix);
+    await _select(tester, 'b');
+    await tester.pumpAndSettle();
+    final b = _visible(tester);
+    expect(b, isNot(same(a)));
+
+    prepare(second, ascii.encode('screen\r\nmore\r\n'));
+    current[0] = second;
+    container.invalidate(terminalClientProvider('host-1'));
+    container.invalidate(workspaceClientProvider('host-1'));
+    await tester.pump();
+    expect(find.text('Starting terminal'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('Starting terminal'), findsNothing);
+    expect(
+      tester
+          .widgetList<TerminalView>(
+            find.byType(TerminalView, skipOffstage: false),
+          )
+          .map((view) => view.terminal),
+      containsAll([same(a), same(b)]),
+    );
+    expect(
+      second.attachments.map((entry) => entry.tabId),
+      containsAll(['a', 'b']),
+    );
+    await _select(tester, 'a');
+    await tester.pumpAndSettle();
+    expect(_visible(tester), same(a));
+    expect(a.buffer.getText(), contains('more'));
+    expect(find.text('Starting terminal'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 }
