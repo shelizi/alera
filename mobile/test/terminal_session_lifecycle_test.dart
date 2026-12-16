@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
@@ -300,6 +301,42 @@ void main() {
       container.read(terminalSessionControllerProvider('host-1', 'tab-1')),
       isA<AsyncData<TerminalTabSession>>(),
     );
+  });
+
+  test('A retryable host loss keeps the visible terminal until the replacement attaches', () async {
+    final first = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')];
+    final second = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')];
+    var phase = 0;
+    final container = ProviderContainer(
+      overrides: [
+        terminalClientProvider('host-1').overrideWith((ref) async {
+          if (phase == 1) throw const RuntimeConnectionLost();
+          return phase == 0 ? first : second;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    final provider = terminalSessionControllerProvider('host-1', 'tab-1');
+    final subscription = container.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    await container.read(provider.future);
+    expect(first.attachments, hasLength(1));
+
+    phase = 1;
+    container.invalidate(terminalClientProvider('host-1'));
+    await pumpEventQueue();
+    expect(container.read(provider), isA<AsyncData<TerminalTabSession>>());
+    expect(second.attachments, isEmpty);
+
+    phase = 2;
+    container.invalidate(terminalClientProvider('host-1'));
+    await _waitUntil(() => second.attachments.length == 1);
+    expect(container.read(provider), isA<AsyncData<TerminalTabSession>>());
+    expect(first.attachments, hasLength(1));
   });
 
   test(

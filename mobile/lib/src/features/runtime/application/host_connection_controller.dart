@@ -67,6 +67,7 @@ class HostConnectionController extends _$HostConnectionController {
   Completer<void>? _buildAttempt;
   Future<void>? _connectionAttempt;
   Future<void>? _retirement;
+  TerminalSnapshotRetention? _snapshotRetention;
   int _lifecycleEpoch = 0;
   AppLifecycleState _lifecycleState = .resumed;
   bool _disposed = false;
@@ -152,6 +153,7 @@ class HostConnectionController extends _$HostConnectionController {
       _closeSub = null;
       _client = null;
       _terminalReplayCache?.invalidateSource(client, retire: true);
+      _holdSnapshotRetention(client);
       _retireClient(client, closeSub);
       state = const AsyncLoading<MobileRuntimeClient>();
       unawaited(_recoverAfterRuntimeRestart());
@@ -204,13 +206,17 @@ class HostConnectionController extends _$HostConnectionController {
     await _cancelCloseSubscription(previousCloseSub);
     if (previousClient != null && !identical(previousClient, client)) {
       _terminalReplayCache?.invalidateSource(previousClient, retire: true);
+      _holdSnapshotRetention(previousClient);
       await previousClient.dispose();
     }
+    client.installTerminalSnapshotRetention(_snapshotRetention);
+    _snapshotRetention = null;
     if (_disposed) {
       await client.dispose();
       return;
     }
     if (!client.isConnectionUsable) {
+      _snapshotRetention = client.detachTerminalSnapshotRetention();
       await client.dispose();
       throw const RuntimeConnectionLost();
     }
@@ -251,6 +257,7 @@ class HostConnectionController extends _$HostConnectionController {
     _recovery.lost();
     _client = null;
     _terminalReplayCache?.invalidateSource(client, retire: true);
+    _holdSnapshotRetention(client);
     final closeSub = _closeSub;
     _healthyFor = null;
     _cancelProbeTimer();
@@ -544,6 +551,7 @@ class HostConnectionController extends _$HostConnectionController {
     _closeSub = null;
     if (previousClient != null) {
       _terminalReplayCache?.invalidateSource(previousClient, retire: true);
+      _holdSnapshotRetention(previousClient);
       _retireClient(previousClient, previousCloseSub);
     }
     if (!_disposed) {
@@ -570,6 +578,11 @@ class HostConnectionController extends _$HostConnectionController {
       _scheduleRetry(error);
       state = AsyncError(error, stackTrace);
     }
+  }
+
+  void _holdSnapshotRetention(MobileRuntimeClient client) {
+    final retained = client.detachTerminalSnapshotRetention();
+    if (retained != null) _snapshotRetention = retained;
   }
 
   void _retireClient(

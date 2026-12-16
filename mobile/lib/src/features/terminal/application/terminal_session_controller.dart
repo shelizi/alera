@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
@@ -58,17 +59,20 @@ String _newMobileTerminalViewLeaseId() {
 @Riverpod(retry: _disableTerminalSessionRetry)
 class TerminalSessionController extends _$TerminalSessionController {
   final Logger _logger = Logger('TerminalSessionController');
-  late final TerminalInputBatcher _inputBatcher = TerminalInputBatcher(
-    (bytes, revision) {
-      if (revision != inputAttachmentRevision) {
-        return Future<void>.error(StateError('Terminal input attachment changed.'));
-      }
-      return _runAttachedOperation(
-        (client, sessionId) => client.writeTerminal(sessionId, bytes),
-        input: true,
+  late final TerminalInputBatcher _inputBatcher = TerminalInputBatcher((
+    bytes,
+    revision,
+  ) {
+    if (revision != inputAttachmentRevision) {
+      return Future<void>.error(
+        StateError('Terminal input attachment changed.'),
       );
-    },
-  );
+    }
+    return _runAttachedOperation(
+      (client, sessionId) => client.writeTerminal(sessionId, bytes),
+      input: true,
+    );
+  });
   MobileTerminalClient? _client;
   String? _sessionId;
   StreamSubscription<MobileRuntimeEvent>? _driverSub;
@@ -214,10 +218,14 @@ class TerminalSessionController extends _$TerminalSessionController {
       switch (next) {
         case AsyncLoading()
             when !_disposed && _client != null && !_desktopReclaimed:
+          // A visible session stays on screen while the host reconnects.
+          // Replacing it with the loading surface unmounts the emulator and
+          // reads as the terminal restarting after a background switch.
+          if (state.hasValue && _sessionId != null) break;
           state = const AsyncLoading<TerminalTabSession>(progress: 0.25);
         case AsyncError(:final error, :final stackTrace)
             when !_disposed && !_recovering && !_desktopReclaimed:
-          state = AsyncError(error, stackTrace);
+          _noteConnectionLoss(error, stackTrace);
         case AsyncData(value: final client)
             when !_disposed &&
                 !identical(_client, client) &&
@@ -428,7 +436,7 @@ class TerminalSessionController extends _$TerminalSessionController {
             !_desktopReclaimed &&
             identical(_client, client) &&
             _attachmentRevision == revision) {
-          state = AsyncError(error, stackTrace);
+          _noteConnectionLoss(error, stackTrace);
         }
       },
       onDone: () {
@@ -441,7 +449,10 @@ class TerminalSessionController extends _$TerminalSessionController {
             !_desktopReclaimed &&
             identical(_client, client) &&
             _attachmentRevision == revision) {
-          state = AsyncError(const RuntimeConnectionLost(), .current);
+          _noteConnectionLoss(
+            const RuntimeConnectionLost(),
+            StackTrace.current,
+          );
         }
       },
     );
@@ -544,6 +555,31 @@ class TerminalSessionController extends _$TerminalSessionController {
     }
   }
 
+  void _noteConnectionLoss(Object error, StackTrace stackTrace) {
+    if (_disposed || _desktopReclaimed || _initialAttaching || _recovering) {
+      return;
+    }
+    // The shared host controller replaces a lost socket on its own. While
+    // that replacement is in flight, the last frame stays up so the next
+    // attach can append the missed bytes. A client that dies with no
+    // replacement still offers Reconnect and Restart.
+    if (state.hasValue &&
+        _sessionId != null &&
+        isRetryableHostFailure(error) &&
+        _hostIsReplacingConnection()) {
+      return;
+    }
+    state = AsyncError(error, stackTrace);
+  }
+
+  bool _hostIsReplacingConnection() {
+    return switch (ref.read(terminalClientProvider(hostId))) {
+      AsyncLoading() => true,
+      AsyncError(:final error) when isRetryableHostFailure(error) => true,
+      _ => false,
+    };
+  }
+
   Future<void> _recoverWithClient(
     MobileTerminalClient client, {
     bool showStartingState = false,
@@ -564,9 +600,13 @@ class TerminalSessionController extends _$TerminalSessionController {
     try {
       while (!_desktopReclaimed && !_disposed && _viewActive) {
         _pendingRecoveryClient = null;
-        state = showStartingState
-            ? const AsyncLoading<TerminalTabSession>()
-            : const AsyncLoading<TerminalTabSession>(progress: 0.25);
+        final keepScreen =
+            !showStartingState && state.hasValue && _sessionId != null;
+        if (!keepScreen) {
+          state = showStartingState
+              ? const AsyncLoading<TerminalTabSession>()
+              : const AsyncLoading<TerminalTabSession>(progress: 0.25);
+        }
         showStartingState = false;
         try {
           final bound = await _attachAndBind(nextClient);

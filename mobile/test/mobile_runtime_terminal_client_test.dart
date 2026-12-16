@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xterm2/core.dart';
+
 import 'support/portable_terminal_checkpoint_fixture.dart';
 
 /// A loopback gateway that records every request and answers each one with a
@@ -160,27 +161,45 @@ void main() {
     final fixture = PortableCheckpointFixture();
     addTearDown(fixture.dispose);
     var corrupt = false;
-    final gateway = await _FakeGateway.start(reply: (request) {
-      final fields = request['payload'] as Map<String, Object?>? ?? {};
-      switch (request['type']) {
-        case 'mobile.hello':
-          return {'runtimeCapabilities': [mobileTerminalPortableCheckpointCapability, mobileTerminalOrderedAttachCapability]};
-        case 'terminal.attach':
-          final portable = fields['snapshotMode'] == 'portablePagedV1';
-          final result = attachment('tab-1', snapshot: portable ? 'new' : fixture.recording);
-          if (portable) {
-            (result['attachment'] as Map<String, Object>).addAll({
-              'snapshotMode': 'portablePagedV1',
-              'outputCursor': fixture.outputCursor + 3,
-              'portableCheckpoint': {...fixture.envelope, if (corrupt) 'frame': '!'},
-            });
-          }
-          return result;
-        case 'terminal.historyPage':
-          return {'sessionId': 'session-1', 'workspaceId': 'workspace', 'tabId': 'tab-1', ...fixture.page(fields['beforeRow'] as int)};
-      }
-      return {};
-    });
+    final gateway = await _FakeGateway.start(
+      reply: (request) {
+        final fields = request['payload'] as Map<String, Object?>? ?? {};
+        switch (request['type']) {
+          case 'mobile.hello':
+            return {
+              'runtimeCapabilities': [
+                mobileTerminalPortableCheckpointCapability,
+                mobileTerminalOrderedAttachCapability,
+              ],
+            };
+          case 'terminal.attach':
+            final portable = fields['snapshotMode'] == 'portablePagedV1';
+            final result = attachment(
+              'tab-1',
+              snapshot: portable ? 'new' : fixture.recording,
+            );
+            if (portable) {
+              (result['attachment'] as Map<String, Object>).addAll({
+                'snapshotMode': 'portablePagedV1',
+                'outputCursor': fixture.outputCursor + 3,
+                'portableCheckpoint': {
+                  ...fixture.envelope,
+                  if (corrupt) 'frame': '!',
+                },
+              });
+            }
+            return result;
+          case 'terminal.historyPage':
+            return {
+              'sessionId': 'session-1',
+              'workspaceId': 'workspace',
+              'tabId': 'tab-1',
+              ...fixture.page(fields['beforeRow'] as int),
+            };
+        }
+        return {};
+      },
+    );
     addTearDown(gateway.dispose);
     final client = await MobileRuntimeClient.connect(gateway.endpoint);
     addTearDown(client.dispose);
@@ -1063,6 +1082,47 @@ void main() {
       expect(proofs.last, isNull);
       expect(third.attachment.snapshot, utf8.encode(history));
       third.outputHandoff?.discard();
+    },
+  );
+
+  test(
+    'a replacement connection reuses the closed socket snapshot proof',
+    () async {
+      final proofs = <Map?>[];
+      final gateway = await _FakeGateway.start(
+        reply: (request) {
+          if (request['type'] == 'mobile.hello') {
+            return {
+              'runtimeCapabilities': [
+                mobileTerminalSnapshotPrefixCapability,
+                mobileTerminalOrderedAttachCapability,
+              ],
+            };
+          }
+          if (request['type'] != 'terminal.attach') return {};
+          proofs.add((request['payload'] as Map)['snapshotPrefix'] as Map?);
+          return attachment('tab-1', snapshot: 'history');
+        },
+      );
+      addTearDown(gateway.dispose);
+      final first = await MobileRuntimeClient.connect(gateway.endpoint);
+      await first.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+      final attached = await first.attachTerminal('tab-1');
+      attached.outputHandoff?.discard();
+      expect(proofs, [null]);
+      final retained = first.detachTerminalSnapshotRetention();
+      expect(retained, isNotNull);
+      await first.dispose();
+
+      final second = await MobileRuntimeClient.connect(gateway.endpoint);
+      addTearDown(second.dispose);
+      await second.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+      second.installTerminalSnapshotRetention(retained);
+      final resumed = await second.attachTerminal('tab-1');
+      resumed.outputHandoff?.discard();
+      expect(proofs, hasLength(2));
+      expect(proofs.last?['bytes'], utf8.encode('history').length);
+      expect(utf8.decode(resumed.attachment.snapshot), 'history');
     },
   );
 

@@ -468,6 +468,17 @@ class MobileTerminalReplayHistory {
 
   bool _matchesPrefix(List<int> bytes) => _bytes.isPrefixOf(bytes);
 
+  /// [next] includes this history as its leading bytes. A longer value keeps
+  /// the shared prefix and returns only the new tail in the same proof.
+  MobileTerminalReplayHistory? extendedWith(List<int> next) {
+    if (next.length < length || !_bytes.isPrefixOf(next)) return null;
+    if (next.length == length) return this;
+    if (next.length > MobileTerminalReplayCache.maxLargeSnapshotBytes) {
+      return null;
+    }
+    return _appendRange(next, length);
+  }
+
   MobileTerminalReplayHistory _appendRange(List<int> bytes, int start) {
     final added = bytes.length - start;
     if (added == 0) return this;

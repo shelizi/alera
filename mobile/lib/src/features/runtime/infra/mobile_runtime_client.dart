@@ -628,7 +628,10 @@ class MobileRuntimeClient._(
 
   @override
   void _handleSocketError(Object error, [StackTrace? stackTrace]) {
-    _clearTerminalSnapshotCache();
+    // Drop in-flight proofs, but keep the bytes. A backgrounded phone loses
+    // the socket; the next connection still has to prove this prefix to the
+    // host instead of replaying the whole terminal.
+    _invalidateTerminalSnapshotEpoch();
     _stopRelayRenewal();
     _relayFragmentTimer?.cancel();
     _relayFragments.clear();
