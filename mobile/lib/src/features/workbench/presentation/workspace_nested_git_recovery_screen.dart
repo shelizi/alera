@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_conflict_editor.dart';
 import 'package:flutter/material.dart';
@@ -164,7 +165,7 @@ class _WorkspaceNestedGitRecoveryScreenState
         builder: (context) => StatefulBuilder(
           builder: (context, setDialogState) => AlertDialog(
             scrollable: true,
-            title: const Text('Commit message'),
+            title: const MobileText('Commit message'),
             content: TextFormField(
               key: const ValueKey('nested-recovery-message'),
               initialValue: message,
@@ -176,7 +177,7 @@ class _WorkspaceNestedGitRecoveryScreenState
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 key: const ValueKey('nested-recovery-review-continue'),
@@ -188,7 +189,7 @@ class _WorkspaceNestedGitRecoveryScreenState
                         null
                     ? () => Navigator.pop(context, message)
                     : null,
-                child: const Text('Review'),
+                child: const MobileText('Review'),
               ),
             ],
           ),
@@ -223,34 +224,48 @@ class _WorkspaceNestedGitRecoveryScreenState
       }
       final abort = selection.action == MobileNestedRecoveryAction.abort;
       final resolve = selection.action == MobileNestedRecoveryAction.resolve;
-      final title = resolve
-          ? 'Resolve and stage file?'
+      String title(BuildContext context) => resolve
+          ? mobileText(context, 'Resolve and stage file?')
           : abort
-          ? 'Abort ${_label(state.snapshot.operation)}?'
-          : 'Continue ${_label(state.snapshot.operation)}?';
+          ? mobileText(context, 'Abort {operation}?', {
+              'operation': mobileText(
+                context,
+                _label(state.snapshot.operation),
+              ),
+            })
+          : mobileText(context, 'Continue {operation}?', {
+              'operation': mobileText(
+                context,
+                _label(state.snapshot.operation),
+              ),
+            });
       if (!mounted) return;
       setState(() => _interacting = true);
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(title),
+          title: Text(title(context)),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('/${state.anchor.scope.gitRoot}'),
-              Text('Branch: ${state.anchor.scope.branch}'),
-              const Text('Current HEAD'),
+              Text(
+                mobileText(context, 'Branch: {name}', {
+                  'name': state.anchor.scope.branch,
+                }),
+              ),
+              const MobileText('Current HEAD'),
               SelectableText(state.anchor.scope.localBranches!.headOid!),
               if (state.snapshot.targetOid != null) ...[
-                const Text('Operation target'),
+                const MobileText('Operation target'),
                 SelectableText(state.snapshot.targetOid!),
               ],
               const SizedBox(height: 8),
               if (resolve) ...[
                 Text(selection.conflict!.path),
-                const Text(
+                const MobileText(
                   'Stage exactly this full-file result. Other conflicts are preserved.',
                 ),
                 SelectableText(
@@ -258,12 +273,12 @@ class _WorkspaceNestedGitRecoveryScreenState
                   style: const TextStyle(fontFamily: 'monospace'),
                 ),
               ] else if (abort) ...[
-                const Text(
+                const MobileText(
                   'Git abort discards in-progress integration changes. The reviewed files below may be reverted. No hard reset is used.',
                 ),
                 for (final path in state.snapshot.paths) Text(path),
               ] else ...[
-                const Text('Create a commit from the resolved index.'),
+                const MobileText('Create a commit from the resolved index.'),
                 SelectableText(selection.message!),
                 for (final path in state.snapshot.paths) Text(path),
               ],
@@ -272,7 +287,7 @@ class _WorkspaceNestedGitRecoveryScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               key: const ValueKey('nested-recovery-confirm'),
@@ -285,10 +300,10 @@ class _WorkspaceNestedGitRecoveryScreenState
               onPressed: () => Navigator.pop(context, true),
               child: Text(
                 resolve
-                    ? 'Stage'
+                    ? mobileText(context, 'Stage')
                     : abort
-                    ? 'Abort'
-                    : 'Continue',
+                    ? mobileText(context, 'Abort')
+                    : mobileText(context, 'Continue'),
               ),
             ),
           ],
@@ -338,11 +353,11 @@ class _WorkspaceNestedGitRecoveryScreenState
       canPop: !_applying,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Git recovery'),
+          title: const MobileText('Git recovery'),
           actions: [
             IconButton(
               key: const ValueKey('nested-recovery-refresh'),
-              tooltip: 'Refresh recovery state',
+              tooltip: mobileText(context, 'Refresh recovery state'),
               onPressed: _current && !_busy && !_interacting ? _load : null,
               icon: const Icon(Icons.refresh),
             ),
@@ -351,7 +366,7 @@ class _WorkspaceNestedGitRecoveryScreenState
         body: SafeArea(
           child: !_current
               ? const Center(
-                  child: Text(
+                  child: MobileText(
                     'Repository scope changed. Return to Source Control.',
                   ),
                 )
@@ -359,7 +374,7 @@ class _WorkspaceNestedGitRecoveryScreenState
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Text(_error!),
+                    child: MobileText(_error!),
                   ),
                 )
               : state == null || snapshot == null
@@ -370,23 +385,27 @@ class _WorkspaceNestedGitRecoveryScreenState
                     if (_notice != null)
                       Padding(
                         padding: const EdgeInsets.all(8),
-                        child: Text(_notice!),
+                        child: MobileText(_notice!),
                       ),
                     Expanded(
                       child: ListView(
                         padding: const EdgeInsets.all(12),
                         children: [
                           Text('/${state.anchor.scope.gitRoot}'),
-                          Text(
+                          MobileText(
                             _label(snapshot.operation),
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                           if (snapshot.active) ...[
                             Text(
-                              '${snapshot.conflicts.length} unresolved conflicts',
+                              mobileText(
+                                context,
+                                '{count} unresolved conflicts',
+                                {'count': snapshot.conflicts.length},
+                              ),
                             ),
                             if (!widget.allowWrites)
-                              const Text(
+                              const MobileText(
                                 'Refresh Source Control before changing this repository.',
                               ),
                             for (final conflict in snapshot.conflicts)
@@ -404,7 +423,7 @@ class _WorkspaceNestedGitRecoveryScreenState
                                             .titleMedium,
                                       ),
                                       if (!conflict.editable)
-                                        const Text(
+                                        const MobileText(
                                           'Complex or non-text conflict. Resolve on desktop.',
                                         )
                                       else ...[
@@ -438,8 +457,14 @@ class _WorkspaceNestedGitRecoveryScreenState
                                                   choice ==
                                                           MobileNestedConflictChoice
                                                               .ours
-                                                      ? 'Keep ours'
-                                                      : 'Take theirs',
+                                                      ? mobileText(
+                                                          context,
+                                                          'Keep ours',
+                                                        )
+                                                      : mobileText(
+                                                          context,
+                                                          'Take theirs',
+                                                        ),
                                                 ),
                                               ),
                                           ],
@@ -452,7 +477,7 @@ class _WorkspaceNestedGitRecoveryScreenState
                                               ? () => _edit(state, conflict)
                                               : null,
                                           icon: const Icon(Icons.edit_outlined),
-                                          label: const Text(
+                                          label: const MobileText(
                                             'Edit working result',
                                           ),
                                         ),
@@ -463,7 +488,7 @@ class _WorkspaceNestedGitRecoveryScreenState
                               ),
                             const SizedBox(height: 8),
                             if (!snapshot.canContinue)
-                              const Text(
+                              const MobileText(
                                 'Resolve conflicts and stage all changes before continuing.',
                               ),
                             FilledButton.icon(
@@ -472,10 +497,10 @@ class _WorkspaceNestedGitRecoveryScreenState
                                   ? () => _continue(state)
                                   : null,
                               icon: const Icon(Icons.play_arrow),
-                              label: const Text('Continue operation'),
+                              label: const MobileText('Continue operation'),
                             ),
                             if (!snapshot.canAbort)
-                              const Text(
+                              const MobileText(
                                 'Abort cannot be safely reviewed on mobile. Use desktop.',
                               ),
                             OutlinedButton.icon(
@@ -492,15 +517,15 @@ class _WorkspaceNestedGitRecoveryScreenState
                                     }
                                   : null,
                               icon: const Icon(Icons.cancel_outlined),
-                              label: const Text('Abort operation'),
+                              label: const MobileText('Abort operation'),
                             ),
                             if (snapshot.paths.isNotEmpty) ...[
                               const Divider(),
-                              const Text('Reviewed changed files'),
+                              const MobileText('Reviewed changed files'),
                               for (final path in snapshot.paths) Text(path),
                             ],
                           ] else if (snapshot.operation == 'unsupported')
-                            const Text(
+                            const MobileText(
                               'Multi-step or unsupported operation. Use desktop recovery.',
                             ),
                         ],

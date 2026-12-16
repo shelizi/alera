@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_conflict_editor.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_recovery_screen.dart';
@@ -218,52 +219,86 @@ class _WorkspaceNestedGitIntegrationScreenState
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
-          title: Text('Confirm ${_label(selection.action)}?'),
+          title: Text(
+            mobileText(context, 'Confirm {action}?', {
+              'action': mobileText(context, _label(selection.action)),
+            }),
+          ),
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               Text('/${selection.catalog.anchor.scope.gitRoot}'),
-              Text('Branch: ${selection.catalog.anchor.scope.branch}'),
-              const Text('Current HEAD'),
+              Text(
+                mobileText(context, 'Branch: {name}', {
+                  'name': selection.catalog.anchor.scope.branch,
+                }),
+              ),
+              const MobileText('Current HEAD'),
               SelectableText(
                 selection.catalog.anchor.scope.localBranches!.headOid!,
               ),
               if (selection.target.branch != null)
                 Text(
-                  '${selection.target.isRemote ? 'Remote tracking' : 'Local source'}: ${selection.target.branch}',
+                  mobileText(
+                    context,
+                    selection.target.isRemote
+                        ? 'Remote tracking: {branch}'
+                        : 'Local source: {branch}',
+                    {'branch': selection.target.branch},
+                  ),
                 ),
               if (selection.target.isRemote)
-                const Text(
+                const MobileText(
                   'Uses the last fetched remote-tracking commit. No automatic fetch, push or upstream changes.',
                 ),
-              const Text('Target commit'),
+              const MobileText('Target commit'),
               SelectableText(selection.target.oid),
               if (selection.mainline != null)
-                Text('Mainline parent: ${selection.mainline}'),
+                Text(
+                  mobileText(context, 'Mainline parent: {index}', {
+                    'index': selection.mainline,
+                  }),
+                ),
               const SizedBox(height: 8),
-              Text(_resultLabel(review.result)),
+              MobileText(_resultLabel(review.result)),
               if (review.rewrite != null) ...[
-                const Text('Reviewed new HEAD'),
+                const MobileText('Reviewed new HEAD'),
                 SelectableText(review.rewrite!.newHeadOid!),
                 Text(
                   review.rewrite!.preservesIndex
-                      ? 'Index will be preserved.'
-                      : 'Index will be replaced by the reviewed result.',
+                      ? mobileText(context, 'Index will be preserved.')
+                      : mobileText(
+                          context,
+                          'Index will be replaced by the reviewed result.',
+                        ),
                 ),
                 Text(
                   review.rewrite!.preservesWorkingFiles
-                      ? 'Existing working files will be preserved.'
-                      : 'Working files will change to the reviewed tree.',
+                      ? mobileText(
+                          context,
+                          'Existing working files will be preserved.',
+                        )
+                      : mobileText(
+                          context,
+                          'Working files will change to the reviewed tree.',
+                        ),
                 ),
-                const Text(
+                const MobileText(
                   'This rewrites local history. Previous HEAD is recorded in ORIG_HEAD. Existing commit signatures are not retained when replayed. No remote refs will be changed.',
                 ),
               ],
               Text(
-                '${review.changes.length} changed files, ${review.conflicts.length} reviewed conflicts.',
+                mobileText(
+                  context,
+                  '{files} changed files, {conflicts} reviewed conflicts.',
+                  {
+                    'files': review.changes.length,
+                    'conflicts': review.conflicts.length,
+                  },
+                ),
               ),
-              const Text(
+              const MobileText(
                 'Apply only the reviewed result to this repository. No remote operations.',
               ),
             ],
@@ -271,7 +306,7 @@ class _WorkspaceNestedGitIntegrationScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               key: const ValueKey('nested-integrate-confirm'),
@@ -282,7 +317,7 @@ class _WorkspaceNestedGitIntegrationScreenState
                     )
                   : null,
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Apply'),
+              child: const MobileText('Apply'),
             ),
           ],
         ),
@@ -356,7 +391,7 @@ class _WorkspaceNestedGitIntegrationScreenState
                         (2, 'Theirs'),
                       ])
                         ChoiceChip(
-                          label: Text(item.$2),
+                          label: MobileText(item.$2),
                           selected: tab == item.$1,
                           onSelected: (_) =>
                               setDialogState(() => tab = item.$1),
@@ -367,7 +402,8 @@ class _WorkspaceNestedGitIntegrationScreenState
                   Expanded(
                     child: SingleChildScrollView(
                       child: SelectableText(
-                        content ?? '(File absent on this side)',
+                        content ??
+                            mobileText(context, '(File absent on this side)'),
                         style: const TextStyle(fontFamily: 'monospace'),
                       ),
                     ),
@@ -378,7 +414,7 @@ class _WorkspaceNestedGitIntegrationScreenState
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
+                child: const MobileText('Close'),
               ),
             ],
           );
@@ -465,24 +501,38 @@ class _WorkspaceNestedGitIntegrationScreenState
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
-        Text('Current branch: ${catalog.anchor.scope.branch}'),
+        Text(
+          mobileText(context, 'Current branch: {branch}', {
+            'branch': catalog.anchor.scope.branch,
+          }),
+        ),
         if (!catalog.clean && widget.client.supportsNestedGitRecovery)
           OutlinedButton.icon(
             key: const ValueKey('nested-integrate-recovery'),
             onPressed: _current && !_busy ? () => _openRecovery(catalog) : null,
             icon: const Icon(Icons.healing_outlined),
-            label: const Text('Inspect / recover existing operation'),
+            label: const MobileText('Inspect / recover existing operation'),
           ),
         if (!catalog.clean)
           Text(
             widget.client.supportsNestedGitRewrite && catalog.canReset
-                ? 'Soft and Mixed reset preserve working files. Commit or stash changes before other integration operations.'
-                : 'Commit or stash changes and finish any existing Git operation before integration.',
+                ? mobileText(
+                    context,
+                    'Soft and Mixed reset preserve working files. Commit or stash changes before other integration operations.',
+                  )
+                : mobileText(
+                    context,
+                    'Commit or stash changes and finish any existing Git operation before integration.',
+                  ),
           ),
         if (catalog.truncated || catalog.omitted > 0)
-          const Text('Branch catalog is incomplete. Use desktop to integrate.'),
+          const MobileText(
+            'Branch catalog is incomplete. Use desktop to integrate.',
+          ),
         if (!widget.allowWrites)
-          const Text('Refresh Source Control before changing this repository.'),
+          const MobileText(
+            'Refresh Source Control before changing this repository.',
+          ),
         const SizedBox(height: 8),
         DropdownButton<MobileNestedIntegrationAction>(
           key: const ValueKey('nested-integrate-action'),
@@ -497,7 +547,7 @@ class _WorkspaceNestedGitIntegrationScreenState
                 (action) => DropdownMenuItem(
                   value: action,
                   enabled: action.canUse(catalog),
-                  child: Text(_label(action)),
+                  child: MobileText(_label(action)),
                 ),
               )
               .toList(),
@@ -522,32 +572,53 @@ class _WorkspaceNestedGitIntegrationScreenState
               : null,
         ),
         if (_target != null)
-          Text('Selected: ${_target!.branch ?? _target!.oid.substring(0, 12)}'),
+          Text(
+            mobileText(context, 'Selected: {target}', {
+              'target': _target!.branch ?? _target!.oid.substring(0, 12),
+            }),
+          ),
         if (_action.isRewrite)
           Text(switch (_action) {
-            MobileNestedIntegrationAction.resetSoft =>
+            MobileNestedIntegrationAction.resetSoft => mobileText(
+              context,
               'Move HEAD; preserve the current index and working files.',
-            MobileNestedIntegrationAction.resetMixed =>
+            ),
+            MobileNestedIntegrationAction.resetMixed => mobileText(
+              context,
               'Move HEAD and reset staged entries; preserve working files.',
-            MobileNestedIntegrationAction.resetHard => 'Replace HEAD, index and working files. Requires a clean repository.',
-            MobileNestedIntegrationAction.rebase => 'Replay up to 50 linear commits. Conflicts or empty replays are blocked without changing the checkout.',
-            _ => 'Remove a non-root, non-merge commit and replay its linear descendants. Local history only.',
+            ),
+            MobileNestedIntegrationAction.resetHard => mobileText(
+              context,
+              'Replace HEAD, index and working files. Requires a clean repository.',
+            ),
+            MobileNestedIntegrationAction.rebase => mobileText(
+              context,
+              'Replay up to 50 linear commits. Conflicts or empty replays are blocked without changing the checkout.',
+            ),
+            _ => mobileText(
+              context,
+              'Remove a non-root, non-merge commit and replay its linear descendants. Local history only.',
+            ),
           }),
         if (_needsMainline) ...[
-          const Text('Select the parent used to replay this merge commit.'),
+          const MobileText(
+            'Select the parent used to replay this merge commit.',
+          ),
           if (_target!.parentCount > 64)
-            const Text('Too many parents for mobile. Use desktop.')
+            const MobileText('Too many parents for mobile. Use desktop.')
           else
             DropdownButton<int>(
               key: const ValueKey('nested-integrate-mainline'),
               isExpanded: true,
               value: _mainline,
-              hint: const Text('Mainline parent'),
+              hint: const MobileText('Mainline parent'),
               items: List.generate(
                 _target!.parentCount,
                 (i) => DropdownMenuItem(
                   value: i + 1,
-                  child: Text('Parent ${i + 1}'),
+                  child: Text(
+                    mobileText(context, 'Parent {index}', {'index': i + 1}),
+                  ),
                 ),
               ),
               onChanged: _writable
@@ -558,7 +629,11 @@ class _WorkspaceNestedGitIntegrationScreenState
         FilledButton.icon(
           key: const ValueKey('nested-integrate-review'),
           icon: const Icon(Icons.fact_check_outlined),
-          label: Text('Review ${_label(_action)}'),
+          label: Text(
+            mobileText(context, 'Review {action}', {
+              'action': mobileText(context, _label(_action)),
+            }),
+          ),
           onPressed: _writable && selection != null
               ? () => _reviewSelection(selection)
               : null,
@@ -566,9 +641,9 @@ class _WorkspaceNestedGitIntegrationScreenState
         TextField(
           key: const ValueKey('nested-integrate-search'),
           enabled: !_busy,
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search),
-            hintText: 'Find branch or recent commit',
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: mobileText(context, 'Find branch or recent commit'),
           ),
           onChanged: (value) => setState(() => _query = value),
         ),
@@ -577,12 +652,15 @@ class _WorkspaceNestedGitIntegrationScreenState
           widget.client.supportsNestedGitRemoteIntegration &&
                   (_action == MobileNestedIntegrationAction.merge ||
                       _action == MobileNestedIntegrationAction.rebase)
-              ? 'Local branches, remote-tracking tips and recent commits'
-              : 'Local branch tips and recent commits',
+              ? mobileText(
+                  context,
+                  'Local branches, remote-tracking tips and recent commits',
+                )
+              : mobileText(context, 'Local branch tips and recent commits'),
         ),
         if (widget.client.supportsNestedGitRemoteIntegration &&
             !catalog.remoteComplete)
-          const Text(
+          const MobileText(
             'Remote-tracking catalog is incomplete. Fetch or inspect remotes on desktop.',
           ),
         for (final target in targets)
@@ -604,7 +682,7 @@ class _WorkspaceNestedGitIntegrationScreenState
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              '${target.oid.substring(0, 12)} · ${target.isRemote ? 'Remote tracking · ' : ''}${target.branch == null ? 'Commit' : target.summary}',
+              '${target.oid.substring(0, 12)} · ${target.isRemote ? '${mobileText(context, 'Remote tracking')} · ' : ''}${target.branch == null ? mobileText(context, 'Commit') : target.summary}',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -622,7 +700,7 @@ class _WorkspaceNestedGitIntegrationScreenState
         if (targets.isEmpty)
           const Padding(
             padding: EdgeInsets.all(16),
-            child: Text('No matching targets'),
+            child: MobileText('No matching targets'),
           ),
       ],
     );
@@ -639,48 +717,68 @@ class _WorkspaceNestedGitIntegrationScreenState
       padding: const EdgeInsets.all(12),
       children: [
         Text(
-          _resultLabel(review.result),
+          mobileText(context, _resultLabel(review.result)),
           style: Theme.of(context).textTheme.titleLarge,
         ),
         Text('/${review.selection.catalog.anchor.scope.gitRoot}'),
         Text(
-          'Target: ${review.selection.target.branch ?? review.selection.target.oid.substring(0, 12)}',
+          mobileText(context, 'Target: {name}', {
+            'name':
+                review.selection.target.branch ??
+                review.selection.target.oid.substring(0, 12),
+          }),
         ),
         const SizedBox(height: 8),
         if (review.result == 'conflict' || !same)
-          const Text(
+          const MobileText(
             'Choose a side or edit each supported conflict, then review the result. The index and working files have not been changed.',
           ),
         if (review.result == 'upToDate' || review.result == 'noChanges')
-          const Text('Nothing needs to be applied.'),
+          const MobileText('Nothing needs to be applied.'),
         if (review.rewrite case final rewrite?) ...[
           const SizedBox(height: 8),
           Text(
-            'Previous HEAD: ${rewrite.previousHeadOid}',
+            mobileText(context, 'Previous HEAD: {id}', {
+              'id': rewrite.previousHeadOid,
+            }),
             style: Theme.of(context).textTheme.bodySmall,
           ),
           if (rewrite.newHeadOid != null)
             Text(
-              'New HEAD: ${rewrite.newHeadOid}',
+              mobileText(context, 'New HEAD: {id}', {'id': rewrite.newHeadOid}),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           if (rewrite.droppedOid != null)
             Text(
-              'Drop: ${rewrite.droppedOid}',
+              mobileText(context, 'Drop: {id}', {'id': rewrite.droppedOid}),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           if (rewrite.blockedCommitOid != null) ...[
             Text(
               rewrite.blockedReason == 'emptyCommit'
-                  ? 'An empty or already-applied replay requires desktop review.'
-                  : 'A replay conflict requires desktop resolution.',
+                  ? mobileText(
+                      context,
+                      'An empty or already-applied replay requires desktop review.',
+                    )
+                  : mobileText(
+                      context,
+                      'A replay conflict requires desktop resolution.',
+                    ),
             ),
-            Text('Blocked commit: ${rewrite.blockedCommitOid}'),
+            Text(
+              mobileText(context, 'Blocked commit: {id}', {
+                'id': rewrite.blockedCommitOid,
+              }),
+            ),
             for (final path in rewrite.blockedPaths) Text(path),
-            const Text('HEAD, index and working files have not changed.'),
+            const MobileText('HEAD, index and working files have not changed.'),
           ],
           if (rewrite.replayed.isNotEmpty) ...[
-            Text('${rewrite.replayed.length} replayed commits'),
+            Text(
+              mobileText(context, '{count} replayed commits', {
+                'count': rewrite.replayed.length,
+              }),
+            ),
             for (final replay in rewrite.replayed)
               ListTile(
                 dense: true,
@@ -695,16 +793,24 @@ class _WorkspaceNestedGitIntegrationScreenState
               ),
           ],
           if (review.canApply) ...[
-            Text(rewrite.preservesIndex ? 'Index preserved' : 'Index replaced'),
+            Text(
+              rewrite.preservesIndex
+                  ? mobileText(context, 'Index preserved')
+                  : mobileText(context, 'Index replaced'),
+            ),
             Text(
               rewrite.preservesWorkingFiles
-                  ? 'Working files preserved'
-                  : 'Working files updated',
+                  ? mobileText(context, 'Working files preserved')
+                  : mobileText(context, 'Working files updated'),
             ),
             if (review.selection.action ==
                     MobileNestedIntegrationAction.resetMixed &&
                 rewrite.indexChanges.isNotEmpty) ...[
-              Text('${rewrite.indexChanges.length} index changes'),
+              Text(
+                mobileText(context, '{count} index changes', {
+                  'count': rewrite.indexChanges.length,
+                }),
+              ),
               for (final change in rewrite.indexChanges)
                 ListTile(
                   dense: true,
@@ -727,7 +833,7 @@ class _WorkspaceNestedGitIntegrationScreenState
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                     if (!conflict.resolvable)
-                      const Text(
+                      const MobileText(
                         'Binary, large or complex conflict. Resolve on desktop.',
                       )
                     else ...[
@@ -739,7 +845,7 @@ class _WorkspaceNestedGitIntegrationScreenState
                             ? null
                             : () => _previewConflict(conflict),
                         icon: const Icon(Icons.preview_outlined),
-                        label: const Text('Base / Ours / Theirs'),
+                        label: const MobileText('Base / Ours / Theirs'),
                       ),
                       Wrap(
                         spacing: 8,
@@ -754,8 +860,8 @@ class _WorkspaceNestedGitIntegrationScreenState
                               ),
                               label: Text(
                                 choice == MobileNestedConflictChoice.ours
-                                    ? 'Keep ours'
-                                    : 'Take theirs',
+                                    ? mobileText(context, 'Keep ours')
+                                    : mobileText(context, 'Take theirs'),
                               ),
                               selected: _choices[conflict.path] == choice,
                               onSelected: _writable
@@ -784,13 +890,16 @@ class _WorkspaceNestedGitIntegrationScreenState
                           label: Text(
                             _choices[conflict.path] ==
                                     MobileNestedConflictChoice.manual
-                                ? 'Edit custom result (selected)'
-                                : 'Edit custom result',
+                                ? mobileText(
+                                    context,
+                                    'Edit custom result (selected)',
+                                  )
+                                : mobileText(context, 'Edit custom result'),
                           ),
                         ),
                       if ((review.selection.action ==
                           MobileNestedIntegrationAction.revert))
-                        const Text(
+                        const MobileText(
                           'Theirs is the inverse-change side of the revert.',
                         ),
                     ],
@@ -805,16 +914,22 @@ class _WorkspaceNestedGitIntegrationScreenState
                     review.resolve(_choices, manualContents: _manualContents),
                   )
                 : null,
-            child: const Text('Review resolved result'),
+            child: const MobileText('Review resolved result'),
           ),
         ],
         if (review.canApply && same) ...[
           Text(
             review.rewrite == null
-                ? '${review.changes.length} changed files'
-                : '${review.changes.length} HEAD tree changes',
+                ? mobileText(context, '{count} changed files', {
+                    'count': review.changes.length,
+                  })
+                : mobileText(context, '{count} HEAD tree changes', {
+                    'count': review.changes.length,
+                  }),
           ),
-          Text('Result tree: ${review.treeOid}'),
+          Text(
+            mobileText(context, 'Result tree: {id}', {'id': review.treeOid}),
+          ),
           for (final change in review.changes)
             ListTile(
               dense: true,
@@ -826,7 +941,11 @@ class _WorkspaceNestedGitIntegrationScreenState
             onPressed: _writable && !_confirming
                 ? () => _confirm(review)
                 : null,
-            child: Text('Apply ${_label(review.selection.action)}'),
+            child: Text(
+              mobileText(context, 'Apply {action}', {
+                'action': mobileText(context, _label(review.selection.action)),
+              }),
+            ),
           ),
         ],
         OutlinedButton(
@@ -838,7 +957,7 @@ class _WorkspaceNestedGitIntegrationScreenState
                   _manualContents.clear();
                 })
               : null,
-          child: const Text('Back to targets'),
+          child: const MobileText('Back to targets'),
         ),
       ],
     );
@@ -852,11 +971,11 @@ class _WorkspaceNestedGitIntegrationScreenState
       canPop: !_applying,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Git integration'),
+          title: const MobileText('Git integration'),
           actions: [
             IconButton(
               key: const ValueKey('nested-integrate-refresh'),
-              tooltip: 'Refresh Git integration',
+              tooltip: mobileText(context, 'Refresh Git integration'),
               onPressed: _current && !_busy && !_confirming ? _load : null,
               icon: const Icon(Icons.refresh),
             ),
@@ -865,7 +984,7 @@ class _WorkspaceNestedGitIntegrationScreenState
         body: SafeArea(
           child: !_current
               ? const Center(
-                  child: Text(
+                  child: MobileText(
                     'Repository scope changed. Return to Source Control.',
                   ),
                 )
@@ -875,14 +994,14 @@ class _WorkspaceNestedGitIntegrationScreenState
                     if (_notice != null)
                       Padding(
                         padding: const EdgeInsets.all(8),
-                        child: Text(_notice!),
+                        child: MobileText(_notice!),
                       ),
                     Expanded(
                       child: _error != null
                           ? Center(
                               child: Padding(
                                 padding: const EdgeInsets.all(16),
-                                child: Text(_error!),
+                                child: MobileText(_error!),
                               ),
                             )
                           : catalog == null

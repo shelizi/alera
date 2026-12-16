@@ -5781,7 +5781,9 @@ void main() {
     'nested commit reviews staged path and confirmation without using outer root',
     (tester) async {
       final client = _WriteClient();
-      await _mount(tester, client, () => true);
+      final language = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(language.dispose);
+      await _mount(tester, client, () => true, language: language);
       await tester.tap(find.byKey(const ValueKey('nested-git-commit')));
       await tester.pumpAndSettle();
       expect(client.previews, ['packages/inner']);
@@ -5795,16 +5797,31 @@ void main() {
       await tester.pumpAndSettle();
       final message = find.byKey(const ValueKey('nested-commit-message'));
       await tester.ensureVisible(message);
-      await tester.enterText(message, 'Nested review');
+      await tester.enterText(message, 'Nested review {branch}');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
+      language.value = const Locale('zh', 'TW');
+      await tester.pumpAndSettle();
+      expect(find.text('Nested review {branch}'), findsOneWidget);
+      expect(client.previews, ['packages/inner']);
+      expect(client.commits, isEmpty);
       await tester.tap(find.byKey(const ValueKey('nested-commit-confirm')));
       await tester.pumpAndSettle();
       expect(client.commits, isEmpty);
+      expect(find.text('提交巢狀儲存庫的暫存變更？'), findsOneWidget);
+      expect(find.textContaining('/packages/inner\n分支：'), findsOneWidget);
+      language.value = const Locale('ja', 'JP');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('/packages/inner\nブランチ：'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'コミット'), findsOneWidget);
+      expect(find.textContaining('\n\nNested review {branch}\n\n'), findsOneWidget);
+      expect(client.commits, isEmpty);
+      language.value = const Locale('en');
+      await tester.pumpAndSettle();
       expect(find.text('Commit nested staged changes?'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Commit'));
       await tester.pumpAndSettle();
-      expect(client.commits, [('packages/inner', 'Nested review')]);
+      expect(client.commits, [('packages/inner', 'Nested review {branch}')]);
       expect(find.text('Committed dddddddddddd'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();

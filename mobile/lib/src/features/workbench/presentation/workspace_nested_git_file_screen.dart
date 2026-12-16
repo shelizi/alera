@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:flutter/material.dart';
@@ -177,11 +178,11 @@ class _WorkspaceNestedGitFileScreenState
         for (final item in page.items) (page, item),
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('File history / blame')),
+      appBar: AppBar(title: const MobileText('File history / blame')),
       body: SafeArea(
         child: !_current
             ? const Center(
-                child: Text(
+                child: MobileText(
                   'Repository scope changed. Return to Source Control.',
                 ),
               )
@@ -206,7 +207,7 @@ class _WorkspaceNestedGitFileScreenState
                           children: [
                             ChoiceChip(
                               key: const ValueKey('nested-file-history-mode'),
-                              label: const Text('File history'),
+                              label: const MobileText('File history'),
                               selected: _mode == _Mode.history,
                               onSelected: _busy
                                   ? null
@@ -214,7 +215,7 @@ class _WorkspaceNestedGitFileScreenState
                             ),
                             ChoiceChip(
                               key: const ValueKey('nested-file-blame-mode'),
-                              label: const Text('HEAD blame'),
+                              label: const MobileText('HEAD blame'),
                               selected: _mode == _Mode.blame,
                               onSelected: _busy
                                   ? null
@@ -224,11 +225,22 @@ class _WorkspaceNestedGitFileScreenState
                         ),
                         if (_mode == _Mode.history)
                           Text(
-                            'First-parent changes · $_scanned commits scanned',
+                            mobileText(
+                              context,
+                              'First-parent changes · {count} commits scanned',
+                              {'count': _scanned},
+                            ),
                           )
                         else
                           Text(
-                            'Committed text only · ${_lines.length}/${_totalLines ?? 0} lines',
+                            mobileText(
+                              context,
+                              'Committed text only · {count}/{total} lines',
+                              {
+                                'count': _lines.length,
+                                'total': _totalLines ?? 0,
+                              },
+                            ),
                           ),
                       ],
                     ),
@@ -239,7 +251,7 @@ class _WorkspaceNestedGitFileScreenState
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(16),
-                              child: Text(_error!),
+                              child: MobileText(_error!),
                             ),
                           )
                         : _mode == _Mode.history
@@ -247,8 +259,14 @@ class _WorkspaceNestedGitFileScreenState
                               ? Center(
                                   child: Text(
                                     _next == null
-                                        ? 'No matching file changes.'
-                                        : 'No changes in this page. Load more commits.',
+                                        ? mobileText(
+                                            context,
+                                            'No matching file changes.',
+                                          )
+                                        : mobileText(
+                                            context,
+                                            'No changes in this page. Load more commits.',
+                                          ),
                                   ),
                                 )
                               : ListView.builder(
@@ -262,13 +280,16 @@ class _WorkspaceNestedGitFileScreenState
                                       leading: const Icon(Icons.commit),
                                       title: Text(
                                         item.commit.summary.isEmpty
-                                            ? '(No commit message)'
+                                            ? mobileText(
+                                                context,
+                                                '(No commit message)',
+                                              )
                                             : item.commit.summary,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                       subtitle: Text(
-                                        '${item.status} · ${item.commit.oid.substring(0, 12)} · ${item.commit.author}',
+                                        '${mobileText(context, item.status)} · ${item.commit.oid.substring(0, 12)} · ${item.commit.author}',
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -280,7 +301,7 @@ class _WorkspaceNestedGitFileScreenState
                                   },
                                 )
                         : _lines.isEmpty && !_busy
-                        ? const Center(child: Text('No committed lines.'))
+                        ? const Center(child: MobileText('No committed lines.'))
                         : ListView.builder(
                             itemCount: _lines.length,
                             itemBuilder: (_, i) {
@@ -324,7 +345,7 @@ class _WorkspaceNestedGitFileScreenState
                   if (_truncated)
                     const Padding(
                       padding: EdgeInsets.all(8),
-                      child: Text('First 2,000 commits only.'),
+                      child: MobileText('First 2,000 commits only.'),
                     ),
                   if (_next != null && _next != 0)
                     Padding(
@@ -334,8 +355,8 @@ class _WorkspaceNestedGitFileScreenState
                         onPressed: _busy ? null : _load,
                         child: Text(
                           _mode == _Mode.history
-                              ? 'Load more commits'
-                              : 'Load more lines',
+                              ? mobileText(context, 'Load more commits')
+                              : mobileText(context, 'Load more lines'),
                         ),
                       ),
                     ),
@@ -417,12 +438,12 @@ class _FileCommitPatchScreenState extends State<_FileCommitPatchScreen> {
     body: SafeArea(
       child: !_current
           ? const Center(
-              child: Text(
+              child: MobileText(
                 'Repository scope changed. Return to Source Control.',
               ),
             )
           : _failed
-          ? const Center(child: Text('Exact file patch is unavailable.'))
+          ? const Center(child: MobileText('Exact file patch is unavailable.'))
           : _patch == null
           ? const Center(child: CircularProgressIndicator())
           : MobileGitPatchView(

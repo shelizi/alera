@@ -5303,4 +5303,845 @@ const mobileStrings = <String, List<String>>{
   'remote diff': ['遠端差異', '远程差异', 'リモートの差分'],
   'tag diff': ['標籤差異', '标签差异', 'タグの差分'],
   'commit diff': ['提交差異', '提交差异', 'コミットの差分'],
+  'Commit result unconfirmed. Check the original nested repository.': [
+    '提交結果尚未確認。請檢查原巢狀儲存庫。',
+    '提交结果尚未确认。请检查原嵌套仓库。',
+    'コミット結果は未確認です。元の入れ子のリポジトリを確認してください。',
+  ],
+  'Host or repository changed. Return to Source Control.': [
+    '主機或儲存庫已變更。請返回原始碼控制。',
+    '主机或仓库已变更。请返回源代码管理。',
+    'ホストまたはリポジトリが変わりました。ソース管理に戻ってください。',
+  ],
+  'Cannot review staged changes. Refresh the selected repository or use desktop Git.':
+      [
+        '無法檢閱暫存變更。請重新整理所選儲存庫或使用桌面版 Git。',
+        '无法检查暂存变更。请刷新所选仓库或使用桌面版 Git。',
+        'ステージ済みの変更を確認できません。選択したリポジトリを更新するかデスクトップ版 Git を使用してください。',
+      ],
+  'Staged review changed. Refresh before committing.': [
+    '暫存內容已變更。請重新整理後再提交。',
+    '暂存内容已变更。请刷新后再提交。',
+    'ステージ内容が変わりました。更新してからコミットしてください。',
+  ],
+  'Commit nested staged changes?': [
+    '提交巢狀儲存庫的暫存變更？',
+    '提交嵌套仓库的暂存变更？',
+    '入れ子のリポジトリのステージ済み変更をコミットしますか？',
+  ],
+  '/{root}\nBranch: {branch}\n{count} staged files\n\n{message}\n\nOnly the reviewed staged tree will be committed. Unstaged changes stay on disk. No push.':
+      [
+        '/{root}\n分支：{branch}\n已暫存 {count} 個檔案\n\n{message}\n\n僅提交已檢閱的暫存內容。未暫存的變更會保留在磁碟上。不會推送。',
+        '/{root}\n分支：{branch}\n已暂存 {count} 个文件\n\n{message}\n\n仅提交已检查的暂存内容。未暂存的变更会保留在磁盘上。不会推送。',
+        '/{root}\nブランチ：{branch}\nステージ済みファイル {count} 件\n\n{message}\n\n確認済みのステージ内容のみコミットします。未ステージの変更はディスクに残り、プッシュは行いません。',
+      ],
+  'Committing the reviewed tree…': [
+    '正在提交已檢閱的內容…',
+    '正在提交已检查的内容…',
+    '確認した内容をコミット中…',
+  ],
+  'Committed {id}': ['已提交 {id}', '已提交 {id}', 'コミット済み {id}'],
+  'Commit not confirmed. Check the nested repository before retrying.': [
+    '尚未確認提交。重試前請檢查巢狀儲存庫。',
+    '尚未确认提交。重试前请检查嵌套仓库。',
+    'コミットは未確認です。再試行前に入れ子のリポジトリを確認してください。',
+  ],
+  'Commit review unavailable. Refresh before trying again.': [
+    '無法檢閱提交。請重新整理後再試。',
+    '无法检查提交。请刷新后再试。',
+    'コミットを確認できません。更新して再試行してください。',
+  ],
+  'Commit nested repository': ['提交巢狀儲存庫的變更', '提交嵌套仓库的变更', '入れ子のリポジトリにコミット'],
+  'Refresh staged review': ['重新整理暫存內容', '刷新暂存内容', 'ステージ内容を更新'],
+  'No local branch': ['沒有本機分支', '没有本地分支', 'ローカルブランチなし'],
+  'Commit only the reviewed staged tree. Uses the Host Git identity; no push or CLI hooks. Configured signing requires desktop Git.':
+      [
+        '僅提交已檢閱的暫存內容。使用主機的 Git 身分，不推送也不執行 CLI 掛鉤。已設定簽署時須使用桌面版 Git。',
+        '仅提交已检查的暂存内容。使用主机的 Git 身份，不推送也不执行 CLI 钩子。已配置签名时须使用桌面版 Git。',
+        '確認済みのステージ内容のみ、ホストの Git ユーザー情報でコミットします。プッシュや CLI フックは実行しません。署名設定時はデスクトップ版 Git が必要です。',
+      ],
+  '{count} staged files': [
+    '已暫存 {count} 個檔案',
+    '已暂存 {count} 个文件',
+    'ステージ済みファイル {count} 件',
+  ],
+  'No staged changes to commit.': [
+    '沒有可提交的暫存變更。',
+    '没有可提交的暂存变更。',
+    'コミットできるステージ済み変更はありません。',
+  ],
+  'Commit message': ['提交訊息', '提交消息', 'コミットメッセージ'],
+  'Review and commit': ['檢閱並提交', '检查并提交', '確認してコミット'],
+  '/{root} · Reviewed staged patch': [
+    '/{root} · 已檢閱的暫存差異',
+    '/{root} · 已检查的暂存差异',
+    '/{root} · 確認済みのステージ差分',
+  ],
+  'Repository scope changed.': ['儲存庫範圍已變更。', '仓库范围已变更。', 'リポジトリの範囲が変わりました。'],
+  'Cannot inspect HEAD blame. The file may be absent, binary, oversized, or the repository changed.':
+      [
+        '無法檢視 HEAD 逐行歸屬。檔案可能不存在、為二進位檔、過大，或儲存庫已變更。',
+        '无法查看 HEAD 逐行归属。文件可能不存在、为二进制文件、过大，或仓库已变更。',
+        'HEAD の行履歴を表示できません。ファイルが存在しない、バイナリ、サイズ超過、またはリポジトリ変更の可能性があります。',
+      ],
+  'Cannot inspect file history. Return to Source Control and refresh.': [
+    '無法檢視檔案歷史。請返回原始碼控制並重新整理。',
+    '无法查看文件历史。请返回源代码管理并刷新。',
+    'ファイル履歴を表示できません。ソース管理に戻って更新してください。',
+  ],
+  'File history': ['檔案歷史', '文件历史', 'ファイル履歴'],
+  'HEAD blame': ['HEAD 逐行歸屬', 'HEAD 逐行归属', 'HEAD の行履歴'],
+  'First-parent changes · {count} commits scanned': [
+    '第一父提交的變更 · 已掃描 {count} 筆提交',
+    '第一父提交的变更 · 已扫描 {count} 次提交',
+    '第 1 親との差分 · {count} コミットを検索済み',
+  ],
+  'Committed text only · {count}/{total} lines': [
+    '僅顯示已提交的文字 · {count}/{total} 行',
+    '仅显示已提交的文字 · {count}/{total} 行',
+    'コミット済みのテキストのみ · {count}/{total} 行',
+  ],
+  'No matching file changes.': [
+    '沒有相符的檔案變更。',
+    '没有相符的文件变更。',
+    '一致するファイル変更はありません。',
+  ],
+  'No changes in this page. Load more commits.': [
+    '此頁沒有變更。請載入更多提交。',
+    '此页没有变更。请加载更多提交。',
+    'このページに変更はありません。さらにコミットを読み込んでください。',
+  ],
+  'No committed lines.': ['沒有已提交的行。', '没有已提交的行。', 'コミット済みの行はありません。'],
+  'Exact file patch is unavailable.': [
+    '無法取得此檔案的確切差異。',
+    '无法获取此文件的确切差异。',
+    '指定ファイルの差分を取得できません。',
+  ],
+  'Cannot verify existing Git operation. Refresh or use desktop.': [
+    '無法驗證現有 Git 操作。請重新整理或使用桌面版。',
+    '无法验证现有 Git 操作。请刷新或使用桌面版。',
+    '進行中の Git 操作を確認できません。更新するかデスクトップ版を使用してください。',
+  ],
+  'Operation receipt received, but current Git state could not be verified. Refresh.':
+      [
+        '已收到操作回覆，但無法驗證目前 Git 狀態。請重新整理。',
+        '已收到操作回覆，但无法验证当前 Git 状态。请刷新。',
+        '操作の応答を受信しましたが、現在の Git 状態を確認できません。更新してください。',
+      ],
+  'Cherry-pick': ['挑選提交', '拣选提交', 'チェリーピック'],
+  'Revert': ['反轉提交', '还原提交', 'リバート'],
+  'No operation in progress': ['目前沒有進行中的操作', '当前没有进行中的操作', '進行中の操作はありません'],
+  'Unsupported Git operation': ['不支援此 Git 操作', '不支持此 Git 操作', '未対応の Git 操作'],
+  'Resolve and stage file?': ['解決衝突並暫存檔案？', '解决冲突并暂存文件？', '競合を解決してステージしますか？'],
+  'Abort {operation}?': [
+    '中止「{operation}」？',
+    '中止“{operation}”？',
+    '「{operation}」を中止しますか？',
+  ],
+  'Continue {operation}?': [
+    '繼續「{operation}」？',
+    '继续“{operation}”？',
+    '「{operation}」を続行しますか？',
+  ],
+  'Operation target': ['操作目標', '操作目标', '操作対象'],
+  'Stage exactly this full-file result. Other conflicts are preserved.': [
+    '將此完整檔案結果加入暫存區。其他衝突維持原狀。',
+    '将此完整文件结果加入暂存区。其他冲突维持原状。',
+    'このファイル全体をステージします。他の競合はそのまま残ります。',
+  ],
+  'Git abort discards in-progress integration changes. The reviewed files below may be reverted. No hard reset is used.':
+      [
+        '中止 Git 操作會捨棄整合中的變更。下方已檢閱的檔案可能會還原。不會執行硬重設。',
+        '中止 Git 操作会舍弃整合中的变更。下方已检查的文件可能会还原。不会执行硬重置。',
+        'Git 操作を中止すると統合中の変更は破棄されます。以下の確認済みファイルが元に戻る場合があります。ハードリセットは行いません。',
+      ],
+  'Create a commit from the resolved index.': [
+    '使用已解決衝突的索引建立提交。',
+    '使用已解决冲突的索引创建提交。',
+    '競合を解決したインデックスからコミットを作成します。',
+  ],
+  'Abort': ['中止', '中止', '中止'],
+  'Continue': ['繼續', '继续', '続行'],
+  'Recovery result unconfirmed. Refresh and inspect Git state before retrying.':
+      [
+        '復原結果尚未確認。請重新整理並檢查 Git 狀態後再試。',
+        '恢复结果尚未确认。请刷新并检查 Git 状态后再试。',
+        '復旧結果は未確認です。更新して Git 状態を確認後に再試行してください。',
+      ],
+  'Recovery review changed or is unavailable. Refresh before retrying.': [
+    '復原檢閱內容已變更或無法取得。請重新整理後再試。',
+    '恢复检查内容已变更或无法获取。请刷新后再试。',
+    '復旧内容が変わったか取得できません。更新して再試行してください。',
+  ],
+  'Conflict resolved and staged.': [
+    '衝突已解決並暫存。',
+    '冲突已解决并暂存。',
+    '競合を解決してステージしました。',
+  ],
+  'Operation completed.': ['操作已完成。', '操作已完成。', '操作が完了しました。'],
+  'Operation aborted.': ['操作已中止。', '操作已中止。', '操作を中止しました。'],
+  'Git recovery': ['Git 復原', 'Git 恢复', 'Git の復旧'],
+  'Refresh recovery state': ['重新整理復原狀態', '刷新恢复状态', '復旧状態を更新'],
+  '{count} unresolved conflicts': [
+    '尚有 {count} 個衝突未解決',
+    '尚有 {count} 个冲突未解决',
+    '未解決の競合 {count} 件',
+  ],
+  'Refresh Source Control before changing this repository.': [
+    '變更此儲存庫前請先重新整理原始碼控制。',
+    '变更此仓库前请先刷新源代码管理。',
+    'このリポジトリを変更する前にソース管理を更新してください。',
+  ],
+  'Complex or non-text conflict. Resolve on desktop.': [
+    '複雜或非文字衝突。請使用桌面版解決。',
+    '复杂或非文字冲突。请使用桌面版解决。',
+    '複雑な競合またはテキスト以外の競合です。デスクトップ版で解決してください。',
+  ],
+  'Keep ours': ['保留我方版本', '保留我方版本', '自分側を保持'],
+  'Take theirs': ['採用對方版本', '采用对方版本', '相手側を採用'],
+  'Edit working result': ['編輯工作檔案結果', '编辑工作文件结果', '作業ファイルの結果を編集'],
+  'Resolve conflicts and stage all changes before continuing.': [
+    '請先解決衝突並暫存所有變更再繼續。',
+    '请先解决冲突并暂存所有变更再继续。',
+    '競合を解決し、すべての変更をステージしてから続行してください。',
+  ],
+  'Continue operation': ['繼續操作', '继续操作', '操作を続行'],
+  'Abort cannot be safely reviewed on mobile. Use desktop.': [
+    '手機版無法安全檢閱中止操作。請使用桌面版。',
+    '手机版无法安全检查中止操作。请使用桌面版。',
+    'モバイル版では中止の影響を安全に確認できません。デスクトップ版を使用してください。',
+  ],
+  'Abort operation': ['中止操作', '中止操作', '操作を中止'],
+  'Reviewed changed files': ['已檢閱的變更檔案', '已检查的变更文件', '確認済みの変更ファイル'],
+  'Multi-step or unsupported operation. Use desktop recovery.': [
+    '多步驟或不支援的操作。請使用桌面版復原。',
+    '多步骤或不支持的操作。请使用桌面版恢复。',
+    '複数手順または未対応の操作です。デスクトップ版で復旧してください。',
+  ],
+  'Cannot verify nested integration. Refresh or return to Source Control.': [
+    '無法驗證巢狀儲存庫的整合狀態。請重新整理或返回原始碼控制。',
+    '无法验证嵌套仓库的整合状态。请刷新或返回源代码管理。',
+    '入れ子の統合状態を確認できません。更新するかソース管理に戻ってください。',
+  ],
+  'Operation receipt received, but the current HEAD could not be confirmed. Refresh before continuing.':
+      [
+        '已收到操作回覆，但無法確認目前 HEAD。請重新整理後再繼續。',
+        '已收到操作回覆，但无法确认当前 HEAD。请刷新后再继续。',
+        '操作の応答を受信しましたが現在の HEAD を確認できません。更新後に続行してください。',
+      ],
+  'Reset (Soft)': ['重設（Soft）', '重置（Soft）', 'リセット（Soft）'],
+  'Reset (Mixed)': ['重設（Mixed）', '重置（Mixed）', 'リセット（Mixed）'],
+  'Reset (Hard)': ['重設（Hard）', '重置（Hard）', 'リセット（Hard）'],
+  'Rebase': ['重定基底', '变基', 'リベース'],
+  'Fast-forward merge': ['快轉合併', '快进合并', '早送りマージ'],
+  'Create a two-parent merge commit': [
+    '建立有兩個父提交的合併提交',
+    '创建有两个父提交的合并提交',
+    '親が 2 つのマージコミットを作成',
+  ],
+  'Create a cherry-pick commit': ['建立挑選提交', '创建拣选提交', 'チェリーピックのコミットを作成'],
+  'Create a revert commit': ['建立反轉提交', '创建还原提交', 'リバートコミットを作成'],
+  'Already up to date': ['已是最新狀態', '已是最新状态', '既に最新です'],
+  'No changes to apply': ['沒有可套用的變更', '没有可应用的变更', '適用する変更はありません'],
+  'Move HEAD only': ['僅移動 HEAD', '仅移动 HEAD', 'HEAD のみ移動'],
+  'Move HEAD and replace index': [
+    '移動 HEAD 並取代索引',
+    '移动 HEAD 并取代索引',
+    'HEAD を移動しインデックスを置換',
+  ],
+  'Move HEAD, index and working files': [
+    '移動 HEAD 並更新索引及工作檔案',
+    '移动 HEAD 并更新索引及工作文件',
+    'HEAD を移動しインデックスと作業ファイルを更新',
+  ],
+  'Replay commits onto selected target': [
+    '在所選目標上重播提交',
+    '在所选目标上重放提交',
+    '選択した対象にコミットを再適用',
+  ],
+  'Drop selected commit and replay descendants': [
+    '移除所選提交並重播後續提交',
+    '移除所选提交并重放后续提交',
+    '選択したコミットを削除して後続を再適用',
+  ],
+  'History rewrite blocked': ['無法改寫歷史', '无法改写历史', '履歴の書き換えがブロックされました'],
+  'Conflicts require review': ['需要檢閱衝突', '需要检查冲突', '競合の確認が必要です'],
+  'Integration review unavailable or changed. Refresh and review again.': [
+    '整合檢閱內容無法取得或已變更。請重新整理並再次檢閱。',
+    '整合检查内容无法获取或已变更。请刷新并再次检查。',
+    '統合内容を取得できないか変更されています。更新して再確認してください。',
+  ],
+  'Remote tracking: {branch}': [
+    '遠端追蹤：{branch}',
+    '远程跟踪：{branch}',
+    'リモート追跡：{branch}',
+  ],
+  'Local source: {branch}': [
+    '本機來源：{branch}',
+    '本地来源：{branch}',
+    'ローカルの作成元：{branch}',
+  ],
+  'Uses the last fetched remote-tracking commit. No automatic fetch, push or upstream changes.':
+      [
+        '使用上次擷取的遠端追蹤提交。不會自動擷取、推送或變更上游。',
+        '使用上次获取的远程跟踪提交。不会自动获取、推送或变更上游。',
+        '前回取得したリモート追跡コミットを使います。自動フェッチ、プッシュ、上流の変更は行いません。',
+      ],
+  'Target commit': ['目標提交', '目标提交', '対象コミット'],
+  'Mainline parent: {index}': [
+    '主線父提交：{index}',
+    '主线父提交：{index}',
+    'メインラインの親：{index}',
+  ],
+  'Reviewed new HEAD': ['已檢閱的新 HEAD', '已检查的新 HEAD', '確認済みの新しい HEAD'],
+  'Index will be preserved.': ['會保留索引。', '会保留索引。', 'インデックスを保持します。'],
+  'Index will be replaced by the reviewed result.': [
+    '將以已檢閱的結果取代索引。',
+    '将以已检查的结果取代索引。',
+    '確認した結果でインデックスを置き換えます。',
+  ],
+  'Existing working files will be preserved.': [
+    '將保留現有工作檔案。',
+    '将保留现有工作文件。',
+    '既存の作業ファイルを保持します。',
+  ],
+  'Working files will change to the reviewed tree.': [
+    '將依已檢閱的目錄樹更新工作檔案。',
+    '将依已检查的目录树更新工作文件。',
+    '確認したツリーに合わせて作業ファイルを更新します。',
+  ],
+  'This rewrites local history. Previous HEAD is recorded in ORIG_HEAD. Existing commit signatures are not retained when replayed. No remote refs will be changed.':
+      [
+        '此操作會改寫本機歷史。先前的 HEAD 會記錄在 ORIG_HEAD。重播時不保留原提交簽章，不會變更遠端參照。',
+        '此操作会改写本地历史。先前的 HEAD 会记录在 ORIG_HEAD。重放时不保留原提交签名，不会变更远程引用。',
+        'ローカル履歴を書き換え、以前の HEAD を ORIG_HEAD に記録します。再適用したコミットの元の署名は保持されません。リモート参照は変更しません。',
+      ],
+  '{files} changed files, {conflicts} reviewed conflicts.': [
+    '{files} 個變更檔案，已檢閱 {conflicts} 個衝突。',
+    '{files} 个变更文件，已检查 {conflicts} 个冲突。',
+    '変更ファイル {files} 件、確認済みの競合 {conflicts} 件。',
+  ],
+  'Apply only the reviewed result to this repository. No remote operations.': [
+    '僅將已檢閱的結果套用至此儲存庫。不執行遠端操作。',
+    '仅将已检查的结果应用至此仓库。不执行远程操作。',
+    '確認した結果のみこのリポジトリに適用します。リモート操作は行いません。',
+  ],
+  'Integration result unconfirmed. Refresh before retrying. Inspect staged and working files if checkout was interrupted.':
+      [
+        '整合結果尚未確認。請重新整理後再試。若簽出中斷，請檢查暫存和工作檔案。',
+        '整合结果尚未确认。请刷新后再试。若检出中断，请检查暂存和工作文件。',
+        '統合結果は未確認です。更新して再試行してください。チェックアウトが中断した場合はステージ内容と作業ファイルを確認してください。',
+      ],
+  'Cannot confirm integration. Refresh and review again.': [
+    '無法確認整合。請重新整理並再次檢閱。',
+    '无法确认整合。请刷新并再次检查。',
+    '統合を確認できません。更新して再確認してください。',
+  ],
+  'Integration completed.': ['整合已完成。', '整合已完成。', '統合が完了しました。'],
+  'Base': ['基準', '基准', '共通祖先'],
+  'Ours': ['我方', '我方', '自分側'],
+  'Theirs': ['對方', '对方', '相手側'],
+  '(File absent on this side)': [
+    '（此版本沒有該檔案）',
+    '（此版本没有该文件）',
+    '（この側にファイルはありません）',
+  ],
+  'Inspect / recover existing operation': [
+    '檢查／復原現有操作',
+    '检查／恢复现有操作',
+    '進行中の操作を確認・復旧',
+  ],
+  'Soft and Mixed reset preserve working files. Commit or stash changes before other integration operations.':
+      [
+        'Soft 和 Mixed 重設會保留工作檔案。執行其他整合操作前請提交變更或存入 Stash。',
+        'Soft 和 Mixed 重置会保留工作文件。执行其他整合操作前请提交变更或存入 Stash。',
+        'Soft と Mixed では作業ファイルを保持します。他の統合操作の前にコミットまたはスタッシュしてください。',
+      ],
+  'Commit or stash changes and finish any existing Git operation before integration.':
+      [
+        '整合前請提交變更或存入 Stash，並完成進行中的 Git 操作。',
+        '整合前请提交变更或存入 Stash，并完成进行中的 Git 操作。',
+        '統合前に変更をコミットまたはスタッシュし、進行中の Git 操作を完了してください。',
+      ],
+  'Branch catalog is incomplete. Use desktop to integrate.': [
+    '分支清單不完整。請使用桌面版整合。',
+    '分支列表不完整。请使用桌面版整合。',
+    'ブランチ一覧が不完全です。デスクトップ版で統合してください。',
+  ],
+  'Selected: {target}': ['已選：{target}', '已选：{target}', '選択中：{target}'],
+  'Move HEAD; preserve the current index and working files.': [
+    '移動 HEAD，保留目前索引和工作檔案。',
+    '移动 HEAD，保留当前索引和工作文件。',
+    'HEAD を移動し、現在のインデックスと作業ファイルを保持します。',
+  ],
+  'Move HEAD and reset staged entries; preserve working files.': [
+    '移動 HEAD 並重設暫存項目，保留工作檔案。',
+    '移动 HEAD 并重置暂存项目，保留工作文件。',
+    'HEAD を移動しステージをリセットします。作業ファイルは保持します。',
+  ],
+  'Replace HEAD, index and working files. Requires a clean repository.': [
+    '取代 HEAD、索引及工作檔案。儲存庫須無變更。',
+    '取代 HEAD、索引及工作文件。仓库须无变更。',
+    'HEAD、インデックス、作業ファイルを置き換えます。リポジトリに変更がないことが必要です。',
+  ],
+  'Replay up to 50 linear commits. Conflicts or empty replays are blocked without changing the checkout.':
+      [
+        '最多重播 50 筆線性提交。遇到衝突或空白重播會停止，不變更目前簽出內容。',
+        '最多重放 50 笔线性提交。遇到冲突或空白重放会停止，不变更当前检出内容。',
+        '直線状のコミットを最大 50 件再適用します。競合や空の結果があれば作業ツリーを変えずに停止します。',
+      ],
+  'Remove a non-root, non-merge commit and replay its linear descendants. Local history only.':
+      [
+        '移除非初始、非合併的提交並重播其線性後續提交。僅影響本機歷史。',
+        '移除非初始、非合并的提交并重放其线性后续提交。仅影响本地历史。',
+        'ルートでもマージでもないコミットを削除し、後続の直線状のコミットを再適用します。ローカル履歴のみが対象です。',
+      ],
+  'Select the parent used to replay this merge commit.': [
+    '選取重播此合併提交時使用的父提交。',
+    '选取重放此合并提交时使用的父提交。',
+    'このマージコミットの再適用に使う親を選択してください。',
+  ],
+  'Too many parents for mobile. Use desktop.': [
+    '父提交數量超過手機版限制。請使用桌面版。',
+    '父提交数量超过手机版限制。请使用桌面版。',
+    '親がモバイル版の上限を超えています。デスクトップ版を使用してください。',
+  ],
+  'Mainline parent': ['主線父提交', '主线父提交', 'メインラインの親'],
+  'Parent {index}': ['父提交 {index}', '父提交 {index}', '親 {index}'],
+  'Find branch or recent commit': [
+    '尋找分支或近期提交',
+    '寻找分支或近期提交',
+    'ブランチまたは最近のコミットを検索',
+  ],
+  'Local branches, remote-tracking tips and recent commits': [
+    '本機分支、遠端追蹤分支最新提交及近期提交',
+    '本地分支、远程跟踪分支最新提交及近期提交',
+    'ローカルブランチ、リモート追跡ブランチの先端、最近のコミット',
+  ],
+  'Local branch tips and recent commits': [
+    '本機分支最新提交及近期提交',
+    '本地分支最新提交及近期提交',
+    'ローカルブランチの先端と最近のコミット',
+  ],
+  'Remote-tracking catalog is incomplete. Fetch or inspect remotes on desktop.':
+      [
+        '遠端追蹤清單不完整。請在桌面版擷取或檢查遠端。',
+        '远程跟踪列表不完整。请在桌面版获取或检查远程。',
+        'リモート追跡一覧が不完全です。デスクトップ版でフェッチするかリモートを確認してください。',
+      ],
+  'No matching targets': ['沒有相符的目標', '没有相符的目标', '一致する対象はありません'],
+  'Choose a side or edit each supported conflict, then review the result. The index and working files have not been changed.':
+      [
+        '為每個支援的衝突選取一方或編輯內容，再檢閱結果。尚未變更索引和工作檔案。',
+        '为每个支持的冲突选取一方或编辑内容，再检查结果。尚未变更索引和工作文件。',
+        '対応する各競合で片側を選ぶか編集して結果を確認してください。インデックスと作業ファイルは未変更です。',
+      ],
+  'Nothing needs to be applied.': [
+    '沒有需要套用的內容。',
+    '没有需要应用的内容。',
+    '適用が必要な内容はありません。',
+  ],
+  'Previous HEAD: {id}': ['先前 HEAD：{id}', '先前 HEAD：{id}', '以前の HEAD：{id}'],
+  'New HEAD: {id}': ['新 HEAD：{id}', '新 HEAD：{id}', '新しい HEAD：{id}'],
+  'Drop: {id}': ['移除：{id}', '移除：{id}', '削除：{id}'],
+  'An empty or already-applied replay requires desktop review.': [
+    '重播結果為空或已套用，須在桌面版檢閱。',
+    '重放结果为空或已应用，须在桌面版检查。',
+    '再適用が空または適用済みです。デスクトップ版で確認してください。',
+  ],
+  'A replay conflict requires desktop resolution.': [
+    '重播衝突須在桌面版解決。',
+    '重放冲突须在桌面版解决。',
+    '再適用の競合をデスクトップ版で解決してください。',
+  ],
+  'Blocked commit: {id}': ['受阻的提交：{id}', '受阻的提交：{id}', 'ブロックされたコミット：{id}'],
+  'HEAD, index and working files have not changed.': [
+    'HEAD、索引和工作檔案均未變更。',
+    'HEAD、索引和工作文件均未变更。',
+    'HEAD、インデックス、作業ファイルは未変更です。',
+  ],
+  '{count} replayed commits': [
+    '已重播 {count} 筆提交',
+    '已重放 {count} 次提交',
+    '再適用したコミット {count} 件',
+  ],
+  'Index preserved': ['已保留索引', '已保留索引', 'インデックスを保持'],
+  'Index replaced': ['已取代索引', '已取代索引', 'インデックスを置換'],
+  'Working files preserved': ['已保留工作檔案', '已保留工作文件', '作業ファイルを保持'],
+  'Working files updated': ['已更新工作檔案', '已更新工作文件', '作業ファイルを更新'],
+  '{count} index changes': [
+    '{count} 項索引變更',
+    '{count} 项索引变更',
+    'インデックスの変更 {count} 件',
+  ],
+  'Binary, large or complex conflict. Resolve on desktop.': [
+    '二進位、大型或複雜衝突。請在桌面版解決。',
+    '二进制、大型或复杂冲突。请在桌面版解决。',
+    'バイナリ、大容量または複雑な競合です。デスクトップ版で解決してください。',
+  ],
+  'Base / Ours / Theirs': ['基準／我方／對方', '基准／我方／对方', '共通祖先／自分側／相手側'],
+  'Edit custom result (selected)': [
+    '編輯自訂結果（已選）',
+    '编辑自订结果（已选）',
+    '独自の結果を編集（選択中）',
+  ],
+  'Edit custom result': ['編輯自訂結果', '编辑自订结果', '独自の結果を編集'],
+  'Theirs is the inverse-change side of the revert.': [
+    '反轉提交時，對方版本代表反向變更。',
+    '还原提交时，对方版本代表反向变更。',
+    'リバート時の相手側は逆方向の変更です。',
+  ],
+  'Review resolved result': ['檢閱解決結果', '检查解决结果', '解決結果を確認'],
+  '{count} HEAD tree changes': [
+    'HEAD 目錄樹有 {count} 項變更',
+    'HEAD 目录树有 {count} 项变更',
+    'HEAD ツリーの変更 {count} 件',
+  ],
+  'Result tree: {id}': ['結果目錄樹：{id}', '结果目录树：{id}', '結果のツリー：{id}'],
+  'Apply {action}': ['套用「{action}」', '应用“{action}”', '「{action}」を適用'],
+  'Back to targets': ['返回目標清單', '返回目标列表', '対象一覧に戻る'],
+  'Git integration': ['Git 整合', 'Git 整合', 'Git 統合'],
+  'Refresh Git integration': ['重新整理 Git 整合狀態', '刷新 Git 整合状态', 'Git 統合を更新'],
+  'Host or folder changed. Reopen Source Control from Explorer.': [
+    '主機或資料夾已變更。請從檔案總管重新開啟原始碼控制。',
+    '主机或文件夹已变更。请从文件管理器重新打开源代码管理。',
+    'ホストまたはフォルダーが変わりました。エクスプローラーからソース管理を開き直してください。',
+  ],
+  'Cannot inspect this folder as an independent Git repository. It may be a normal folder, a linked worktree, another registered workspace, or unavailable.':
+      [
+        '無法將此資料夾作為獨立 Git 儲存庫檢查。可能是一般資料夾、連結工作樹、其他已登錄工作區，或目前無法使用。',
+        '无法将此文件夹作为独立 Git 仓库检查。可能是一般文件夹、链接工作树、其他已注册工作区，或当前无法使用。',
+        '独立した Git リポジトリとして確認できません。通常のフォルダー、リンクされたワークツリー、別の登録済みワークスペース、または利用不可の可能性があります。',
+      ],
+  '/{root}\nBranch: {branch}\n\n{paths}\n\nOnly this repository’s Git index changes. Working files are kept.':
+      [
+        '/{root}\n分支：{branch}\n\n{paths}\n\n僅變更此儲存庫的 Git 索引，保留工作檔案。',
+        '/{root}\n分支：{branch}\n\n{paths}\n\n仅变更此仓库的 Git 索引，保留工作文件。',
+        '/{root}\nブランチ：{branch}\n\n{paths}\n\nこのリポジトリの Git インデックスのみ変更し、作業ファイルを保持します。',
+      ],
+  'Staging result unconfirmed. Refresh Git status before retrying.': [
+    '暫存結果尚未確認。請重新整理 Git 狀態後再試。',
+    '暂存结果尚未确认。请刷新 Git 状态后再试。',
+    'ステージ結果は未確認です。Git 状態を更新して再試行してください。',
+  ],
+  'Cannot review selected changes. Refresh Git status.': [
+    '無法檢閱所選變更。請重新整理 Git 狀態。',
+    '无法检查所选变更。请刷新 Git 状态。',
+    '選択した変更を確認できません。Git 状態を更新してください。',
+  ],
+  'Stage parent gitlink?': [
+    '在上層儲存庫暫存 gitlink？',
+    '在上层仓库暂存 gitlink？',
+    '親の gitlink をステージしますか？',
+  ],
+  'Unstage parent gitlink?': [
+    '在上層儲存庫取消暫存 gitlink？',
+    '在上层仓库取消暂存 gitlink？',
+    '親の gitlink のステージを解除しますか？',
+  ],
+  'Parent: /{root}': ['上層：/{root}', '上层：/{root}', '親：/{root}'],
+  'Path: {path}': ['路徑：{path}', '路径：{path}', 'パス：{path}'],
+  'Parent branch: {branch}': [
+    '上層分支：{branch}',
+    '上层分支：{branch}',
+    '親ブランチ：{branch}',
+  ],
+  'Recorded gitlink': ['已記錄的 gitlink', '已记录的 gitlink', '記録済み gitlink'],
+  'New gitlink': ['新 gitlink', '新 gitlink', '新しい gitlink'],
+  'Restore the parent HEAD gitlink in the parent index only. The submodule HEAD, index and working files remain unchanged.':
+      [
+        '僅在上層索引還原上層 HEAD 的 gitlink。子模組的 HEAD、索引及工作檔案不變。',
+        '仅在上层索引还原上层 HEAD 的 gitlink。子模块的 HEAD、索引及工作文件不变。',
+        '親インデックスでのみ親 HEAD の gitlink を復元します。サブモジュールの HEAD、インデックス、作業ファイルは変更しません。',
+      ],
+  'Only the parent index records this commit. Neither repository is checked out, committed, or pushed. Uncommitted submodule files are not included.':
+      [
+        '僅上層索引會記錄此提交。兩個儲存庫均不會簽出、提交或推送。不包含尚未提交的子模組檔案。',
+        '仅上层索引会记录此提交。两个仓库均不会检出、提交或推送。不包含尚未提交的子模块文件。',
+        '親のインデックスにのみこのコミットを記録します。両リポジトリでチェックアウト、コミット、プッシュは行いません。サブモジュールの未コミットのファイルは含みません。',
+      ],
+  'Unstage gitlink': ['取消暫存 gitlink', '取消暂存 gitlink', 'gitlink のステージを解除'],
+  'Stage gitlink': ['暫存 gitlink', '暂存 gitlink', 'gitlink をステージ'],
+  'Parent gitlink result unconfirmed. Refresh before retrying.': [
+    '上層 gitlink 操作結果尚未確認。請重新整理後再試。',
+    '上层 gitlink 操作结果尚未确认。请刷新后再试。',
+    '親 gitlink の操作結果は未確認です。更新して再試行してください。',
+  ],
+  'Cannot review parent gitlink. Refresh Git status.': [
+    '無法檢閱上層 gitlink。請重新整理 Git 狀態。',
+    '无法检查上层 gitlink。请刷新 Git 状态。',
+    '親 gitlink を確認できません。Git 状態を更新してください。',
+  ],
+  'Checkout recorded commit?': [
+    '簽出已記錄的提交？',
+    '检出已记录的提交？',
+    '記録済みコミットをチェックアウトしますか？',
+  ],
+  'Submodule: /{root}': ['子模組：/{root}', '子模块：/{root}', 'サブモジュール：/{root}'],
+  'Recorded gitlink (target)': [
+    '已記錄的 gitlink（目標）',
+    '已记录的 gitlink（目标）',
+    '記録済み gitlink（対象）',
+  ],
+  'Checkout will detach HEAD and update only this submodule index and working files. Parent index, parent HEAD and existing branches are unchanged. No fetch or push.':
+      [
+        '簽出會分離 HEAD，僅更新此子模組的索引及工作檔案。上層索引、上層 HEAD 和現有分支不變。不會擷取或推送。',
+        '检出会分离 HEAD，仅更新此子模块的索引及工作文件。上层索引、上层 HEAD 和现有分支不变。不会获取或推送。',
+        'HEAD を分離し、このサブモジュールのインデックスと作業ファイルのみ更新します。親のインデックス、親 HEAD、既存ブランチは変更しません。フェッチやプッシュは行いません。',
+      ],
+  'Previous commit retained by {ref}': [
+    '先前提交由 {ref} 保留',
+    '先前提交由 {ref} 保留',
+    '以前のコミットは {ref} に保持されます',
+  ],
+  '{count} changed paths': ['{count} 個路徑變更', '{count} 条路径变更', '変更パス {count} 件'],
+  'Submodule checkout result unconfirmed. Refresh before retrying.': [
+    '子模組簽出結果尚未確認。請重新整理後再試。',
+    '子模块检出结果尚未确认。请刷新后再试。',
+    'サブモジュールのチェックアウトは未確認です。更新して再試行してください。',
+  ],
+  'Cannot review recorded submodule checkout. Refresh or inspect on desktop.': [
+    '無法檢閱子模組簽出。請重新整理或在桌面版檢查。',
+    '无法检查子模块检出。请刷新或在桌面版检查。',
+    'サブモジュールのチェックアウトを確認できません。更新するかデスクトップ版で確認してください。',
+  ],
+  'Ignore untracked file?': ['忽略未追蹤檔案？', '忽略未跟踪文件？', '未追跡ファイルを無視しますか？'],
+  '/{root}\n{path}\n\nAppend {pattern} to this repository’s .gitignore. The file and index will be preserved.':
+      [
+        '/{root}\n{path}\n\n將 {pattern} 加入此儲存庫的 .gitignore。保留檔案和索引。',
+        '/{root}\n{path}\n\n将 {pattern} 加入此仓库的 .gitignore。保留文件和索引。',
+        '/{root}\n{path}\n\nこのリポジトリの .gitignore に {pattern} を追加します。ファイルとインデックスは保持します。',
+      ],
+  '/{root}\n{path}\n\nRestore this working file from the Git index. Staged changes and all other files stay unchanged. Unstaged edits will be lost.':
+      [
+        '/{root}\n{path}\n\n從 Git 索引還原此工作檔案。暫存變更和其他檔案不變。未暫存的編輯將會遺失。',
+        '/{root}\n{path}\n\n从 Git 索引还原此工作文件。暂存变更和其他文件不变。未暂存的编辑将会丢失。',
+        '/{root}\n{path}\n\nGit インデックスからこのファイルを復元します。ステージ済みの変更と他のファイルはそのままです。未ステージの編集は失われます。',
+      ],
+  'Ignore': ['忽略', '忽略', '無視'],
+  'Ignore result unconfirmed. Refresh Git status before retrying.': [
+    '忽略結果尚未確認。請重新整理 Git 狀態後再試。',
+    '忽略结果尚未确认。请刷新 Git 状态后再试。',
+    '無視の結果は未確認です。Git 状態を更新して再試行してください。',
+  ],
+  'Discard result unconfirmed. Refresh Git status before retrying.': [
+    '捨棄結果尚未確認。請重新整理 Git 狀態後再試。',
+    '舍弃结果尚未确认。请刷新 Git 状态后再试。',
+    '破棄の結果は未確認です。Git 状態を更新して再試行してください。',
+  ],
+  'Cannot review this file. Refresh Git status.': [
+    '無法檢閱此檔案。請重新整理 Git 狀態。',
+    '无法检查此文件。请刷新 Git 状态。',
+    'このファイルを確認できません。Git 状態を更新してください。',
+  ],
+  'File ignored. Contents preserved.': [
+    '已忽略檔案並保留內容。',
+    '已忽略文件并保留内容。',
+    'ファイルを無視し、内容を保持しました。',
+  ],
+  'Rule saved, but another ignore rule overrides it. Review .gitignore.': [
+    '規則已儲存，但被其他忽略規則覆蓋。請檢查 .gitignore。',
+    '规则已保存，但被其他忽略规则覆盖。请检查 .gitignore。',
+    'ルールを保存しましたが別の無視ルールが優先されます。.gitignore を確認してください。',
+  ],
+  'Source Control Root': ['原始碼控制根目錄', '源代码管理根目录', 'ソース管理のルート'],
+  'Refresh nested repository': ['重新整理巢狀儲存庫', '刷新嵌套仓库', '入れ子のリポジトリを更新'],
+  'Linked worktree · Scoped changes': [
+    '連結工作樹 · 限定範圍變更',
+    '链接工作树 · 限定范围变更',
+    'リンクされたワークツリー · 範囲限定の変更',
+  ],
+  'Linked worktree · Read-only': [
+    '連結工作樹 · 唯讀',
+    '链接工作树 · 只读',
+    'リンクされたワークツリー · 読み取り専用',
+  ],
+  'Git submodule · Scoped changes': [
+    'Git 子模組 · 限定範圍變更',
+    'Git 子模块 · 限定范围变更',
+    'Git サブモジュール · 範囲限定の変更',
+  ],
+  'Git submodule · Read-only': [
+    'Git 子模組 · 唯讀',
+    'Git 子模块 · 只读',
+    'Git サブモジュール · 読み取り専用',
+  ],
+  'Nested repository': ['巢狀儲存庫', '嵌套仓库', '入れ子のリポジトリ'],
+  'Nested repository · Read-only': [
+    '巢狀儲存庫 · 唯讀',
+    '嵌套仓库 · 只读',
+    '入れ子のリポジトリ · 読み取り専用',
+  ],
+  'Stage and commit this checkout only. Shared branch management is unavailable.':
+      [
+        '僅能在此工作樹暫存及提交。無法管理共用分支。',
+        '仅能在此工作树暂存及提交。无法管理共享分支。',
+        'この作業ツリーのみステージとコミットが可能です。共有ブランチは管理できません。',
+      ],
+  'Stage and unstage this checkout only. Commit requires an eligible attached branch.':
+      [
+        '僅能在此工作樹暫存及取消暫存。提交須使用符合條件的已簽出分支。',
+        '仅能在此工作树暂存及取消暂存。提交须使用符合条件的已检出分支。',
+        'この作業ツリーのみステージと解除が可能です。コミットには対象ブランチのチェックアウトが必要です。',
+      ],
+  'Metadata owner: {path}': [
+    '中繼資料擁有者：{path}',
+    '元数据拥有者：{path}',
+    'メタデータの所有元：{path}',
+  ],
+  'Recorded gitlink: {id} · {status}': [
+    '已記錄的 gitlink：{id} · {status}',
+    '已记录的 gitlink：{id} · {status}',
+    '記録済み gitlink：{id} · {status}',
+  ],
+  'Matches checkout': ['與簽出版本相符', '与检出版本相符', 'チェックアウトと一致'],
+  'Checkout differs': ['與簽出版本不同', '与检出版本不同', 'チェックアウトと異なる'],
+  'Stage parent gitlink': ['暫存上層 gitlink', '暂存上层 gitlink', '親の gitlink をステージ'],
+  'Unstage parent gitlink': [
+    '取消暫存上層 gitlink',
+    '取消暂存上层 gitlink',
+    '親の gitlink のステージを解除',
+  ],
+  'Checkout recorded commit': ['簽出已記錄的提交', '检出已记录的提交', '記録済みコミットをチェックアウト'],
+  'No branch / unborn HEAD': [
+    '沒有分支／HEAD 尚未建立',
+    '没有分支／HEAD 尚未创建',
+    'ブランチなし／HEAD 未作成',
+  ],
+  'First 200 changes only.': [
+    '僅顯示前 200 項變更。',
+    '仅显示前 200 项变更。',
+    '先頭の変更 200 件のみ表示します。',
+  ],
+  'No eligible changes in this repository.': [
+    '此儲存庫沒有符合條件的變更。',
+    '此仓库没有符合条件的变更。',
+    'このリポジトリに対象の変更はありません。',
+  ],
+  'Unstage all': ['全部取消暫存', '全部取消暂存', 'すべてステージ解除'],
+  'Stage all': ['全部暫存', '全部暂存', 'すべてステージ'],
+  'Ignore untracked file': ['忽略未追蹤檔案', '忽略未跟踪文件', '未追跡ファイルを無視'],
+  'Stashes': ['Stash 清單', 'Stash 列表', 'スタッシュ一覧'],
+  'Review staged commit': ['檢閱暫存提交', '检查暂存提交', 'ステージ済みの内容を確認'],
+  'Open workspace-root Git': [
+    '開啟工作區根目錄的 Git',
+    '打开工作区根目录的 Git',
+    'ワークスペース直下の Git を開く',
+  ],
+  'Switch branch': ['切換分支', '切换分支', 'ブランチを切り替え'],
+  'Cannot refresh branches. Return to Source Control.': [
+    '無法重新整理分支。請返回原始碼控制。',
+    '无法刷新分支。请返回源代码管理。',
+    'ブランチを更新できません。ソース管理に戻ってください。',
+  ],
+  'New local branch name': ['新本機分支名稱', '新本地分支名称', '新しいローカルブランチ名'],
+  'Invalid or unavailable branch selection.': [
+    '分支選取無效或無法使用。',
+    '分支选取无效或无法使用。',
+    '選択したブランチが無効または利用できません。',
+  ],
+  'Only this independent repository will change.': [
+    '僅變更此獨立儲存庫。',
+    '仅变更此独立仓库。',
+    'この独立したリポジトリのみ変更します。',
+  ],
+  'Create a shared local branch in the verified repository. HEAD, indexes and working files remain unchanged.':
+      [
+        '在已驗證的儲存庫建立共用本機分支。HEAD、索引和工作檔案不變。',
+        '在已验证的仓库创建共用本地分支。HEAD、索引和工作文件不变。',
+        '確認済みリポジトリに共有ローカルブランチを作成します。HEAD、インデックス、作業ファイルは変更しません。',
+      ],
+  'Switch only this linked worktree. Other worktree HEADs, indexes and shared branch targets remain unchanged.':
+      [
+        '僅切換此連結工作樹。其他工作樹的 HEAD、索引和共用分支目標不變。',
+        '仅切换此链接工作树。其他工作树的 HEAD、索引和共享分支目标不变。',
+        'このリンクされたワークツリーのみ切り替えます。他のワークツリーの HEAD、インデックス、共有ブランチの参照先は変更しません。',
+      ],
+  'Rename this unoccupied shared local branch, preserving its commit and reflog. HEADs, indexes and working files remain unchanged.':
+      [
+        '重新命名此未使用的共用本機分支，保留提交及 reflog。HEAD、索引和工作檔案不變。',
+        '重命名此未使用的共用本地分支，保留提交及 reflog。HEAD、索引和工作文件不变。',
+        '未使用の共有ローカルブランチを改名しコミットと reflog を保持します。HEAD、インデックス、作業ファイルは変更しません。',
+      ],
+  'Delete this unoccupied local branch only if fully merged into the current HEAD. No remote branch is deleted.':
+      [
+        '僅當此未使用的本機分支已完全合併至目前 HEAD 時才刪除。不刪除遠端分支。',
+        '仅当此未使用的本地分支已完全合并至当前 HEAD 时才删除。不删除远程分支。',
+        '未使用のローカルブランチが現在の HEAD に完全にマージ済みの場合のみ削除します。リモートブランチは削除しません。',
+      ],
+  'Current: {branch}': ['目前：{branch}', '当前：{branch}', '現在：{branch}'],
+  'New: {name}': ['新名稱：{name}', '新名称：{name}', '新しい名前：{name}'],
+  'Changed files ({count}):': [
+    '變更檔案（{count}）：',
+    '变更文件（{count}）：',
+    '変更ファイル（{count} 件）：',
+  ],
+  'No remote operations or forced checkout.': [
+    '不執行遠端操作或強制簽出。',
+    '不执行远程操作或强制检出。',
+    'リモート操作や強制チェックアウトは行いません。',
+  ],
+  'Branch operation completed.': ['分支操作已完成。', '分支操作已完成。', 'ブランチ操作が完了しました。'],
+  'Branch result unconfirmed. Refresh before retrying.': [
+    '分支操作結果尚未確認。請重新整理後再試。',
+    '分支操作结果尚未确认。请刷新后再试。',
+    'ブランチ操作の結果は未確認です。更新後に再試行してください。',
+  ],
+  'Branch review refused. Check for dirty files, branches occupied by another worktree, protected or unmerged branches, or refresh.':
+      [
+        '分支檢閱遭拒。請檢查未提交變更、其他工作樹占用的分支、受保護或未合併的分支，或重新整理。',
+        '分支检查遭拒。请检查未提交变更、其他工作树占用的分支、受保护或未合并的分支，或刷新。',
+        'ブランチの確認が拒否されました。未コミットの変更、他のワークツリーで使用中のブランチ、保護対象や未マージのブランチを確認するか更新してください。',
+      ],
+  'Refresh local branches': ['重新整理本機分支', '刷新本地分支', 'ローカルブランチを更新'],
+  'Local branches · Linked worktree': [
+    '本機分支 · 連結工作樹',
+    '本地分支 · 链接工作树',
+    'ローカルブランチ · リンクされたワークツリー',
+  ],
+  'Local branches · Create only': [
+    '本機分支 · 僅限建立',
+    '本地分支 · 仅限创建',
+    'ローカルブランチ · 作成のみ',
+  ],
+  'Local branches · Independent repository': [
+    '本機分支 · 獨立儲存庫',
+    '本地分支 · 独立仓库',
+    'ローカルブランチ · 独立リポジトリ',
+  ],
+  'Local branches · Read-only': ['本機分支 · 唯讀', '本地分支 · 只读', 'ローカルブランチ · 読み取り専用'],
+  'First 512 branches only.': [
+    '僅顯示前 512 個分支。',
+    '仅显示前 512 个分支。',
+    '先頭の 512 ブランチのみ表示します。',
+  ],
+  'Commit pending changes before switching branches.': [
+    '切換分支前請先提交待處理的變更。',
+    '切换分支前请先提交待处理的变更。',
+    'ブランチを切り替える前に変更をコミットしてください。',
+  ],
+  'No matching local branches.': [
+    '沒有相符的本機分支。',
+    '没有相符的本地分支。',
+    '一致するローカルブランチはありません。',
+  ],
+  'Current · {id}': ['目前 · {id}', '当前 · {id}', '現在 · {id}'],
+  'Other worktree · {id}': ['其他工作樹 · {id}', '其他工作树 · {id}', '別のワークツリー · {id}'],
+  'Change unavailable. Return to Source Control and refresh.': [
+    '無法取得變更。請返回原始碼控制並重新整理。',
+    '无法获取变更。请返回源代码管理并刷新。',
+    '変更を取得できません。ソース管理に戻って更新してください。',
+  ],
+  'No patch in this change area.': [
+    '此變更區域沒有差異。',
+    '此变更区域没有差异。',
+    'この変更領域に差分はありません。',
+  ],
+  'Repository scope unavailable.': [
+    '儲存庫範圍無法使用。',
+    '仓库范围无法使用。',
+    'リポジトリの範囲を取得できません。',
+  ],
+  'Commit': ['提交', '提交', 'コミット'],
+  'Untracked': ['未追蹤', '未跟踪', '未追跡'],
 };

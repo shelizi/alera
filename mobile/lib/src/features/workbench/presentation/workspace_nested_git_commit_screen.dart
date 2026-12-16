@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
@@ -33,6 +34,7 @@ class _WorkspaceNestedGitCommitScreenState
   bool _submitted = false;
   bool _retired = false;
   String? _notice;
+  String? _committedId;
   String? _commit;
   Timer? _guard;
   int _epoch = 0;
@@ -166,21 +168,30 @@ class _WorkspaceNestedGitCommitScreenState
     try {
       final approved = await showDialog<bool>(
         context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('Commit nested staged changes?'),
+        builder: (context) => AlertDialog(
+          title: const MobileText('Commit nested staged changes?'),
           content: SingleChildScrollView(
             child: Text(
-              '/${preview.scope.gitRoot}\nBranch: ${preview.branch}\n${preview.paths.length} staged files\n\n$message\n\nOnly the reviewed staged tree will be committed. Unstaged changes stay on disk. No push.',
+              mobileText(
+                context,
+                '/{root}\nBranch: {branch}\n{count} staged files\n\n{message}\n\nOnly the reviewed staged tree will be committed. Unstaged changes stay on disk. No push.',
+                {
+                  'root': preview.scope.gitRoot,
+                  'branch': preview.branch,
+                  'count': preview.paths.length,
+                  'message': message,
+                },
+              ),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Commit'),
+              child: const MobileText('Commit'),
             ),
           ],
         ),
@@ -206,7 +217,8 @@ class _WorkspaceNestedGitCommitScreenState
       setState(() {
         _commit = oid;
         _preview = null;
-        _notice = 'Committed ${oid.substring(0, 12)}';
+        _committedId = oid.substring(0, 12);
+        _notice = 'Committed {id}';
       });
     } on Object {
       if (_current && epoch == _epoch) {
@@ -232,10 +244,10 @@ class _WorkspaceNestedGitCommitScreenState
     final preview = _preview;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Commit nested repository'),
+        title: const MobileText('Commit nested repository'),
         actions: [
           IconButton(
-            tooltip: 'Refresh staged review',
+            tooltip: mobileText(context, 'Refresh staged review'),
             onPressed: _current && !_busy && !_submitted ? _load : null,
             icon: const Icon(Icons.refresh),
           ),
@@ -254,15 +266,20 @@ class _WorkspaceNestedGitCommitScreenState
                     '/${widget.scope.gitRoot}',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  Text(widget.scope.branch ?? 'No local branch'),
+                  Text(
+                    widget.scope.branch ??
+                        mobileText(context, 'No local branch'),
+                  ),
                   const SizedBox(height: 12),
-                  const Text(
+                  const MobileText(
                     'Commit only the reviewed staged tree. Uses the Host Git identity; no push or CLI hooks. Configured signing requires desktop Git.',
                   ),
                   const SizedBox(height: 12),
                   if (preview != null) ...[
                     Text(
-                      '${preview.paths.length} staged files',
+                      mobileText(context, '{count} staged files', {
+                        'count': preview.paths.length,
+                      }),
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                     for (final path in preview.paths)
@@ -281,7 +298,7 @@ class _WorkspaceNestedGitCommitScreenState
                             : null,
                       ),
                     if (preview.paths.isEmpty)
-                      const Text('No staged changes to commit.'),
+                      const MobileText('No staged changes to commit.'),
                     const SizedBox(height: 8),
                     TextField(
                       key: const ValueKey('nested-commit-message'),
@@ -289,9 +306,9 @@ class _WorkspaceNestedGitCommitScreenState
                       enabled: _current && !_busy && !_submitted,
                       minLines: 2,
                       maxLines: 6,
-                      decoration: const InputDecoration(
-                        labelText: 'Commit message',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: mobileText(context, 'Commit message'),
+                        border: const OutlineInputBorder(),
                       ),
                       onChanged: (_) => setState(() {}),
                     ),
@@ -307,21 +324,21 @@ class _WorkspaceNestedGitCommitScreenState
                   if (_notice != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(_notice!),
+                      child: MobileText(_notice!, values: {'id': _committedId}),
                     ),
                   if (_submitted || _retired)
                     FilledButton(
                       onPressed: _busy
                           ? null
                           : () => Navigator.of(context).pop(_commit != null),
-                      child: const Text('Done'),
+                      child: const MobileText('Done'),
                     )
                   else
                     FilledButton.icon(
                       key: const ValueKey('nested-commit-confirm'),
                       onPressed: _canCommit ? _confirm : null,
                       icon: const Icon(Icons.check),
-                      label: const Text('Review and commit'),
+                      label: const MobileText('Review and commit'),
                     ),
                 ],
               ),
@@ -378,12 +395,14 @@ class _ReviewedNestedPatchState extends State<_ReviewedNestedPatch> {
           Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
-              '/${widget.preview.scope.gitRoot} · Reviewed staged patch',
+              mobileText(context, '/{root} · Reviewed staged patch', {
+                'root': widget.preview.scope.gitRoot,
+              }),
             ),
           ),
           Expanded(
             child: _retired || !widget.isCurrent()
-                ? const Center(child: Text('Repository scope changed.'))
+                ? const Center(child: MobileText('Repository scope changed.'))
                 : MobileGitPatchView(
                     patch: widget.patch.patch,
                     truncated: widget.patch.truncated,

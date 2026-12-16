@@ -74,4 +74,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - At 320 logical pixels and 1.25 text scaling, changing locale preserves the stash query and both selected entries, including a filtered entry. The fake client receives no mutation before confirmation and then receives the two reviewed object IDs.
 - All 159 tests across eight suites passed. Targeted analysis passed for nine Dart files.
 
-Remaining work includes nested repository scope, staging, recovery, integration, file revisions, additional editor dialogs and device acceptance.
+## Eleventh slice: nested repository operations
+
+- Localized nested source control, staging and submodule confirmations, staged commit review, file history and HEAD blame, integration and recovery. Added 242 templates for a total of 2326.
+- At 320 logical pixels and 1.25 text scaling, switching to Traditional Chinese preserves a commit draft containing literal braces. Switching the open confirmation to Japanese updates its labels while preserving the repository and draft. The fake client receives exactly one commit to the nested repository after confirmation.
+- All 159 tests across eight suites passed. Targeted analysis passed for eight Dart files.
+
+Remaining work includes workspace Git sync, checkout, refs, integration, archive, AI review, file navigation, editor dialogs and device acceptance.

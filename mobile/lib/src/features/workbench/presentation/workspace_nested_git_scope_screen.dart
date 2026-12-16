@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -229,23 +230,38 @@ class _WorkspaceNestedGitScopeScreenState
       setState(() => _awaitingInteraction = true);
       final approved = await showDialog<bool>(
         context: context,
-        builder: (_) => AlertDialog(
+        builder: (context) => AlertDialog(
           title: Text(
-            stage ? 'Stage selected files?' : 'Unstage selected files?',
+            stage
+                ? mobileText(context, 'Stage selected files?')
+                : mobileText(context, 'Unstage selected files?'),
           ),
           content: SingleChildScrollView(
             child: Text(
-              '/${scope.gitRoot}\nBranch: ${review.branch ?? 'Detached HEAD'}\n\n${paths.join('\n')}\n\nOnly this repository’s Git index changes. Working files are kept.',
+              mobileText(
+                context,
+                '/{root}\nBranch: {branch}\n\n{paths}\n\nOnly this repository’s Git index changes. Working files are kept.',
+                {
+                  'root': scope.gitRoot,
+                  'branch':
+                      review.branch ?? mobileText(context, 'Detached HEAD'),
+                  'paths': paths.join('\n'),
+                },
+              ),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: Text(stage ? 'Stage' : 'Unstage'),
+              child: Text(
+                stage
+                    ? mobileText(context, 'Stage')
+                    : mobileText(context, 'Unstage'),
+              ),
             ),
           ],
         ),
@@ -309,39 +325,65 @@ class _WorkspaceNestedGitScopeScreenState
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(
-            unstage ? 'Unstage parent gitlink?' : 'Stage parent gitlink?',
+            unstage
+                ? mobileText(dialogContext, 'Unstage parent gitlink?')
+                : mobileText(dialogContext, 'Stage parent gitlink?'),
           ),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Parent: /${review.parentRoot}'),
-              Text('Path: ${review.relativePath}'),
-              Text('Parent branch: ${review.parentBranch ?? 'Detached HEAD'}'),
+              Text(
+                mobileText(dialogContext, 'Parent: /{root}', {
+                  'root': review.parentRoot,
+                }),
+              ),
+              Text(
+                mobileText(dialogContext, 'Path: {path}', {
+                  'path': review.relativePath,
+                }),
+              ),
+              Text(
+                mobileText(dialogContext, 'Parent branch: {branch}', {
+                  'branch':
+                      review.parentBranch ??
+                      mobileText(dialogContext, 'Detached HEAD'),
+                }),
+              ),
               const SizedBox(height: 8),
-              const Text('Recorded gitlink'),
+              const MobileText('Recorded gitlink'),
               SelectableText(review.previousGitlinkOid),
               const SizedBox(height: 8),
-              const Text('New gitlink'),
+              const MobileText('New gitlink'),
               SelectableText(review.newGitlinkOid),
               const SizedBox(height: 8),
               Text(
                 unstage
-                    ? 'Restore the parent HEAD gitlink in the parent index only. The submodule HEAD, index and working files remain unchanged.'
-                    : 'Only the parent index records this commit. Neither repository is checked out, committed, or pushed. Uncommitted submodule files are not included.',
+                    ? mobileText(
+                        dialogContext,
+                        'Restore the parent HEAD gitlink in the parent index only. The submodule HEAD, index and working files remain unchanged.',
+                      )
+                    : mobileText(
+                        dialogContext,
+                        'Only the parent index records this commit. Neither repository is checked out, committed, or pushed. Uncommitted submodule files are not included.',
+                      ),
               ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               key: const ValueKey('nested-gitlink-confirm'),
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(unstage ? 'Unstage gitlink' : 'Stage gitlink'),
+              child: Text(
+                unstage
+                    ? mobileText(dialogContext, 'Unstage gitlink')
+                    : mobileText(dialogContext, 'Stage gitlink'),
+              ),
             ),
           ],
         ),
@@ -397,25 +439,39 @@ class _WorkspaceNestedGitScopeScreenState
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Checkout recorded commit?'),
+          title: const MobileText('Checkout recorded commit?'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Submodule: /${scope.gitRoot}'),
-              const Text('Current HEAD'),
+              Text(
+                mobileText(dialogContext, 'Submodule: /{root}', {
+                  'root': scope.gitRoot,
+                }),
+              ),
+              const MobileText('Current HEAD'),
               SelectableText(review.previousHeadOid),
               const SizedBox(height: 8),
-              const Text('Recorded gitlink (target)'),
+              const MobileText('Recorded gitlink (target)'),
               SelectableText(review.targetOid),
               const SizedBox(height: 8),
-              const Text(
+              const MobileText(
                 'Checkout will detach HEAD and update only this submodule index and working files. Parent index, parent HEAD and existing branches are unchanged. No fetch or push.',
               ),
               if (review.retainedRef != null)
-                Text('Previous commit retained by ${review.retainedRef}'),
-              Text('${review.changes.length} changed paths'),
+                Text(
+                  mobileText(
+                    dialogContext,
+                    'Previous commit retained by {ref}',
+                    {'ref': review.retainedRef},
+                  ),
+                ),
+              Text(
+                mobileText(dialogContext, '{count} changed paths', {
+                  'count': review.changes.length,
+                }),
+              ),
               for (final change in review.changes)
                 Text('${change['status']}: ${change['path']}'),
             ],
@@ -423,12 +479,12 @@ class _WorkspaceNestedGitScopeScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               key: const ValueKey('nested-submodule-checkout-confirm'),
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Checkout'),
+              child: const MobileText('Checkout'),
             ),
           ],
         ),
@@ -631,18 +687,32 @@ class _WorkspaceNestedGitScopeScreenState
         context: context,
         builder: (context) => AlertDialog(
           title: Text(
-            ignore ? 'Ignore untracked file?' : 'Discard unstaged changes?',
+            ignore
+                ? mobileText(context, 'Ignore untracked file?')
+                : mobileText(context, 'Discard unstaged changes?'),
           ),
           scrollable: true,
           content: Text(
             ignore
-                ? '/${scope.gitRoot}\n${entry.relativePath}\n\nAppend ${review.ignorePattern} to this repository’s .gitignore. The file and index will be preserved.'
-                : '/${scope.gitRoot}\n${entry.relativePath}\n\nRestore this working file from the Git index. Staged changes and all other files stay unchanged. Unstaged edits will be lost.',
+                ? mobileText(
+                    context,
+                    '/{root}\n{path}\n\nAppend {pattern} to this repository’s .gitignore. The file and index will be preserved.',
+                    {
+                      'root': scope.gitRoot,
+                      'path': entry.relativePath,
+                      'pattern': review.ignorePattern,
+                    },
+                  )
+                : mobileText(
+                    context,
+                    '/{root}\n{path}\n\nRestore this working file from the Git index. Staged changes and all other files stay unchanged. Unstaged edits will be lost.',
+                    {'root': scope.gitRoot, 'path': entry.relativePath},
+                  ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               key: ValueKey(
@@ -655,7 +725,11 @@ class _WorkspaceNestedGitScopeScreenState
                       foregroundColor: Theme.of(context).colorScheme.onError,
                     ),
               onPressed: () => Navigator.pop(context, true),
-              child: Text(ignore ? 'Ignore' : 'Discard'),
+              child: Text(
+                ignore
+                    ? mobileText(context, 'Ignore')
+                    : mobileText(context, 'Discard'),
+              ),
             ),
           ],
         ),
@@ -680,7 +754,9 @@ class _WorkspaceNestedGitScopeScreenState
         setState(() {
           _writeUnconfirmed = true;
           _writeNotice = attempted
-              ? '${ignore ? 'Ignore' : 'Discard'} result unconfirmed. Refresh Git status before retrying.'
+              ? (ignore
+                    ? 'Ignore result unconfirmed. Refresh Git status before retrying.'
+                    : 'Discard result unconfirmed. Refresh Git status before retrying.')
               : 'Cannot review this file. Refresh Git status.';
         });
       }
@@ -699,7 +775,12 @@ class _WorkspaceNestedGitScopeScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              result.ignored ? 'File ignored. Contents preserved.' : 'Rule saved, but another ignore rule overrides it. Review .gitignore.',
+              result.ignored
+                  ? mobileText(context, 'File ignored. Contents preserved.')
+                  : mobileText(
+                      context,
+                      'Rule saved, but another ignore rule overrides it. Review .gitignore.',
+                    ),
             ),
           ),
         );
@@ -788,10 +869,10 @@ class _WorkspaceNestedGitScopeScreenState
     final scope = _current ? _scope : null;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Source Control Root'),
+        title: const MobileText('Source Control Root'),
         actions: [
           IconButton(
-            tooltip: 'Refresh nested repository',
+            tooltip: mobileText(context, 'Refresh nested repository'),
             onPressed: _current && !_busy ? _refresh : null,
             icon: const Icon(Icons.refresh),
           ),
@@ -815,32 +896,61 @@ class _WorkspaceNestedGitScopeScreenState
                   Text(switch (scope?.kind) {
                     MobileNestedGitKind.linkedWorktree =>
                       _stageSupported(scope!)
-                          ? 'Linked worktree · Scoped changes'
-                          : 'Linked worktree · Read-only',
+                          ? mobileText(
+                              context,
+                              'Linked worktree · Scoped changes',
+                            )
+                          : mobileText(context, 'Linked worktree · Read-only'),
                     MobileNestedGitKind.submodule =>
                       _stageSupported(scope!)
-                          ? 'Git submodule · Scoped changes'
-                          : 'Git submodule · Read-only',
+                          ? mobileText(
+                              context,
+                              'Git submodule · Scoped changes',
+                            )
+                          : mobileText(context, 'Git submodule · Read-only'),
                     _ =>
                       widget.client.supportsNestedGitWrites
-                          ? 'Nested repository'
-                          : 'Nested repository · Read-only',
+                          ? mobileText(context, 'Nested repository')
+                          : mobileText(
+                              context,
+                              'Nested repository · Read-only',
+                            ),
                   }),
                   if (scope?.readOnly == true) ...[
                     if (_stageSupported(scope!))
                       Text(
                         _commitSupported(scope) && scope.canCommit
-                            ? 'Stage and commit this checkout only. Shared branch management is unavailable.'
-                            : 'Stage and unstage this checkout only. Commit requires an eligible attached branch.',
+                            ? mobileText(
+                                context,
+                                'Stage and commit this checkout only. Shared branch management is unavailable.',
+                              )
+                            : mobileText(
+                                context,
+                                'Stage and unstage this checkout only. Commit requires an eligible attached branch.',
+                              ),
                       ),
                     Text(
-                      'Metadata owner: ${scope.metadataOwner!.isEmpty ? '/' : '/${scope.metadataOwner}'}',
+                      mobileText(context, 'Metadata owner: {path}', {
+                        'path': scope.metadataOwner!.isEmpty
+                            ? '/'
+                            : '/${scope.metadataOwner}',
+                      }),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     if (scope.gitlinkOid != null)
                       Text(
-                        'Recorded gitlink: ${scope.gitlinkOid!.substring(0, 12)} · ${scope.gitlinkOid == scope.localBranches?.headOid ? 'Matches checkout' : 'Checkout differs'}',
+                        mobileText(
+                          context,
+                          'Recorded gitlink: {id} · {status}',
+                          {
+                            'id': scope.gitlinkOid!.substring(0, 12),
+                            'status':
+                                scope.gitlinkOid == scope.localBranches?.headOid
+                                ? mobileText(context, 'Matches checkout')
+                                : mobileText(context, 'Checkout differs'),
+                          },
+                        ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -852,7 +962,7 @@ class _WorkspaceNestedGitScopeScreenState
                             ? () => _stageGitlink(scope)
                             : null,
                         icon: const Icon(Icons.add_link),
-                        label: const Text('Stage parent gitlink'),
+                        label: const MobileText('Stage parent gitlink'),
                       ),
                     if (widget.client.supportsNestedGitGitlinkUnstage &&
                         MobileNestedGitlinkReview.canReview(
@@ -865,7 +975,7 @@ class _WorkspaceNestedGitScopeScreenState
                             ? () => _stageGitlink(scope, unstage: true)
                             : null,
                         icon: const Icon(Icons.link_off),
-                        label: const Text('Unstage parent gitlink'),
+                        label: const MobileText('Unstage parent gitlink'),
                       ),
                     if (widget.client.supportsNestedGitSubmoduleCheckout &&
                         scope.kind == MobileNestedGitKind.submodule &&
@@ -876,19 +986,20 @@ class _WorkspaceNestedGitScopeScreenState
                             ? () => _checkoutSubmodule(scope)
                             : null,
                         icon: const Icon(Icons.check_circle_outline),
-                        label: const Text('Checkout recorded commit'),
+                        label: const MobileText('Checkout recorded commit'),
                       ),
                   ],
                   if (scope != null)
                     Text(
                       scope.detachedHead
-                          ? 'Detached HEAD'
-                          : scope.branch ?? 'No branch / unborn HEAD',
+                          ? mobileText(context, 'Detached HEAD')
+                          : scope.branch ??
+                                mobileText(context, 'No branch / unborn HEAD'),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   if (scope?.truncated == true)
-                    const Text('First 200 changes only.'),
+                    const MobileText('First 200 changes only.'),
                 ],
               ),
             ),
@@ -899,18 +1010,18 @@ class _WorkspaceNestedGitScopeScreenState
                   horizontal: 16,
                   vertical: 8,
                 ),
-                child: Text(_writeNotice!),
+                child: MobileText(_writeNotice!),
               ),
             Expanded(
               child: _error != null
                   ? ListView(
                       padding: const EdgeInsets.all(16),
                       children: [
-                        Text(_error!),
+                        MobileText(_error!),
                         if (_current)
                           TextButton(
                             onPressed: _refresh,
-                            child: const Text('Retry'),
+                            child: const MobileText('Retry'),
                           ),
                       ],
                     )
@@ -918,7 +1029,9 @@ class _WorkspaceNestedGitScopeScreenState
                   ? const SizedBox.shrink()
                   : scope.items.isEmpty
                   ? const Center(
-                      child: Text('No eligible changes in this repository.'),
+                      child: MobileText(
+                        'No eligible changes in this repository.',
+                      ),
                     )
                   : ListView(
                       children: [
@@ -934,7 +1047,7 @@ class _WorkspaceNestedGitScopeScreenState
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      '${area.label} · ${scope.changes(area).length}',
+                                      '${mobileText(context, area.label)} · ${scope.changes(area).length}',
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleSmall,
@@ -953,8 +1066,8 @@ class _WorkspaceNestedGitScopeScreenState
                                       ),
                                       child: Text(
                                         area == MobileGitDiffArea.staged
-                                            ? 'Unstage all'
-                                            : 'Stage all',
+                                            ? mobileText(context, 'Unstage all')
+                                            : mobileText(context, 'Stage all'),
                                       ),
                                     ),
                                 ],
@@ -985,7 +1098,10 @@ class _WorkspaceNestedGitScopeScreenState
                                         key: ValueKey(
                                           'nested-ignore-${entry.relativePath}',
                                         ),
-                                        tooltip: 'Ignore untracked file',
+                                        tooltip: mobileText(
+                                          context,
+                                          'Ignore untracked file',
+                                        ),
                                         onPressed: _canStash(scope)
                                             ? () => _discard(
                                                 scope,
@@ -1005,7 +1121,10 @@ class _WorkspaceNestedGitScopeScreenState
                                         key: ValueKey(
                                           'nested-discard-${entry.relativePath}',
                                         ),
-                                        tooltip: 'Discard unstaged changes',
+                                        tooltip: mobileText(
+                                          context,
+                                          'Discard unstaged changes',
+                                        ),
                                         onPressed: _canStash(scope)
                                             ? () => _discard(scope, entry)
                                             : null,
@@ -1022,8 +1141,16 @@ class _WorkspaceNestedGitScopeScreenState
                                         ),
                                         tooltip:
                                             area == MobileGitDiffArea.staged
-                                            ? 'Unstage ${entry.relativePath}'
-                                            : 'Stage ${entry.relativePath}',
+                                            ? mobileText(
+                                                context,
+                                                'Unstage {path}',
+                                                {'path': entry.relativePath},
+                                              )
+                                            : mobileText(
+                                                context,
+                                                'Stage {path}',
+                                                {'path': entry.relativePath},
+                                              ),
                                         onPressed: _canStage(scope)
                                             ? () => _stage(
                                                 scope,
@@ -1066,7 +1193,7 @@ class _WorkspaceNestedGitScopeScreenState
                                 ? () => _openHistory(scope!)
                                 : null,
                             icon: const Icon(Icons.history),
-                            label: const Text('Git history'),
+                            label: const MobileText('Git history'),
                           ),
                         ),
                         if (scope?.readOnly == false &&
@@ -1079,7 +1206,7 @@ class _WorkspaceNestedGitScopeScreenState
                                   ? () => _openTags(scope!)
                                   : null,
                               icon: const Icon(Icons.sell_outlined),
-                              label: const Text('Tags'),
+                              label: const MobileText('Tags'),
                             ),
                           ),
                         ],
@@ -1092,7 +1219,7 @@ class _WorkspaceNestedGitScopeScreenState
                           ? () => _openBranches(scope!)
                           : null,
                       icon: const Icon(Icons.account_tree_outlined),
-                      label: const Text('Local branches'),
+                      label: const MobileText('Local branches'),
                     ),
                   if (scope?.localBranches?.headOid != null &&
                       scope?.readOnly == false &&
@@ -1104,7 +1231,7 @@ class _WorkspaceNestedGitScopeScreenState
                           ? () => _openIntegration(scope!)
                           : null,
                       icon: const Icon(Icons.merge_type),
-                      label: const Text('Git integration'),
+                      label: const MobileText('Git integration'),
                     ),
                   if (scope?.localBranches?.headOid != null &&
                       scope?.readOnly == false &&
@@ -1115,7 +1242,7 @@ class _WorkspaceNestedGitScopeScreenState
                           ? () => _openRemotes(scope!)
                           : null,
                       icon: const Icon(Icons.cloud_outlined),
-                      label: const Text('Remote branches'),
+                      label: const MobileText('Remote branches'),
                     ),
                   if (scope?.localBranches?.headOid != null &&
                       scope?.readOnly == false &&
@@ -1127,7 +1254,7 @@ class _WorkspaceNestedGitScopeScreenState
                           ? () => _openStashes(scope!)
                           : null,
                       icon: const Icon(Icons.inventory_2_outlined),
-                      label: const Text('Stashes'),
+                      label: const MobileText('Stashes'),
                     ),
                   if (scope != null &&
                       _commitSupported(scope) &&
@@ -1139,13 +1266,13 @@ class _WorkspaceNestedGitScopeScreenState
                           ? () => _openCommit(scope)
                           : null,
                       icon: const Icon(Icons.check),
-                      label: const Text('Review staged commit'),
+                      label: const MobileText('Review staged commit'),
                     ),
                   OutlinedButton.icon(
                     key: const ValueKey('nested-git-workspace-root'),
                     onPressed: _current && !_busy ? _openWorkspaceRoot : null,
                     icon: const Icon(Icons.account_tree_outlined),
-                    label: const Text('Open workspace-root Git'),
+                    label: const MobileText('Open workspace-root Git'),
                   ),
                 ],
               ),
@@ -1264,24 +1391,26 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
     return showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(_label(action)),
+        title: MobileText(_label(action)),
         content: TextField(
           key: const ValueKey('nested-branch-name'),
           autofocus: true,
           autocorrect: false,
           enableSuggestions: false,
-          decoration: const InputDecoration(labelText: 'New local branch name'),
+          decoration: InputDecoration(
+            labelText: mobileText(dialogContext, 'New local branch name'),
+          ),
           onChanged: (value) => name = value,
           onSubmitted: (value) => Navigator.pop(dialogContext, value),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, name),
-            child: const Text('Review'),
+            child: const MobileText('Review'),
           ),
         ],
       ),
@@ -1340,26 +1469,55 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: Text('${_label(action)}?'),
+          title: Text(
+            mobileText(dialogContext, '{action}?', {
+              'action': mobileText(dialogContext, _label(action)),
+            }),
+          ),
           content: SingleChildScrollView(
             child: Text(
-              '/${scope.gitRoot}\nCurrent: ${scope.branch ?? "Detached HEAD"}\n'
-              'Selected: ${source.name}\nCommit: ${source.oid}\n'
-              '${destination == null ? "" : "New: $destination\n"}\n'
-              '$operationDescription\n'
-              '${review.targetTreeOid == null ? "" : "Changed files (${review.changes.length}):\n${review.changes.map((row) => "${row['status']}: ${row['path']}").join("\n")}\n\n"}'
-              'No remote operations or forced checkout.',
+              [
+                '/${scope.gitRoot}',
+                mobileText(dialogContext, 'Current: {branch}', {
+                  'branch':
+                      scope.branch ??
+                      mobileText(dialogContext, 'Detached HEAD'),
+                }),
+                mobileText(dialogContext, 'Selected: {target}', {
+                  'target': source.name,
+                }),
+                mobileText(dialogContext, 'Commit: {id}', {'id': source.oid}),
+                if (destination != null)
+                  mobileText(dialogContext, 'New: {name}', {
+                    'name': destination,
+                  }),
+                '',
+                mobileText(dialogContext, operationDescription),
+                if (review.targetTreeOid != null) ...[
+                  mobileText(dialogContext, 'Changed files ({count}):', {
+                    'count': review.changes.length,
+                  }),
+                  for (final row in review.changes)
+                    "${row['status']}: ${row['path']}",
+                  '',
+                ],
+
+                mobileText(
+                  dialogContext,
+                  'No remote operations or forced checkout.',
+                ),
+              ].join('\n'),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               key: const ValueKey('nested-branch-confirm'),
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Confirm'),
+              child: const MobileText('Confirm'),
             ),
           ],
         ),
@@ -1405,10 +1563,10 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
           });
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Local branches'),
+        title: const MobileText('Local branches'),
         actions: [
           IconButton(
-            tooltip: 'Refresh local branches',
+            tooltip: mobileText(context, 'Refresh local branches'),
             onPressed: _current && !_busy ? _refresh : null,
             icon: const Icon(Icons.refresh),
           ),
@@ -1417,7 +1575,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
       body: SafeArea(
         child: _retired || !widget.isCurrent()
             ? const Center(
-                child: Text(
+                child: MobileText(
                   'Repository scope changed. Return to Source Control.',
                 ),
               )
@@ -1438,25 +1596,40 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                           _writeSupported
                               ? (_scope.readOnly
                                     ? (_scope.linkedBranchCheckoutSupported
-                                          ? 'Local branches · Linked worktree'
-                                          : 'Local branches · Create only')
-                                    : 'Local branches · Independent repository')
-                              : 'Local branches · Read-only',
+                                          ? mobileText(
+                                              context,
+                                              'Local branches · Linked worktree',
+                                            )
+                                          : mobileText(
+                                              context,
+                                              'Local branches · Create only',
+                                            ))
+                                    : mobileText(
+                                        context,
+                                        'Local branches · Independent repository',
+                                      ))
+                              : mobileText(
+                                  context,
+                                  'Local branches · Read-only',
+                                ),
                         ),
                         if (catalog.truncated)
-                          const Text('First 512 branches only.'),
+                          const MobileText('First 512 branches only.'),
                         if (_writeSupported &&
                             (!_scope.readOnly ||
                                 _scope.linkedBranchCheckoutSupported) &&
                             (_scope.items.isNotEmpty || _scope.truncated))
-                          const Text(
+                          const MobileText(
                             'Commit pending changes before switching branches.',
                           ),
                         TextField(
                           key: const ValueKey('nested-branch-search'),
-                          decoration: const InputDecoration(
-                            labelText: 'Search local branches',
-                            prefixIcon: Icon(Icons.search),
+                          decoration: InputDecoration(
+                            labelText: mobileText(
+                              context,
+                              'Search local branches',
+                            ),
+                            prefixIcon: const Icon(Icons.search),
                           ),
                           onChanged: (value) => setState(() => _query = value),
                         ),
@@ -1467,12 +1640,12 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                   if (_notice != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(_notice!),
+                      child: MobileText(_notice!),
                     ),
                   Expanded(
                     child: items.isEmpty
                         ? const Center(
-                            child: Text('No matching local branches.'),
+                            child: MobileText('No matching local branches.'),
                           )
                         : ListView.builder(
                             itemCount: items.length,
@@ -1500,9 +1673,15 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                 ),
                                 subtitle: Text(
                                   branch.current
-                                      ? 'Current · ${branch.oid.substring(0, 12)}'
+                                      ? mobileText(context, 'Current · {id}', {
+                                          'id': branch.oid.substring(0, 12),
+                                        })
                                       : occupied
-                                      ? 'Other worktree · ${branch.oid.substring(0, 12)}'
+                                      ? mobileText(
+                                          context,
+                                          'Other worktree · {id}',
+                                          {'id': branch.oid.substring(0, 12)},
+                                        )
                                       : branch.oid.substring(0, 12),
                                 ),
                                 trailing: !_writeSupported
@@ -1513,7 +1692,11 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                         key: ValueKey(
                                           'nested-branch-actions-${branch.name}',
                                         ),
-                                        tooltip: 'Actions for ${branch.name}',
+                                        tooltip: mobileText(
+                                          context,
+                                          'Actions for {name}',
+                                          {'name': branch.name},
+                                        ),
                                         enabled: _canWrite,
                                         onSelected: (action) =>
                                             _operate(branch, action),
@@ -1521,7 +1704,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                           PopupMenuItem(
                                             value: MobileNestedGitBranchAction
                                                 .create,
-                                            child: Text(
+                                            child: MobileText(
                                               _label(
                                                 MobileNestedGitBranchAction
                                                     .create,
@@ -1541,7 +1724,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                                     .checkout,
                                                 null,
                                               ),
-                                              child: Text(
+                                              child: MobileText(
                                                 _label(
                                                   MobileNestedGitBranchAction
                                                       .checkout,
@@ -1557,7 +1740,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                                 _scope,
                                                 branch,
                                               ),
-                                              child: Text(
+                                              child: MobileText(
                                                 _label(
                                                   MobileNestedGitBranchAction
                                                       .rename,
@@ -1576,7 +1759,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
                                                     .delete,
                                                 null,
                                               ),
-                                              child: Text(
+                                              child: MobileText(
                                                 _label(
                                                   MobileNestedGitBranchAction
                                                       .delete,
@@ -1681,7 +1864,7 @@ class _NestedGitPatchScreenState extends State<_NestedGitPatchScreen> {
           Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
-              '/${widget.scope.gitRoot} · ${widget.area.label}',
+              '/${widget.scope.gitRoot} · ${mobileText(context, widget.area.label)}',
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
@@ -1693,16 +1876,21 @@ class _NestedGitPatchScreenState extends State<_NestedGitPatchScreen> {
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
-                      child: Text(_error!),
+                      child: MobileText(_error!),
                     ),
                   )
                 : _current && _patch != null
                 ? MobileGitPatchView(
                     patch: _patch!.patch,
                     truncated: _patch!.truncated,
-                    emptyMessage: 'No patch in this change area.',
+                    emptyMessage: mobileText(
+                      context,
+                      'No patch in this change area.',
+                    ),
                   )
-                : const Center(child: Text('Repository scope unavailable.')),
+                : const Center(
+                    child: MobileText('Repository scope unavailable.'),
+                  ),
           ),
         ],
       ),
