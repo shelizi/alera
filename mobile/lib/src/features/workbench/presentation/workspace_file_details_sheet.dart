@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
@@ -135,11 +136,11 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
   }
 
   String _limitReason(String limit) => switch (limit) {
-    'entryLimit' => '10,000-entry scan limit reached',
-    'depthLimit' => '32-level folder depth limit reached',
-    'timeLimit' => 'Scan time limit reached',
-    'sizeLimit' => 'Supported byte count limit reached',
-    _ => 'Scan limit reached',
+    'entryLimit' => mobileText(context, '10,000-entry scan limit reached'),
+    'depthLimit' => mobileText(context, '32-level folder depth limit reached'),
+    'timeLimit' => mobileText(context, 'Scan time limit reached'),
+    'sizeLimit' => mobileText(context, 'Supported byte count limit reached'),
+    _ => mobileText(context, 'Scan limit reached'),
   };
 
   Future<void> _loadPreview() async {
@@ -196,14 +197,15 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
   );
 
   String _size(int bytes) {
-    if (bytes < 1024) return '$bytes bytes';
+    final exact = mobileText(context, '{count} bytes', {'count': bytes});
+    if (bytes < 1024) return exact;
     if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KiB ($bytes bytes)';
+      return '${(bytes / 1024).toStringAsFixed(1)} KiB ($exact)';
     }
     if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB ($bytes bytes)';
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB ($exact)';
     }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GiB ($bytes bytes)';
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GiB ($exact)';
   }
 
   @override
@@ -227,57 +229,88 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
         ? _entry.name.substring(dot + 1).toLowerCase()
         : '';
     return AlertDialog(
-      title: Text(_entry.isDirectory ? 'Folder details' : 'File details'),
+      title: Text(
+        _entry.isDirectory
+            ? mobileText(context, 'Folder details')
+            : mobileText(context, 'File details'),
+      ),
       scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _detail('Name', _entry.name),
-          _detail('Relative path', _entry.relativePath),
+          _detail(mobileText(context, 'Name'), _entry.name),
+          _detail(mobileText(context, 'Relative path'), _entry.relativePath),
           _detail(
-            'Type',
+            mobileText(context, 'Type'),
             _entry.isDirectory
-                ? 'Folder'
+                ? mobileText(context, 'Folder')
                 : (extension.isEmpty
-                      ? 'File'
-                      : '${extension.toUpperCase()} file'),
+                      ? mobileText(context, 'File')
+                      : mobileText(context, '{extension} file', {
+                          'extension': extension.toUpperCase(),
+                        })),
           ),
           if (hostDetails != null)
-            _detail('Full Host path', hostDetails.absolutePath),
+            _detail(
+              mobileText(context, 'Full Host path'),
+              hostDetails.absolutePath,
+            ),
           _detail(
-            'Size',
+            mobileText(context, 'Size'),
             _entry.isDirectory
                 ? (contents == null
-                      ? 'Folder size not calculated'
-                      : '${contents.complete ? '' : 'At least '}${_size(contents.totalBytes)}')
+                      ? mobileText(context, 'Folder size not calculated')
+                      : contents.complete
+                      ? _size(contents.totalBytes)
+                      : mobileText(context, 'At least {value}', {
+                          'value': _size(contents.totalBytes),
+                        }))
                 : _size(hostDetails?.fileSizeBytes ?? _entry.sizeBytes),
           ),
           if (contents != null) ...[
             _detail(
-              'Eligible files',
-              '${contents.complete ? '' : 'At least '}${contents.files}',
+              mobileText(context, 'Eligible files'),
+              contents.complete
+                  ? contents.files.toString()
+                  : mobileText(context, 'At least {value}', {
+                      'value': contents.files.toString(),
+                    }),
             ),
             _detail(
-              'Eligible subfolders',
-              '${contents.complete ? '' : 'At least '}${contents.folders}',
+              mobileText(context, 'Eligible subfolders'),
+              contents.complete
+                  ? contents.folders.toString()
+                  : mobileText(context, 'At least {value}', {
+                      'value': contents.folders.toString(),
+                    }),
             ),
             _detail(
-              'Excluded entries',
-              '${contents.excludedEntries} (may include whole subtrees)',
+              mobileText(context, 'Excluded entries'),
+              mobileText(context, '{count} (may include whole subtrees)', {
+                'count': contents.excludedEntries,
+              }),
             ),
             if (!contents.complete)
               Text(
-                'Partial result · ${_limitReason(contents.limit!)}',
+                mobileText(context, 'Partial result · {reason}', {
+                  'reason': _limitReason(contents.limit!),
+                }),
                 key: const ValueKey('folder-details-partial'),
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             Text(
               widget.includeHidden
-                  ? 'Includes eligible hidden names. Protected metadata, links and nested Git roots are excluded.'
-                  : 'Excludes hidden names, protected metadata, links and nested Git roots.',
+                  ? mobileText(
+                      context,
+                      'Includes eligible hidden names. Protected metadata, links and nested Git roots are excluded.',
+                    )
+                  : mobileText(
+                      context,
+                      'Excludes hidden names, protected metadata, links and nested Git roots.',
+                    ),
             ),
-            const Text(
+            const MobileText(
               'Logical file sizes, not disk allocation. Contents can change during calculation.',
             ),
           ],
@@ -293,17 +326,17 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
               label: Text(
                 _entry.isDirectory
                     ? (contents == null
-                          ? 'Calculate folder size'
-                          : 'Recalculate folder size')
+                          ? mobileText(context, 'Calculate folder size')
+                          : mobileText(context, 'Recalculate folder size'))
                     : (hostDetails == null
-                          ? 'Load Host properties'
-                          : 'Refresh Host properties'),
+                          ? mobileText(context, 'Load Host properties')
+                          : mobileText(context, 'Refresh Host properties')),
               ),
             ),
             if (_detailsBusy) const LinearProgressIndicator(),
             if (_detailsError != null)
               Text(
-                _detailsError!,
+                mobileText(context, _detailsError!),
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             OutlinedButton.icon(
@@ -314,44 +347,47 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
                         Navigator.of(context)
                             .pop(WorkspaceFileDetailsAction.copyAbsolutePath),
               icon: const Icon(Icons.copy_outlined),
-              label: const Text('Copy full Host path'),
+              label: const MobileText('Copy full Host path'),
             ),
           ],
           if (media != null) ...[
-            _detail('Media type', media.mimeType),
+            _detail(mobileText(context, 'Media type'), media.mimeType),
             if (_entry.sizeBytes > maxWorkspaceMediaStreamBytes)
-              const Text('In-app media streaming is limited to 1 GiB.')
+              const MobileText('In-app media streaming is limited to 1 GiB.')
             else if (_entry.sizeBytes > maxWorkspaceMediaPreviewBytes)
-              const Text('This media uses on-demand streaming.'),
+              const MobileText('This media uses on-demand streaming.'),
             if (mediaInfo != null) ...[
               if (mediaInfo.durationMs case final duration?)
-                _detail('Duration', formatWorkspaceMediaDuration(duration)),
+                _detail(
+                  mobileText(context, 'Duration'),
+                  formatWorkspaceMediaDuration(duration),
+                ),
               if (mediaInfo.width != null && mediaInfo.height != null)
                 _detail(
-                  'Video dimensions',
+                  mobileText(context, 'Video dimensions'),
                   '${mediaInfo.width} × ${mediaInfo.height} px',
                 ),
               if (mediaInfo.videoCodec case final codec?)
-                _detail('Video codec', codec),
+                _detail(mobileText(context, 'Video codec'), codec),
               if (mediaInfo.audioCodec case final codec?)
-                _detail('Audio codec', codec),
+                _detail(mobileText(context, 'Audio codec'), codec),
               if (mediaInfo.sampleRate case final rate?)
-                _detail('Sample rate', '$rate Hz'),
+                _detail(mobileText(context, 'Sample rate'), '$rate Hz'),
               if (mediaInfo.channels case final channels?)
-                _detail('Audio channels', '$channels'),
+                _detail(mobileText(context, 'Audio channels'), '$channels'),
               if (mediaInfo.isVideo && !preview!.hasImage)
-                const Text(
+                const MobileText(
                   'Video frame unavailable; media information is still available.',
                 ),
             ] else if (!_canMediaPreview)
-              const Text(
+              const MobileText(
                 'Host media inspection unavailable. Playback may still be supported.',
               ),
           ],
           _detail(
-            'Modified',
+            mobileText(context, 'Modified'),
             modified == null
-                ? 'Unavailable on this Host'
+                ? mobileText(context, 'Unavailable on this Host')
                 : '${localizations.formatFullDate(modified)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(modified))}',
           ),
           if (preview != null && preview.hasImage) ...[
@@ -375,10 +411,10 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
             ),
             if (preview.media == null) ...[
               _detail(
-                'Image dimensions',
+                mobileText(context, 'Image dimensions'),
                 '${preview.width} × ${preview.height} px',
               ),
-              _detail('Media type', preview.mimeType),
+              _detail(mobileText(context, 'Media type'), preview.mimeType),
             ],
           ],
           if (_isImage && !_canImagePreview)
@@ -386,8 +422,14 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                 widget.hostPreview == null
-                    ? 'Quick image preview supports files up to 4 MiB. Update the Host for large images.'
-                    : 'Host image preview supports files up to 32 MiB.',
+                    ? mobileText(
+                        context,
+                        'Quick image preview supports files up to 4 MiB. Update the Host for large images.',
+                      )
+                    : mobileText(
+                        context,
+                        'Host image preview supports files up to 32 MiB.',
+                      ),
               ),
             ),
           if (_canPreview)
@@ -404,13 +446,13 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
               label: Text(
                 media == null
                     ? (preview == null
-                          ? 'Quick image preview'
-                          : 'Load larger preview')
+                          ? mobileText(context, 'Quick image preview')
+                          : mobileText(context, 'Load larger preview'))
                     : media.video
                     ? (preview == null
-                          ? 'Load video preview'
-                          : 'Load larger video preview')
-                    : 'Load media information',
+                          ? mobileText(context, 'Load video preview')
+                          : mobileText(context, 'Load larger video preview'))
+                    : mobileText(context, 'Load media information'),
               ),
             ),
           if (_loading) const LinearProgressIndicator(),
@@ -424,13 +466,13 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
               icon: const Icon(Icons.download),
               label: Text(
                 _entry.isDirectory
-                    ? 'Export folder as ZIP'
-                    : 'Download / export file',
+                    ? mobileText(context, 'Export folder as ZIP')
+                    : mobileText(context, 'Download / export file'),
               ),
             ),
           if (_error != null)
             Text(
-              _error!,
+              mobileText(context, _error!),
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
         ],
@@ -438,7 +480,7 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: const MobileText('Close'),
         ),
         TextButton(
           onPressed: !widget.isCurrent()
@@ -446,7 +488,7 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
               : () =>
                     Navigator.of(context)
                         .pop(WorkspaceFileDetailsAction.copyPath),
-          child: const Text('Copy path'),
+          child: const MobileText('Copy path'),
         ),
         FilledButton(
           onPressed: !widget.isCurrent()
@@ -455,10 +497,10 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
                     Navigator.of(context).pop(WorkspaceFileDetailsAction.open),
           child: Text(
             _entry.isDirectory
-                ? 'Open folder'
+                ? mobileText(context, 'Open folder')
                 : media != null
-                ? 'Open media'
-                : 'Open file',
+                ? mobileText(context, 'Open media')
+                : mobileText(context, 'Open file'),
           ),
         ),
       ],

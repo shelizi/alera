@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
@@ -133,19 +134,23 @@ class _WorkspaceGitFileLatestScreenState
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          'Latest: ${workspaceFileBaseName(widget.relativePath)}',
+          mobileText(context, 'Latest: {file}', {
+            'file': workspaceFileBaseName(widget.relativePath),
+          }),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
           IconButton(
-            tooltip: _fullContext ? 'Show patch context' : 'Show full file',
+            tooltip: _fullContext
+                ? mobileText(context, 'Show patch context')
+                : mobileText(context, 'Show full file'),
             onPressed: _busy || result == null
                 ? null
                 : () => _load(fullContext: !_fullContext),
             icon: Icon(_fullContext ? Icons.unfold_less : Icons.unfold_more),
           ),
           IconButton(
-            tooltip: 'Refresh latest revision',
+            tooltip: mobileText(context, 'Refresh latest revision'),
             onPressed: _busy ? null : () => _load(),
             icon: const Icon(Icons.refresh),
           ),
@@ -175,12 +180,12 @@ class _WorkspaceGitFileLatestScreenState
                             : Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(
+                                  MobileText(
                                     _error ?? 'Latest revision unavailable.',
                                   ),
                                   TextButton(
                                     onPressed: () => _load(),
-                                    child: const Text('Retry'),
+                                    child: const MobileText('Retry'),
                                   ),
                                 ],
                               ),
@@ -196,7 +201,7 @@ class _WorkspaceGitFileLatestScreenState
                             children: [
                               Text(
                                 result.revisionSubject.isEmpty
-                                    ? '(No commit message)'
+                                    ? mobileText(context, '(No commit message)')
                                     : result.revisionSubject,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
@@ -205,12 +210,26 @@ class _WorkspaceGitFileLatestScreenState
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      'Revision ${result.revisionOid.substring(0, 8)} · HEAD ${result.headOid.substring(0, 8)}',
+                                      mobileText(
+                                        context,
+                                        'Revision {revision} · HEAD {head}',
+                                        {
+                                          'revision': result.revisionOid
+                                              .substring(0, 8),
+                                          'head': result.headOid.substring(
+                                            0,
+                                            8,
+                                          ),
+                                        },
+                                      ),
                                       style: theme.textTheme.labelMedium,
                                     ),
                                   ),
                                   IconButton(
-                                    tooltip: 'Copy revision SHA',
+                                    tooltip: mobileText(
+                                      context,
+                                      'Copy revision SHA',
+                                    ),
                                     icon: const Icon(Icons.copy, size: 18),
                                     onPressed: () => Clipboard.setData(
                                       ClipboardData(text: result.revisionOid),
@@ -222,7 +241,7 @@ class _WorkspaceGitFileLatestScreenState
                                 result.diff.status.label,
                                 style: theme.textTheme.labelLarge,
                               ),
-                              const Text(
+                              const MobileText(
                                 '− Latest revision   + Saved working file',
                               ),
                             ],

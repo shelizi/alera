@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
@@ -143,10 +144,10 @@ class _WorkspaceGitFileCompareScreenState
         [];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Compare with branch'),
+        title: const MobileText('Compare with branch'),
         actions: [
           IconButton(
-            tooltip: 'Refresh branches',
+            tooltip: mobileText(context, 'Refresh branches'),
             onPressed: _busy ? null : _load,
             icon: const Icon(Icons.refresh),
           ),
@@ -166,17 +167,17 @@ class _WorkspaceGitFileCompareScreenState
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const Text('Branch version → saved working file'),
-                  const Text(
+                  const MobileText('Branch version → saved working file'),
+                  const MobileText(
                     'Remote branches use locally known tips; no fetch.',
                   ),
                   const SizedBox(height: 8),
                   TextField(
                     controller: _query,
                     onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'Search branches',
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search),
+                      hintText: mobileText(context, 'Search branches'),
                       isDense: true,
                     ),
                   ),
@@ -196,17 +197,17 @@ class _WorkspaceGitFileCompareScreenState
                             : Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(_error ?? 'No branch catalog.'),
+                                  MobileText(_error ?? 'No branch catalog.'),
                                   TextButton(
                                     onPressed: _load,
-                                    child: const Text('Retry'),
+                                    child: const MobileText('Retry'),
                                   ),
                                 ],
                               ),
                       ),
                     )
                   : branches.isEmpty
-                  ? const Center(child: Text('No matching branches.'))
+                  ? const Center(child: MobileText('No matching branches.'))
                   : ListView.builder(
                       itemCount: branches.length,
                       itemBuilder: (context, index) {
@@ -230,10 +231,10 @@ class _WorkspaceGitFileCompareScreenState
                           ),
                           subtitle: Text(
                             '${branch.remote
-                                ? 'Remote tracking'
+                                ? mobileText(context, 'Remote tracking')
                                 : current
-                                ? 'Current branch'
-                                : 'Local branch'} · ${branch.commitId.substring(0, 8)}',
+                                ? mobileText(context, 'Current branch')
+                                : mobileText(context, 'Local branch')} · ${branch.commitId.substring(0, 8)}',
                           ),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () => _select(branch),
@@ -327,17 +328,21 @@ class _FileCompareResultScreenState
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          'Compare: ${workspaceFileBaseName(widget.catalog.relativePath)}',
+          mobileText(context, 'Compare: {file}', {
+            'file': workspaceFileBaseName(widget.catalog.relativePath),
+          }),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
           IconButton(
-            tooltip: _fullContext ? 'Show patch context' : 'Show full file',
+            tooltip: _fullContext
+                ? mobileText(context, 'Show patch context')
+                : mobileText(context, 'Show full file'),
             onPressed: valid ? () => _reload(!_fullContext) : null,
             icon: Icon(_fullContext ? Icons.unfold_less : Icons.unfold_more),
           ),
           IconButton(
-            tooltip: 'Refresh comparison',
+            tooltip: mobileText(context, 'Refresh comparison'),
             onPressed: valid ? () => _reload(_fullContext) : null,
             icon: const Icon(Icons.refresh),
           ),
@@ -346,7 +351,9 @@ class _FileCompareResultScreenState
       body: SafeArea(
         child: !valid
             ? const Center(
-                child: Text('Host connection changed. Return to branches.'),
+                child: MobileText(
+                  'Host connection changed. Return to branches.',
+                ),
               )
             : FutureBuilder<MobileGitFileComparison>(
                 future: _result,
@@ -361,12 +368,12 @@ class _FileCompareResultScreenState
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text(
+                            const MobileText(
                               'Comparison unavailable. The branch may have changed, or the file is not supported. Return to branches to refresh the selection.',
                             ),
                             TextButton(
                               onPressed: () => Navigator.of(context).pop(),
-                              child: const Text('Back to branches'),
+                              child: const MobileText('Back to branches'),
                             ),
                           ],
                         ),
@@ -392,7 +399,19 @@ class _FileCompareResultScreenState
                                 ClipboardData(text: widget.branch.commitId),
                               ),
                               child: Text(
-                                '${widget.branch.commitId.substring(0, 8)} · ${widget.branch.remote ? 'Remote tracking' : 'Local branch'} · saved file',
+                                mobileText(
+                                  context,
+                                  '{id} · {branch} · saved file',
+                                  {
+                                    'id': widget.branch.commitId.substring(
+                                      0,
+                                      8,
+                                    ),
+                                    'branch': widget.branch.remote
+                                        ? mobileText(context, 'Remote tracking')
+                                        : mobileText(context, 'Local branch'),
+                                  },
+                                ),
                                 style: Theme.of(context).textTheme.labelMedium,
                               ),
                             ),
@@ -400,7 +419,9 @@ class _FileCompareResultScreenState
                               result.status.label,
                               style: Theme.of(context).textTheme.labelLarge,
                             ),
-                            const Text('− Branch version   + Working file'),
+                            const MobileText(
+                              '− Branch version   + Working file',
+                            ),
                           ],
                         ),
                       ),

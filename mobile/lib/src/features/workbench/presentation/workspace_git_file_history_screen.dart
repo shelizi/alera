@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -173,12 +174,14 @@ class _WorkspaceGitFileHistoryScreenState
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          'History: ${workspaceFileBaseName(widget.relativePath)}',
+          mobileText(context, 'History: {file}', {
+            'file': workspaceFileBaseName(widget.relativePath),
+          }),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
           IconButton(
-            tooltip: 'Refresh file history',
+            tooltip: mobileText(context, 'Refresh file history'),
             onPressed: _loading ? null : () => _load(reset: true),
             icon: const Icon(Icons.refresh),
           ),
@@ -199,7 +202,10 @@ class _WorkspaceGitFileHistoryScreenState
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    'All branches · exact path · read-only',
+                    mobileText(
+                      context,
+                      'All branches · exact path · read-only',
+                    ),
                     style: Theme.of(context).textTheme.labelMedium,
                   ),
                 ],
@@ -218,10 +224,10 @@ class _WorkspaceGitFileHistoryScreenState
                             if (_loading || connection.isLoading)
                               const CircularProgressIndicator()
                             else ...[
-                              Text(_error ?? 'File history unavailable.'),
+                              MobileText(_error ?? 'File history unavailable.'),
                               TextButton(
                                 onPressed: () => _load(reset: true),
-                                child: const Text('Retry'),
+                                child: const MobileText('Retry'),
                               ),
                             ],
                           ],
@@ -248,13 +254,13 @@ class _WorkspaceGitFileHistoryScreenState
                             key: ValueKey(commit.id),
                             title: Text(
                               commit.summary.isEmpty
-                                  ? '(No commit message)'
+                                  ? mobileText(context, '(No commit message)')
                                   : commit.summary,
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
                             ),
                             subtitle: Text(
-                              '${commit.id.substring(0, 8)} · ${commit.author}\n$stamp${commit.parents.length > 1 ? ' · Merge' : ''}',
+                              '${commit.id.substring(0, 8)} · ${commit.author}\n$stamp${commit.parents.length > 1 ? ' · ${mobileText(context, 'Merge')}' : ''}',
                             ),
                             trailing: const Icon(Icons.chevron_right),
                             enabled: !_loading && _error == null,
@@ -263,7 +269,7 @@ class _WorkspaceGitFileHistoryScreenState
                         }
                         if (_error != null) {
                           return ListTile(
-                            title: Text(_error!),
+                            title: MobileText(_error!),
                             trailing: const Icon(Icons.refresh),
                             onTap: () => _load(reset: true),
                           );
@@ -272,8 +278,14 @@ class _WorkspaceGitFileHistoryScreenState
                           return ListTile(
                             title: Text(
                               page.limitReason == 'scan'
-                                  ? 'Search limit reached (20,000 commits). History may be incomplete.'
-                                  : 'Mobile limit reached (1,000 matching commits).',
+                                  ? mobileText(
+                                      context,
+                                      'Search limit reached (20,000 commits). History may be incomplete.',
+                                    )
+                                  : mobileText(
+                                      context,
+                                      'Mobile limit reached (1,000 matching commits).',
+                                    ),
                             ),
                           );
                         }
@@ -285,18 +297,20 @@ class _WorkspaceGitFileHistoryScreenState
                                   ? null
                                   : () => _load(reset: false),
                               icon: const Icon(Icons.expand_more),
-                              label: const Text('Load more history'),
+                              label: const MobileText('Load more history'),
                             ),
                           );
                         }
                         if (page.commits.isEmpty) {
                           return const ListTile(
-                            title: Text('No commits for this file path.'),
+                            title: MobileText('No commits for this file path.'),
                           );
                         }
                         return ListTile(
                           title: Text(
-                            '${page.commits.length} matching commits',
+                            mobileText(context, '{count} matching commits', {
+                              'count': page.commits.length,
+                            }),
                           ),
                         );
                       },
@@ -392,10 +406,14 @@ class _FileHistoryCommitScreenState
     final commit = widget.entry.commit;
     return Scaffold(
       appBar: AppBar(
-        title: Text('File change · ${commit.id.substring(0, 8)}'),
+        title: Text(
+          mobileText(context, 'File change · {id}', {
+            'id': commit.id.substring(0, 8),
+          }),
+        ),
         actions: [
           IconButton(
-            tooltip: 'Copy commit SHA',
+            tooltip: mobileText(context, 'Copy commit SHA'),
             icon: const Icon(Icons.copy),
             onPressed: valid
                 ? () => Clipboard.setData(ClipboardData(text: commit.id))
@@ -411,7 +429,7 @@ class _FileHistoryCommitScreenState
                   ExpansionTile(
                     title: Text(
                       commit.summary.isEmpty
-                          ? '(No commit message)'
+                          ? mobileText(context, '(No commit message)')
                           : commit.summary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -441,7 +459,14 @@ class _FileHistoryCommitScreenState
                             DropdownMenuItem(
                               value: parent!,
                               child: Text(
-                                'Compare parent ${commit.parents.indexOf(parent) + 1} · ${parent.substring(0, 8)}',
+                                mobileText(
+                                  context,
+                                  'Compare parent {index} · {id}',
+                                  {
+                                    'index': commit.parents.indexOf(parent) + 1,
+                                    'id': parent.substring(0, 8),
+                                  },
+                                ),
                               ),
                             ),
                         ],
@@ -458,8 +483,15 @@ class _FileHistoryCommitScreenState
                       ),
                       child: Text(
                         _parent == null
-                            ? 'Root commit · new file'
-                            : 'Compared with parent ${commit.parents.indexOf(_parent!) + 1} · ${_parent!.substring(0, 8)}',
+                            ? mobileText(context, 'Root commit · new file')
+                            : mobileText(
+                                context,
+                                'Compared with parent {index} · {id}',
+                                {
+                                  'index': commit.parents.indexOf(_parent!) + 1,
+                                  'id': _parent!.substring(0, 8),
+                                },
+                              ),
                       ),
                     ),
                   const Divider(height: 1),
@@ -477,12 +509,12 @@ class _FileHistoryCommitScreenState
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Text(
+                                const MobileText(
                                   'Unable to load this file revision.',
                                 ),
                                 TextButton(
                                   onPressed: () => _selectParent(_parent),
-                                  child: const Text('Retry'),
+                                  child: const MobileText('Retry'),
                                 ),
                               ],
                             ),
@@ -500,7 +532,9 @@ class _FileHistoryCommitScreenState
                 ],
               )
             : const Center(
-                child: Text('Host connection changed. Return to file history.'),
+                child: MobileText(
+                  'Host connection changed. Return to file history.',
+                ),
               ),
       ),
     );

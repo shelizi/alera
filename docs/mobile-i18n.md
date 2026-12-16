@@ -54,4 +54,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Added 46 templates for a total of 1532. Targeted analysis passed for six Dart files. All 40 tests across five suites passed.
 - A preliminary scan for literal Text, tooltip, hintText and labelText values flagged 60 workbench files. This is a review list and may include intentional identifiers or miss dynamic strings.
 
-Remaining migration includes specialized Git, editor and file workflows, dialogs, tooltips and provider-specific status messages. Device acceptance and broader translation review remain pending.
+## Eighth slice: file inspection and language navigation
+
+- Localized Git blame, latest revision, file history with parent comparisons, branch comparisons, file and folder properties, and language navigation results. File paths, commit data, media identifiers and source text remain unchanged.
+- Added a widget test that filters partial results in English and switches to Traditional Chinese and Japanese while checking the path and one-based coordinates.
+- Added 128 templates for a total of 1660. Eight suites passed all 127 tests. Analysis of nine Dart files passed after adding braces around the unknown-date fallback.
+
+Remaining work includes branch management, nested Git workflows, file transfers, additional editor dialogs and device acceptance.

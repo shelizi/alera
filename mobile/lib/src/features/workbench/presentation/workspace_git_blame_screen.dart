@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
@@ -161,7 +162,7 @@ class _WorkspaceGitBlameScreenState
           ..clearSnackBars()
           ..showSnackBar(
             const SnackBar(
-              content: Text(
+              content: MobileText(
                 'Commit change unavailable. Refresh blame and try again.',
               ),
             ),
@@ -175,7 +176,9 @@ class _WorkspaceGitBlameScreenState
   }
 
   String _date(int? seconds) {
-    if (seconds == null || seconds == 0) return 'Unknown date';
+    if (seconds == null || seconds == 0) {
+      return mobileText(context, 'Unknown date');
+    }
     final date = DateTime.fromMillisecondsSinceEpoch(
       seconds.clamp(-8640000000000, 8640000000000) * 1000,
       isUtc: true,
@@ -203,12 +206,14 @@ class _WorkspaceGitBlameScreenState
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          'Blame: ${workspaceFileBaseName(widget.relativePath)}',
+          mobileText(context, 'Blame: {file}', {
+            'file': workspaceFileBaseName(widget.relativePath),
+          }),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
           IconButton(
-            tooltip: 'Refresh blame',
+            tooltip: mobileText(context, 'Refresh blame'),
             onPressed: _loading ? null : () => _load(reset: true),
             icon: const Icon(Icons.refresh),
           ),
@@ -235,7 +240,7 @@ class _WorkspaceGitBlameScreenState
                       segments: const [
                         ButtonSegment(
                           value: MobileGitBlameVersion.saved,
-                          label: Text('Saved file'),
+                          label: MobileText('Saved file'),
                         ),
                         ButtonSegment(
                           value: MobileGitBlameVersion.head,
@@ -251,13 +256,24 @@ class _WorkspaceGitBlameScreenState
                   const SizedBox(height: 4),
                   Text(
                     _version == MobileGitBlameVersion.saved
-                        ? 'Saved content · uncommitted lines marked separately'
-                        : 'Committed content at HEAD',
+                        ? mobileText(
+                            context,
+                            'Saved content · uncommitted lines marked separately',
+                          )
+                        : mobileText(context, 'Committed content at HEAD'),
                     style: theme.textTheme.labelMedium,
                   ),
                   if (page != null)
                     Text(
-                      '${page.lines.length} / ${page.totalLines} lines · HEAD ${page.headOid.substring(0, 8)}',
+                      mobileText(
+                        context,
+                        '{count} / {total} lines · HEAD {head}',
+                        {
+                          'count': page.lines.length,
+                          'total': page.totalLines,
+                          'head': page.headOid.substring(0, 8),
+                        },
+                      ),
                       style: theme.textTheme.labelMedium,
                     ),
                 ],
@@ -276,10 +292,10 @@ class _WorkspaceGitBlameScreenState
                             : Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(_error ?? 'No blame available.'),
+                                  MobileText(_error ?? 'No blame available.'),
                                   TextButton(
                                     onPressed: () => _load(reset: true),
-                                    child: const Text('Retry'),
+                                    child: const MobileText('Retry'),
                                   ),
                                 ],
                               ),
@@ -291,7 +307,7 @@ class _WorkspaceGitBlameScreenState
                         if (index == page.lines.length) {
                           if (_error != null) {
                             return ListTile(
-                              title: Text(_error!),
+                              title: MobileText(_error!),
                               trailing: const Icon(Icons.refresh),
                               onTap: () => _load(reset: true),
                             );
@@ -304,15 +320,15 @@ class _WorkspaceGitBlameScreenState
                                     ? null
                                     : () => _load(reset: false),
                                 icon: const Icon(Icons.expand_more),
-                                label: const Text('Load more lines'),
+                                label: const MobileText('Load more lines'),
                               ),
                             );
                           }
                           return ListTile(
                             title: Text(
                               page.lines.isEmpty
-                                  ? 'Empty file.'
-                                  : 'End of file',
+                                  ? mobileText(context, 'Empty file.')
+                                  : mobileText(context, 'End of file'),
                             ),
                           );
                         }
@@ -347,8 +363,11 @@ class _WorkspaceGitBlameScreenState
                                     children: [
                                       Text(
                                         line.committed
-                                            ? '${line.author?.isNotEmpty == true ? line.author : 'Unknown author'} · ${line.commitId!.substring(0, 8)} · ${_date(line.timestamp)}'
-                                            : 'Uncommitted changes',
+                                            ? '${line.author?.isNotEmpty == true ? line.author : mobileText(context, 'Unknown author')} · ${line.commitId!.substring(0, 8)} · ${_date(line.timestamp)}'
+                                            : mobileText(
+                                                context,
+                                                'Uncommitted changes',
+                                              ),
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: theme.textTheme.labelMedium
@@ -370,7 +389,14 @@ class _WorkspaceGitBlameScreenState
                                           line.originPath !=
                                               widget.relativePath)
                                         Text(
-                                          'From ${line.originPath}:${line.originLine}',
+                                          mobileText(
+                                            context,
+                                            'From {path}:{line}',
+                                            {
+                                              'path': line.originPath,
+                                              'line': line.originLine,
+                                            },
+                                          ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: theme.textTheme.labelSmall,
@@ -383,7 +409,9 @@ class _WorkspaceGitBlameScreenState
                                         ),
                                       ),
                                       if (line.textTruncated)
-                                        const Text('Line preview truncated'),
+                                        const MobileText(
+                                          'Line preview truncated',
+                                        ),
                                     ],
                                   ),
                                 ),

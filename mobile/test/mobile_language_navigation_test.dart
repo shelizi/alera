@@ -1,6 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_language_navigation_sheet.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -37,6 +41,51 @@ Map<String, Object?> receipt({List<Object?>? locations}) => {
 };
 
 void main() {
+  testWidgets(
+    'language results preserve path filtering across locale changes',
+    (tester) async {
+      final locale = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(locale.dispose);
+      final result = MobileLanguageNavigationResult.parse(
+        receipt(
+          locations: [
+            location(),
+            location(path: 'lib/Cancel.rs', line: 4),
+          ],
+        )..['truncated'] = true,
+        query,
+      );
+      final sheet = MobileLanguageNavigationSheet(
+        kind: query.kind,
+        result: result,
+      );
+      await tester.pumpWidget(
+        ValueListenableBuilder<Locale>(
+          valueListenable: locale,
+          builder: (_, value, _) => MaterialApp(
+            locale: value,
+            supportedLocales: mobileSupportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(body: sheet),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Cancel');
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 2 locations · Partial results'), findsOneWidget);
+      locale.value = const Locale('zh', 'TW');
+      await tester.pumpAndSettle();
+      expect(find.text('共 2 個位置，顯示 1 個 · 部分結果'), findsOneWidget);
+      expect(find.text('第 5 行，第 3 欄'), findsOneWidget);
+      locale.value = const Locale('ja', 'JP');
+      await tester.pumpAndSettle();
+      expect(find.text('5 行 3 列'), findsOneWidget);
+      expect(find.text('lib/Cancel.rs'), findsOneWidget);
+      expect(find.text('src/main.rs'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
   test(
     'coordinates support UTF-16, CRLF, lone CR, LF and trailing empty lines',
     () {

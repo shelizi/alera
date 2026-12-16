@@ -220,6 +220,12 @@ void main() {
       'lib/src/features/configuration_sync/presentation/configuration_sync_screen.dart',
       'lib/src/features/diagnostics/presentation/diagnostics_screen.dart',
       'lib/src/design_system/configuration/alera_configuration_review.dart',
+      'lib/src/features/workbench/presentation/mobile_language_navigation_sheet.dart',
+      'lib/src/features/workbench/presentation/workspace_file_details_sheet.dart',
+      'lib/src/features/workbench/presentation/workspace_git_blame_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_git_file_latest_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_git_file_history_screen.dart',
+      'lib/src/features/workbench/presentation/workspace_git_file_compare_screen.dart',
       'lib/src/features/workbench/presentation/mobile_agent_dashboard_batch_screen.dart',
       'lib/src/features/workbench/presentation/mobile_agent_history_recovery_screen.dart',
     ];
