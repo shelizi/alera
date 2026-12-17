@@ -80,4 +80,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - At 320 logical pixels and 1.25 text scaling, switching to Traditional Chinese preserves a commit draft containing literal braces. Switching the open confirmation to Japanese updates its labels while preserving the repository and draft. The fake client receives exactly one commit to the nested repository after confirmation.
 - All 159 tests across eight suites passed. Targeted analysis passed for eight Dart files.
 
-Remaining work includes workspace Git sync, checkout, refs, integration, archive, AI review, file navigation, editor dialogs and device acceptance.
+## Twelfth slice: workspace Git operations
+
+- Localized sync, checkout, refs, integration, archive export, AI review and commit screens. Added 223 templates for a total of 2549.
+- Switching from English to Japanese keeps the prepared AI review and agent selection. The test client records one preparation and zero runs. The checkout test now checks for a list before selecting the last one.
+- All 105 tests across ten suites passed. Targeted analysis passed for eleven Dart files.
+
+Remaining work includes file navigation, editor dialogs and device acceptance.

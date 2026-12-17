@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_ai_review_screen.dart';
 import 'package:flutter/material.dart';
@@ -168,6 +170,36 @@ Future<void> mount(
 }
 
 void main() {
+  testWidgets('language changes preserve prepared review without running it', (
+    tester,
+  ) async {
+    final client = _Client();
+    final language = ValueNotifier<Locale>(const Locale('en'));
+    addTearDown(language.dispose);
+    final selected = selection();
+    await tester.pumpWidget(
+      ValueListenableBuilder<Locale>(
+        valueListenable: language,
+        builder: (_, value, _) => MaterialApp(
+          locale: value,
+          supportedLocales: const [Locale('en'), Locale('ja')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: MobileGitAiReviewPanel(client: client, selection: selected),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Run review'), findsOneWidget);
+    language.value = const Locale('ja');
+    await tester.pumpAndSettle();
+    expect(find.text('レビューを実行'), findsOneWidget);
+    expect(find.textContaining('claude · sonnet'), findsOneWidget);
+    expect(client.prepares, 1);
+    expect(client.runs, 0);
+  });
+
   testWidgets(
     'prepares only; explicit run shows progress and severity-filtered findings',
     (tester) async {

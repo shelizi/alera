@@ -6144,4 +6144,775 @@ const mobileStrings = <String, List<String>>{
   ],
   'Commit': ['提交', '提交', 'コミット'],
   'Untracked': ['未追蹤', '未跟踪', '未追跡'],
+  'Cannot load remote state. Check the Host and refresh.': [
+    '無法載入遠端狀態。請檢查主機並重新整理。',
+    '无法加载远程状态。请检查主机并刷新。',
+    'リモート状態を取得できません。ホストを確認して更新してください。',
+  ],
+  'Pull': ['拉取', '拉取', 'プル'],
+  'Publish': ['發布', '发布', '公開'],
+  'Fast-forward {branch} from {target}? Local changes and divergent history will not be overwritten.':
+      [
+        '要從 {target} 快轉 {branch} 嗎？不會覆寫本機變更或分歧的歷史。',
+        '要从 {target} 快进 {branch} 吗？不会覆写本地变更或分歧的历史。',
+        '{target} から {branch} を早送りしますか？ローカル変更や分岐した履歴は上書きしません。',
+      ],
+  'Send the reviewed commit {id} to {target} using the Host Git credentials? No force push.':
+      [
+        '要使用主機的 Git 認證資料將已檢閱的提交 {id} 推送至 {target} 嗎？不會強制推送。',
+        '要使用主机的 Git 认证资料将已检查的提交 {id} 推送至 {target} 吗？不会强制推送。',
+        'ホストの Git 認証情報で確認済みのコミット {id} を {target} に送信しますか？強制プッシュは行いません。',
+      ],
+  'Track {target} from {branch}? This only changes branch tracking.': [
+    '要從 {branch} 追蹤 {target} 嗎？僅變更分支追蹤設定。',
+    '要从 {branch} 跟踪 {target} 吗？仅变更分支跟踪设置。',
+    '{branch} から {target} を追跡しますか？追跡設定のみ変更します。',
+  ],
+  '{action} completed': ['「{action}」已完成', '“{action}”已完成', '「{action}」が完了しました'],
+  '{action} not confirmed. Refresh Git state before retrying; check local changes, remote and Host credentials.':
+      [
+        '尚未確認「{action}」結果。請檢查本機變更、遠端及主機認證資料，重新整理 Git 狀態後再試。',
+        '尚未确认“{action}”结果。请检查本地变更、远程及主机认证资料，刷新 Git 状态后再试。',
+        '「{action}」の結果は未確認です。ローカル変更、リモート、ホストの認証情報を確認し、Git 状態を更新して再試行してください。',
+      ],
+  'Refresh remote state': ['重新整理遠端狀態', '刷新远程状态', 'リモート状態を更新'],
+  'No commit': ['沒有提交', '没有提交', 'コミットなし'],
+  'No upstream': ['沒有上游', '没有上游', '上流なし'],
+  'Tracking branch': ['追蹤分支', '跟踪分支', '追跡ブランチ'],
+  'Ahead / behind unknown · fetch to update': [
+    '領先／落後數量不明 · 請擷取以更新',
+    '领先／落后数量不明 · 请获取以更新',
+    '先行／遅れは不明 · フェッチして更新',
+  ],
+  '↑ {ahead} ahead · ↓ {behind} behind': [
+    '↑ 領先 {ahead} · ↓ 落後 {behind}',
+    '↑ 领先 {ahead} · ↓ 落后 {behind}',
+    '↑ 先行 {ahead} · ↓ 遅れ {behind}',
+  ],
+  'Counts use the last fetched remote-tracking refs.': [
+    '計數依據上次擷取的遠端追蹤參照。',
+    '计数依据上次获取的远程跟踪引用。',
+    '前回フェッチしたリモート追跡参照に基づく件数です。',
+  ],
+  'Finish the current Git operation before syncing this branch.': [
+    '同步此分支前請先完成目前的 Git 操作。',
+    '同步此分支前请先完成当前的 Git 操作。',
+    '現在の Git 操作を完了してから同期してください。',
+  ],
+  'Working tree has local changes. Commit or stash before pulling.': [
+    '工作樹有本機變更。拉取前請先提交或存入 Stash。',
+    '工作树有本地变更。拉取前请先提交或存入 Stash。',
+    'ローカル変更があります。プルする前にコミットまたはスタッシュしてください。',
+  ],
+  'No configured Git remotes. Add a remote on the Host.': [
+    '尚未設定 Git 遠端。請在主機新增遠端。',
+    '尚未设置 Git 远程。请在主机新增远程。',
+    'Git リモートが未設定です。ホストで追加してください。',
+  ],
+  'Fetch / publish remote': ['擷取／發布的遠端', '获取／发布的远程', 'フェッチ／公開先のリモート'],
+  'Pull (fast-forward only)': ['拉取（僅快轉）', '拉取（仅快进）', 'プル（早送りのみ）'],
+  'Publish branch': ['發布分支', '发布分支', 'ブランチを公開'],
+  'Showing the first 512 remote branches.': [
+    '僅顯示前 512 個遠端分支。',
+    '仅显示前 512 个远程分支。',
+    '先頭のリモートブランチ 512 件のみ表示しています。',
+  ],
+  'Cannot read the current checkout. Refresh from Host.': [
+    '無法讀取目前簽出狀態。請從主機重新整理。',
+    '无法读取当前检出状态。请从主机刷新。',
+    'チェックアウト状態を取得できません。ホストから更新してください。',
+  ],
+  'Saved detached commit to {name}.': [
+    '已將分離的提交儲存至 {name}。',
+    '已将分离的提交保存至 {name}。',
+    '分離したコミットを {name} に保存しました。',
+  ],
+  'Checkout operation not confirmed. Refresh before trying again.': [
+    '尚未確認簽出結果。請重新整理後再試。',
+    '尚未确认检出结果。请刷新后再试。',
+    'チェックアウト結果は未確認です。更新して再試行してください。',
+  ],
+  'Checkout commit': ['簽出提交', '检出提交', 'コミットをチェックアウト'],
+  'Refresh checkout': ['重新整理簽出狀態', '刷新检出状态', 'チェックアウトを更新'],
+  'Refresh checkout state': ['重新整理簽出狀態', '刷新检出状态', 'チェックアウト状態を更新'],
+  'Attached branch': ['已連結分支', '已连结分支', 'ブランチに接続中'],
+  'Registered branch: {name}': [
+    '已登錄分支：{name}',
+    '已登录分支：{name}',
+    '登録ブランチ：{name}',
+  ],
+  'Registered branch tip: {id}': [
+    '已登錄分支最新提交：{id}',
+    '已登录分支最新提交：{id}',
+    '登録ブランチの先端：{id}',
+  ],
+  'The original branch, Workspace, Terminal and Agent tabs remain registered. Checking out a commit changes the files in this worktree.':
+      [
+        '保留原分支、工作區、終端機和代理分頁的登錄資訊。簽出提交會變更此工作樹的檔案。',
+        '保留原分支、工作区、终端机和代理分页的登录信息。检出提交会变更此工作树的文件。',
+        '元のブランチ、ワークスペース、ターミナル、エージェントタブの登録は維持されます。チェックアウトするとこの作業ツリーのファイルが変わります。',
+      ],
+  'Commit or stash changes and finish any in-progress Git operation first.': [
+    '請先提交變更或存入 Stash，並完成進行中的 Git 操作。',
+    '请先提交变更或存入 Stash，并完成进行中的 Git 操作。',
+    '変更をコミットまたはスタッシュし、進行中の Git 操作を完了してください。',
+  ],
+  'This detached commit is not saved to a local branch or tag. Save it before leaving Detached HEAD.':
+      [
+        '此分離提交尚未儲存至本機分支或標籤。離開分離 HEAD 前請先儲存。',
+        '此分离提交尚未保存至本地分支或标签。离开分离 HEAD 前请先保存。',
+        'このコミットはローカルブランチやタグに保存されていません。分離 HEAD を離れる前に保存してください。',
+      ],
+  'Save detached commit as branch': [
+    '將分離提交儲存為分支',
+    '将分离提交保存为分支',
+    '分離したコミットをブランチに保存',
+  ],
+  'Original branch is currently owned by another worktree.': [
+    '原分支目前正由其他工作樹使用。',
+    '原分支当前正由其他工作树使用。',
+    '元のブランチは別のワークツリーで使用中です。',
+  ],
+  'Return to {branch}': ['返回 {branch}', '返回 {branch}', '{branch} に戻る'],
+  'Selected commit': ['所選提交', '所选提交', '選択したコミット'],
+  'Checkout enters Detached HEAD. No branch pointer will be moved. If the commit is only on a remote-tracking ref, save it locally before returning.':
+      [
+        '簽出後會進入分離 HEAD，不會移動分支指標。若提交僅存在於遠端追蹤參照，返回前請先儲存至本機。',
+        '检出后会进入分离 HEAD，不会移动分支指标。若提交仅存在于远程跟踪引用，返回前请先保存至本地。',
+        'チェックアウトすると HEAD が分離します。ブランチの参照先は変わりません。リモート追跡参照のみにあるコミットは戻る前にローカルに保存してください。',
+      ],
+  'Could not verify Git state. Refresh to retry.': [
+    '無法驗證 Git 狀態。請重新整理後再試。',
+    '无法验证 Git 状态。请刷新后再试。',
+    'Git 状態を確認できません。更新して再試行してください。',
+  ],
+  'Tag or workspace changed. Go back and select the tag again.': [
+    '標籤或工作區已變更。請返回並重新選取標籤。',
+    '标签或工作区已变更。请返回并重新选取标签。',
+    'タグまたはワークスペースが変わりました。戻ってタグを選び直してください。',
+  ],
+  'Create a new managed worktree and branch at this commit.': [
+    '在此提交建立受管理的工作樹和分支。',
+    '在此提交创建受管理的工作树和分支。',
+    'このコミットに管理対象のワークツリーとブランチを作成します。',
+  ],
+  'Create the local Git ref without changing the current checkout.': [
+    '建立本機 Git 參照，不變更目前簽出內容。',
+    '创建本地 Git 引用，不变更当前检出内容。',
+    '現在のチェックアウトを変えずにローカル Git 参照を作成します。',
+  ],
+  'Worktree created at the selected commit.': [
+    '已在所選提交建立工作樹。',
+    '已在所选提交创建工作树。',
+    '選択したコミットにワークツリーを作成しました。',
+  ],
+  'Created tag {name}.': [
+    '已建立標籤 {name}。',
+    '已创建标签 {name}。',
+    'タグ {name} を作成しました。',
+  ],
+  'Created branch {name}. Current checkout unchanged.': [
+    '已建立分支 {name}。目前簽出狀態不變。',
+    '已创建分支 {name}。当前检出状态不变。',
+    'ブランチ {name} を作成しました。チェックアウトは変わりません。',
+  ],
+  'Creation not confirmed. Refresh Git state and check existing refs or workspaces before retrying.':
+      [
+        '尚未確認建立結果。請重新整理 Git 狀態並檢查現有參照或工作區後再試。',
+        '尚未确认创建结果。请刷新 Git 状态并检查现有引用或工作区后再试。',
+        '作成結果は未確認です。Git 状態を更新し、既存の参照やワークスペースを確認して再試行してください。',
+      ],
+  '{name}\n\nObject: {oid}\n\nThis does not delete a remote tag or change any commit.':
+      [
+        '{name}\n\n物件：{oid}\n\n不會刪除遠端標籤或變更任何提交。',
+        '{name}\n\n对象：{oid}\n\n不会删除远程标签或变更任何提交。',
+        '{name}\n\nオブジェクト：{oid}\n\nリモートタグの削除やコミットの変更は行いません。',
+      ],
+  'Delete tag': ['刪除標籤', '删除标签', 'タグを削除'],
+  'Deleted local tag {name}.': [
+    '已刪除本機標籤 {name}。',
+    '已删除本地标签 {name}。',
+    'ローカルタグ {name} を削除しました。',
+  ],
+  'Tag deletion not confirmed. Refresh tags before retrying.': [
+    '尚未確認標籤刪除結果。請重新整理標籤後再試。',
+    '尚未确认标签删除结果。请刷新标签后再试。',
+    'タグの削除は未確認です。更新して再試行してください。',
+  ],
+  'Fetch tags': ['擷取標籤', '获取标签', 'タグをフェッチ'],
+  'Push {name} to {remote}.\n\nObject: {oid}\n\nExisting different remote tags will not be overwritten.':
+      [
+        '將 {name} 推送至 {remote}。\n\n物件：{oid}\n\n不會覆寫指向不同物件的現有遠端標籤。',
+        '将 {name} 推送至 {remote}。\n\n对象：{oid}\n\n不会覆写指向不同对象的现有远程标签。',
+        '{name} を {remote} にプッシュします。\n\nオブジェクト：{oid}\n\n異なるオブジェクトを指す既存のリモートタグは上書きしません。',
+      ],
+  'Fetch tags from {remote}. Existing different local tags will not be overwritten or pruned. No branches are fetched.':
+      [
+        '從 {remote} 擷取標籤。不會覆寫或清除指向不同物件的現有本機標籤，也不會擷取分支。',
+        '从 {remote} 获取标签。不会覆写或清除指向不同对象的现有本地标签，也不会获取分支。',
+        '{remote} からタグを取得します。異なる既存のローカルタグは上書きも削除もせず、ブランチは取得しません。',
+      ],
+  'Pushed {name} to {remote}.': [
+    '已將 {name} 推送至 {remote}。',
+    '已将 {name} 推送至 {remote}。',
+    '{name} を {remote} にプッシュしました。',
+  ],
+  'Fetched tags from {remote}.': [
+    '已從 {remote} 擷取標籤。',
+    '已从 {remote} 获取标签。',
+    '{remote} からタグを取得しました。',
+  ],
+  'Tag transfer not confirmed. Refresh Git tags and check the remote before retrying.':
+      [
+        '尚未確認標籤傳輸結果。請重新整理 Git 標籤並檢查遠端後再試。',
+        '尚未确认标签传输结果。请刷新 Git 标签并检查远程后再试。',
+        'タグ転送の結果は未確認です。Git タグを更新しリモートを確認して再試行してください。',
+      ],
+  'Open worktree': ['開啟工作樹', '打开工作树', 'ワークツリーを開く'],
+  'Finish the current Git operation before changing refs.': [
+    '變更參照前請先完成目前的 Git 操作。',
+    '变更引用前请先完成当前的 Git 操作。',
+    '参照を変更する前に現在の Git 操作を完了してください。',
+  ],
+  'Local Git tags. Deleting a tag here does not delete it from a remote.': [
+    '此處僅管理本機 Git 標籤。刪除標籤不會刪除遠端標籤。',
+    '此处仅管理本地 Git 标签。删除标签不会删除远程标签。',
+    'ローカル Git タグです。ここで削除してもリモートのタグは削除されません。',
+  ],
+  'Hide creation form': ['隱藏建立表單', '隐藏创建表单', '作成フォームを隠す'],
+  'New tag': ['新增標籤', '新增标签', '新規タグ'],
+  'Branch name': ['分支名稱', '分支名称', 'ブランチ名'],
+  'Invalid Git name': ['Git 名稱無效', 'Git 名称无效', '無効な Git 名'],
+  'Include a tag message': ['加入標籤訊息', '加入标签消息', 'タグメッセージを含める'],
+  'Tag message': ['標籤訊息', '标签消息', 'タグメッセージ'],
+  'Find tag or commit': ['尋找標籤或提交', '寻找标签或提交', 'タグまたはコミットを検索'],
+  '{count} of {total} tags': [
+    '共 {total} 個標籤，顯示 {count} 個',
+    '共 {total} 个标签，显示 {count} 个',
+    '全 {total} タグ中 {count} 件を表示',
+  ],
+  'Showing a bounded tag list. Use desktop for tags outside this list.': [
+    '標籤清單僅顯示部分項目。其他標籤請使用桌面版。',
+    '标签列表仅显示部分项目。其他标签请使用桌面版。',
+    'タグ一覧の表示件数には上限があります。他のタグはデスクトップ版で確認してください。',
+  ],
+  'Connection changed. Refresh before continuing.': [
+    '連線已變更。請重新整理後再繼續。',
+    '连接已变更。请刷新后再继续。',
+    '接続が変わりました。更新して続行してください。',
+  ],
+  'Non-commit object': ['非提交物件', '非提交对象', 'コミット以外のオブジェクト'],
+  'Actions for tag {name}': ['標籤 {name} 的操作', '标签 {name} 的操作', 'タグ {name} の操作'],
+  'Browse tag history': ['瀏覽標籤歷史', '浏览标签历史', 'タグ履歴を表示'],
+  'Export tag archive': ['匯出標籤封存檔', '导出标签归档文件', 'タグをアーカイブに書き出す'],
+  'Copy commit ID': ['複製提交 ID', '复制提交 ID', 'コミット ID をコピー'],
+  'Copy tag object ID': ['複製標籤物件 ID', '复制标签对象 ID', 'タグオブジェクト ID をコピー'],
+  'Push tag to {remote}': [
+    '推送標籤至 {remote}',
+    '推送标签至 {remote}',
+    '{remote} にタグをプッシュ',
+  ],
+  'Refresh Git refs': ['重新整理 Git 參照', '刷新 Git 引用', 'Git 参照を更新'],
+  'Could not verify Git state. Refresh before retrying.': [
+    '無法驗證 Git 狀態。請重新整理後再試。',
+    '无法验证 Git 状态。请刷新后再试。',
+    'Git 状態を確認できません。更新して再試行してください。',
+  ],
+  'Conflict preview unavailable. Refresh or resolve this file in Terminal or on desktop.':
+      [
+        '無法預覽衝突。請重新整理，或在終端機或桌面版解決此檔案的衝突。',
+        '无法预览冲突。请刷新，或在终端机或桌面版解决此文件的冲突。',
+        '競合をプレビューできません。更新するかターミナルまたはデスクトップ版で解決してください。',
+      ],
+  'Merge has conflicts. Review each file before finishing.': [
+    '合併發生衝突。完成前請檢閱每個檔案。',
+    '合并发生冲突。完成前请检查每个文件。',
+    'マージで競合が発生しました。完了前に各ファイルを確認してください。',
+  ],
+  'Conflicts occurred. Git restored the original branch and worktree.': [
+    '發生衝突，Git 已還原原分支和工作樹。',
+    '发生冲突，Git 已还原原分支和工作树。',
+    '競合が発生し、Git が元のブランチと作業ツリーを復元しました。',
+  ],
+  'File resolved and staged.': [
+    '已解決檔案衝突並暫存。',
+    '已解决文件冲突并暂存。',
+    '競合を解決してファイルをステージしました。',
+  ],
+  'Merge aborted.': ['已中止合併。', '已中止合并。', 'マージを中止しました。'],
+  'Merge commit created.': ['已建立合併提交。', '已创建合并提交。', 'マージコミットを作成しました。'],
+  'Git operation completed.': ['Git 操作已完成。', 'Git 操作已完成。', 'Git 操作が完了しました。'],
+  'Git operation not confirmed. Refresh and inspect the current state.': [
+    '尚未確認 Git 操作結果。請重新整理並檢查目前狀態。',
+    '尚未确认 Git 操作结果。请刷新并检查当前状态。',
+    'Git 操作の結果は未確認です。更新して現在の状態を確認してください。',
+  ],
+  'Git operation not confirmed. Refresh and inspect the current state before retrying.':
+      [
+        '尚未確認 Git 操作結果。請重新整理並檢查目前狀態後再試。',
+        '尚未确认 Git 操作结果。请刷新并检查当前状态后再试。',
+        'Git 操作の結果は未確認です。更新して状態を確認後に再試行してください。',
+      ],
+  'Merge commit': ['合併提交', '合并提交', 'コミットをマージ'],
+  'Rebase onto commit': ['重定基底至提交', '变基至提交', 'コミットにリベース'],
+  'Reset': ['重設', '重置', 'リセット'],
+  'Move HEAD only. Keep the index and working files unchanged; removed commits become staged changes.':
+      [
+        '僅移動 HEAD。保留索引和工作檔案，移除的提交會成為暫存變更。',
+        '仅移动 HEAD。保留索引和工作文件，移除的提交会成为暂存变更。',
+        'HEAD のみ移動します。インデックスと作業ファイルを保持し、削除されたコミットはステージ済み変更になります。',
+      ],
+  'Move HEAD and reset the index. Keep working files unchanged; removed changes become unstaged or untracked.':
+      [
+        '移動 HEAD 並重設索引。保留工作檔案，移除的變更會成為未暫存或未追蹤項目。',
+        '移动 HEAD 并重置索引。保留工作文件，移除的变更会成为未暂存或未跟踪项目。',
+        'HEAD を移動してインデックスをリセットします。作業ファイルを保持し、削除された変更は未ステージまたは未追跡になります。',
+      ],
+  'Move HEAD, reset the index and replace tracked working files. Requires a clean worktree. Local commit history will change.':
+      [
+        '移動 HEAD、重設索引並取代已追蹤的工作檔案。工作樹須無變更。本機提交歷史將改變。',
+        '移动 HEAD、重置索引并取代已跟踪的工作文件。工作树须无变更。本地提交历史将改变。',
+        'HEAD を移動し、インデックスをリセットして追跡中のファイルを置き換えます。変更のない作業ツリーが必要です。ローカル履歴が変わります。',
+      ],
+  'Reset {branch} ({mode})?': [
+    '重設 {branch}（{mode}）？',
+    '重置 {branch}（{mode}）？',
+    '{branch} をリセットしますか（{mode}）？',
+  ],
+  '{action} into {branch}?': [
+    '對 {branch} 執行「{action}」？',
+    '对 {branch} 执行“{action}”？',
+    '{branch} に対して「{action}」を実行しますか？',
+  ],
+  '{description}\n\nTarget: {oid}\n\nNo remote push is performed.': [
+    '{description}\n\n目標：{oid}\n\n不會推送至遠端。',
+    '{description}\n\n目标：{oid}\n\n不会推送至远程。',
+    '{description}\n\n対象：{oid}\n\nリモートへのプッシュは行いません。',
+  ],
+  'Remove this commit and replay its descendants on the current branch. Local commit IDs may change. Only linear, non-root history is supported.\n\nTarget: {oid}':
+      [
+        '移除此提交並在目前分支重播後續提交。本機提交 ID 可能變更。僅支援線性歷史中的非初始提交。\n\n目標：{oid}',
+        '移除此提交并在当前分支重放后续提交。本地提交 ID 可能变更。仅支持线性历史中的非初始提交。\n\n目标：{oid}',
+        'このコミットを削除し、現在のブランチで後続を再適用します。ローカルのコミット ID が変わる場合があります。直線状の履歴でルート以外のコミットのみ対応します。\n\n対象：{oid}',
+      ],
+  'Merge the selected immutable commit into the current branch. Conflicts remain for review.':
+      [
+        '將所選的固定提交合併至目前分支。若有衝突會保留供檢閱。',
+        '将所选的固定提交合并至当前分支。若有冲突会保留供检查。',
+        '選択した固定コミットを現在のブランチにマージします。競合は確認のため残します。',
+      ],
+  'Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase.':
+      [
+        '在指定提交上重播目前分支。提交 ID 可能變更。若有衝突會中止重定基底。',
+        '在指定提交上重放当前分支。提交 ID 可能变更。若有冲突会中止变基。',
+        '指定したコミットに現在のブランチをリベースします。コミット ID が変わる場合があります。競合時は中止します。',
+      ],
+  'Merge the reviewed branch tip into the current branch. Conflicts will remain for review.':
+      [
+        '將已檢閱的分支最新提交合併至目前分支。若有衝突會保留供檢閱。',
+        '将已检查的分支最新提交合并至当前分支。若有冲突会保留供检查。',
+        '確認済みのブランチ先端を現在のブランチにマージします。競合は確認のため残します。',
+      ],
+  'Replay current branch commits onto the reviewed target. Commit IDs may change. Conflicts abort the rebase.':
+      [
+        '在已檢閱的目標上重播目前分支的提交。提交 ID 可能變更。若有衝突會中止重定基底。',
+        '在已检查的目标上重放当前分支的提交。提交 ID 可能变更。若有冲突会中止变基。',
+        '確認した対象に現在のブランチをリベースします。コミット ID が変わる場合があります。競合時は中止します。',
+      ],
+  'Create a new commit reversing the reviewed changes without rewriting history. Conflicts abort the revert.':
+      [
+        '建立新提交以反轉已檢閱的變更，保留歷史。若有衝突會中止反轉。',
+        '创建新提交以反转已检查的变更，保留历史。若有冲突会中止反转。',
+        '履歴を書き換えず、確認した変更を取り消す新しいコミットを作成します。競合時はリバートを中止します。',
+      ],
+  'Apply the reviewed commit to the current branch. Conflicts abort the cherry-pick.':
+      [
+        '將已檢閱的提交套用至目前分支。若有衝突會中止挑選提交。',
+        '将已检查的提交应用至当前分支。若有冲突会中止拣选提交。',
+        '確認したコミットを現在のブランチに適用します。競合時はチェリーピックを中止します。',
+      ],
+  'Hard reset': ['硬重設', '硬重置', 'ハードリセット'],
+  'Use current': ['使用目前版本', '使用当前版本', '現在の版を使用'],
+  'Use incoming': ['使用傳入版本', '使用传入版本', '取り込み側を使用'],
+  'Stage edited file': ['暫存編輯後的檔案', '暂存编辑后的文件', '編集済みファイルをステージ'],
+  'Mark the reviewed working file as resolved and stage its current contents.':
+      [
+        '將已檢閱的工作檔案標為已解決，並暫存目前內容。',
+        '将已检查的工作文件标为已解决，并暂存当前内容。',
+        '確認済みファイルを解決済みにして現在の内容をステージします。',
+      ],
+  'Replace the working file with the selected version (or remove it if that version deleted it), and stage the result.':
+      [
+        '以所選版本取代工作檔案（若該版本已刪除檔案則移除），並暫存結果。',
+        '以所选版本取代工作文件（若该版本已删除文件则移除），并暂存结果。',
+        '選択した版で作業ファイルを置き換え、その版で削除されていれば削除し、結果をステージします。',
+      ],
+  'Merge in progress': ['正在合併', '正在合并', 'マージ中'],
+  'Incoming: {id}': ['傳入：{id}', '传入：{id}', '取り込み元：{id}'],
+  'Conflict list is incomplete. Resolve remaining files on the Host.': [
+    '衝突清單不完整。請在主機解決剩餘衝突。',
+    '冲突列表不完整。请在主机解决剩余冲突。',
+    '競合一覧が不完全です。残りはホストで解決してください。',
+  ],
+  'Back to conflicts': ['返回衝突清單', '返回冲突列表', '競合一覧に戻る'],
+  'Incoming': ['傳入版本', '传入版本', '取り込み側'],
+  'Merge commit message': ['合併提交訊息', '合并提交消息', 'マージコミットメッセージ'],
+  'Finish merge?': ['完成合併？', '完成合并？', 'マージを完了しますか？'],
+  'Create a merge commit from the reviewed staged index and both parents.': [
+    '使用已檢閱的暫存索引和兩個父提交建立合併提交。',
+    '使用已检查的暂存索引和两个父提交创建合并提交。',
+    '確認したインデックスと 2 つの親からマージコミットを作成します。',
+  ],
+  'Finish merge': ['完成合併', '完成合并', 'マージを完了'],
+  'Stage remaining changes and refresh before finishing the merge.': [
+    '請暫存剩餘變更並重新整理，再完成合併。',
+    '请暂存剩余变更并刷新，再完成合并。',
+    '残りの変更をステージして更新後にマージを完了してください。',
+  ],
+  'Abort merge?': ['中止合併？', '中止合并？', 'マージを中止しますか？'],
+  'Git will attempt to restore the pre-merge state. Merge resolutions may be lost.':
+      [
+        'Git 會嘗試還原合併前的狀態。已解決的衝突內容可能遺失。',
+        'Git 会尝试还原合并前的状态。已解决的冲突内容可能遗失。',
+        'Git がマージ前の状態への復元を試みます。競合の解決内容が失われる場合があります。',
+      ],
+  'Abort merge': ['中止合併', '中止合并', 'マージを中止'],
+  'Reset mode': ['重設模式', '重置模式', 'リセットモード'],
+  'Soft — keep staged': ['Soft — 保留暫存內容', 'Soft — 保留暂存内容', 'Soft — ステージを保持'],
+  'Mixed — keep working files': [
+    'Mixed — 保留工作檔案',
+    'Mixed — 保留工作文件',
+    'Mixed — 作業ファイルを保持',
+  ],
+  'Hard — replace tracked files': [
+    'Hard — 取代已追蹤檔案',
+    'Hard — 取代已跟踪文件',
+    'Hard — 追跡ファイルを置換',
+  ],
+  'Finish other operations and commit or stash changes before hard reset.': [
+    '硬重設前請完成其他操作，並提交變更或存入 Stash。',
+    '硬重置前请完成其他操作，并提交变更或存入 Stash。',
+    'ハードリセットの前に他の操作を完了してコミットまたはスタッシュしてください。',
+  ],
+  'Commit or stash all changes and finish other Git operations before continuing.':
+      [
+        '繼續前請提交所有變更或存入 Stash，並完成其他 Git 操作。',
+        '继续前请提交所有变更或存入 Stash，并完成其他 Git 操作。',
+        '続行前にすべての変更をコミットまたはスタッシュし、他の Git 操作を完了してください。',
+      ],
+  'This operation may rewrite local commit history. It does not push changes to a remote.':
+      [
+        '此操作可能改寫本機提交歷史，不會推送至遠端。',
+        '此操作可能改写本地提交历史，不会推送至远程。',
+        'ローカル履歴を書き換える可能性があります。リモートへのプッシュは行いません。',
+      ],
+  'The operation applies to the current worktree only. No remote push is performed.':
+      [
+        '僅套用至目前工作樹，不會推送至遠端。',
+        '仅应用至当前工作树，不会推送至远程。',
+        '現在のワークツリーのみに適用し、リモートにはプッシュしません。',
+      ],
+  'Select the mainline parent of this merge commit': [
+    '選取此合併提交的主線父提交',
+    '选取此合并提交的主线父提交',
+    'このマージコミットのメインラインの親を選択',
+  ],
+  'Parent {index}: {id}': [
+    '父提交 {index}：{id}',
+    '父提交 {index}：{id}',
+    '親 {index}：{id}',
+  ],
+  'Another Git operation is in progress. Finish or abort it in Terminal or on desktop.':
+      [
+        '另一個 Git 操作正在進行。請在終端機或桌面版完成或中止。',
+        '另一个 Git 操作正在进行。请在终端机或桌面版完成或中止。',
+        '別の Git 操作が進行中です。ターミナルかデスクトップ版で完了または中止してください。',
+      ],
+  'No merge is in progress. Select a branch in Manage branches or a commit in History to start.':
+      [
+        '目前沒有進行中的合併。請在分支管理選取分支，或在歷史中選取提交以開始。',
+        '当前没有进行中的合并。请在分支管理选取分支，或在历史中选取提交以开始。',
+        '進行中のマージはありません。ブランチ管理でブランチを選択するか履歴でコミットを選択してください。',
+      ],
+  'Connection changed. Refresh Git integration.': [
+    '連線已變更。請重新整理 Git 整合狀態。',
+    '连接已变更。请刷新 Git 整合状态。',
+    '接続が変わりました。Git 統合を更新してください。',
+  ],
+  'Export Git archive?': ['匯出 Git 封存檔？', '导出 Git 归档文件？', 'Git アーカイブを書き出しますか？'],
+  '{target}\n\nCommit: {oid}\n\nDownload a {format} of the selected committed tree. Uncommitted and untracked files are excluded.':
+      [
+        '{target}\n\n提交：{oid}\n\n下載所選提交的 {format} 封存檔。不包含未提交和未追蹤檔案。',
+        '{target}\n\n提交：{oid}\n\n下载所选提交的 {format} 归档文件。不包含未提交和未跟踪文件。',
+        '{target}\n\nコミット：{oid}\n\n選択したコミットのツリーを {format} で取得します。未コミットと未追跡のファイルは除外します。',
+      ],
+  'Export': ['匯出', '导出', '書き出す'],
+  'Preparing archive on Host…': ['正在主機準備封存檔…', '正在主机准备归档文件…', 'ホストでアーカイブを準備中…'],
+  'Downloading archive…': ['正在下載封存檔…', '正在下载归档文件…', 'アーカイブをダウンロード中…'],
+  'Archive verified. Ready to save or share.': [
+    '封存檔已驗證，可儲存或分享。',
+    '归档文件已验证，可保存或分享。',
+    'アーカイブを検証しました。保存または共有できます。',
+  ],
+  'Export cancelled.': ['已取消匯出。', '已取消导出。', '書き出しをキャンセルしました。'],
+  'Could not export or verify the archive. No partial file was saved.': [
+    '無法匯出或驗證封存檔，未儲存不完整的檔案。',
+    '无法导出或验证归档文件，未保存不完整的文件。',
+    'アーカイブの書き出しまたは検証に失敗しました。不完全なファイルは保存していません。',
+  ],
+  'Git archive {id}': ['Git 封存檔 {id}', 'Git 归档文件 {id}', 'Git アーカイブ {id}'],
+  'Could not open the share sheet. Try again.': [
+    '無法開啟分享選單。請重試。',
+    '无法打开分享选单。请重试。',
+    '共有メニューを開けません。再試行してください。',
+  ],
+  'Export Git archive': ['匯出 Git 封存檔', '导出 Git 归档文件', 'Git アーカイブを書き出す'],
+  'Archive format': ['封存格式', '封存格式', 'アーカイブ形式'],
+  'Only the selected committed tree is exported. Maximum archive size: 64 MiB.':
+      [
+        '僅匯出所選提交的目錄樹。封存檔上限為 64 MiB。',
+        '仅导出所选提交的目录树。归档文件上限为 64 MiB。',
+        '選択したコミットのツリーのみ書き出します。上限は 64 MiB です。',
+      ],
+  'Git archive export requires a connected, updated Host.': [
+    '匯出 Git 封存檔須連線至已更新的主機。',
+    '导出 Git 归档文件须连接至已更新的主机。',
+    'Git アーカイブの書き出しには更新済みホストへの接続が必要です。',
+  ],
+  'Cancelling export…': ['正在取消匯出…', '正在取消导出…', '書き出しをキャンセル中…'],
+  'Cancelling…': ['正在取消…', '正在取消…', 'キャンセル中…'],
+  'Cancel export': ['取消匯出', '取消导出', '書き出しをキャンセル'],
+  'Save or share archive': ['儲存或分享封存檔', '保存或分享归档文件', 'アーカイブを保存または共有'],
+  'Download archive': ['下載封存檔', '下载归档文件', 'アーカイブをダウンロード'],
+  'Export again': ['再次匯出', '再次导出', '再度書き出す'],
+  'AI Reading Diff': ['AI 精簡差異', 'AI 精简差异', 'AI 差分要約'],
+  'AI Code Review': ['AI 程式碼審查', 'AI 代码审查', 'AI コードレビュー'],
+  'AI diff review': ['AI 差異審查', 'AI 差异审查', 'AI 差分レビュー'],
+  'Host connection unavailable. Reconnect and prepare the review again.': [
+    '無法連線至主機。請重新連線並再次準備審查。',
+    '无法连接至主机。请重新连接并再次准备审查。',
+    'ホストに接続できません。再接続してレビューを準備し直してください。',
+  ],
+  'Update the Host to use this AI review scope.': [
+    '請更新主機以使用此 AI 審查範圍。',
+    '请更新主机以使用此 AI 审查范围。',
+    'この AI レビュー範囲を使うにはホストを更新してください。',
+  ],
+  'All working-tree changes': ['所有工作樹變更', '所有工作树变更', '作業ツリーのすべての変更'],
+  'Review all working-tree changes': [
+    '審查所有工作樹變更',
+    '审查所有工作树变更',
+    '作業ツリーの変更をすべてレビュー',
+  ],
+  'Review staged': ['審查已暫存項目', '审查已暂存项目', 'ステージ済みをレビュー'],
+  'Review unstaged': ['審查未暫存項目', '审查未暂存项目', '未ステージをレビュー'],
+  'Review untracked': ['審查未追蹤項目', '审查未跟踪项目', '未追跡をレビュー'],
+  'Review staged changes': ['審查已暫存變更', '审查已暂存变更', 'ステージ済みの変更をレビュー'],
+  'Review unstaged changes': ['審查未暫存變更', '审查未暂存变更', '未ステージの変更をレビュー'],
+  'Review untracked changes': ['審查未追蹤變更', '审查未跟踪变更', '未追跡の変更をレビュー'],
+  'Review all areas for this file': [
+    '審查此檔案的所有區域',
+    '审查此文件的所有区域',
+    'このファイルの全領域をレビュー',
+  ],
+  'Could not prepare the committed diff. Check Host AI Assist settings, commit scope or diff size.':
+      [
+        '無法準備提交差異。請檢查主機的 AI Assist 設定、提交範圍或差異大小。',
+        '无法准备提交差异。请检查主机的 AI Assist 设置、提交范围或差异大小。',
+        'コミット差分を準備できません。ホストの AI Assist 設定、コミット範囲、差分サイズを確認してください。',
+      ],
+  'Git changes or AI settings changed. Prepare and confirm again.': [
+    'Git 變更或 AI 設定已更新。請重新準備並確認。',
+    'Git 变更或 AI 设置已更新。请重新准备并确认。',
+    'Git の変更内容または AI 設定が変わりました。準備して再確認してください。',
+  ],
+  'AI review did not complete. Check the Host agent and prepare again.': [
+    'AI 審查未完成。請檢查主機代理後重新準備。',
+    'AI 审查未完成。请检查主机代理后重新准备。',
+    'AI レビューが完了しませんでした。ホストのエージェントを確認し準備し直してください。',
+  ],
+  'Review canceled locally. Host cancellation requested; late results will be discarded.':
+      [
+        '本機已取消審查並要求主機取消。後續收到的結果會捨棄。',
+        '本地已取消审查并要求主机取消。后续收到的结果会舍弃。',
+        '端末でレビューをキャンセルし、ホストにもキャンセルを要求しました。遅れて届く結果は破棄します。',
+      ],
+  'Preparing confirmed review…': [
+    '正在準備已確認的審查…',
+    '正在准备已确认的审查…',
+    '確認済みのレビューを準備中…',
+  ],
+  'Repairing Reading Diff plan…': [
+    '正在修正差異精簡計畫…',
+    '正在修正差异精简计画…',
+    '差分要約の計画を修正中…',
+  ],
+  'Validating and combining results…': [
+    '正在驗證並合併結果…',
+    '正在验证并合并结果…',
+    '結果を検証して統合中…',
+  ],
+  'Canceling…': ['正在取消…', '正在取消…', 'キャンセル中…'],
+  'Reviewed {count} / {total} chunks': [
+    '已審查 {count} / {total} 個區塊',
+    '已审查 {count} / {total} 个区块',
+    'レビュー済み {count} / {total} チャンク',
+  ],
+  'All changed files': ['所有變更的檔案', '所有变更的文件', 'すべての変更ファイル'],
+  'Only the original committed diff is sent to the configured AI agent. The working tree is not included and no code is modified.':
+      [
+        '僅將原始提交差異傳送給已設定的 AI 代理。不包含工作樹，也不會修改程式碼。',
+        '仅将原始提交差异传送给已设置的 AI 代理。不包含工作树，也不会修改代码。',
+        '設定済みの AI エージェントに元のコミット差分のみ送信します。作業ツリーは含めず、コードも変更しません。',
+      ],
+  'The selected staged, unstaged or untracked text snapshot will be sent to the configured AI agent only after confirmation. Review sensitive contents first. Unsaved editor buffers are excluded; no file or index is modified.':
+      [
+        '確認後才會將所選的已暫存、未暫存或未追蹤文字快照傳給已設定的 AI 代理。請先檢查敏感內容。不含編輯器未儲存的內容，不會修改檔案或索引。',
+        '确认后才会将所选的已暂存、未暂存或未跟踪文字快照传给已设置的 AI 代理。请先检查敏感内容。不含编辑器未保存的内容，不会修改文件或索引。',
+        '確認後にのみ、選択したステージ済み、未ステージ、未追跡のテキストのスナップショットを設定済み AI エージェントに送信します。機密情報を事前に確認してください。未保存の編集は含めず、ファイルやインデックスは変更しません。',
+      ],
+  'Agent default': ['代理預設值', '代理默认值', 'エージェントの既定値'],
+  '{count} files · {chunks} chunks · {size} KiB': [
+    '{count} 個檔案 · {chunks} 個區塊 · {size} KiB',
+    '{count} 个文件 · {chunks} 个区块 · {size} KiB',
+    'ファイル {count} 件 · {chunks} チャンク · {size} KiB',
+  ],
+  '{count} file-area entries · {chunks} chunks · {size} KiB': [
+    '{count} 個檔案區域 · {chunks} 個區塊 · {size} KiB',
+    '{count} 个文件区域 · {chunks} 个区块 · {size} KiB',
+    'ファイル領域 {count} 件 · {chunks} チャンク · {size} KiB',
+  ],
+  '{area}: {count} files · {chunks} chunks': [
+    '{area}：{count} 個檔案 · {chunks} 個區塊',
+    '{area}：{count} 个文件 · {chunks} 个区块',
+    '{area}：ファイル {count} 件 · {chunks} チャンク',
+  ],
+  '{count} chunks without textual changes will be skipped.': [
+    '會略過 {count} 個沒有文字變更的區塊。',
+    '会略过 {count} 个没有文字变更的区块。',
+    'テキスト変更のない {count} チャンクをスキップします。',
+  ],
+  'Preparing Git diff…': ['正在準備 Git 差異…', '正在准备 Git 差异…', 'Git 差分を準備中…'],
+  'Select Run review to confirm sending this diff to the displayed AI agent.': [
+    '選取「執行審查」以確認將此差異傳送給畫面所示的 AI 代理。',
+    '选取“执行审查”以确认将此差异传送给画面所示的 AI 代理。',
+    '「レビューを実行」を選択すると、表示された AI エージェントへの差分送信を承認します。',
+  ],
+  'Reading Diff · non-applicable': [
+    '精簡差異 · 僅供閱讀',
+    '精简差异 · 仅供阅读',
+    '差分要約 · 適用不可',
+  ],
+  'Retained {count} / {total} changed lines': [
+    '已保留 {count} / {total} 行變更',
+    '已保留 {count} / {total} 行变更',
+    '変更行 {total} 行中 {count} 行を保持',
+  ],
+  'Condensed display only. Original line coordinates and patch application are not available in this view.':
+      [
+        '此畫面僅顯示精簡內容，無法使用原始行號或套用修補檔。',
+        '此画面仅显示精简内容，无法使用原始行号或应用修补档。',
+        '要約表示のみです。元の行番号の参照やパッチの適用はできません。',
+      ],
+  'No rows remain after condensation.': [
+    '精簡後沒有剩餘行。',
+    '精简后没有剩余行。',
+    '要約後に残る行はありません。',
+  ],
+  'Each area is interpreted separately. Results reflect the confirmed snapshot, not later edits.':
+      [
+        '各區域分別解讀。結果反映確認時的快照，不含後續編輯。',
+        '各区域分别解读。结果反映确认时的快照，不含后续编辑。',
+        '領域ごとに解析します。結果は確認時点のスナップショットを反映し、その後の編集は含みません。',
+      ],
+  '{count} findings': ['發現 {count} 個問題', '发现 {count} 个问题', '指摘 {count} 件'],
+  '{count} non-textual chunks skipped.': [
+    '已略過 {count} 個非文字區塊。',
+    '已略过 {count} 个非文字区块。',
+    'テキスト以外の {count} チャンクを省略しました。',
+  ],
+  'No actionable findings were returned for the reviewed textual diff. This does not guarantee that the changes are defect-free.':
+      [
+        '此次文字差異審查未提出可採取行動的問題，仍可能有未發現的缺陷。',
+        '此次文字差异审查未提出可采取行动的问题，仍可能有未发现的缺陷。',
+        'レビューしたテキスト差分に対応が必要な指摘はありませんでした。変更に不具合がないことを保証するものではありません。',
+      ],
+  'Review summaries': ['審查摘要', '审查摘要', 'レビュー概要'],
+  'Prepare again': ['重新準備', '重新准备', '再準備'],
+  'Retry preparation': ['重試準備', '重试准备', '準備を再試行'],
+  'Run review': ['執行審查', '执行审查', 'レビューを実行'],
+  'Suggested fix: {suggestion}': [
+    '建議修正：{suggestion}',
+    '建议修正：{suggestion}',
+    '修正案：{suggestion}',
+  ],
+  'critical': ['嚴重', '严重', '重大'],
+  'high': ['高', '高', '高'],
+  'medium': ['中', '中', '中'],
+  'low': ['低', '低', '低'],
+  'before': ['變更前', '变更前', '変更前'],
+  'after': ['變更後', '变更后', '変更後'],
+  'Cannot review staged changes. Refresh after checking the Host Git state.': [
+    '無法檢閱暫存變更。請檢查主機 Git 狀態後重新整理。',
+    '无法检查暂存变更。请检查主机 Git 状态后刷新。',
+    'ステージ内容を確認できません。ホストの Git 状態を確認して更新してください。',
+  ],
+  'Replace commit message?': ['取代提交訊息？', '取代提交消息？', 'コミットメッセージを置き換えますか？'],
+  'Generate a new message using the reviewed staged changes and the Host AI Assist settings?':
+      [
+        '要使用已檢閱的暫存變更及主機 AI Assist 設定產生新訊息嗎？',
+        '要使用已检查的暂存变更及主机 AI Assist 设置产生新消息吗？',
+        '確認したステージ内容とホストの AI Assist 設定で新しいメッセージを生成しますか？',
+      ],
+  'AI message not confirmed. Check AI Assist settings and refresh staged changes; your draft is retained.':
+      [
+        '尚未確認 AI 訊息。請檢查 AI Assist 設定並重新整理暫存變更，草稿已保留。',
+        '尚未确认 AI 消息。请检查 AI Assist 设置并刷新暂存变更，草稿已保留。',
+        'AI メッセージは未確認です。AI Assist 設定を確認しステージ内容を更新してください。下書きは保持されています。',
+      ],
+  'Commit reviewed staged changes?': [
+    '提交已檢閱的暫存變更？',
+    '提交已检查的暂存变更？',
+    '確認したステージ内容をコミットしますか？',
+  ],
+  'Commit {count} staged files to {branch}? Unstaged and untracked files will not be included. Nothing will be pushed.':
+      [
+        '要將 {count} 個已暫存檔案提交至 {branch} 嗎？不包含未暫存及未追蹤檔案。不會推送。',
+        '要将 {count} 个已暂存文件提交至 {branch} 吗？不包含未暂存及未跟踪文件。不会推送。',
+        'ステージ済みの {count} ファイルを {branch} にコミットしますか？未ステージと未追跡のファイルは含めず、プッシュも行いません。',
+      ],
+  'Commit not confirmed. Check Git history and refresh before retrying; your message is retained.':
+      [
+        '尚未確認提交結果。請檢查 Git 歷史並重新整理後再試，提交訊息已保留。',
+        '尚未确认提交结果。请检查 Git 历史并刷新后再试，提交消息已保留。',
+        'コミット結果は未確認です。Git 履歴を確認して更新後に再試行してください。メッセージは保持されています。',
+      ],
+  'Commit Staged': ['提交暫存變更', '提交暂存变更', 'ステージ済みをコミット'],
+  '{branch} · {count} staged files': [
+    '{branch} · 已暫存 {count} 個檔案',
+    '{branch} · 已暂存 {count} 个文件',
+    '{branch} · ステージ済み {count} ファイル',
+  ],
+  'HEAD {head} · Index {index}': [
+    'HEAD {head} · 索引 {index}',
+    'HEAD {head} · 索引 {index}',
+    'HEAD {head} · インデックス {index}',
+  ],
+  'Showing {count} paths; the entire staged tree is included.': [
+    '顯示 {count} 個路徑。提交將包含全部暫存內容。',
+    '显示 {count} 个路径。提交将包含全部暂存内容。',
+    'パスを {count} 件表示しています。ステージした内容はすべて含まれます。',
+  ],
+  'No staged changes.': ['沒有暫存變更。', '没有暂存变更。', 'ステージ済みの変更はありません。'],
+  'Generate AI message': ['產生 AI 訊息', '产生 AI 消息', 'AI メッセージを生成'],
+  'Staged files · tap to review': [
+    '已暫存檔案 · 點選檢閱',
+    '已暂存文件 · 点选检查',
+    'ステージ済みファイル · タップして確認',
+  ],
+  'Staged review changed or is unavailable. Return and refresh.': [
+    '暫存檢閱內容已變更或無法取得。請返回並重新整理。',
+    '暂存检查内容已变更或无法获取。请返回并刷新。',
+    'ステージ内容が変わったか取得できません。戻って更新してください。',
+  ],
 };

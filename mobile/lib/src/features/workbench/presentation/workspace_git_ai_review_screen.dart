@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart'
@@ -22,12 +23,12 @@ class MobileGitAiReviewMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       PopupMenuButton<MobileCommittedAiReviewKind>(
-        tooltip: 'AI diff review',
+        tooltip: mobileText(context, 'AI diff review'),
         icon: const Icon(Icons.auto_awesome_outlined),
         onSelected: onSelected,
         itemBuilder: (_) => [
           for (final kind in MobileCommittedAiReviewKind.values)
-            PopupMenuItem(value: kind, child: Text(_title(kind))),
+            PopupMenuItem(value: kind, child: MobileText(_title(kind))),
         ],
       );
 }
@@ -46,13 +47,13 @@ class WorkspaceGitAiReviewScreen extends ConsumerWidget {
     final connection = ref.watch(hostConnectionControllerProvider(hostId));
     final client = connection.asData?.value;
     return Scaffold(
-      appBar: AppBar(title: Text(_title(selection.kind))),
+      appBar: AppBar(title: MobileText(_title(selection.kind))),
       body: SafeArea(
         child: client == null
             ? const Center(
                 child: Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text(
+                  child: MobileText(
                     'Host connection unavailable. Reconnect and prepare the review again.',
                   ),
                 ),
@@ -63,7 +64,9 @@ class WorkspaceGitAiReviewScreen extends ConsumerWidget {
             ? const Center(
                 child: Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text('Update the Host to use this AI review scope.'),
+                  child: MobileText(
+                    'Update the Host to use this AI review scope.',
+                  ),
                 ),
               )
             : MobileGitAiReviewPanel(
@@ -100,7 +103,7 @@ class MobileWorkingTreeReadingDiffMenu extends StatelessWidget {
             (value) => value.name == area!.name,
           );
     return PopupMenuButton<MobileCommittedAiReviewSelection>(
-      tooltip: 'AI Reading Diff',
+      tooltip: mobileText(context, 'AI Reading Diff'),
       icon: const Icon(Icons.auto_awesome_outlined),
       onSelected: (selection) => Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -116,7 +119,12 @@ class MobileWorkingTreeReadingDiffMenu extends StatelessWidget {
                 workspaceId: workspaceId,
                 area: scope,
               ),
-              child: Text('Review ${scope.label.toLowerCase()}'),
+              child: MobileText(switch (scope) {
+                MobileReadingDiffArea.all => 'Review all working-tree changes',
+                .staged => 'Review staged',
+                .unstaged => 'Review unstaged',
+                .untracked => 'Review untracked',
+              }),
             ),
         if (relativePath != null)
           PopupMenuItem(
@@ -127,8 +135,14 @@ class MobileWorkingTreeReadingDiffMenu extends StatelessWidget {
             ),
             child: Text(
               area == null
-                  ? 'Review all areas for this file'
-                  : 'Review ${selected.label.toLowerCase()} changes',
+                  ? mobileText(context, 'Review all areas for this file')
+                  : mobileText(context, switch (selected) {
+                      MobileReadingDiffArea.all =>
+                        'Review all areas for this file',
+                      .staged => 'Review staged changes',
+                      .unstaged => 'Review unstaged changes',
+                      .untracked => 'Review untracked changes',
+                    }),
             ),
           ),
         if (relativePath != null && area != null)
@@ -138,7 +152,7 @@ class MobileWorkingTreeReadingDiffMenu extends StatelessWidget {
               area: MobileReadingDiffArea.all,
               relativePath: relativePath,
             ),
-            child: const Text('Review all areas for this file'),
+            child: const MobileText('Review all areas for this file'),
           ),
         if (relativePath != null && allowAllFiles)
           PopupMenuItem(
@@ -146,7 +160,7 @@ class MobileWorkingTreeReadingDiffMenu extends StatelessWidget {
               workspaceId: workspaceId,
               area: MobileReadingDiffArea.all,
             ),
-            child: const Text('Review all working-tree changes'),
+            child: const MobileText('Review all working-tree changes'),
           ),
       ],
     );
@@ -385,7 +399,7 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
   }
 
   String _sha(String? value) => value == null
-      ? '(empty tree)'
+      ? mobileText(context, '(empty tree)')
       : value.length > 8
       ? value.substring(0, 8)
       : value;
@@ -394,15 +408,25 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
     final progress = _progress;
     if (progress == null ||
         progress.phase == MobileCommittedAiReviewPhase.preparing) {
-      return 'Preparing confirmed review…';
+      return mobileText(context, 'Preparing confirmed review…');
     }
     return switch (progress.phase) {
-      MobileCommittedAiReviewPhase.repairing => 'Repairing Reading Diff plan…',
-      MobileCommittedAiReviewPhase.combining =>
+      MobileCommittedAiReviewPhase.repairing => mobileText(
+        context,
+        'Repairing Reading Diff plan…',
+      ),
+      MobileCommittedAiReviewPhase.combining => mobileText(
+        context,
         'Validating and combining results…',
-      MobileCommittedAiReviewPhase.canceling => 'Canceling…',
-      _ =>
-        'Reviewed ${progress.completedChunks} / ${progress.totalChunks} chunks',
+      ),
+      MobileCommittedAiReviewPhase.canceling => mobileText(
+        context,
+        'Canceling…',
+      ),
+      _ => mobileText(context, 'Reviewed {count} / {total} chunks', {
+        'count': progress.completedChunks,
+        'total': progress.totalChunks,
+      }),
     };
   }
 
@@ -431,37 +455,71 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        widget.selection.relativePath ?? 'All changed files',
+                        widget.selection.relativePath ??
+                            mobileText(context, 'All changed files'),
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       const SizedBox(height: AleraTokens.space4),
                       Text(
-                        widget.selection.workingTreeArea?.label ??
-                            '${_sha(widget.selection.baseCommit)} → ${_sha(widget.selection.targetCommit)}',
+                        widget.selection.workingTreeArea == null
+                            ? '${_sha(widget.selection.baseCommit)} → ${_sha(widget.selection.targetCommit)}'
+                            : mobileText(
+                                context,
+                                widget.selection.workingTreeArea!.label,
+                              ),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: AleraTokens.space8),
                       Text(
                         widget.selection.workingTreeArea == null
-                            ? 'Only the original committed diff is sent to the configured AI agent. The working tree is not included and no code is modified.'
-                            : 'The selected staged, unstaged or untracked text snapshot will be sent to the configured AI agent only after confirmation. Review sensitive contents first. Unsaved editor buffers are excluded; no file or index is modified.',
+                            ? mobileText(
+                                context,
+                                'Only the original committed diff is sent to the configured AI agent. The working tree is not included and no code is modified.',
+                              )
+                            : mobileText(
+                                context,
+                                'The selected staged, unstaged or untracked text snapshot will be sent to the configured AI agent only after confirmation. Review sensitive contents first. Unsaved editor buffers are excluded; no file or index is modified.',
+                              ),
                       ),
                       if (preparation != null) ...[
                         const SizedBox(height: AleraTokens.space8),
                         Text(
-                          '${preparation.agent} · ${preparation.model.isEmpty ? 'Agent default' : preparation.model}${preparation.reasoning == null ? '' : ' · ${preparation.reasoning}'}',
+                          '${preparation.agent} · ${preparation.model.isEmpty ? mobileText(context, 'Agent default') : preparation.model}${preparation.reasoning == null ? '' : ' · ${preparation.reasoning}'}',
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
                         Text(
-                          '${preparation.fileCount} ${preparation.areas.isEmpty ? 'files' : 'file-area entries'} · ${preparation.chunkCount} chunks · ${(preparation.rawBytes / 1024).toStringAsFixed(1)} KiB',
+                          mobileText(
+                            context,
+                            preparation.areas.isEmpty
+                                ? '{count} files · {chunks} chunks · {size} KiB'
+                                : '{count} file-area entries · {chunks} chunks · {size} KiB',
+                            {
+                              'count': preparation.fileCount,
+                              'chunks': preparation.chunkCount,
+                              'size': (preparation.rawBytes / 1024)
+                                  .toStringAsFixed(1),
+                            },
+                          ),
                         ),
                         for (final area in preparation.areas)
                           Text(
-                            '${area.area.label}: ${area.fileCount} files · ${area.chunkCount} chunks',
+                            mobileText(
+                              context,
+                              '{area}: {count} files · {chunks} chunks',
+                              {
+                                'area': mobileText(context, area.area.label),
+                                'count': area.fileCount,
+                                'chunks': area.chunkCount,
+                              },
+                            ),
                           ),
                         if (preparation.skippedChunks > 0)
                           Text(
-                            '${preparation.skippedChunks} chunks without textual changes will be skipped.',
+                            mobileText(
+                              context,
+                              '{count} chunks without textual changes will be skipped.',
+                              {'count': preparation.skippedChunks},
+                            ),
                           ),
                       ],
                       if (_preparing || _running) ...[
@@ -476,13 +534,15 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
                         ),
                         const SizedBox(height: AleraTokens.space4),
                         Text(
-                          _preparing ? 'Preparing Git diff…' : _progressText(),
+                          _preparing
+                              ? mobileText(context, 'Preparing Git diff…')
+                              : _progressText(),
                         ),
                       ],
                       if (_message != null) ...[
                         const SizedBox(height: AleraTokens.space8),
                         Text(
-                          _message!,
+                          mobileText(context, _message!),
                           style: TextStyle(
                             color: _error
                                 ? Theme.of(context).colorScheme.error
@@ -496,53 +556,75 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
                           result == null)
                         const Padding(
                           padding: EdgeInsets.only(top: AleraTokens.space12),
-                          child: Text(
+                          child: MobileText(
                             'Select Run review to confirm sending this diff to the displayed AI agent.',
                           ),
                         ),
                       if (result is MobileReadingDiffResult) ...[
                         const Divider(),
                         Text(
-                          'Reading Diff · non-applicable',
+                          mobileText(context, 'Reading Diff · non-applicable'),
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
                         Text(
-                          'Retained ${result.retainedChangedLines} / ${result.changedLines} changed lines',
+                          mobileText(
+                            context,
+                            'Retained {count} / {total} changed lines',
+                            {
+                              'count': result.retainedChangedLines,
+                              'total': result.changedLines,
+                            },
+                          ),
                         ),
                         const SizedBox(height: AleraTokens.space8),
                         SelectableText(result.summary),
                         const SizedBox(height: AleraTokens.space8),
-                        const Text(
+                        const MobileText(
                           'Condensed display only. Original line coordinates and patch application are not available in this view.',
                         ),
                         if (_readingLines.isEmpty)
-                          const Text('No rows remain after condensation.'),
+                          const MobileText(
+                            'No rows remain after condensation.',
+                          ),
                       ],
                       if (result is MobileWorkingTreeReadingDiffResult) ...[
                         const Divider(),
                         Text(
-                          'Reading Diff · non-applicable',
+                          mobileText(context, 'Reading Diff · non-applicable'),
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
                         Text(
-                          'Retained ${result.retainedChangedLines} / ${result.changedLines} changed lines',
+                          mobileText(
+                            context,
+                            'Retained {count} / {total} changed lines',
+                            {
+                              'count': result.retainedChangedLines,
+                              'total': result.changedLines,
+                            },
+                          ),
                         ),
-                        const Text(
+                        const MobileText(
                           'Each area is interpreted separately. Results reflect the confirmed snapshot, not later edits.',
                         ),
                       ],
                       if (review != null) ...[
                         const Divider(),
                         Text(
-                          '${review.findings.length} findings',
+                          mobileText(context, '{count} findings', {
+                            'count': review.findings.length,
+                          }),
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
                         if (review.skippedChunks > 0)
                           Text(
-                            '${review.skippedChunks} non-textual chunks skipped.',
+                            mobileText(
+                              context,
+                              '{count} non-textual chunks skipped.',
+                              {'count': review.skippedChunks},
+                            ),
                           ),
                         if (review.findings.isEmpty)
-                          const Text(
+                          const MobileText(
                             'No actionable findings were returned for the reviewed textual diff. This does not guarantee that the changes are defect-free.',
                           ),
                         if (review.findings.isNotEmpty)
@@ -550,7 +632,7 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
                             spacing: AleraTokens.space4,
                             children: [
                               ChoiceChip(
-                                label: const Text('All'),
+                                label: const MobileText('All'),
                                 selected: _severity == null,
                                 onSelected: (_) =>
                                     setState(() => _severity = null),
@@ -559,7 +641,7 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
                                   in MobileCodeReviewSeverity.values)
                                 ChoiceChip(
                                   label: Text(
-                                    '${severity.name} (${review.findings.where((item) => item.severity == severity).length})',
+                                    '${mobileText(context, severity.name)} (${review.findings.where((item) => item.severity == severity).length})',
                                   ),
                                   selected: _severity == severity,
                                   onSelected: (_) =>
@@ -592,11 +674,22 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
                         children: [
                           const Divider(),
                           Text(
-                            result.sections[index].area.label,
+                            mobileText(
+                              context,
+                              result.sections[index].area.label,
+                            ),
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                           Text(
-                            'Retained ${result.sections[index].retainedChangedLines} / ${result.sections[index].changedLines} changed lines',
+                            mobileText(
+                              context,
+                              'Retained {count} / {total} changed lines',
+                              {
+                                'count':
+                                    result.sections[index].retainedChangedLines,
+                                'total': result.sections[index].changedLines,
+                              },
+                            ),
                           ),
                           const SizedBox(height: AleraTokens.space8),
                           SelectableText(result.sections[index].summary),
@@ -624,7 +717,7 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Review summaries',
+                            mobileText(context, 'Review summaries'),
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                           for (final summary in review.summaries)
@@ -651,7 +744,7 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
                 ? OutlinedButton.icon(
                     onPressed: _cancel,
                     icon: const Icon(Icons.stop_circle_outlined),
-                    label: const Text('Cancel review'),
+                    label: const MobileText('Cancel review'),
                   )
                 : FilledButton(
                     onPressed: _preparing
@@ -661,10 +754,10 @@ class _MobileGitAiReviewPanelState extends State<MobileGitAiReviewPanel>
                         : () => unawaited(_generate()),
                     child: Text(
                       result != null
-                          ? 'Prepare again'
+                          ? mobileText(context, 'Prepare again')
                           : preparation == null
-                          ? 'Retry preparation'
-                          : 'Run review',
+                          ? mobileText(context, 'Retry preparation')
+                          : mobileText(context, 'Run review'),
                     ),
                   ),
           ),
@@ -717,12 +810,12 @@ class _FindingCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${finding.severity.name.toUpperCase()} · ${finding.title}',
+            '${mobileText(context, finding.severity.name).toUpperCase()} · ${finding.title}',
             style: Theme.of(context).textTheme.titleSmall,
           ),
           const SizedBox(height: AleraTokens.space4),
           SelectableText(
-            '${finding.path}:${finding.line} (${finding.side.name})',
+            '${finding.path}:${finding.line} (${mobileText(context, finding.side.name)})',
             style: Theme.of(context).textTheme.labelMedium,
           ),
           const SizedBox(height: AleraTokens.space8),
@@ -733,7 +826,11 @@ class _FindingCard extends StatelessWidget {
             style: const TextStyle(fontFamily: 'JetBrains Mono'),
           ),
           const SizedBox(height: AleraTokens.space8),
-          SelectableText('Suggested fix: ${finding.suggestion}'),
+          SelectableText(
+            mobileText(context, 'Suggested fix: {suggestion}', {
+              'suggestion': finding.suggestion,
+            }),
+          ),
         ],
       ),
     ),

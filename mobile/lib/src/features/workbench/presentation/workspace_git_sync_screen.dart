@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
@@ -28,6 +29,7 @@ class _WorkspaceGitSyncScreenState
   String? _remote;
   String? _error;
   String? _notice;
+  String? _actionLabel;
   bool _busy = true;
   bool _confirming = false;
 
@@ -104,21 +106,33 @@ class _WorkspaceGitSyncScreenState
     };
     if (action != .fetch) {
       setState(() => _confirming = true);
-      final detail = switch (action) {
-        .pull =>
-          'Fast-forward ${state.branch} from $target? Local changes and divergent history will not be overwritten.',
-        .push =>
-          'Send the reviewed commit ${state.headOid!.substring(0, 8)} to $target using the Host Git credentials? No force push.',
-        .setUpstream =>
-          'Track $target from ${state.branch}? This only changes branch tracking.',
+      String detail(BuildContext context) => switch (action) {
+        .pull => mobileText(
+          context,
+          'Fast-forward {branch} from {target}? Local changes and divergent history will not be overwritten.',
+          {'branch': state.branch, 'target': target},
+        ),
+        .push => mobileText(
+          context,
+          'Send the reviewed commit {id} to {target} using the Host Git credentials? No force push.',
+          {'id': state.headOid!.substring(0, 8), 'target': target},
+        ),
+        .setUpstream => mobileText(
+          context,
+          'Track {target} from {branch}? This only changes branch tracking.',
+          {'target': target, 'branch': state.branch},
+        ),
         .fetch => '',
       };
       final approved = await showDialog<bool>(
         context: context,
-        builder: (_) => AleraConfirmDialog(
-          title: '$label?',
-          message: detail,
-          confirmLabel: label,
+        builder: (context) => AleraConfirmDialog(
+          cancelLabel: mobileText(context, 'Cancel'),
+          title: mobileText(context, '{action}?', {
+            'action': mobileText(context, label),
+          }),
+          message: detail(context),
+          confirmLabel: mobileText(context, label),
         ),
       );
       if (!mounted) return;
@@ -140,7 +154,8 @@ class _WorkspaceGitSyncScreenState
       if (mounted) {
         setState(() {
           _apply(result);
-          _notice = '$label completed';
+          _actionLabel = label;
+          _notice = '{action} completed';
         });
       }
     } on Object catch (error, trace) {
@@ -152,8 +167,8 @@ class _WorkspaceGitSyncScreenState
       if (mounted) {
         setState(() {
           _state = null;
-          _error =
-              '$label not confirmed. Refresh Git state before retrying; check local changes, remote and Host credentials.';
+          _actionLabel = label;
+          _error = '{action} not confirmed. Refresh Git state before retrying; check local changes, remote and Host credentials.';
         });
       }
     } finally {
@@ -179,10 +194,10 @@ class _WorkspaceGitSyncScreenState
     final canBranch = !disabled && state?.canSyncBranch == true;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Remote Sync'),
+        title: const MobileText('Remote Sync'),
         actions: [
           IconButton(
-            tooltip: 'Refresh remote state',
+            tooltip: mobileText(context, 'Refresh remote state'),
             onPressed: disabled ? null : _reload,
             icon: const Icon(Icons.refresh),
           ),
@@ -198,57 +213,79 @@ class _WorkspaceGitSyncScreenState
                 children: [
                   if (_error != null)
                     Text(
-                      _error!,
+                      mobileText(context, _error!, {
+                        'action': mobileText(context, _actionLabel ?? ''),
+                      }),
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.error,
                       ),
                     ),
-                  if (_notice != null) Text(_notice!),
+                  if (_notice != null)
+                    MobileText(
+                      _notice!,
+                      values: {'action': mobileText(context, _actionLabel!)},
+                    ),
                   if (state != null) ...[
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.account_tree_outlined),
-                      title: Text(state.branch ?? 'Detached or unborn HEAD'),
+                      title: Text(
+                        state.branch ??
+                            mobileText(context, 'Detached or unborn HEAD'),
+                      ),
                       subtitle: Text(
-                        state.headOid?.substring(0, 8) ?? 'No commit',
+                        state.headOid?.substring(0, 8) ??
+                            mobileText(context, 'No commit'),
                       ),
                     ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text(target?.label ?? 'No upstream'),
-                      subtitle: const Text('Tracking branch'),
+                      title: Text(
+                        target?.label ?? mobileText(context, 'No upstream'),
+                      ),
+                      subtitle: const MobileText('Tracking branch'),
                       trailing: TextButton(
                         onPressed: canBranch && state.remoteBranches.isNotEmpty
                             ? () => _chooseUpstream(state)
                             : null,
-                        child: const Text('Set upstream'),
+                        child: const MobileText('Set upstream'),
                       ),
                     ),
                     Text(
                       state.ahead == null || state.behind == null
-                          ? 'Ahead / behind unknown · fetch to update'
-                          : '↑ ${state.ahead} ahead · ↓ ${state.behind} behind',
+                          ? mobileText(
+                              context,
+                              'Ahead / behind unknown · fetch to update',
+                            )
+                          : mobileText(
+                              context,
+                              '↑ {ahead} ahead · ↓ {behind} behind',
+                              {'ahead': state.ahead, 'behind': state.behind},
+                            ),
                     ),
-                    const Text(
+                    const MobileText(
                       'Counts use the last fetched remote-tracking refs.',
                     ),
                     const SizedBox(height: AleraTokens.space12),
                     if (state.operationInProgress)
-                      const Text(
+                      const MobileText(
                         'Finish the current Git operation before syncing this branch.',
                       ),
                     if (!state.clean)
-                      const Text(
+                      const MobileText(
                         'Working tree has local changes. Commit or stash before pulling.',
                       ),
                     if (state.remotes.isEmpty)
-                      const Text(
+                      const MobileText(
                         'No configured Git remotes. Add a remote on the Host.',
                       )
                     else ...[
                       AleraDropdownField<String>(
                         value: _remote,
-                        labelText: 'Fetch / publish remote',
+                        labelText: mobileText(
+                          context,
+                          'Fetch / publish remote',
+                        ),
                         entries: [
                           for (final remote in state.remotes)
                             AleraDropdownFieldEntry(
@@ -266,7 +303,7 @@ class _WorkspaceGitSyncScreenState
                             ? null
                             : () => _operate(.fetch, _remote!),
                         icon: const Icon(Icons.cloud_download_outlined),
-                        label: const Text('Fetch'),
+                        label: const MobileText('Fetch'),
                       ),
                       FilledButton.icon(
                         onPressed: canBranch && state.clean && target != null
@@ -277,7 +314,7 @@ class _WorkspaceGitSyncScreenState
                               )
                             : null,
                         icon: const Icon(Icons.download),
-                        label: const Text('Pull (fast-forward only)'),
+                        label: const MobileText('Pull (fast-forward only)'),
                       ),
                       FilledButton.icon(
                         onPressed:
@@ -289,7 +326,11 @@ class _WorkspaceGitSyncScreenState
                               )
                             : null,
                         icon: const Icon(Icons.upload),
-                        label: Text(target == null ? 'Publish branch' : 'Push'),
+                        label: Text(
+                          target == null
+                              ? mobileText(context, 'Publish branch')
+                              : mobileText(context, 'Push'),
+                        ),
                       ),
                     ],
                   ],
@@ -327,17 +368,17 @@ class _UpstreamPickerState extends State<_UpstreamPicker> {
           child: Column(
             children: [
               Text(
-                'Set upstream',
+                mobileText(context, 'Set upstream'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: AleraTokens.space8),
               AleraSearchField(
-                hintText: 'Search remote branches',
+                hintText: mobileText(context, 'Search remote branches'),
                 dense: true,
                 onChanged: (value) => setState(() => _query = value),
               ),
               if (widget.state.remoteBranchesTruncated)
-                const Text('Showing the first 512 remote branches.'),
+                const MobileText('Showing the first 512 remote branches.'),
               Expanded(
                 child: ListView.builder(
                   itemCount: items.length,

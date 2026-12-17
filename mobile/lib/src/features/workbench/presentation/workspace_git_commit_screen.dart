@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_text_field.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
@@ -106,10 +107,14 @@ class _WorkspaceGitCommitScreenState
       if (_awaitingConfirmation) {
         final approved = await showDialog<bool>(
           context: context,
-          builder: (_) => const AleraConfirmDialog(
-            title: 'Replace commit message?',
-            message: 'Generate a new message using the reviewed staged changes and the Host AI Assist settings?',
-            confirmLabel: 'Generate',
+          builder: (context) => AleraConfirmDialog(
+            cancelLabel: mobileText(context, 'Cancel'),
+            title: mobileText(context, 'Replace commit message?'),
+            message: mobileText(
+              context,
+              'Generate a new message using the reviewed staged changes and the Host AI Assist settings?',
+            ),
+            confirmLabel: mobileText(context, 'Generate'),
           ),
         );
         if (!mounted || approved != true) return;
@@ -161,11 +166,15 @@ class _WorkspaceGitCommitScreenState
     try {
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (_) => AleraConfirmDialog(
-          title: 'Commit reviewed staged changes?',
-          message:
-              'Commit ${preview.stagedFiles} staged files to ${preview.branch}? Unstaged and untracked files will not be included. Nothing will be pushed.',
-          confirmLabel: 'Commit',
+        builder: (context) => AleraConfirmDialog(
+          cancelLabel: mobileText(context, 'Cancel'),
+          title: mobileText(context, 'Commit reviewed staged changes?'),
+          message: mobileText(
+            context,
+            'Commit {count} staged files to {branch}? Unstaged and untracked files will not be included. Nothing will be pushed.',
+            {'count': preview.stagedFiles, 'branch': preview.branch},
+          ),
+          confirmLabel: mobileText(context, 'Commit'),
         ),
       );
       if (!mounted || confirmed != true) return;
@@ -176,7 +185,11 @@ class _WorkspaceGitCommitScreenState
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Committed ${oid.substring(0, 8)}')),
+        SnackBar(
+          content: Text(
+            mobileText(context, 'Committed {id}', {'id': oid.substring(0, 8)}),
+          ),
+        ),
       );
       Navigator.of(context).pop();
     } on Object catch (error, trace) {
@@ -207,10 +220,10 @@ class _WorkspaceGitCommitScreenState
     final ready = !_busy && preview != null && preview.stagedFiles > 0;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Commit Staged'),
+        title: const MobileText('Commit Staged'),
         actions: [
           IconButton(
-            tooltip: 'Refresh staged review',
+            tooltip: mobileText(context, 'Refresh staged review'),
             onPressed: _busy ? null : _reload,
             icon: const Icon(Icons.refresh),
           ),
@@ -227,30 +240,40 @@ class _WorkspaceGitCommitScreenState
                 children: [
                   if (_error != null)
                     Text(
-                      _error!,
+                      mobileText(context, _error!),
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.error,
                       ),
                     ),
                   if (preview != null) ...[
                     Text(
-                      '${preview.branch} · ${preview.stagedFiles} staged files',
+                      mobileText(context, '{branch} · {count} staged files', {
+                        'branch': preview.branch,
+                        'count': preview.stagedFiles,
+                      }),
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                     Text(
-                      'HEAD ${preview.headOid.substring(0, 8)} · Index ${preview.indexTreeOid.substring(0, 8)}',
+                      mobileText(context, 'HEAD {head} · Index {index}', {
+                        'head': preview.headOid.substring(0, 8),
+                        'index': preview.indexTreeOid.substring(0, 8),
+                      }),
                     ),
                     if (preview.hasMorePaths)
                       Text(
-                        'Showing ${preview.paths.length} paths; the entire staged tree is included.',
+                        mobileText(
+                          context,
+                          'Showing {count} paths; the entire staged tree is included.',
+                          {'count': preview.paths.length},
+                        ),
                       ),
                     if (preview.stagedFiles == 0)
-                      const Text('No staged changes.'),
+                      const MobileText('No staged changes.'),
                   ],
                   const SizedBox(height: AleraTokens.space12),
                   AleraTextField(
                     controller: _message,
-                    labelText: 'Commit message',
+                    labelText: mobileText(context, 'Commit message'),
                     minLines: 3,
                     maxLines: 8,
                     enabled: !_busy,
@@ -260,7 +283,7 @@ class _WorkspaceGitCommitScreenState
                   OutlinedButton.icon(
                     onPressed: ready ? _generate : null,
                     icon: const Icon(Icons.auto_awesome_outlined),
-                    label: const Text('Generate AI message'),
+                    label: const MobileText('Generate AI message'),
                   ),
                   FilledButton(
                     onPressed:
@@ -269,12 +292,12 @@ class _WorkspaceGitCommitScreenState
                             utf8.encode(_message.text).length <= 65536
                         ? _commit
                         : null,
-                    child: const Text('Commit Staged'),
+                    child: const MobileText('Commit Staged'),
                   ),
                   const SizedBox(height: AleraTokens.space12),
                   if (preview != null) ...[
                     Text(
-                      'Staged files · tap to review',
+                      mobileText(context, 'Staged files · tap to review'),
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                     for (final path in preview.paths)
@@ -338,7 +361,7 @@ class _StagedPatchScreenState extends ConsumerState<_StagedPatchScreen> {
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(
-              child: Text(
+              child: MobileText(
                 'Staged review changed or is unavailable. Return and refresh.',
               ),
             );

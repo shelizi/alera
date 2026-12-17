@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
@@ -55,6 +56,7 @@ class _WorkspaceGitRefsScreenState
   bool _annotated = false;
   bool _showCreate = false;
   String? _notice;
+  Map<String, Object?> _noticeValues = const {};
   String? _remote;
 
   bool get _tags => widget.mode == MobileGitRefMode.tags;
@@ -146,21 +148,31 @@ class _WorkspaceGitRefsScreenState
     }
   }
 
-  Future<bool> _confirm(String title, String description, String label) async {
+  Future<bool> _confirm(
+    String title,
+    String Function(BuildContext) description,
+    String label,
+  ) async {
     return await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: Text(title),
+            title: title == '$label?'
+                ? Text(
+                    mobileText(context, '{action}?', {
+                      'action': mobileText(context, label),
+                    }),
+                  )
+                : MobileText(title),
             scrollable: true,
-            content: Text(description),
+            content: Text(description(context)),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
+                child: const MobileText('Cancel'),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: Text(label),
+                child: MobileText(label),
               ),
             ],
           ),
@@ -197,10 +209,19 @@ class _WorkspaceGitRefsScreenState
     final sourceTag = widget.sourceTag;
     if (!await _confirm(
       '$_createLabel?',
-      '$name\n\n'
-          '${sourceTag == null ? '' : 'Tag: ${sourceTag.name}\n\n'}'
-          'Commit: $target\n\n'
-          '${widget.mode == MobileGitRefMode.worktree ? 'Create a new managed worktree and branch at this commit.' : 'Create the local Git ref without changing the current checkout.'}',
+      (context) => [
+        name,
+        if (sourceTag != null)
+          mobileText(context, 'Tag: {name}', {'name': sourceTag.name}),
+        mobileText(context, 'Commit: {id}', {'id': target}),
+        mobileText(
+          context,
+          widget.mode == MobileGitRefMode.worktree
+              ? 'Create a new managed worktree and branch at this commit.'
+              : 'Create the local Git ref without changing the current checkout.',
+        ),
+      ].join('\n\n'),
+
       _createLabel,
     )) {
       return;
@@ -267,9 +288,10 @@ class _WorkspaceGitRefsScreenState
         setState(() {
           _state = result;
           _completed = !_tags;
+          _noticeValues = {'name': name};
           _notice = _tags
-              ? 'Created tag $name.'
-              : 'Created branch $name. Current checkout unchanged.';
+              ? 'Created tag {name}.'
+              : 'Created branch {name}. Current checkout unchanged.';
           if (_tags) {
             _name.clear();
             _message.clear();
@@ -309,7 +331,11 @@ class _WorkspaceGitRefsScreenState
     }
     if (!await _confirm(
       'Delete local tag?',
-      '${tag.name}\n\nObject: ${tag.objectOid}\n\nThis does not delete a remote tag or change any commit.',
+      (context) => mobileText(
+        context,
+        '{name}\n\nObject: {oid}\n\nThis does not delete a remote tag or change any commit.',
+        {'name': tag.name, 'oid': tag.objectOid},
+      ),
       'Delete tag',
     )) {
       return;
@@ -337,7 +363,8 @@ class _WorkspaceGitRefsScreenState
       }
       setState(() {
         _state = result;
-        _notice = 'Deleted local tag ${tag.name}.';
+        _noticeValues = {'name': tag.name};
+        _notice = 'Deleted local tag {name}.';
       });
     } on Object {
       if (mounted) {
@@ -443,9 +470,17 @@ class _WorkspaceGitRefsScreenState
     }
     final push = tag != null;
     final label = push ? 'Push tag' : 'Fetch tags';
-    final description = push
-        ? 'Push ${tag.name} to $remote.\n\nObject: ${tag.objectOid}\n\nExisting different remote tags will not be overwritten.'
-        : 'Fetch tags from $remote. Existing different local tags will not be overwritten or pruned. No branches are fetched.';
+    String description(BuildContext context) => push
+        ? mobileText(
+            context,
+            'Push {name} to {remote}.\n\nObject: {oid}\n\nExisting different remote tags will not be overwritten.',
+            {'name': tag.name, 'remote': remote, 'oid': tag.objectOid},
+          )
+        : mobileText(
+            context,
+            'Fetch tags from {remote}. Existing different local tags will not be overwritten or pruned. No branches are fetched.',
+            {'remote': remote},
+          );
     if (!await _confirm('$label?', description, label)) return;
     if (!_current(client) ||
         !identical(state, _state) ||
@@ -478,9 +513,10 @@ class _WorkspaceGitRefsScreenState
       }
       setState(() {
         _state = result;
+        _noticeValues = {'name': tag?.name, 'remote': remote};
         _notice = push
-            ? 'Pushed ${tag.name} to $remote.'
-            : 'Fetched tags from $remote.';
+            ? 'Pushed {name} to {remote}.'
+            : 'Fetched tags from {remote}.';
       });
     } on Object {
       if (mounted) {
@@ -524,7 +560,7 @@ class _WorkspaceGitRefsScreenState
       if (_notice != null)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Text(_notice!),
+          child: MobileText(_notice!, values: _noticeValues),
         ),
       if (_creation case final creation?) ...[
         ListTile(
@@ -542,15 +578,21 @@ class _WorkspaceGitRefsScreenState
             ),
           ),
           icon: const Icon(Icons.open_in_new),
-          label: const Text('Open worktree'),
+          label: const MobileText('Open worktree'),
         ),
       ],
       if (state != null) ...[
-        Text('Current branch: ${state.snapshot.branch}'),
+        Text(
+          mobileText(context, 'Current branch: {branch}', {
+            'branch': state.snapshot.branch,
+          }),
+        ),
         if (state.snapshot.state != 'clean')
-          const Text('Finish the current Git operation before changing refs.'),
+          const MobileText(
+            'Finish the current Git operation before changing refs.',
+          ),
         if (_tags) ...[
-          const Text(
+          const MobileText(
             'Local Git tags. Deleting a tag here does not delete it from a remote.',
           ),
           if (canTransfer) ...[
@@ -573,7 +615,7 @@ class _WorkspaceGitRefsScreenState
                   ? null
                   : () => _transferTags(),
               icon: const Icon(Icons.download),
-              label: const Text('Fetch tags'),
+              label: const MobileText('Fetch tags'),
             ),
           ],
           OutlinedButton.icon(
@@ -581,12 +623,24 @@ class _WorkspaceGitRefsScreenState
                 ? null
                 : () => setState(() => _showCreate = !_showCreate),
             icon: Icon(_showCreate ? Icons.close : Icons.add),
-            label: Text(_showCreate ? 'Hide creation form' : 'New tag'),
+            label: Text(
+              _showCreate
+                  ? mobileText(context, 'Hide creation form')
+                  : mobileText(context, 'New tag'),
+            ),
           ),
         ],
         if (_showCreate && !_completed && target != null) ...[
           const SizedBox(height: 12),
-          Text('Target: ${widget.targetLabel ?? 'Current HEAD'}'),
+          Text(
+            mobileText(context, 'Target: {name}', {
+              'name': widget.sourceTag != null
+                  ? mobileText(context, 'Tag: {name}', {
+                      'name': widget.sourceTag!.name,
+                    })
+                  : widget.targetLabel ?? mobileText(context, 'Current HEAD'),
+            }),
+          ),
           SelectableText(target),
           const SizedBox(height: 8),
           TextField(
@@ -594,20 +648,22 @@ class _WorkspaceGitRefsScreenState
             enabled: !_busy,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: _tags ? 'Tag name' : 'Branch name',
+              labelText: _tags
+                  ? mobileText(context, 'Tag name')
+                  : mobileText(context, 'Branch name'),
               border: const OutlineInputBorder(),
               errorText:
                   _name.text.isNotEmpty &&
                       !validMobileLocalBranchName(_name.text)
-                  ? 'Invalid Git name'
+                  ? mobileText(context, 'Invalid Git name')
                   : null,
             ),
           ),
           if (_tags) ...[
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Annotated tag'),
-              subtitle: const Text('Include a tag message'),
+              title: const MobileText('Annotated tag'),
+              subtitle: const MobileText('Include a tag message'),
               value: _annotated,
               onChanged: _busy
                   ? null
@@ -619,16 +675,16 @@ class _WorkspaceGitRefsScreenState
                 enabled: !_busy,
                 maxLines: 3,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  labelText: 'Tag message',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: mobileText(context, 'Tag message'),
+                  border: const OutlineInputBorder(),
                 ),
               ),
           ],
           const SizedBox(height: 12),
           FilledButton(
             onPressed: _canCreate(state) ? _create : null,
-            child: Text(_createLabel),
+            child: MobileText(_createLabel),
           ),
         ],
         if (catalog != null) ...[
@@ -636,27 +692,30 @@ class _WorkspaceGitRefsScreenState
           TextField(
             controller: _search,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Find tag or commit',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: mobileText(context, 'Find tag or commit'),
+              border: const OutlineInputBorder(),
             ),
           ),
           Text(
-            '${visible.length} of ${catalog.items.length}${catalog.truncated ? '+' : ''} tags',
+            mobileText(context, '{count} of {total} tags', {
+              'count': visible.length,
+              'total': '${catalog.items.length}${catalog.truncated ? "+" : ""}',
+            }),
           ),
           if (catalog.truncated)
-            const Text(
+            const MobileText(
               'Showing a bounded tag list. Use desktop for tags outside this list.',
             ),
           if (visible.isEmpty)
             const Padding(
               padding: EdgeInsets.all(12),
-              child: Text('No matching tags'),
+              child: MobileText('No matching tags'),
             ),
         ],
       ] else if (!_loading && _notice == null)
-        const Text('Connection changed. Refresh before continuing.'),
+        const MobileText('Connection changed. Refresh before continuing.'),
     ];
     Widget tagRow(
       MobileGitTag tag,
@@ -667,11 +726,13 @@ class _WorkspaceGitRefsScreenState
       leading: const Icon(Icons.sell_outlined),
       title: Text(tag.name),
       subtitle: Text(
-        '${tag.annotated ? 'Annotated' : 'Lightweight'} · ${tag.commitOid?.substring(0, 12) ?? 'Non-commit object'}',
+        '${tag.annotated ? mobileText(context, 'Annotated') : mobileText(context, 'Lightweight')} · ${tag.commitOid?.substring(0, 12) ?? mobileText(context, 'Non-commit object')}',
       ),
       trailing: PopupMenuButton<String>(
         enabled: !_busy,
-        tooltip: 'Actions for tag ${tag.name}',
+        tooltip: mobileText(context, 'Actions for tag {name}', {
+          'name': tag.name,
+        }),
         onSelected: (value) async {
           if (value == 'delete') {
             await _delete(tag);
@@ -695,39 +756,41 @@ class _WorkspaceGitRefsScreenState
           if (tag.commitOid != null && canBrowseTag)
             const PopupMenuItem(
               value: 'history',
-              child: Text('Browse tag history'),
+              child: MobileText('Browse tag history'),
             ),
           if (tag.commitOid != null &&
               client?.supportsWorkspaceGitCommitActions == true)
             PopupMenuItem(
               value: 'worktree',
               enabled: state.snapshot.state == 'clean',
-              child: const Text('Open in new worktree'),
+              child: const MobileText('Open in new worktree'),
             ),
           if (tag.commitOid != null && canArchive)
             const PopupMenuItem(
               value: 'archive',
-              child: Text('Export tag archive'),
+              child: MobileText('Export tag archive'),
             ),
           if (tag.commitOid != null)
             const PopupMenuItem(
               value: 'copyCommit',
-              child: Text('Copy commit ID'),
+              child: MobileText('Copy commit ID'),
             ),
           const PopupMenuItem(
             value: 'copyObject',
-            child: Text('Copy tag object ID'),
+            child: MobileText('Copy tag object ID'),
           ),
           if (canTransfer)
             PopupMenuItem(
               value: 'push',
               enabled: state.snapshot.state == 'clean',
-              child: Text('Push tag to $remote'),
+              child: Text(
+                mobileText(context, 'Push tag to {remote}', {'remote': remote}),
+              ),
             ),
           PopupMenuItem(
             value: 'delete',
             enabled: state.snapshot.state == 'clean',
-            child: const Text('Delete local tag'),
+            child: const MobileText('Delete local tag'),
           ),
         ],
       ),
@@ -740,10 +803,10 @@ class _WorkspaceGitRefsScreenState
       canPop: !_writing,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(_title),
+          title: MobileText(_title),
           actions: [
             IconButton(
-              tooltip: 'Refresh Git refs',
+              tooltip: mobileText(context, 'Refresh Git refs'),
               onPressed: _busy ? null : _load,
               icon: const Icon(Icons.refresh),
             ),

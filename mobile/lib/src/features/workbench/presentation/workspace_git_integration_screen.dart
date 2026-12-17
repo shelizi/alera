@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -160,8 +161,8 @@ class _WorkspaceGitIntegrationScreenState
   Future<void> _confirm(
     MobileGitIntegrationAction action,
     Map<String, Object?> extra, {
-    required String title,
-    required String description,
+    required String Function(BuildContext) title,
+    required String Function(BuildContext) description,
     required String label,
   }) async {
     if (_busy || _state == null) return;
@@ -169,17 +170,17 @@ class _WorkspaceGitIntegrationScreenState
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(title),
+        title: Text(title(context)),
         scrollable: true,
-        content: Text(description),
+        content: Text(description(context)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(label),
+            child: MobileText(label),
           ),
         ],
       ),
@@ -231,20 +232,53 @@ class _WorkspaceGitIntegrationScreenState
     await _confirm(
       target.action,
       extra,
-      title: reset
-          ? 'Reset ${state.snapshot.branch} (${_resetMode.name})?'
-          : '$label into ${state.snapshot.branch}?',
-      description: switch (target.action) {
-        MobileGitIntegrationAction.reset =>
-          '${_resetDescription(_resetMode)}\n\nTarget: ${target.oid}\n\nNo remote push is performed.',
-        MobileGitIntegrationAction.dropCommit =>
-          'Remove this commit and replay its descendants on the current branch. Local commit IDs may change. Only linear, non-root history is supported.\n\nTarget: ${target.oid}',
-        MobileGitIntegrationAction.mergeCommit => 'Merge the selected immutable commit into the current branch. Conflicts remain for review.',
-        MobileGitIntegrationAction.rebaseCommit => 'Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase.',
-        MobileGitIntegrationAction.merge => 'Merge the reviewed branch tip into the current branch. Conflicts will remain for review.',
-        MobileGitIntegrationAction.rebase => 'Replay current branch commits onto the reviewed target. Commit IDs may change. Conflicts abort the rebase.',
-        MobileGitIntegrationAction.revert => 'Create a new commit reversing the reviewed changes without rewriting history. Conflicts abort the revert.',
-        _ => 'Apply the reviewed commit to the current branch. Conflicts abort the cherry-pick.',
+      title: (context) => reset
+          ? mobileText(context, 'Reset {branch} ({mode})?', {
+              'branch': state.snapshot.branch,
+              'mode': _resetMode.name,
+            })
+          : mobileText(context, '{action} into {branch}?', {
+              'action': mobileText(context, label),
+              'branch': state.snapshot.branch,
+            }),
+      description: (context) => switch (target.action) {
+        MobileGitIntegrationAction.reset => mobileText(
+          context,
+          '{description}\n\nTarget: {oid}\n\nNo remote push is performed.',
+          {
+            'description': mobileText(context, _resetDescription(_resetMode)),
+            'oid': target.oid,
+          },
+        ),
+        MobileGitIntegrationAction.dropCommit => mobileText(
+          context,
+          'Remove this commit and replay its descendants on the current branch. Local commit IDs may change. Only linear, non-root history is supported.\n\nTarget: {oid}',
+          {'oid': target.oid},
+        ),
+        MobileGitIntegrationAction.mergeCommit => mobileText(
+          context,
+          'Merge the selected immutable commit into the current branch. Conflicts remain for review.',
+        ),
+        MobileGitIntegrationAction.rebaseCommit => mobileText(
+          context,
+          'Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase.',
+        ),
+        MobileGitIntegrationAction.merge => mobileText(
+          context,
+          'Merge the reviewed branch tip into the current branch. Conflicts will remain for review.',
+        ),
+        MobileGitIntegrationAction.rebase => mobileText(
+          context,
+          'Replay current branch commits onto the reviewed target. Commit IDs may change. Conflicts abort the rebase.',
+        ),
+        MobileGitIntegrationAction.revert => mobileText(
+          context,
+          'Create a new commit reversing the reviewed changes without rewriting history. Conflicts abort the revert.',
+        ),
+        _ => mobileText(
+          context,
+          'Apply the reviewed commit to the current branch. Conflicts abort the cherry-pick.',
+        ),
       },
       label: reset && _resetMode == MobileGitResetMode.hard
           ? 'Hard reset'
@@ -265,10 +299,18 @@ class _WorkspaceGitIntegrationScreenState
         'choice': choice,
         'workingDigest': preview.workingDigest,
       },
-      title: '$label?',
-      description: choice == 'manual'
-          ? 'Mark the reviewed working file as resolved and stage its current contents.'
-          : 'Replace the working file with the selected version (or remove it if that version deleted it), and stage the result.',
+      title: (context) => mobileText(context, '{action}?', {
+        'action': mobileText(context, label),
+      }),
+      description: (context) => choice == 'manual'
+          ? mobileText(
+              context,
+              'Mark the reviewed working file as resolved and stage its current contents.',
+            )
+          : mobileText(
+              context,
+              'Replace the working file with the selected version (or remove it if that version deleted it), and stage the result.',
+            ),
       label: label,
     );
   }
@@ -318,12 +360,12 @@ class _WorkspaceGitIntegrationScreenState
       canPop: !_mutating,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(
+          title: MobileText(
             target == null ? 'Git integration' : _label(target.action),
           ),
           actions: [
             IconButton(
-              tooltip: 'Refresh Git integration',
+              tooltip: mobileText(context, 'Refresh Git integration'),
               onPressed: _busy ? null : () => _load(),
               icon: const Icon(Icons.refresh),
             ),
@@ -337,28 +379,35 @@ class _WorkspaceGitIntegrationScreenState
               if (_notice != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(_notice!),
+                  child: MobileText(_notice!),
                 ),
               if (snapshot != null) ...[
                 Text(
-                  'Current branch: ${snapshot.branch}',
+                  mobileText(context, 'Current branch: {branch}', {
+                    'branch': snapshot.branch,
+                  }),
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 SelectableText('HEAD: ${snapshot.headOid}'),
                 const SizedBox(height: 12),
                 if (snapshot.merging) ...[
                   Text(
-                    'Merge in progress',
+                    mobileText(context, 'Merge in progress'),
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   for (final id in snapshot.mergeHeads)
-                    SelectableText('Incoming: $id'),
+                    SelectableText(
+                      mobileText(context, 'Incoming: {id}', {'id': id}),
+                    ),
                   const SizedBox(height: 8),
                   Text(
-                    '${snapshot.conflicts.length}${snapshot.truncated ? '+' : ''} unresolved conflicts',
+                    mobileText(context, '{count} unresolved conflicts', {
+                      'count':
+                          '${snapshot.conflicts.length}${snapshot.truncated ? "+" : ""}',
+                    }),
                   ),
                   if (snapshot.truncated)
-                    const Text(
+                    const MobileText(
                       'Conflict list is incomplete. Resolve remaining files on the Host.',
                     ),
                   if (preview != null) ...[
@@ -366,7 +415,7 @@ class _WorkspaceGitIntegrationScreenState
                       contentPadding: EdgeInsets.zero,
                       leading: IconButton(
                         icon: const Icon(Icons.arrow_back),
-                        tooltip: 'Back to conflicts',
+                        tooltip: mobileText(context, 'Back to conflicts'),
                         onPressed: _busy ? null : () => _load(),
                       ),
                       title: Text(preview.path),
@@ -381,7 +430,7 @@ class _WorkspaceGitIntegrationScreenState
                           'Base',
                         ])
                           ChoiceChip(
-                            label: Text(tab),
+                            label: MobileText(tab),
                             selected: _previewTab == tab,
                             onSelected: _busy
                                 ? null
@@ -409,24 +458,24 @@ class _WorkspaceGitIntegrationScreenState
                           onPressed: _busy
                               ? null
                               : () => _resolve(preview, 'ours'),
-                          child: const Text('Use current'),
+                          child: const MobileText('Use current'),
                         ),
                         OutlinedButton(
                           onPressed: _busy
                               ? null
                               : () => _resolve(preview, 'theirs'),
-                          child: const Text('Use incoming'),
+                          child: const MobileText('Use incoming'),
                         ),
                         if (preview.working != null)
                           OutlinedButton(
                             onPressed: _busy ? null : () => _edit(preview),
-                            child: const Text('Edit working file'),
+                            child: const MobileText('Edit working file'),
                           ),
                         FilledButton(
                           onPressed: _busy
                               ? null
                               : () => _resolve(preview, 'manual'),
-                          child: const Text('Stage edited file'),
+                          child: const MobileText('Stage edited file'),
                         ),
                       ],
                     ),
@@ -447,9 +496,9 @@ class _WorkspaceGitIntegrationScreenState
                       controller: _message,
                       maxLines: 3,
                       onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Merge commit message',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: mobileText(context, 'Merge commit message'),
+                        border: const OutlineInputBorder(),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -459,15 +508,19 @@ class _WorkspaceGitIntegrationScreenState
                           : () => _confirm(
                               MobileGitIntegrationAction.finishMerge,
                               {'message': _message.text},
-                              title: 'Finish merge?',
-                              description: 'Create a merge commit from the reviewed staged index and both parents.',
+                              title: (context) =>
+                                  mobileText(context, 'Finish merge?'),
+                              description: (context) => mobileText(
+                                context,
+                                'Create a merge commit from the reviewed staged index and both parents.',
+                              ),
                               label: 'Finish merge',
                             ),
                       icon: const Icon(Icons.check),
-                      label: const Text('Finish merge'),
+                      label: const MobileText('Finish merge'),
                     ),
                   ] else if (snapshot.conflicts.isEmpty)
-                    const Text(
+                    const MobileText(
                       'Stage remaining changes and refresh before finishing the merge.',
                     ),
                   OutlinedButton.icon(
@@ -476,22 +529,28 @@ class _WorkspaceGitIntegrationScreenState
                         : () => _confirm(
                             MobileGitIntegrationAction.abortMerge,
                             {},
-                            title: 'Abort merge?',
-                            description: 'Git will attempt to restore the pre-merge state. Merge resolutions may be lost.',
+                            title: (context) =>
+                                mobileText(context, 'Abort merge?'),
+                            description: (context) => mobileText(
+                              context,
+                              'Git will attempt to restore the pre-merge state. Merge resolutions may be lost.',
+                            ),
                             label: 'Abort merge',
                           ),
                     icon: const Icon(Icons.close),
-                    label: const Text('Abort merge'),
+                    label: const MobileText('Abort merge'),
                   ),
                 ] else if (target != null && !_started) ...[
                   Text(
-                    'Target: ${target.label}',
+                    mobileText(context, 'Target: {name}', {
+                      'name': target.label,
+                    }),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   SelectableText(target.oid),
                   const SizedBox(height: 8),
                   if (target.action == MobileGitIntegrationAction.reset) ...[
-                    const Text('Reset mode'),
+                    const MobileText('Reset mode'),
                     for (final mode in MobileGitResetMode.values)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -501,13 +560,20 @@ class _WorkspaceGitIntegrationScreenState
                               : Icons.radio_button_unchecked,
                         ),
                         title: Text(switch (mode) {
-                          MobileGitResetMode.soft => 'Soft — keep staged',
-                          MobileGitResetMode.mixed =>
+                          MobileGitResetMode.soft => mobileText(
+                            context,
+                            'Soft — keep staged',
+                          ),
+                          MobileGitResetMode.mixed => mobileText(
+                            context,
                             'Mixed — keep working files',
-                          MobileGitResetMode.hard =>
+                          ),
+                          MobileGitResetMode.hard => mobileText(
+                            context,
                             'Hard — replace tracked files',
+                          ),
                         }),
-                        subtitle: Text(_resetDescription(mode)),
+                        subtitle: MobileText(_resetDescription(mode)),
                         selected: _resetMode == mode,
                         onTap: _busy
                             ? null
@@ -516,34 +582,39 @@ class _WorkspaceGitIntegrationScreenState
                     if (snapshot.state != 'clean' ||
                         (_resetMode == MobileGitResetMode.hard &&
                             !snapshot.clean))
-                      const Text(
+                      const MobileText(
                         'Finish other operations and commit or stash changes before hard reset.',
                       ),
                   ] else if (!snapshot.clean)
-                    const Text(
+                    const MobileText(
                       'Commit or stash all changes and finish other Git operations before continuing.',
                     )
                   else if (target.action == MobileGitIntegrationAction.rebase ||
                       target.action ==
                           MobileGitIntegrationAction.rebaseCommit ||
                       target.action == MobileGitIntegrationAction.dropCommit)
-                    const Text(
+                    const MobileText(
                       'This operation may rewrite local commit history. It does not push changes to a remote.',
                     )
                   else
-                    const Text(
+                    const MobileText(
                       'The operation applies to the current worktree only. No remote push is performed.',
                     ),
                   if (needsMainline) ...[
                     const SizedBox(height: 8),
-                    const Text(
+                    const MobileText(
                       'Select the mainline parent of this merge commit',
                     ),
                     for (var i = 0; i < target.parents.length; i++)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: ChoiceChip(
-                          label: Text('Parent ${i + 1}: ${target.parents[i]}'),
+                          label: Text(
+                            mobileText(context, 'Parent {index}: {id}', {
+                              'index': i + 1,
+                              'id': target.parents[i],
+                            }),
+                          ),
                           selected: _mainline == i + 1,
                           onSelected: _busy
                               ? null
@@ -554,18 +625,20 @@ class _WorkspaceGitIntegrationScreenState
                   const SizedBox(height: 12),
                   FilledButton(
                     onPressed: canStart ? () => _start(target) : null,
-                    child: Text(_label(target.action)),
+                    child: MobileText(_label(target.action)),
                   ),
                 ] else if (snapshot.state == 'other')
-                  const Text(
+                  const MobileText(
                     'Another Git operation is in progress. Finish or abort it in Terminal or on desktop.',
                   )
                 else
-                  const Text(
+                  const MobileText(
                     'No merge is in progress. Select a branch in Manage branches or a commit in History to start.',
                   ),
               ] else if (!_loading && _notice == null)
-                const Text('Connection changed. Refresh Git integration.'),
+                const MobileText(
+                  'Connection changed. Refresh Git integration.',
+                ),
             ],
           ),
         ),

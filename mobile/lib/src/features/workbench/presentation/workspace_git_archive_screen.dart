@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_archive.dart';
@@ -79,20 +80,27 @@ class _WorkspaceGitArchiveScreenState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Export Git archive?'),
+        title: const MobileText('Export Git archive?'),
         scrollable: true,
         content: Text(
-          '${widget.targetLabel}\n\nCommit: ${widget.targetOid}\n\n'
-          'Download a ${format.name.toUpperCase()} of the selected committed tree. Uncommitted and untracked files are excluded.',
+          mobileText(
+            context,
+            '{target}\n\nCommit: {oid}\n\nDownload a {format} of the selected committed tree. Uncommitted and untracked files are excluded.',
+            {
+              'target': widget.targetLabel,
+              'oid': widget.targetOid,
+              'format': format.name.toUpperCase(),
+            },
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Export'),
+            child: const MobileText('Export'),
           ),
         ],
       ),
@@ -191,7 +199,9 @@ class _WorkspaceGitArchiveScreenState
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
-          subject: 'Git archive ${widget.targetOid.substring(0, 12)}',
+          subject: mobileText(context, 'Git archive {id}', {
+            'id': widget.targetOid.substring(0, 12),
+          }),
           sharePositionOrigin: render is RenderBox && render.hasSize
               ? render.localToGlobal(Offset.zero) & render.size
               : null,
@@ -222,7 +232,7 @@ class _WorkspaceGitArchiveScreenState
     return PopScope(
       canPop: !_busy && !_sharing,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Export Git archive')),
+        appBar: AppBar(title: const MobileText('Export Git archive')),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(16),
@@ -234,7 +244,7 @@ class _WorkspaceGitArchiveScreenState
               const SizedBox(height: 8),
               SelectableText(widget.targetOid),
               const SizedBox(height: 16),
-              const Text('Archive format'),
+              const MobileText('Archive format'),
               const SizedBox(height: 8),
               SegmentedButton<MobileGitArchiveFormat>(
                 segments: const [
@@ -253,13 +263,18 @@ class _WorkspaceGitArchiveScreenState
                     : (selected) => setState(() => _format = selected.single),
               ),
               const SizedBox(height: 12),
-              const Text(
+              const MobileText(
                 'Only the selected committed tree is exported. Maximum archive size: 64 MiB.',
               ),
               const SizedBox(height: 16),
               if (!canExport && !_busy)
                 Text(
-                  connection.isLoading ? 'Connecting to Host…' : 'Git archive export requires a connected, updated Host.',
+                  connection.isLoading
+                      ? mobileText(context, 'Connecting to Host…')
+                      : mobileText(
+                          context,
+                          'Git archive export requires a connected, updated Host.',
+                        ),
                 ),
               if (_busy) ...[
                 LinearProgressIndicator(
@@ -274,13 +289,17 @@ class _WorkspaceGitArchiveScreenState
                           _cancel = true;
                           _notice = 'Cancelling export…';
                         }),
-                  child: Text(_cancel ? 'Cancelling…' : 'Cancel export'),
+                  child: Text(
+                    _cancel
+                        ? mobileText(context, 'Cancelling…')
+                        : mobileText(context, 'Cancel export'),
+                  ),
                 ),
               ],
               if (_notice != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(_notice!),
+                  child: MobileText(_notice!),
                 ),
               if (_ready != null && !_busy) ...[
                 ListTile(
@@ -292,14 +311,16 @@ class _WorkspaceGitArchiveScreenState
                 FilledButton.icon(
                   onPressed: _sharing ? null : _share,
                   icon: const Icon(Icons.share),
-                  label: const Text('Save or share archive'),
+                  label: const MobileText('Save or share archive'),
                 ),
               ],
               FilledButton.icon(
                 onPressed: _busy || _sharing || !canExport ? null : _start,
                 icon: const Icon(Icons.download),
                 label: Text(
-                  _ready == null ? 'Download archive' : 'Export again',
+                  _ready == null
+                      ? mobileText(context, 'Download archive')
+                      : mobileText(context, 'Export again'),
                 ),
               ),
             ],
