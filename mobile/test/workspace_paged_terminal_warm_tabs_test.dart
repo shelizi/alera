@@ -64,7 +64,18 @@ Terminal _visible(WidgetTester tester) =>
     tester.widget<TerminalView>(find.byType(TerminalView)).terminal;
 
 Future<void> _select(WidgetTester tester, String id) async {
-  await tester.tap(find.byKey(ValueKey('workspace-tab-chip-$id')));
+  final chip = find.byKey(ValueKey('workspace-tab-chip-$id'));
+  await tester.scrollUntilVisible(
+    chip,
+    80,
+    scrollable: find.descendant(
+      of: find.byType(AppBar),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Scrollable && widget.axis == Axis.horizontal,
+      ),
+    ),
+  );
+  await tester.tap(chip);
   await tester.pump();
 }
 
@@ -237,9 +248,8 @@ void main() {
     (tester) async {
       final client = FakeTerminalClient()
         ..tabs = [
-          fakeTab(id: 'a', title: 'A'),
-          fakeTab(id: 'b', title: 'B'),
-          fakeTab(id: 'c', title: 'C'),
+          for (final id in ['a', 'b', 'c', 'd', 'e', 'f'])
+            fakeTab(id: id, title: id.toUpperCase()),
         ];
       _prepareLine(client, 'a');
       await _mount(tester, client);
@@ -268,25 +278,181 @@ void main() {
       _prepareLine(client, 'c');
       await _select(tester, 'c');
       await tester.pumpAndSettle();
+      await _select(tester, 'a');
+      await tester.pumpAndSettle();
+      expect(_visible(tester), same(a));
+      expect(client.calls, isNot(contains('detach session-a')));
+      expect(client.calls, isNot(contains('detach session-b')));
+      for (final id in ['d', 'e', 'f']) {
+        _prepareLine(client, id);
+        await _select(tester, id);
+        await tester.pumpAndSettle();
+      }
       expect(client.calls, contains('detach session-b'));
       expect(client.calls, isNot(contains('detach session-a')));
       _prepareLine(client, 'b');
       await _select(tester, 'b');
       await tester.pumpAndSettle();
       expect(_visible(tester), isNot(same(b)));
-      expect(client.attachments.map((item) => item.tabId), [
-        'a',
-        'b',
-        'c',
-        'b',
-      ]);
-      expect(client.calls, contains('detach session-a'));
+      expect(
+        client.attachments.map((item) => item.tabId),
+        containsAllInOrder(['a', 'b', 'c', 'd', 'e', 'f', 'b']),
+      );
+      // b was the oldest hidden parser. Reopening it drops c, not a.
+      expect(client.calls, contains('detach session-c'));
+      expect(client.calls, isNot(contains('detach session-a')));
       tester.binding.handleMemoryPressure();
       await tester.pumpAndSettle();
-      expect(client.calls, contains('detach session-c'));
+      expect(client.calls, contains('detach session-a'));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets('recent snapshot tabs stay mounted without a new attach', (
+    tester,
+  ) async {
+    final client = FakeTerminalClient()
+      ..tabs = [
+        for (final id in ['a', 'b', 'c'])
+          fakeTab(id: id, title: id.toUpperCase()),
+      ];
+    void prepare(String id) {
+      client
+        ..attachmentPortableHistory = null
+        ..attachmentLineHistory = null
+        ..attachmentSnapshot = ascii.encode('screen-$id\r\n')
+        ..attachmentSnapshotCols = 40
+        ..attachmentSnapshotRows = 12;
+    }
+
+    prepare('a');
+    await _mount(tester, client);
+    final a = _visible(tester);
+    expect(a.buffer.getText(), contains('screen-a'));
+    prepare('b');
+    await _select(tester, 'b');
+    await tester.pumpAndSettle();
+    final b = _visible(tester);
+    expect(b, isNot(same(a)));
+    prepare('c');
+    await _select(tester, 'c');
+    await tester.pumpAndSettle();
+    final attachments = client.attachments.length;
+    await _select(tester, 'a');
+    await tester.pumpAndSettle();
+    expect(_visible(tester), same(a));
+    expect(a.buffer.getText(), contains('screen-a'));
+    expect(client.calls, isNot(contains('detach session-a')));
+    expect(client.calls, isNot(contains('detach session-b')));
+    await _select(tester, 'b');
+    await tester.pumpAndSettle();
+    expect(_visible(tester), same(b));
+    expect(client.attachments.length, attachments);
+    final gate = Completer<void>();
+    client.attachCompletion = gate.future;
+    try {
+      await _select(tester, 'a');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_visible(tester), same(a));
+      expect(find.text('Starting terminal'), findsNothing);
+      expect(client.attachments.length, attachments);
+    } finally {
+      gate.complete();
+      client.attachCompletion = null;
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a replaced host rebinds recent tabs without starting over', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(480, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final first = FakeTerminalClient()
+      ..tabs = [fakeTab(id: 'a', title: 'A'), fakeTab(id: 'b', title: 'B')];
+    final second = FakeTerminalClient()
+      ..tabs = [fakeTab(id: 'a', title: 'A'), fakeTab(id: 'b', title: 'B')];
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    final current = <FakeTerminalClient>[first];
+    void prepare(FakeTerminalClient client, List<int> snapshot) {
+      client
+        ..attachmentPortableHistory = null
+        ..attachmentLineHistory = null
+        ..attachmentSnapshot = snapshot
+        ..attachmentSnapshotCols = 40
+        ..attachmentSnapshotRows = 12;
+    }
+
+    final prefix = ascii.encode('screen\r\n');
+    prepare(first, prefix);
+    final container = ProviderContainer(
+      overrides: [
+        terminalClientProvider('host-1')
+            .overrideWith((ref) async => current.single),
+        workspaceClientProvider('host-1')
+            .overrideWith((ref) async => current.single),
+        terminalSnapshotDecoderProvider.overrideWithValue(
+          (bytes, end) async => decodeTerminalSnapshotPrefix(bytes, end),
+        ),
+        accessoryLayoutRepositoryProvider.overrideWithValue(
+          MemoryAccessoryLayoutRepository(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAleraMobileDarkTheme(),
+          home: const WorkspaceTabsScreen(
+            hostId: 'host-1',
+            initialTabId: 'a',
+            workspace: _workspace,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final a = _visible(tester);
+    prepare(first, prefix);
+    await _select(tester, 'b');
+    await tester.pumpAndSettle();
+    final b = _visible(tester);
+    expect(b, isNot(same(a)));
+
+    prepare(second, ascii.encode('screen\r\nmore\r\n'));
+    current[0] = second;
+    container.invalidate(terminalClientProvider('host-1'));
+    container.invalidate(workspaceClientProvider('host-1'));
+    await tester.pump();
+    expect(find.text('Starting terminal'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('Starting terminal'), findsNothing);
+    expect(
+      tester
+          .widgetList<TerminalView>(
+            find.byType(TerminalView, skipOffstage: false),
+          )
+          .map((view) => view.terminal),
+      containsAll([same(a), same(b)]),
+    );
+    expect(
+      second.attachments.map((entry) => entry.tabId),
+      containsAll(['a', 'b']),
+    );
+    await _select(tester, 'a');
+    await tester.pumpAndSettle();
+    expect(_visible(tester), same(a));
+    expect(a.buffer.getText(), contains('more'));
+    expect(find.text('Starting terminal'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 }

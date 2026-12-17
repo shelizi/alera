@@ -656,6 +656,7 @@ void main() {
           fakeTab(id: 'a', title: 'A'),
           fakeTab(id: 'b', title: 'B'),
           fakeTab(id: 'c', title: 'C'),
+          fakeTab(id: 'd', title: 'D'),
         ];
       addTearDown(client.dispose);
       await tester.pumpWidget(
@@ -731,9 +732,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(attachedTabs(), ['a', 'c', 'b']);
 
-      // Disposing the route while a target is pending never attaches that tab.
+      // A recently used tab is already mounted, so the swipe does not wait.
       await swipe(find.byType(TerminalView), -120);
       expect(selected().tabId, 'c');
+      expect(selected().deferAttachment, isFalse);
+      expect(attachedTabs(), ['a', 'c', 'b']);
+
+      // Disposing the route while a cold target is pending never attaches it.
+      await swipe(find.byType(TerminalView), -120);
+      expect(selected().tabId, 'd');
       expect(selected().deferAttachment, isTrue);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 200));
