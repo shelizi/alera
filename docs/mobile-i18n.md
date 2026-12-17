@@ -149,4 +149,9 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Localized message editing, queued-message controls, and history-edit status, including attachment counts and recovery guidance. Dynamic server error details remain visible. Added 26 templates for a total of 3098.
 - Dart formatting completed for the touched files. No test suites were run in this slice.
 
+## Twenty-third slice: shared search and dropdown localization
+
+- Localized default search fields, clear control, filtered select title, and empty-result state. Added 2 templates for a total of 3100.
+- Dart formatting completed for the touched files. No test suites were run in this slice.
+
 Remaining work includes a full localization audit and device acceptance.

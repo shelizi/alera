@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
@@ -235,7 +236,7 @@ class _AleraDropdownSearchDialogState<T>
             crossAxisAlignment: .stretch,
             children: <Widget>[
               Text(
-                widget.title ?? 'Select',
+                widget.title ?? mobileText(context, 'Select'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: AleraTokens.space12),
@@ -247,7 +248,7 @@ class _AleraDropdownSearchDialogState<T>
               const SizedBox(height: AleraTokens.space8),
               Flexible(
                 child: indexes.isEmpty
-                    ? const Center(child: Text('No results'))
+                    ? const Center(child: MobileText('No results'))
                     : ListView.builder(
                         shrinkWrap: true,
                         itemCount: indexes.length,

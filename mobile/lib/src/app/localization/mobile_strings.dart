@@ -8630,11 +8630,12 @@ const mobileStrings = <String, List<String>>{
     '将保留 {count} 个附件。',
     '添付ファイル {count} 件を保持します。',
   ],
-  'Saving stops the active turn and replaces this message and all later responses. Files and actions already performed are not undone. Queued messages remain paused.': [
-    '儲存後會停止目前回合，並以此訊息取代它及後續所有回覆。已執行的檔案操作與動作不會復原。排隊中的訊息會繼續暫停。',
-    '保存后会停止当前回合，并用此消息替换它及后续所有回复。已经执行的文件操作和动作不会撤销。队列中的消息会保持暂停。',
-    '保存すると現在のターンを停止し、このメッセージとそれ以降の応答を置き換えます。実行済みのファイル操作やアクションは元に戻りません。キュー内のメッセージは一時停止のままです。',
-  ],
+  'Saving stops the active turn and replaces this message and all later responses. Files and actions already performed are not undone. Queued messages remain paused.':
+      [
+        '儲存後會停止目前回合，並以此訊息取代它及後續所有回覆。已執行的檔案操作與動作不會復原。排隊中的訊息會繼續暫停。',
+        '保存后会停止当前回合，并用此消息替换它及后续所有回复。已经执行的文件操作和动作不会撤销。队列中的消息会保持暂停。',
+        '保存すると現在のターンを停止し、このメッセージとそれ以降の応答を置き換えます。実行済みのファイル操作やアクションは元に戻りません。キュー内のメッセージは一時停止のままです。',
+      ],
   'Saving': ['儲存中', '保存中', '保存中'],
   'Save And Restart': ['儲存並重新開始', '保存并重新开始', '保存して再開'],
   'Save Message': ['儲存訊息', '保存消息', 'メッセージを保存'],
@@ -8667,16 +8668,24 @@ const mobileStrings = <String, List<String>>{
     '正在发送更正后的消息，队列会保持暂停。',
     '修正したメッセージを送信しています。キューは一時停止のままです。',
   ],
-  'History was replaced, but the correction was not accepted. Retry keeps the corrected history.': [
-    '對話記錄已取代，但修正訊息未被接受。重試時會保留已修正的記錄。',
-    '对话历史已替换，但更正消息未被接受。重试时会保留已更正的历史。',
-    '履歴は置き換えられましたが、修正メッセージは受け付けられませんでした。再試行しても修正後の履歴は保持されます。',
+  'History was replaced, but the correction was not accepted. Retry keeps the corrected history.':
+      [
+        '對話記錄已取代，但修正訊息未被接受。重試時會保留已修正的記錄。',
+        '对话历史已替换，但更正消息未被接受。重试时会保留已更正的历史。',
+        '履歴は置き換えられましたが、修正メッセージは受け付けられませんでした。再試行しても修正後の履歴は保持されます。',
+      ],
+  'The operation result is uncertain. Check delivery before retrying; it will not be resent automatically.':
+      [
+        '操作結果不確定。請先確認訊息是否送達再重試；系統不會自動重送。',
+        '操作结果不确定。请先确认消息是否送达再重试；系统不会自动重发。',
+        '操作結果が不明です。再試行する前に配信状況を確認してください。自動再送はされません。',
+      ],
+  'The message could not be edited.': [
+    '無法編輯訊息。',
+    '无法编辑消息。',
+    'メッセージを編集できませんでした。',
   ],
-  'The operation result is uncertain. Check delivery before retrying; it will not be resent automatically.': [
-    '操作結果不確定。請先確認訊息是否送達再重試；系統不會自動重送。',
-    '操作结果不确定。请先确认消息是否送达再重试；系统不会自动重发。',
-    '操作結果が不明です。再試行する前に配信状況を確認してください。自動再送はされません。',
-  ],
-  'The message could not be edited.': ['無法編輯訊息。', '无法编辑消息。', 'メッセージを編集できませんでした。'],
   'Retry Correction': ['重試修正', '重试更正', '修正を再試行'],
+  'Select': ['選取', '选择', '選択'],
+  'No results': ['沒有結果', '没有结果', '結果がありません'],
 };
