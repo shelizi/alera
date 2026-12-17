@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -203,10 +204,10 @@ class _DesktopFileNavigationScreenState
     final editable = _current && !_loading && !_submitted;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Desktop navigation'),
+        title: const MobileText('Desktop navigation'),
         actions: [
           IconButton(
-            tooltip: 'Refresh desktop windows',
+            tooltip: mobileText(context, 'Refresh desktop windows'),
             onPressed: editable ? _loadWindows : null,
             icon: const Icon(Icons.refresh),
           ),
@@ -228,7 +229,7 @@ class _DesktopFileNavigationScreenState
                   ),
                   SelectableText('/${widget.entry.relativePath}'),
                   const SizedBox(height: 16),
-                  const Text('Choose desktop window'),
+                  const MobileText('Choose desktop window'),
                   if (_windows.isNotEmpty)
                     RadioGroup<String>(
                       groupValue: _window,
@@ -249,7 +250,7 @@ class _DesktopFileNavigationScreenState
                     ),
                   if (_windows.isNotEmpty) ...[
                     const Divider(),
-                    const Text('Action'),
+                    const MobileText('Action'),
                     RadioGroup<DesktopNavigationAction>(
                       groupValue: _action,
                       onChanged: (value) {
@@ -263,8 +264,8 @@ class _DesktopFileNavigationScreenState
                             RadioListTile<DesktopNavigationAction>(
                               value: action,
                               enabled: editable,
-                              title: Text(action.label),
-                              subtitle: Text(
+                              title: MobileText(action.label),
+                              subtitle: MobileText(
                                 action == DesktopNavigationAction.open
                                     ? 'Open or reuse Alera’s built-in editor tab'
                                     : 'Highlight the file in Alera’s Explorer',
@@ -274,7 +275,7 @@ class _DesktopFileNavigationScreenState
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
+                    const MobileText(
                       'This changes the selected desktop window, not the phone. No external application or command is launched.',
                     ),
                   ],
@@ -282,7 +283,7 @@ class _DesktopFileNavigationScreenState
                   if (_notice != null && !_submitted && !_retired)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(_notice!),
+                      child: MobileText(_notice!),
                     ),
                 ],
               ),
@@ -297,16 +298,16 @@ class _DesktopFileNavigationScreenState
                   if ((_submitted || _retired) && _notice != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(_notice!),
+                      child: MobileText(_notice!),
                     ),
                   if (_pending && !_retired)
-                    const Text(
+                    const MobileText(
                       'A delivered request may still complete after you leave.',
                     ),
                   _submitted || _retired
                       ? FilledButton(
                           onPressed: () => Navigator.of(context).pop(),
-                          child: const Text('Done'),
+                          child: const MobileText('Done'),
                         )
                       : FilledButton.icon(
                           key: const ValueKey('desktop-navigation-confirm'),
@@ -314,7 +315,7 @@ class _DesktopFileNavigationScreenState
                               ? _navigate
                               : null,
                           icon: const Icon(Icons.desktop_windows_outlined),
-                          label: const Text('Send to desktop'),
+                          label: const MobileText('Send to desktop'),
                         ),
                 ],
               ),

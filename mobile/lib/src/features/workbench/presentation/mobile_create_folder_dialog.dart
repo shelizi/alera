@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:flutter/material.dart';
 
@@ -61,12 +62,16 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
       canPop: !_saving,
       child: AlertDialog(
         scrollable: true,
-        title: const Text('New folder'),
+        title: const MobileText('New folder'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Parent: /${widget.directory}'),
+            Text(
+              mobileText(context, 'Parent: /{path}', {
+                'path': widget.directory,
+              }),
+            ),
             const SizedBox(height: 12),
             TextFormField(
               autofocus: true,
@@ -79,16 +84,19 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
               }),
               onFieldSubmitted: (_) => _submit(),
               decoration: InputDecoration(
-                labelText: 'Folder name',
+                labelText: mobileText(context, 'Folder name'),
                 errorText: _name.isNotEmpty && !_valid
-                    ? 'Use one safe folder name (up to 255 UTF-8 bytes).'
+                    ? mobileText(
+                        context,
+                        'Use one safe folder name (up to 255 UTF-8 bytes).',
+                      )
                     : null,
                 border: const OutlineInputBorder(),
               ),
             ),
             if (_name.isNotEmpty)
               Text(
-                'Create: $target',
+                mobileText(context, 'Create: {path}', {'path': target}),
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -98,17 +106,19 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             if (_saving) const LinearProgressIndicator(),
-            const Text('Existing files and folders will not be replaced.'),
+            const MobileText(
+              'Existing files and folders will not be replaced.',
+            ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: _saving ? null : () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: const MobileText('Cancel'),
           ),
           FilledButton(
             onPressed: !_saving && _valid ? _submit : null,
-            child: const Text('Create folder'),
+            child: const MobileText('Create folder'),
           ),
         ],
       ),

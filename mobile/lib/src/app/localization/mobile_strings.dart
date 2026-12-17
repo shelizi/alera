@@ -6915,4 +6915,137 @@ const mobileStrings = <String, List<String>>{
     '暂存检查内容已变更或无法获取。请返回并刷新。',
     'ステージ内容が変わったか取得できません。戻って更新してください。',
   ],
+  'Line number': ['行號', '行号', '行番号'],
+  'Enter a line between 1 and {count}': [
+    '請輸入 1 到 {count} 之間的行號',
+    '请输入 1 到 {count} 之间的行号',
+    '1 から {count} までの行番号を入力してください',
+  ],
+  'Go': ['前往', '转到', '移動'],
+  'Parent: /{path}': ['上層資料夾：/{path}', '父文件夹：/{path}', '親フォルダー：/{path}'],
+  'Folder name': ['資料夾名稱', '文件夹名称', 'フォルダー名'],
+  'Use one safe folder name (up to 255 UTF-8 bytes).': [
+    '請輸入單一有效的資料夾名稱（UTF-8 最多 255 位元組）。',
+    '请输入单个有效的文件夹名称（UTF-8 最多 255 字节）。',
+    '有効なフォルダー名を 1 つ入力してください（UTF-8 で最大 255 バイト）。',
+  ],
+  'Create: {path}': ['將建立：{path}', '将创建：{path}', '作成先：{path}'],
+  'Existing files and folders will not be replaced.': [
+    '不會取代現有的檔案和資料夾。',
+    '不会替换现有文件和文件夹。',
+    '既存のファイルやフォルダーは置き換えません。',
+  ],
+  'Create folder': ['建立資料夾', '创建文件夹', 'フォルダーを作成'],
+  'Workspace File': ['工作區檔案', '工作区文件', 'ワークスペースのファイル'],
+  'Clear file search': ['清除檔案搜尋', '清除文件搜索', 'ファイル検索をクリア'],
+  'Workspace files could not be loaded.': [
+    '無法載入工作區檔案。',
+    '无法加载工作区文件。',
+    'ワークスペースのファイルを読み込めませんでした。',
+  ],
+  'Finding files…': ['正在尋找檔案…', '正在查找文件…', 'ファイルを検索中…'],
+  'No matching files': ['沒有符合的檔案', '没有匹配的文件', '一致するファイルがありません'],
+  'Navigation is unconfirmed. Check the original desktop window.': [
+    '尚未確認導覽結果，請查看原本的桌面視窗。',
+    '尚未确认导航结果，请查看原来的桌面窗口。',
+    '移動を確認できません。元のデスクトップウィンドウを確認してください。',
+  ],
+  'Host or file changed. Reopen desktop navigation.': [
+    '主機或檔案已變更，請重新開啟桌面導覽。',
+    '主机或文件已更改，请重新打开桌面导航。',
+    'ホストまたはファイルが変わりました。デスクトップナビゲーションを開き直してください。',
+  ],
+  'No connected Alera desktop window. Open Classic or GPUI on the Host, then refresh.':
+      [
+        '沒有已連線的 Alera 桌面視窗。請在主機開啟 Classic 或 GPUI，再重新整理。',
+        '没有已连接的 Alera 桌面窗口。请在主机上打开 Classic 或 GPUI，然后刷新。',
+        '接続中の Alera ウィンドウがありません。ホストで Classic または GPUI を開いてから更新してください。',
+      ],
+  'Unable to find connected desktop windows. Refresh to try again.': [
+    '找不到已連線的桌面視窗，請重新整理再試。',
+    '找不到已连接的桌面窗口，请刷新重试。',
+    '接続中のデスクトップウィンドウが見つかりません。更新して再試行してください。',
+  ],
+  'Sending navigation to desktop…': [
+    '正在傳送導覽要求至桌面…',
+    '正在向桌面发送导航请求…',
+    'デスクトップに移動要求を送信中…',
+  ],
+  'Waiting for the desktop window to confirm…': [
+    '正在等候桌面視窗確認…',
+    '正在等待桌面窗口确认…',
+    'デスクトップウィンドウの確認待ち…',
+  ],
+  'Desktop confirmed the file is open.': [
+    '桌面端已確認檔案已開啟。',
+    '桌面端已确认文件已打开。',
+    'デスクトップでファイルが開いたことを確認しました。',
+  ],
+  'Desktop confirmed the file is revealed in Explorer.': [
+    '桌面端已確認檔案已顯示於檔案總管。',
+    '桌面端已确认文件已在资源管理器中显示。',
+    'デスクトップのエクスプローラーでファイルの表示を確認しました。',
+  ],
+  'Navigation is unconfirmed. Check the desktop before trying again.': [
+    '尚未確認導覽結果，請先查看桌面再重試。',
+    '尚未确认导航结果，请先查看桌面再重试。',
+    '移動を確認できません。再試行する前にデスクトップを確認してください。',
+  ],
+  'Desktop disconnected before confirmation. Check the desktop.': [
+    '確認前桌面端已中斷連線，請查看桌面。',
+    '确认前桌面端已断开连接，请查看桌面。',
+    '確認前に接続が切れました。デスクトップを確認してください。',
+  ],
+  'Desktop did not confirm in time. Check the desktop.': [
+    '桌面端確認逾時，請查看桌面。',
+    '桌面端确认超时，请查看桌面。',
+    '確認がタイムアウトしました。デスクトップを確認してください。',
+  ],
+  'Desktop could not find the selected file or workspace.': [
+    '桌面端找不到所選檔案或工作區。',
+    '桌面端找不到所选文件或工作区。',
+    'デスクトップで選択したファイルまたはワークスペースが見つかりません。',
+  ],
+  'Desktop could not confirm the file is visible.': [
+    '桌面端無法確認檔案是否可見。',
+    '桌面端无法确认文件是否可见。',
+    'デスクトップでファイルの表示を確認できませんでした。',
+  ],
+  'Desktop did not confirm navigation. Check the selected window.': [
+    '桌面端未確認導覽結果，請查看所選視窗。',
+    '桌面端未确认导航结果，请查看所选窗口。',
+    '移動を確認できません。選択したウィンドウを確認してください。',
+  ],
+  'Desktop navigation': ['桌面導覽', '桌面导航', 'デスクトップナビゲーション'],
+  'Refresh desktop windows': ['重新整理桌面視窗清單', '刷新桌面窗口列表', 'デスクトップウィンドウ一覧を更新'],
+  'Choose desktop window': ['選擇桌面視窗', '选择桌面窗口', 'デスクトップウィンドウを選択'],
+  'Action': ['操作', '操作', '操作'],
+  'Open in desktop editor': ['在桌面編輯器開啟', '在桌面编辑器中打开', 'デスクトップエディターで開く'],
+  'Reveal in desktop Explorer': [
+    '在桌面檔案總管顯示',
+    '在桌面资源管理器中显示',
+    'デスクトップのエクスプローラーに表示',
+  ],
+  'Open or reuse Alera’s built-in editor tab': [
+    '開啟或重用 Alera 內建編輯器的分頁',
+    '打开或复用 Alera 内置编辑器的标签页',
+    'Alera 内蔵エディターのタブを開くか、既存のタブを再利用します',
+  ],
+  'Highlight the file in Alera’s Explorer': [
+    '在 Alera 檔案總管中反白顯示檔案',
+    '在 Alera 资源管理器中高亮显示文件',
+    'Alera のエクスプローラーでファイルを強調表示します',
+  ],
+  'This changes the selected desktop window, not the phone. No external application or command is launched.':
+      [
+        '此操作只會變更所選桌面視窗，手機畫面不受影響。系統不會啟動外部應用程式或執行指令。',
+        '此操作只会更改所选桌面窗口，手机屏幕不受影响。系统不会启动外部应用或执行命令。',
+        '選択したデスクトップウィンドウだけが変わります。スマートフォンの表示は変わりません。外部アプリの起動やコマンドの実行はありません。',
+      ],
+  'A delivered request may still complete after you leave.': [
+    '離開後，已送達的要求仍可能完成。',
+    '离开后，已送达的请求仍可能完成。',
+    '送信済みの要求は、この画面を離れた後に完了する場合があります。',
+  ],
+  'Send to desktop': ['傳送至桌面', '发送到桌面', 'デスクトップに送信'],
 };

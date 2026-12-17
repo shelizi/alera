@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:flutter/material.dart';
@@ -169,12 +170,12 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
             autofocus: true,
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
-              labelText: 'Workspace File',
+              labelText: mobileText(context, 'Workspace File'),
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _queryText.isEmpty
                   ? null
                   : IconButton(
-                      tooltip: 'Clear file search',
+                      tooltip: mobileText(context, 'Clear file search'),
                       onPressed: _query.clear,
                       icon: const Icon(Icons.close),
                     ),
@@ -196,23 +197,23 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
                     child: Column(
                       mainAxisSize: .min,
                       children: <Widget>[
-                        const Text(
+                        const MobileText(
                           'Workspace files could not be loaded.',
                           textAlign: .center,
                         ),
                         const SizedBox(height: AleraTokens.space12),
                         FilledButton(
                           onPressed: _retry,
-                          child: const Text('Retry'),
+                          child: const MobileText('Retry'),
                         ),
                       ],
                     ),
                   ),
                 )
               : _loading
-              ? const Center(child: Text('Finding files…'))
+              ? const Center(child: MobileText('Finding files…'))
               : _matches.isEmpty
-              ? const Center(child: Text('No matching files'))
+              ? const Center(child: MobileText('No matching files'))
               : ListView.builder(
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,

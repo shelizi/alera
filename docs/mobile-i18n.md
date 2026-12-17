@@ -86,4 +86,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Switching from English to Japanese keeps the prepared AI review and agent selection. The test client records one preparation and zero runs. The checkout test now checks for a list before selecting the last one.
 - All 105 tests across ten suites passed. Targeted analysis passed for eleven Dart files.
 
-Remaining work includes file navigation, editor dialogs and device acceptance.
+## Thirteenth slice: file navigation and editor dialogs
+
+- Localized the workspace file picker, desktop navigation and confirmation states, folder creation and Go to Line. Added 39 templates for a total of 2588.
+- Switching to Japanese after submitting an out-of-range line updates the error without clearing the input. Correcting the line to the upper bound clears the error.
+- All 158 tests across six suites passed. Targeted analysis passed for seven Dart files.
+
+Remaining work includes file details, transfer screens, viewer and editor actions, and device acceptance.

@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_go_to_line_dialog.dart';
 import 'package:alera_mobile/src/app/localization/mobile_locale.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
@@ -11,6 +12,41 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'invalid line follows the locale and preserves the entered number',
+    (tester) async {
+      final language = ValueNotifier<Locale>(const Locale('en'));
+      addTearDown(language.dispose);
+      await tester.pumpWidget(
+        ValueListenableBuilder<Locale>(
+          valueListenable: language,
+          builder: (_, value, _) => MaterialApp(
+            locale: value,
+            supportedLocales: const [Locale('en'), Locale('ja')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: const Scaffold(
+              body: MobileWorkspaceGoToLineDialog(
+                lineCount: 42,
+                currentLine: 1,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextFormField), '43');
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a line between 1 and 42'), findsOneWidget);
+      language.value = const Locale('ja');
+      await tester.pumpAndSettle();
+      expect(find.text('1 から 42 までの行番号を入力してください'), findsOneWidget);
+      expect(find.text('43'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), '42');
+      await tester.pumpAndSettle();
+      expect(find.text('1 から 42 までの行番号を入力してください'), findsNothing);
+    },
+  );
+
   test('configured tab stops and block indent respect 1 through 8 spaces', () {
     for (var size = 1; size <= 8; size++) {
       const caret = TextEditingValue(

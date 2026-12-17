@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -19,7 +20,7 @@ class MobileWorkspaceGoToLineDialog extends StatefulWidget {
 class _MobileWorkspaceGoToLineDialogState
     extends State<MobileWorkspaceGoToLineDialog> {
   late final TextEditingController _line;
-  final _form = GlobalKey<FormState>();
+  bool _submitted = false;
 
   @override
   void initState() {
@@ -39,8 +40,14 @@ class _MobileWorkspaceGoToLineDialogState
     super.dispose();
   }
 
+  bool get _valid {
+    final line = int.tryParse(_line.text);
+    return line != null && line >= 1 && line <= widget.lineCount;
+  }
+
   void _submit() {
-    if (_form.currentState!.validate()) {
+    setState(() => _submitted = true);
+    if (_valid) {
       Navigator.pop(context, int.parse(_line.text));
     }
   }
@@ -48,34 +55,34 @@ class _MobileWorkspaceGoToLineDialogState
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Go to line'),
-      content: Form(
-        key: _form,
-        child: TextFormField(
-          controller: _line,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          textInputAction: TextInputAction.go,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: InputDecoration(
-            labelText: 'Line number',
-            helperText: '1–${widget.lineCount}',
-          ),
-          validator: (value) {
-            final line = int.tryParse(value ?? '');
-            return line == null || line < 1 || line > widget.lineCount
-                ? 'Enter a line between 1 and ${widget.lineCount}'
-                : null;
-          },
-          onFieldSubmitted: (_) => _submit(),
+      title: const MobileText('Go to line'),
+      content: TextFormField(
+        onChanged: (_) {
+          if (_submitted) setState(() {});
+        },
+        controller: _line,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.go,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+
+        forceErrorText: _submitted && !_valid
+            ? mobileText(context, 'Enter a line between 1 and {count}', {
+                'count': widget.lineCount,
+              })
+            : null,
+        decoration: InputDecoration(
+          labelText: mobileText(context, 'Line number'),
+          helperText: '1–${widget.lineCount}',
         ),
+        onFieldSubmitted: (_) => _submit(),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: const MobileText('Cancel'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Go')),
+        FilledButton(onPressed: _submit, child: const MobileText('Go')),
       ],
     );
   }
