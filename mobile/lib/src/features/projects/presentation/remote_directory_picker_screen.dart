@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/projects/application/projects_controller.dart';
 import 'package:flutter/material.dart';
@@ -12,7 +13,7 @@ class const RemoteDirectoryPickerScreen({
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(hostDirectoryBrowserControllerProvider(hostId));
     return Scaffold(
-      appBar: AppBar(title: const Text('Choose Folder')),
+      appBar: AppBar(title: const MobileText('Choose Folder')),
       body: SafeArea(
         child: switch (state) {
           AsyncData(value: final data) => Column(
@@ -67,7 +68,7 @@ class const RemoteDirectoryPickerScreen({
                         ],
                       )
                     : data.listing!.entries.isEmpty
-                    ? const Center(child: Text('No subfolders'))
+                    ? const Center(child: MobileText('No subfolders'))
                     : ListView.builder(
                         itemCount: data.listing!.entries.length,
                         itemBuilder: (context, index) {
@@ -97,7 +98,7 @@ class const RemoteDirectoryPickerScreen({
                     onPressed: () =>
                         Navigator.of(context).pop(data.listing!.path),
                     icon: const Icon(Icons.check),
-                    label: Text(actionLabel),
+                    label: Text(mobileText(context, actionLabel)),
                   ),
                 ),
             ],
@@ -108,13 +109,20 @@ class const RemoteDirectoryPickerScreen({
               child: Column(
                 mainAxisSize: .min,
                 children: <Widget>[
-                  Text(error.toString(), textAlign: .center),
+                  Text(
+                    mobileText(
+                      context,
+                      'Could not browse host folders: {error}',
+                      {'error': error},
+                    ),
+                    textAlign: .center,
+                  ),
                   const SizedBox(height: AleraTokens.spaceLg),
                   FilledButton(
                     onPressed: () => ref.invalidate(
                       hostDirectoryBrowserControllerProvider(hostId),
                     ),
-                    child: const Text('Try Again'),
+                    child: const MobileText('Try Again'),
                   ),
                 ],
               ),
@@ -144,12 +152,12 @@ class const _PathHeader({
             IconButton(
               onPressed: onUp,
               icon: const Icon(Icons.arrow_upward),
-              tooltip: 'Parent Folder',
+              tooltip: mobileText(context, 'Parent Folder'),
             ),
             const SizedBox(width: AleraTokens.spaceSm),
             Expanded(
               child: Text(
-                path ?? 'Host Locations',
+                mobileText(context, path ?? 'Host Locations'),
                 maxLines: 2,
                 overflow: .ellipsis,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(

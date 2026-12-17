@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
@@ -21,6 +22,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_list_visi
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_list_visit_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 
 enum _ProjectAction { rename, setup, sleep, remove }
 
@@ -31,6 +33,7 @@ class const ProjectsScreen({super.key, required final PairedHostProfile host})
 }
 
 class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
+  static final _logger = Logger('ProjectsScreen');
   final _query = TextEditingController();
   final _selected = <String>{};
   bool _selecting = false;
@@ -67,7 +70,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _busy = true;
-      _progress = 'Reviewing workspace membership…';
+      _progress = mobileText(context, 'Reviewing workspace membership…');
     });
     try {
       final client = await ref.read(workspaceClientProvider(host.id).future);
@@ -75,7 +78,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
       if (!mounted || !HostSectionActivity.canNavigate(context)) return;
       if (plan.targets.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No active workspaces to sleep.')),
+          const SnackBar(content: MobileText('No active workspaces to sleep.')),
         );
         return;
       }
@@ -86,8 +89,10 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
         builder: (dialogContext) => AlertDialog(
           title: Text(
             projects.length == 1
-                ? 'Sleep Project?'
-                : 'Sleep ${projects.length} Projects?',
+                ? mobileText(dialogContext, 'Sleep this project?')
+                : mobileText(dialogContext, 'Sleep {count} projects?', {
+                    'count': projects.length,
+                  }),
           ),
           content: SingleChildScrollView(
             child: Column(
@@ -95,14 +100,25 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Close all tabs and terminals in ${plan.targets.length} active workspaces. Files, branches and worktrees are preserved. Unsaved desktop editor changes may be lost.',
+                  mobileText(
+                    dialogContext,
+                    'Close all tabs and terminals in {count} active workspaces. Files, branches and worktrees are preserved. Unsaved desktop editor changes may be lost.',
+                    {'count': plan.targets.length},
+                  ),
                 ),
                 const SizedBox(height: 12),
                 for (final project in projects)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
-                      '${project.name} · ${plan.targets.where((workspace) => workspace.projectId == project.id).length} workspaces',
+                      mobileText(dialogContext, '{name} · {count} workspaces', {
+                        'name': project.name,
+                        'count': plan.targets
+                            .where(
+                              (workspace) => workspace.projectId == project.id,
+                            )
+                            .length,
+                      }),
                     ),
                   ),
               ],
@@ -111,30 +127,52 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
+              child: const MobileText('Cancel'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Sleep All'),
+              child: const MobileText('Sleep All'),
             ),
           ],
         ),
       );
       if (!mounted || confirmed != true) return;
-      setState(() => _progress = 'Sleeping 0 / ${plan.targets.length}');
+      setState(
+        () => _progress = mobileText(
+          context,
+          'Sleeping {completed} / {total}',
+          {'completed': 0, 'total': plan.targets.length},
+        ),
+      );
       final result = await executeProjectSleep(
         client,
         plan,
         onProgress: (completed, total) {
           if (mounted) {
-            setState(() => _progress = 'Sleeping $completed / $total');
+            setState(
+              () => _progress = mobileText(
+                context,
+                'Sleeping {completed} / {total}',
+                {'completed': completed, 'total': total},
+              ),
+            );
           }
         },
       );
       if (!mounted) return;
       final message = result.unconfirmedWorkspace == null
-          ? '${result.confirmed} workspaces slept'
-          : '${result.confirmed} / ${result.total} confirmed. Stopped at ${result.unconfirmedWorkspace}; refresh before retrying.';
+          ? mobileText(context, '{count} workspaces slept', {
+              'count': result.confirmed,
+            })
+          : mobileText(
+              context,
+              '{confirmed} / {total} confirmed. Stopped at {workspace}; refresh before retrying.',
+              {
+                'confirmed': result.confirmed,
+                'total': result.total,
+                'workspace': result.unconfirmedWorkspace!,
+              },
+            );
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
       if (result.unconfirmedWorkspace == null) {
@@ -174,7 +212,9 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
       if (main == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('No active default workspace for this project.'),
+            content: const MobileText(
+              'No active default workspace for this project.',
+            ),
           ),
         );
         return;
@@ -238,16 +278,22 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
         appBar: AppBar(
           leading: _selecting
               ? IconButton(
-                  tooltip: 'Exit selection',
+                  tooltip: mobileText(context, 'Exit selection'),
                   onPressed: _busy ? null : _leaveSelection,
                   icon: const Icon(Icons.close),
                 )
               : null,
-          title: Text(_selecting ? '${selected.length} selected' : 'Projects'),
+          title: Text(
+            _selecting
+                ? mobileText(context, '{count} selected', {
+                    'count': selected.length,
+                  })
+                : mobileText(context, 'Projects'),
+          ),
           actions: [
             if (state.value?.supported == true && !_selecting && canSleep)
               IconButton(
-                tooltip: 'Select projects',
+                tooltip: mobileText(context, 'Select projects'),
                 onPressed: _busy || projects.isEmpty
                     ? null
                     : () => setState(() => _selecting = true),
@@ -256,8 +302,8 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
             if (_selecting)
               IconButton(
                 tooltip: allVisibleSelected
-                    ? 'Deselect visible projects'
-                    : 'Select visible projects',
+                    ? mobileText(context, 'Deselect visible projects')
+                    : mobileText(context, 'Select visible projects'),
                 onPressed: _busy || visible.isEmpty
                     ? null
                     : () => setState(() {
@@ -322,7 +368,10 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                                 ),
                                 child: AleraSearchField(
                                   controller: _query,
-                                  hintText: 'Search projects',
+                                  hintText: mobileText(
+                                    context,
+                                    'Search projects',
+                                  ),
                                   onChanged: (_) => setState(() {}),
                                 ),
                               ),
@@ -373,7 +422,9 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                               const SliverFillRemaining(
                                 hasScrollBody: false,
                                 child: Center(
-                                  child: Text('No matching projects'),
+                                  child: const MobileText(
+                                    'No matching projects',
+                                  ),
                                 ),
                               )
                             else
@@ -476,7 +527,11 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                               ? null
                               : () => _sleepProjects(selected),
                           icon: const Icon(Icons.bedtime_outlined),
-                          label: Text('Sleep ${selected.length} selected'),
+                          label: Text(
+                            mobileText(context, 'Sleep {count} selected', {
+                              'count': selected.length,
+                            }),
+                          ),
                         ),
                     ],
                   ),
@@ -488,7 +543,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
             ? FloatingActionButton.extended(
                 onPressed: () => _addProject(context, ref),
                 icon: const Icon(Icons.add),
-                label: const Text('Add Project'),
+                label: const MobileText('Add Project'),
               )
             : null,
       ),
@@ -508,7 +563,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
           MaterialPageRoute<String>(
             builder: (_) => RemoteDirectoryPickerScreen(
               hostId: host.id,
-              actionLabel: 'Choose Project',
+              actionLabel: mobileText(context, 'Choose Project'),
             ),
           ),
         );
@@ -576,8 +631,8 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
         final name = await showDialog<String>(
           context: context,
           builder: (_) => AleraRenameDialog(
-            title: 'Rename Project',
-            labelText: 'Project Name',
+            title: mobileText(context, 'Rename Project'),
+            labelText: mobileText(context, 'Project Name'),
             initialValue: project.name,
           ),
         );
@@ -623,22 +678,38 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
           final confirmed = await showDialog<bool>(
             context: context,
             builder: (context) => AlertDialog(
-              title: const Text('Remove Project'),
-              content: Text(
-                '${project.name}\n\n'
-                '${preview.workspaceCount} workspaces, '
-                '${preview.tabCount} tabs, '
-                '${preview.activeSessionCount} active sessions.\n\n'
-                'Files and worktrees on the host will not be deleted.',
+              title: const MobileText('Remove Project'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(project.name),
+                  const SizedBox(height: 8),
+                  Text(
+                    mobileText(
+                      context,
+                      '{workspaces} workspaces, {tabs} tabs, {sessions} active sessions.',
+                      {
+                        'workspaces': preview.workspaceCount,
+                        'tabs': preview.tabCount,
+                        'sessions': preview.activeSessionCount,
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const MobileText(
+                    'Files and worktrees on the host will not be deleted.',
+                  ),
+                ],
               ),
               actions: <Widget>[
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(false),
-                  child: const Text('Cancel'),
+                  child: const MobileText('Cancel'),
                 ),
                 FilledButton(
                   onPressed: () => Navigator.of(context).pop(true),
-                  child: const Text('Remove Project'),
+                  child: const MobileText('Remove Project'),
                 ),
               ],
             ),
@@ -681,8 +752,14 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
   }
 
   void _showError(BuildContext context, Object error) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(error.toString())));
+    _logger.warning('Project operation failed.', error, StackTrace.current);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const MobileText(
+          'Could not update the project. Check the host connection and retry.',
+        ),
+      ),
+    );
   }
 }
 
@@ -714,24 +791,27 @@ class const _ProjectListTile({
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            tooltip: 'Project Setup',
+            tooltip: mobileText(context, 'Project Setup'),
             onPressed: enabled ? () => onAction(_ProjectAction.setup) : null,
             icon: const Icon(Icons.settings_outlined),
           ),
           PopupMenuButton<_ProjectAction>(
-            tooltip: 'Project actions',
+            tooltip: mobileText(context, 'Project actions'),
             enabled: enabled,
             onSelected: onAction,
-            itemBuilder: (_) => <PopupMenuEntry<_ProjectAction>>[
-              const PopupMenuItem(value: .rename, child: Text('Rename')),
+            itemBuilder: (menuContext) => <PopupMenuEntry<_ProjectAction>>[
+              PopupMenuItem(
+                value: .rename,
+                child: Text(mobileText(menuContext, 'Rename')),
+              ),
               if (canSleep)
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: .sleep,
-                  child: Text('Sleep Project'),
+                  child: Text(mobileText(menuContext, 'Sleep Project')),
                 ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: .remove,
-                child: Text('Remove Project'),
+                child: Text(mobileText(menuContext, 'Remove Project')),
               ),
             ],
           ),
@@ -772,7 +852,7 @@ class const _CloneJobCard({
                 const SizedBox(width: AleraTokens.spaceSm),
                 Expanded(
                   child: Text(
-                    job.message ?? 'Clone job',
+                    job.message ?? mobileText(context, 'Clone job'),
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                 ),
@@ -803,11 +883,11 @@ class const _CloneJobCard({
                 child: onCancel != null
                     ? TextButton(
                         onPressed: onCancel,
-                        child: const Text('Cancel'),
+                        child: const MobileText('Cancel'),
                       )
                     : TextButton(
                         onPressed: onOpen,
-                        child: const Text('Open Workspace'),
+                        child: const MobileText('Open Workspace'),
                       ),
               ),
           ],
@@ -822,7 +902,7 @@ class const _UnsupportedState() extends StatelessWidget {
   Widget build(BuildContext context) => const Center(
     child: Padding(
       padding: AleraTokens.contentPadding,
-      child: Text(
+      child: const MobileText(
         'Update the Alera runtime to manage projects from mobile.',
         textAlign: .center,
       ),
@@ -838,9 +918,9 @@ class const _EmptyProjects() extends StatelessWidget {
       children: <Widget>[
         Icon(Icons.create_new_folder_outlined, size: AleraTokens.emptyIcon),
         SizedBox(height: AleraTokens.spaceLg),
-        Text('No projects'),
+        const MobileText('No projects'),
         SizedBox(height: AleraTokens.spaceSm),
-        Text('Add a folder or clone a repository'),
+        const MobileText('Add a folder or clone a repository'),
       ],
     ),
   );
@@ -857,9 +937,17 @@ class const _ErrorState({
       child: Column(
         mainAxisSize: .min,
         children: <Widget>[
-          Text(error.toString(), textAlign: .center),
+          Text(
+            mobileText(context, 'Could not load projects: {error}', {
+              'error': error,
+            }),
+            textAlign: .center,
+          ),
           const SizedBox(height: AleraTokens.spaceLg),
-          FilledButton(onPressed: onRetry, child: const Text('Try Again')),
+          FilledButton(
+            onPressed: onRetry,
+            child: const MobileText('Try Again'),
+          ),
         ],
       ),
     ),

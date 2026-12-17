@@ -138,4 +138,10 @@ The catalog now contains 1,135 source templates (315 added); literal-call covera
 - Localized attachment sources, Agent-terminal close and workspace selection, and Git merge confirmation labels. Added 4 catalog templates for a total of 3002.
 - Dart formatting completed for the touched files. No test suites were run in this slice.
 
+
+## Twenty-first slice: project management localization
+
+- Localized project browsing, selection/sleep/removal, cloning, remote folder selection, and project configuration. Replaced thrown-error text with actionable localized notices while retaining exception logs. Added 70 templates for a total of 3072.
+- Dart formatting completed for the touched files. No test suites were run in this slice.
+
 Remaining work includes a full localization audit and device acceptance.
